@@ -160,7 +160,12 @@ public sealed class RuntimeConfigurationService : IRuntimeConfigurationService
                 RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes),
             TimestampUrl: Read(RuntimeConfigurationDefaults.TimestampUrlKey) ?? defaults.TimestampUrl,
             Pkcs11Modules: Read(RuntimeConfigurationDefaults.Pkcs11ModulesKey) ?? defaults.Pkcs11Modules,
-            IncludeOpenSc: ParseBoolean(Read(RuntimeConfigurationDefaults.IncludeOpenScKey), defaults.IncludeOpenSc));
+            IncludeOpenSc: ParseBoolean(Read(RuntimeConfigurationDefaults.IncludeOpenScKey), defaults.IncludeOpenSc),
+            DisplayTimeZone: TimeZoneConversion.TryFind(
+                Read(RuntimeConfigurationDefaults.DisplayTimeZoneKey),
+                out var displayTimeZone)
+                    ? displayTimeZone.Id
+                    : defaults.DisplayTimeZone);
     }
 
     private static string NormalizeValue(RuntimeConfigurationDefinition definition, string value)
@@ -213,6 +218,7 @@ public sealed class RuntimeConfigurationService : IRuntimeConfigurationService
         {
             RuntimeConfigurationDefaults.TimestampUrlKey => TimestampAuthorityUrl.Normalize(text),
             RuntimeConfigurationDefaults.Pkcs11ModulesKey => NormalizePkcs11Modules(text),
+            RuntimeConfigurationDefaults.DisplayTimeZoneKey => TimeZoneConversion.NormalizeId(text),
             _ => text
         };
     }

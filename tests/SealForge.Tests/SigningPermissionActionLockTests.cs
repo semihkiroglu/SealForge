@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using SealForge.Application.Interfaces;
+using SealForge.Domain.Entities;
+using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Services;
 using AssignmentsPage = SealForge.Web.Components.Pages.Admin.SigningAssignments.Index;
 
@@ -19,7 +21,7 @@ public sealed class SigningPermissionActionLockTests
 
         await using var context = fixture.Context;
         var cut = context.Render<AssignmentsPage>();
-        await OpenDialog(cut);
+        await OpenDialog(cut, fixture.UserId, fixture.CertificateId);
         var staleCancel = cut.FindComponents<MudButton>()
             .Single(button => button.Find("button").TextContent.Trim() == "Cancel").Instance.OnClick;
 
@@ -60,7 +62,7 @@ public sealed class SigningPermissionActionLockTests
 
         await using var context = fixture.Context;
         var cut = context.Render<AssignmentsPage>();
-        await OpenDialog(cut);
+        await OpenDialog(cut, fixture.UserId, fixture.CertificateId);
 
         await FindSaveButton(cut).ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
@@ -90,7 +92,7 @@ public sealed class SigningPermissionActionLockTests
 
         await using var context = fixture.Context;
         var cut = context.Render<AssignmentsPage>();
-        await OpenDialog(cut);
+        await OpenDialog(cut, fixture.UserId, fixture.CertificateId);
         await FindSaveButton(cut).ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
@@ -129,7 +131,7 @@ public sealed class SigningPermissionActionLockTests
 
         await using var context = fixture.Context;
         var cut = context.Render<AssignmentsPage>();
-        await OpenDialog(cut);
+        await OpenDialog(cut, fixture.UserId, fixture.CertificateId);
         await FindSaveButton(cut).ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
@@ -172,7 +174,7 @@ public sealed class SigningPermissionActionLockTests
 
         await using var context = fixture.Context;
         var cut = context.Render<AssignmentsPage>();
-        await OpenDialog(cut);
+        await OpenDialog(cut, fixture.UserId, fixture.CertificateId);
         await FindSaveButton(cut).ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => Assert.Contains("Permission name is already used.", cut.Markup));
@@ -199,7 +201,7 @@ public sealed class SigningPermissionActionLockTests
 
         await using var context = fixture.Context;
         var cut = context.Render<AssignmentsPage>();
-        await OpenDialog(cut);
+        await OpenDialog(cut, fixture.UserId, fixture.CertificateId);
         await cut.InvokeAsync(() => FindSaveButton(cut).ClickAsync(new MouseEventArgs()));
 
         cut.WaitForAssertion(() =>
@@ -212,19 +214,30 @@ public sealed class SigningPermissionActionLockTests
     }
 
     private static (BunitContext Context, GatedAdminAuthorizationService Authorization,
-        GatedAssignmentService Assignments) CreateFixture()
+        GatedAssignmentService Assignments, Guid UserId, Guid CertificateId) CreateFixture()
     {
         var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
-        UiRenderTestHelpers.AddDatabase(context);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        var token = SigningTestInventory.Token();
+        var certificate = SigningTestInventory.Certificate(token);
+        var user = new User("Action Lock User");
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.AddRange(token, certificate, user);
+            db.SaveChanges();
+        }
         var authorization = new GatedAdminAuthorizationService();
         var assignments = new GatedAssignmentService();
         context.Services.AddSingleton<IAdminActionAuthorizationService>(authorization);
         context.Services.AddSingleton<ISigningAssignmentManagementService>(assignments);
-        return (context, authorization, assignments);
+        return (context, authorization, assignments, user.Id, certificate.Id);
     }
 
-    private static async Task OpenDialog(IRenderedComponent<AssignmentsPage> cut)
+    private static async Task OpenDialog(
+        IRenderedComponent<AssignmentsPage> cut,
+        Guid userId,
+        Guid certificateId)
     {
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button"),
             button => button.TextContent.Trim() == "Create"));
@@ -232,14 +245,20 @@ public sealed class SigningPermissionActionLockTests
             .Single(button => button.TextContent.Trim() == "Create");
         await createButton.ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
-        await InputByLabel(cut, "Name", "CI signing");
-    }
 
-    private static Task InputByLabel(IRenderedComponent<AssignmentsPage> cut, string label, string value)
-    {
-        var field = cut.FindComponents<MudTextField<string>>()
-            .Single(component => component.Instance.Label == label);
-        return cut.InvokeAsync(() => field.Instance.ValueChanged.InvokeAsync(value));
+        var principalAutocomplete = cut.FindComponents<MudAutocomplete<AssignmentsPage.PrincipalOption>>()
+            .Single(component => component.Instance.Label == "User or client");
+        var search = principalAutocomplete.Instance.SearchFunc
+            ?? throw new InvalidOperationException("Principal search was not configured.");
+        var searchTask = search("Action Lock", CancellationToken.None);
+        var principal = Assert.Single(
+            searchTask is null ? [] : await searchTask,
+            option => option.Id == userId);
+        await cut.InvokeAsync(() => principalAutocomplete.Instance.ValueChanged.InvokeAsync(principal));
+
+        var certificateSelect = cut.FindComponents<MudSelect<Guid?>>()
+            .Single(component => component.Instance.Label == "Certificate");
+        await cut.InvokeAsync(() => certificateSelect.Instance.ValueChanged.InvokeAsync(certificateId));
     }
 
     private static AngleSharp.Dom.IElement FindSaveButton(IRenderedComponent<AssignmentsPage> cut)

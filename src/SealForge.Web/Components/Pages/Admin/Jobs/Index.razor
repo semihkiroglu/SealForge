@@ -6,10 +6,12 @@
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
 @using SealForge.Web.Ui
+@using SealForge.Web.Services
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
 @inject IDialogService DialogService
+@inject DisplayTimeZoneFormatter DisplayTimeZone
 
 <MudText Typo="Typo.h4" GutterBottom="true">Signing Jobs</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
@@ -91,7 +93,7 @@ else
                     <MudTd DataLabel="Status">
                         <MudChip T="string" Color="@(job.Status switch { SigningJobStatus.ReadyForDownload => Color.Success, SigningJobStatus.Failed => Color.Error, SigningJobStatus.Cancelled => Color.Secondary, SigningJobStatus.Expired => Color.Warning, SigningJobStatus.BlockedByTokenState => Color.Error, SigningJobStatus.AwaitingAdminApproval => Color.Warning, _ => Color.Info })" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip>
                     </MudTd>
-                    <MudTd DataLabel="Created">@job.CreatedAt.ToString("g")</MudTd>
+                    <MudTd DataLabel="Created">@DisplayTimeZone.Format(job.CreatedAt)</MudTd>
                     <MudTd DataLabel="Leased By">@(job.LeasedBy ?? "—")</MudTd>
                     <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                         @* Stop the row-click handler from opening a second copy of the dialog. *@
@@ -277,4 +279,3 @@ else
             options);
     }
 }
-

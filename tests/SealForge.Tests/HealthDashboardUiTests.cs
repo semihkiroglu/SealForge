@@ -206,7 +206,7 @@ public sealed class HealthDashboardUiTests
     // ── Section grouping and header timestamp ────────────────
 
     [Fact]
-    public async Task HealthPage_GroupsFourCardsPerSection()
+    public async Task HealthPage_RendersEightCardsWithoutSectionHeadings()
     {
         var snapshotService = await CreateSnapshotServiceAsync(UiTestData.DetectedToken());
         await using var context = CreateHealthPageContext(
@@ -217,32 +217,21 @@ public sealed class HealthDashboardUiTests
         cut.WaitForAssertion(() =>
             Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Trust bundle']")));
 
-        var sections = cut.FindAll(".sf-health-section");
-        Assert.Equal(2, sections.Count);
-
-        var platform = sections.First();
         Assert.Equal(
-            "Platform health",
-            platform.QuerySelector(".sf-health-section-header h6")!.TextContent.Trim());
-        Assert.Equal(
-            new[] { "PostgreSQL", "Worker", "Disk", "Trust bundle" },
-            platform.QuerySelectorAll("[role='region'][aria-label]")
+            new[]
+            {
+                "PostgreSQL", "Worker", "Disk", "Trust bundle",
+                "Token", "Timestamp authority", "Signing tools", "PKCS#11 modules"
+            },
+            cut.FindAll("[role='region'][aria-label]")
                 .Select(card => card.GetAttribute("aria-label")!)
                 .ToArray());
-
-        var signing = sections.Skip(1).First();
-        Assert.Equal(
-            "Signing readiness",
-            signing.QuerySelector(".sf-health-section-header h6")!.TextContent.Trim());
-        Assert.Equal(
-            new[] { "Token", "Timestamp authority", "Signing tools", "PKCS#11 modules" },
-            signing.QuerySelectorAll("[role='region'][aria-label]")
-                .Select(card => card.GetAttribute("aria-label")!)
-                .ToArray());
+        Assert.DoesNotContain("Platform health", cut.Markup);
+        Assert.DoesNotContain("Signing readiness", cut.Markup);
     }
 
     [Fact]
-    public async Task HealthPage_LastCheckedAppearsInHeaderOnly()
+    public async Task HealthPage_LastCheckedAppearsInDescriptionOnly()
     {
         var snapshotService = await CreateSnapshotServiceAsync(UiTestData.DetectedToken());
         await using var context = CreateHealthPageContext(
@@ -261,6 +250,7 @@ public sealed class HealthDashboardUiTests
         var lastChecked = header.QuerySelector(".sf-health-last-checked")
             ?? throw new InvalidOperationException(
                 "The header last-checked element was not found.");
+        Assert.Contains(lastChecked, header.QuerySelector(".mud-typography-body2")!.Children);
         var label = lastChecked.TextContent.Trim();
         Assert.StartsWith("Last checked ", label);
         var timestamp = label["Last checked ".Length..].Trim();
@@ -307,6 +297,7 @@ public sealed class HealthDashboardUiTests
     [Theory]
     [InlineData("Disk", "Disk")]
     [InlineData("Worker", "Worker")]
+    [InlineData("PKCS#11 modules", "PKCS#11 Modules")]
     public async Task HealthDetailsDialogs_UseStandardTitleAndStatusDetailRow(
         string cardLabel,
         string dialogTitle)
@@ -602,6 +593,29 @@ public sealed class HealthDashboardUiTests
     }
 
     [Fact]
+    public async Task DashboardHealth_ShowsWorstLiveStatusWithoutAdminWarnings()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            ("database", new FixedHealthCheck(HealthStatus.Healthy, "Database is reachable.")),
+            ("worker", new FixedHealthCheck(HealthStatus.Degraded, "Worker needs attention.")),
+            ("storage", new FixedHealthCheck(HealthStatus.Unhealthy, "Storage is unavailable.")));
+        await using var context = CreateDashboardContext();
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        await SeedStatisticsJobsAsync(options);
+        RegisterDashboardServices(context, snapshotService);
+        context.Services.AddSingleton<IHealthWarningService>(
+            new StaticHealthWarningService(Warning("ADMIN_ONLY_WARNING")));
+
+        var cut = context.Render<DashboardPage>();
+        cut.WaitForAssertion(() => Assert.Contains("aria-label=\"System health\"", cut.Markup));
+
+        var healthCard = cut.Find("[aria-label='System health']");
+        Assert.Contains("Unhealthy", healthCard.TextContent);
+        Assert.Contains("2 checks need attention.", healthCard.TextContent);
+        Assert.DoesNotContain("ADMIN_ONLY_WARNING", cut.Markup);
+    }
+
+    [Fact]
     public async Task DashboardStatistics_FailedLoadShowsTheErrorState()
     {
         // A principal without a user id makes the statistics load fail; the
@@ -653,7 +667,7 @@ public sealed class HealthDashboardUiTests
             Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Worker']")));
 
         var card = cut.Find("[role='region'][aria-label='Worker']");
-        Assert.Equal("Needs attention", CardBadge(cut, "Worker"));
+        Assert.Equal("Warning", CardBadge(cut, "Worker"));
         AssertCardBadgeColor(cut, "Worker", "warning");
         Assert.Contains("sf-health-card--degraded", card.ClassName);
     }
@@ -672,7 +686,7 @@ public sealed class HealthDashboardUiTests
             Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='PostgreSQL']")));
 
         var card = cut.Find("[role='region'][aria-label='PostgreSQL']");
-        Assert.Equal("Unavailable", CardBadge(cut, "PostgreSQL"));
+        Assert.Equal("Unhealthy", CardBadge(cut, "PostgreSQL"));
         AssertCardBadgeColor(cut, "PostgreSQL", "error");
         Assert.Contains("sf-health-card--unhealthy", card.ClassName);
     }
@@ -788,7 +802,7 @@ public sealed class HealthDashboardUiTests
 
         var tsa = cut.Find("[role='region'][aria-label='Timestamp authority']");
         Assert.Equal("Not configured", CardValue(cut, "Timestamp authority"));
-        Assert.Equal("Unavailable", CardBadge(cut, "Timestamp authority"));
+        Assert.Equal("Unhealthy", CardBadge(cut, "Timestamp authority"));
         AssertCardBadgeColor(cut, "Timestamp authority", "error");
         Assert.Contains("sf-health-card--unhealthy", tsa.ClassName);
         Assert.Contains("Timestamp authority is not configured", tsa.TextContent);
@@ -813,7 +827,7 @@ public sealed class HealthDashboardUiTests
 
         var tsa = cut.Find("[role='region'][aria-label='Timestamp authority']");
         Assert.Equal("Unreachable", CardValue(cut, "Timestamp authority"));
-        Assert.Equal("Unavailable", CardBadge(cut, "Timestamp authority"));
+        Assert.Equal("Unhealthy", CardBadge(cut, "Timestamp authority"));
         AssertCardBadgeColor(cut, "Timestamp authority", "error");
         Assert.Contains("sf-health-card--unhealthy", tsa.ClassName);
         Assert.Contains("Timestamp authority is unreachable", tsa.TextContent);
@@ -839,7 +853,7 @@ public sealed class HealthDashboardUiTests
 
         var tsa = cut.Find("[role='region'][aria-label='Timestamp authority']");
         Assert.Equal("Unreachable", CardValue(cut, "Timestamp authority"));
-        Assert.Equal("Needs attention", CardBadge(cut, "Timestamp authority"));
+        Assert.Equal("Warning", CardBadge(cut, "Timestamp authority"));
         AssertCardBadgeColor(cut, "Timestamp authority", "warning");
         Assert.Contains("sf-health-card--degraded", tsa.ClassName);
         Assert.Contains("Timestamp authority is unreachable", tsa.TextContent);
@@ -889,7 +903,7 @@ public sealed class HealthDashboardUiTests
             Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Signing tools']")));
 
         var card = cut.Find("[role='region'][aria-label='Signing tools']");
-        Assert.Equal("Unavailable", CardBadge(cut, "Signing tools"));
+        Assert.Equal("Unhealthy", CardBadge(cut, "Signing tools"));
         AssertCardBadgeColor(cut, "Signing tools", "error");
         Assert.Contains("sf-health-card--unhealthy", card.ClassName);
         Assert.Contains("missing: Jsign, verification", card.TextContent);
@@ -988,7 +1002,7 @@ public sealed class HealthDashboardUiTests
             Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='PKCS#11 modules']")));
 
         var card = cut.Find("[role='region'][aria-label='PKCS#11 modules']");
-        Assert.Equal("Needs attention", CardBadge(cut, "PKCS#11 modules"));
+        Assert.Equal("Warning", CardBadge(cut, "PKCS#11 modules"));
         AssertCardBadgeColor(cut, "PKCS#11 modules", "warning");
         Assert.Contains("sf-health-card--degraded", card.ClassName);
         Assert.Contains("1 of 2", card.TextContent);
@@ -1025,7 +1039,7 @@ public sealed class HealthDashboardUiTests
             Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='PKCS#11 modules']")));
 
         var card = cut.Find("[role='region'][aria-label='PKCS#11 modules']");
-        Assert.Equal("Unavailable", CardBadge(cut, "PKCS#11 modules"));
+        Assert.Equal("Unhealthy", CardBadge(cut, "PKCS#11 modules"));
         AssertCardBadgeColor(cut, "PKCS#11 modules", "error");
         Assert.Contains("sf-health-card--unhealthy", card.ClassName);
         Assert.Contains("0 of 2", card.TextContent);
@@ -1074,7 +1088,7 @@ public sealed class HealthDashboardUiTests
             Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='PKCS#11 modules']")));
 
         var card = cut.Find("[role='region'][aria-label='PKCS#11 modules']");
-        Assert.Equal("Unavailable", CardBadge(cut, "PKCS#11 modules"));
+        Assert.Equal("Unhealthy", CardBadge(cut, "PKCS#11 modules"));
         AssertCardBadgeColor(cut, "PKCS#11 modules", "error");
         Assert.Contains("sf-health-card--unhealthy", card.ClassName);
         Assert.Contains("mud-chip-color-error", card.InnerHtml);
@@ -1143,7 +1157,7 @@ public sealed class HealthDashboardUiTests
 
     [Theory]
     [InlineData(false, "Healthy", "sf-health-detail-value--success")]
-    [InlineData(true, "Unavailable", "sf-health-detail-value--error")]
+    [InlineData(true, "Unhealthy", "sf-health-detail-value--error")]
     public async Task HealthDetailsDialog_PostgresShowsRateLimitPersistenceStatus(
         bool failing,
         string expectedLabel,
@@ -1223,9 +1237,14 @@ public sealed class HealthDashboardUiTests
         return context;
     }
 
-    private static void RegisterDashboardServices(BunitContext context)
+    private static void RegisterDashboardServices(
+        BunitContext context,
+        HealthSnapshotService? snapshotService = null)
     {
-        UiRenderTestHelpers.AddHealthSnapshot(context);
+        if (snapshotService is null)
+            UiRenderTestHelpers.AddHealthSnapshot(context);
+        else
+            context.Services.AddSingleton(snapshotService);
         context.Services.AddSingleton<ILogger<DashboardPage>>(
             NullLogger<DashboardPage>.Instance);
     }

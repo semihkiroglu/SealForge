@@ -15,11 +15,12 @@ public static class AuditLogExportFormatter
 {
     public const int MaxExportRecords = 10_000;
 
-    private const string UtcTimestampFormat = "yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'";
+    private const string TimestampFormat = "yyyy-MM-dd'T'HH:mm:ss.fffffffzzz";
 
     public static IReadOnlyList<AuditLogExportRow> CreateRows(
         IEnumerable<AuditEvent> events,
-        int maxRecords = MaxExportRecords)
+        int maxRecords = MaxExportRecords,
+        TimeZoneInfo? displayTimeZone = null)
     {
         ArgumentNullException.ThrowIfNull(events);
 
@@ -27,15 +28,19 @@ public static class AuditLogExportFormatter
             throw new ArgumentOutOfRangeException(nameof(maxRecords), "Export limit must be at least one record.");
 
         var boundedLimit = Math.Min(maxRecords, MaxExportRecords);
+        displayTimeZone ??= TimeZoneInfo.Utc;
         return events
             .Take(boundedLimit)
-            .Select(ToRow)
+            .Select(auditEvent => ToRow(auditEvent, displayTimeZone))
             .ToList();
     }
 
-    public static string ToJson(IEnumerable<AuditEvent> events, int maxRecords = MaxExportRecords)
+    public static string ToJson(
+        IEnumerable<AuditEvent> events,
+        int maxRecords = MaxExportRecords,
+        TimeZoneInfo? displayTimeZone = null)
     {
-        var rows = CreateRows(events, maxRecords);
+        var rows = CreateRows(events, maxRecords, displayTimeZone);
         return JsonSerializer.Serialize(rows, new JsonSerializerOptions
         {
             WriteIndented = true,
@@ -43,17 +48,20 @@ public static class AuditLogExportFormatter
         });
     }
 
-    public static string ToCsv(IEnumerable<AuditEvent> events, int maxRecords = MaxExportRecords)
+    public static string ToCsv(
+        IEnumerable<AuditEvent> events,
+        int maxRecords = MaxExportRecords,
+        TimeZoneInfo? displayTimeZone = null)
     {
-        var rows = CreateRows(events, maxRecords);
+        var rows = CreateRows(events, maxRecords, displayTimeZone);
         var builder = new StringBuilder();
-        builder.AppendLine("Id,OccurredAtUtc,Category,EventType,Outcome,ActorType,ActorUserId,ActorApiClientId,JobId,ClientCorrelationId,RequestId,SanitizedData");
+        builder.AppendLine("Id,OccurredAt,Category,EventType,Outcome,ActorType,ActorUserId,ActorApiClientId,JobId,ClientCorrelationId,RequestId,SanitizedData");
 
         foreach (var row in rows)
         {
             builder.AppendLine(string.Join(',',
                 CsvEscape(row.Id.ToString()),
-                CsvEscape(row.OccurredAtUtc),
+                CsvEscape(row.OccurredAt),
                 CsvEscape(row.Category),
                 CsvEscape(row.EventType),
                 CsvEscape(row.Outcome),
@@ -69,11 +77,12 @@ public static class AuditLogExportFormatter
         return builder.ToString();
     }
 
-    private static AuditLogExportRow ToRow(AuditEvent auditEvent)
+    private static AuditLogExportRow ToRow(AuditEvent auditEvent, TimeZoneInfo displayTimeZone)
     {
         return new AuditLogExportRow(
             auditEvent.Id,
-            auditEvent.OccurredAt.ToUniversalTime().ToString(UtcTimestampFormat, CultureInfo.InvariantCulture),
+            TimeZoneInfo.ConvertTime(auditEvent.OccurredAt, displayTimeZone)
+                .ToString(TimestampFormat, CultureInfo.InvariantCulture),
             Sanitize(auditEvent.Category),
             Sanitize(auditEvent.EventType),
             Sanitize(auditEvent.Outcome),
@@ -108,7 +117,7 @@ public static class AuditLogExportFormatter
 /// </summary>
 public sealed record AuditLogExportRow(
     Guid Id,
-    string OccurredAtUtc,
+    string OccurredAt,
     string? Category,
     string? EventType,
     string? Outcome,

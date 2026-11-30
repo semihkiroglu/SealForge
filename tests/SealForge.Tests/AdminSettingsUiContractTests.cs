@@ -72,11 +72,10 @@ public sealed class AdminSettingsUiContractTests
         var cut = context.Render<SettingsPage>();
         cut.WaitForAssertion(() => Assert.Contains("Runtime Settings", cut.Markup));
 
-        // All four former tabs are still present as internal categories, each
-        // with its icon; the horizontal MudTabs strip is gone.
+        // Settings sections remain internal categories, each with its icon.
         var categories = cut.FindAll(".sf-settings-nav__item");
         Assert.Equal(
-            new[] { "Artifact Retention", "Token PIN", "Signing", "Authentication & MFA" },
+            new[] { "Artifact Retention", "Token PIN", "Signing", "Authentication & MFA", "Display" },
             categories.Select(item => item.TextContent.Trim()));
         Assert.All(categories, item => Assert.NotNull(item.QuerySelector(".mud-icon-root")));
         Assert.Empty(cut.FindAll(".mud-tab"));
@@ -104,6 +103,36 @@ public sealed class AdminSettingsUiContractTests
             .Single(component => component.Instance.Label == "Timestamp authority URL (RFC 3161)");
         Assert.Equal("https://tsa.example.test/preserved", timestamp.Instance.GetState(x => x.Value));
         Assert.False(SaveButton(cut).HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task DisplayTimeZoneSettings_SaveSelectedZone()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(new UiAdminAuthorizationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        var runtime = new RecordingRuntimeConfigurationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(runtime));
+        AddWorkerModuleCandidates(context);
+
+        var cut = context.Render<SettingsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("Runtime Settings", cut.Markup));
+        await cut.FindAll(".sf-settings-nav__item")
+            .Single(item => item.TextContent.Trim() == "Display")
+            .ClickAsync(new MouseEventArgs());
+
+        var timeZone = cut.FindComponents<MudAutocomplete<string>>()
+            .Single(component => component.Instance.Label == "Application time zone");
+        await cut.InvokeAsync(() => timeZone.Instance.ValueChanged.InvokeAsync("Europe/Istanbul"));
+        SaveButton(cut).Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains((RuntimeConfigurationDefaults.DisplayTimeZoneKey, "Europe/Istanbul"), runtime.Writes);
+            Assert.Equal("Europe/Istanbul", runtime.Current.DisplayTimeZone);
+            Assert.Contains("Runtime settings saved", cut.Markup);
+        });
     }
 
     [Fact]
@@ -383,6 +412,7 @@ public sealed class AdminSettingsUiContractTests
             {
                 RuntimeConfigurationDefaults.TimestampUrlKey => Current with { TimestampUrl = value },
                 RuntimeConfigurationDefaults.Pkcs11ModulesKey => Current with { Pkcs11Modules = value },
+                RuntimeConfigurationDefaults.DisplayTimeZoneKey => Current with { DisplayTimeZone = value },
                 _ => Current
             };
             return Task.FromResult(new RuntimeConfigurationChange(key, string.Empty, value, true));

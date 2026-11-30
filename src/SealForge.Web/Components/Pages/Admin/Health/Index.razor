@@ -15,6 +15,7 @@
 @inject IDialogService DialogService
 @inject ILogger<Index> Logger
 @inject IPagePollingTimerFactory PagePollingTimerFactory
+@inject DisplayTimeZoneFormatter DisplayTimeZone
 @implements IAsyncDisposable
 
 <PageTitle>Health — SealForge</PageTitle>
@@ -26,12 +27,10 @@
             <div>
                 <MudText Typo="Typo.body2" Class="mud-text-secondary">
                     Live status of the system's core services, dependencies, and token infrastructure.
+                    <span class="sf-health-last-checked">Last checked @LastUpdatedLabel</span>
                 </MudText>
             </div>
             <div class="sf-health-actions">
-                <MudText Typo="Typo.body2" Class="sf-health-last-checked">
-                    Last checked @LastUpdatedLabel
-                </MudText>
                 <MudButton Variant="Variant.Outlined" Color="Color.Default"
                            OnClick="RefreshAsync"
                            StartIcon="@Icons.Material.Filled.Refresh"
@@ -57,9 +56,6 @@
     @if (_healthReport is not null)
     {
         <section class="sf-health-section">
-            <div class="sf-health-section-header">
-                <MudText Typo="Typo.h6">Platform health</MudText>
-            </div>
             <MudGrid Class="sf-health-grid" Spacing="3">
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="@GetCardClass(PostgresEntry)" Elevation="0"
@@ -160,9 +156,6 @@
         </section>
 
         <section class="sf-health-section">
-            <div class="sf-health-section-header">
-                <MudText Typo="Typo.h6">Signing readiness</MudText>
-            </div>
             <MudGrid Class="sf-health-grid" Spacing="3">
                 <MudItem xs="12" sm="6" md="3">
                     <MudPaper id="hardware-token-status" Class="@GetCardClass(TokenEntry)" Elevation="0"
@@ -349,7 +342,7 @@
                                         @warning.Message
                                     </MudText>
                                     <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                        Reported: @warning.Timestamp.ToString("u", CultureInfo.CurrentCulture)
+                                        Reported: @DisplayTimeZone.Format(warning.Timestamp)
                                     </MudText>
                                 </MudAlert>
                             }
@@ -382,7 +375,7 @@
     private HealthReportEntry? TokenEntry => GetEntry("token-health");
     private HealthReportEntry? TrustBundleEntry => GetEntry("trust-bundle");
     private string LastUpdatedLabel => _lastUpdatedAt.HasValue
-        ? _lastUpdatedAt.Value.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)
+        ? DisplayTimeZone.Format(_lastUpdatedAt.Value)
         : "—";
 
     protected override async Task OnInitializedAsync()
@@ -633,8 +626,8 @@
     private static string GetStatusLabel(HealthReportEntry? entry) => entry?.Status switch
     {
         HealthStatus.Healthy => "Healthy",
-        HealthStatus.Degraded => "Needs attention",
-        HealthStatus.Unhealthy => "Unavailable",
+        HealthStatus.Degraded => "Warning",
+        HealthStatus.Unhealthy => "Unhealthy",
         _ => "Not reported"
     };
 
@@ -823,7 +816,7 @@
         return GetDataDictionary(GetDataValue(data, key));
     }
 
-    private static string FormatTimestamp(string? value)
+    private string FormatTimestamp(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
             return "Not recorded";
@@ -834,7 +827,7 @@
                 out var timestamp))
             return value;
 
-        return timestamp.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
+        return DisplayTimeZone.Format(timestamp);
     }
 
     private static string FormatPercentage(double? value) =>
@@ -1100,11 +1093,11 @@
                 DateTimeStyles.AssumeUniversal,
                 out var parsed))
         {
-            return parsed.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
+            return DisplayTimeZone.Format(parsed);
         }
 
         return _lastUpdatedAt.HasValue
-            ? _lastUpdatedAt.Value.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)
+            ? DisplayTimeZone.Format(_lastUpdatedAt.Value)
             : "Not observed";
     }
 
@@ -1119,7 +1112,7 @@
         return GetLockedInstances(enumerable.Cast<object>());
     }
 
-    private static IReadOnlyList<LockedInstanceDetail> GetLockedInstances(
+    private IReadOnlyList<LockedInstanceDetail> GetLockedInstances(
         IEnumerable<object> values)
     {
         var result = new List<LockedInstanceDetail>();
@@ -1160,7 +1153,7 @@
         return string.IsNullOrWhiteSpace(value) || value == "—" ? null : value;
     }
 
-    private static string FormatLockedTimestamp(string? value)
+    private string FormatLockedTimestamp(string? value)
     {
         if (!DateTimeOffset.TryParse(
                 value,
@@ -1171,7 +1164,7 @@
             return "Not recorded";
         }
 
-        return timestamp.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
+        return DisplayTimeZone.Format(timestamp);
     }
 
     private enum TsaState
@@ -1218,9 +1211,9 @@
     private string GetTsaLabel() => GetTsaState() switch
     {
         TsaState.NotReported => "Not reported",
-        TsaState.NotConfigured => IsTokenRegistered() ? "Unavailable" : "Not configured",
+        TsaState.NotConfigured => IsTokenRegistered() ? "Unhealthy" : "Not configured",
         TsaState.Reachable => "Healthy",
-        _ => IsTokenRegistered() ? "Unavailable" : "Needs attention"
+        _ => IsTokenRegistered() ? "Unhealthy" : "Warning"
     };
 
     private Color GetTsaColor() => GetTsaState() switch
@@ -1251,7 +1244,7 @@
     private string GetToolsLabel() => GetToolsReady() switch
     {
         true => "Healthy",
-        false => "Unavailable",
+        false => "Unhealthy",
         _ => "Not reported"
     };
 
@@ -1351,7 +1344,7 @@
             string.Equals(module.Status, nameof(Pkcs11LibraryLoadStatus.Loaded), StringComparison.Ordinal));
         if (loaded == modules.Count && modules.Count > 0)
             return "Healthy";
-        return loaded > 0 ? "Needs attention" : "Unavailable";
+        return loaded > 0 ? "Warning" : "Unhealthy";
     }
 
     private Color GetModulesColor()
@@ -1501,7 +1494,7 @@
         // status — the dialog badge must match the card badge, not the composite
         // token status.
         await ShowCardDetailsDialogAsync(
-            "Timestamp authority", "tsa", TokenEntry, details,
+            "Timestamp Authority", "tsa", TokenEntry, details,
             statusLabel: GetTsaLabel(), statusColor: GetTsaColor());
     }
 
@@ -1514,7 +1507,7 @@
         };
 
         await ShowCardDetailsDialogAsync(
-            "Signing tools", "tools", TokenEntry, details,
+            "Signing Tools", "tools", TokenEntry, details,
             statusLabel: GetToolsLabel(), statusColor: GetToolsColor());
     }
 
@@ -1547,7 +1540,7 @@
         };
 
         await ShowCardDetailsDialogAsync(
-            "PKCS#11 modules",
+            "PKCS#11 Modules",
             "modules",
             TokenEntry,
             details,
@@ -1566,7 +1559,7 @@
             new("Bundle path", GetDataString(TrustBundleEntry, "bundlePath"))
         };
 
-        await ShowCardDetailsDialogAsync("Trust bundle", "trust-bundle", TrustBundleEntry, details);
+        await ShowCardDetailsDialogAsync("Trust Bundle", "trust-bundle", TrustBundleEntry, details);
     }
 
     public async ValueTask DisposeAsync()

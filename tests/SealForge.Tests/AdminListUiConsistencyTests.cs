@@ -98,6 +98,8 @@ public sealed class AdminListUiConsistencyTests
         {
             var localRealm = new AuthRealm("Local", AuthRealmProviderType.Local);
             var ldapRealm = new AuthRealm("Corp LDAP", AuthRealmProviderType.Ldap);
+            var disabledRealm = new AuthRealm("Disabled LDAP", AuthRealmProviderType.Ldap);
+            disabledRealm.SetEnabled(false);
 
             var localOnly = new User("Local Owner");
             localOnly.AddIdentity(new UserIdentity("local.name", localRealm, "password-hash"));
@@ -121,8 +123,21 @@ public sealed class AdminListUiConsistencyTests
             rotated.AddIdentity(new UserIdentity("rotated.ldap", ldapRealm, "cn=rotated.ldap", isLdap: true));
             deletedLocal.Delete();
 
-            db.AuthRealms.AddRange(localRealm, ldapRealm);
-            db.Users.AddRange(localOnly, ldapOnly, both, multiLdap, rotated);
+            var disabledIdentityOwner = new User("Disabled Identity Owner");
+            var disabledIdentity = new UserIdentity("disabled.identity", localRealm, "password-hash");
+            disabledIdentity.SetEnabled(false);
+            disabledIdentityOwner.AddIdentity(disabledIdentity);
+
+            var disabledRealmOwner = new User("Disabled Realm Owner");
+            disabledRealmOwner.AddIdentity(new UserIdentity(
+                "disabled.realm",
+                disabledRealm,
+                "cn=disabled.realm",
+                isLdap: true));
+
+            db.AuthRealms.AddRange(localRealm, ldapRealm, disabledRealm);
+            db.Users.AddRange(
+                localOnly, ldapOnly, both, multiLdap, rotated, disabledIdentityOwner, disabledRealmOwner);
             db.SaveChanges();
         }
 
@@ -146,6 +161,10 @@ public sealed class AdminListUiConsistencyTests
             Assert.Contains("Multi Ldap Owner (Alpha)", provider.Markup);
             Assert.Contains("Rotated Owner (rotated.ldap)", provider.Markup);
             Assert.DoesNotContain("Rotated Owner (rotated.local)", provider.Markup);
+            Assert.Contains("Disabled Identity Owner", provider.Markup);
+            Assert.DoesNotContain("Disabled Identity Owner (disabled.identity)", provider.Markup);
+            Assert.Contains("Disabled Realm Owner", provider.Markup);
+            Assert.DoesNotContain("Disabled Realm Owner (disabled.realm)", provider.Markup);
         });
     }
 

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Reflection;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
@@ -201,7 +202,7 @@ public class AuditLogExportIntegrationTests : IAsyncLifetime
         var c = CreateAdminClient();
         var r = await c.GetAsync("/admin/audit/export?format=csv");
         var csv = await r.Content.ReadAsStringAsync();
-        Assert.StartsWith("Id,OccurredAtUtc,Category,EventType,Outcome,ActorType,"
+        Assert.StartsWith("Id,OccurredAt,Category,EventType,Outcome,ActorType,"
             + "ActorUserId,ActorApiClientId,JobId,"
             + "ClientCorrelationId,RequestId,SanitizedData", csv, StringComparison.Ordinal);
     }
@@ -306,7 +307,10 @@ public class AuditLogExportIntegrationTests : IAsyncLifetime
         var c = CreateAdminClient();
         var r = await c.GetAsync("/admin/audit/export?format=json");
         var json = await r.Content.ReadAsStringAsync();
-        Assert.Contains("\"occurredAtUtc\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"occurredAt\"", json, StringComparison.Ordinal);
+        using var document = JsonDocument.Parse(json);
+        var occurredAt = document.RootElement[0].GetProperty("occurredAt").GetString();
+        Assert.EndsWith("+00:00", Assert.IsType<string>(occurredAt), StringComparison.Ordinal);
         Assert.Contains("\"eventType\"", json, StringComparison.Ordinal);
         Assert.Contains("\"sanitizedData\"", json, StringComparison.Ordinal);
     }
@@ -348,7 +352,7 @@ public class AuditLogExportIntegrationTests : IAsyncLifetime
         var c = CreateAdminClient();
         var r = await c.GetAsync("/admin/audit/export?format=json&limit=1");
         var json = await r.Content.ReadAsStringAsync();
-        foreach (var f in new[] { "id", "occurredAtUtc", "category", "eventType",
+        foreach (var f in new[] { "id", "occurredAt", "category", "eventType",
             "outcome", "actorType", "sanitizedData" })
             Assert.Contains($"\"{f}\"", json, StringComparison.Ordinal);
     }

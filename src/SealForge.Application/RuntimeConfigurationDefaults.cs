@@ -21,6 +21,7 @@ public static class RuntimeConfigurationDefaults
     public const string TimestampUrlKey = "signing.timestamp_url";
     public const string Pkcs11ModulesKey = "pkcs11.modules";
     public const string IncludeOpenScKey = "pkcs11.include_opensc";
+    public const string DisplayTimeZoneKey = "display.time_zone";
 
     public const int MinutesPerHour = 60;
     public const int MinutesPerDay = 24 * MinutesPerHour;
@@ -66,6 +67,7 @@ public static class RuntimeConfigurationDefaults
     public const int Pkcs11ModulesMaximumLength = 4000;
 
     public const bool IncludeOpenScDefault = true;
+    public const string DisplayTimeZoneDefault = "UTC";
 
     public static readonly RuntimeConfigurationSnapshot DefaultSnapshot = new(
         DebugRetention: false,
@@ -80,7 +82,8 @@ public static class RuntimeConfigurationDefaults
         MfaFreshnessWindow: TimeSpan.FromMinutes(MfaFreshnessWindowDefaultMinutes),
         TimestampUrl: string.Empty,
         Pkcs11Modules: Pkcs11ModulesDefault,
-        IncludeOpenSc: IncludeOpenScDefault);
+        IncludeOpenSc: IncludeOpenScDefault,
+        DisplayTimeZone: DisplayTimeZoneDefault);
 
     public static IReadOnlyList<RuntimeConfigurationDefinition> Definitions { get; } =
     [
@@ -194,7 +197,17 @@ public static class RuntimeConfigurationDefaults
             "true",
             null,
             null,
-            IsBoolean: true)
+            IsBoolean: true),
+        new(
+            DisplayTimeZoneKey,
+            "Application display time zone",
+            "Time zone used for user-visible timestamps and zone-less time input.",
+            "IANA time zone",
+            DisplayTimeZoneDefault,
+            null,
+            null,
+            IsText: true,
+            MaximumLength: 128)
     ];
 
     public static RuntimeConfigurationDefinition GetDefinition(string key)
@@ -227,7 +240,8 @@ public sealed record RuntimeConfigurationSnapshot(
     TimeSpan MfaFreshnessWindow,
     string TimestampUrl = "",
     string Pkcs11Modules = RuntimeConfigurationDefaults.Pkcs11ModulesDefault,
-    bool IncludeOpenSc = RuntimeConfigurationDefaults.IncludeOpenScDefault)
+    bool IncludeOpenSc = RuntimeConfigurationDefaults.IncludeOpenScDefault,
+    string DisplayTimeZone = RuntimeConfigurationDefaults.DisplayTimeZoneDefault)
 {
     public static RuntimeConfigurationSnapshot Defaults => RuntimeConfigurationDefaults.DefaultSnapshot;
 }

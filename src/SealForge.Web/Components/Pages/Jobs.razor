@@ -23,6 +23,7 @@
 @inject AuthenticationStateProvider AuthState
 @inject IServiceScopeFactory ScopeFactory
 @inject IConfiguration Configuration
+@inject DisplayTimeZoneFormatter DisplayTimeZone
 @inject ILogger<Jobs> Logger
 @inject IPagePollingTimerFactory PagePollingTimerFactory
 
@@ -87,7 +88,7 @@ else
             <MudTd DataLabel="File Name"><span class="sf-job-file">@job.FileName</span></MudTd>
             <MudTd DataLabel="Type">@job.ArtifactType</MudTd>
             <MudTd DataLabel="Status"><MudChip T="string" Color="@GetStatusColor(job.Status.ToString())" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip></MudTd>
-            <MudTd DataLabel="Created">@job.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</MudTd>
+            <MudTd DataLabel="Created">@DisplayTimeZone.Format(job.CreatedAt, "dd.MM.yyyy HH:mm")</MudTd>
             <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Visibility"
                            OnClick="@(() => OpenJobDetailsAsync(job.Id))">Details</MudButton>
@@ -252,7 +253,7 @@ else
                 {
                     <MudItem xs="12">
                         <MudText Typo="Typo.caption" Class="mud-text-secondary">Completed</MudText>
-                        <MudText>@_jobStatus.CompletedAt.Value.ToLocalTime().ToString("g")</MudText>
+                        <MudText>@DisplayTimeZone.Format(_jobStatus.CompletedAt.Value)</MudText>
                     </MudItem>
                 }
             </MudGrid>

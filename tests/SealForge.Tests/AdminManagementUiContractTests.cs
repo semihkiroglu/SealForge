@@ -74,7 +74,14 @@ public sealed class AdminManagementUiContractTests
     {
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
-        UiRenderTestHelpers.AddDatabase(context);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        var token = SigningTestInventory.Token();
+        var certificate = SigningTestInventory.Certificate(token);
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.AddRange(token, certificate);
+            db.SaveChanges();
+        }
         var adminAuth = new UiAdminAuthorizationService
         {
             Current = new AdminActionAuthorization
@@ -98,8 +105,8 @@ public sealed class AdminManagementUiContractTests
         Assert.Empty(cut.FindAll("[role='dialog'][aria-label$='Permission']"));
         await createButton.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
-        Assert.Contains("User", cut.Markup);
-        Assert.Contains("Client", cut.Markup);
+        Assert.Single(cut.FindComponents<MudAutocomplete<AssignmentsPage.PrincipalOption>>(),
+            autocomplete => autocomplete.Instance.Label == "User or client");
 
         var permissionDialog = cut.Find("[role='dialog'][aria-label$='Permission']");
         await permissionDialog.QuerySelectorAll("button")
@@ -271,10 +278,11 @@ public sealed class AdminManagementUiContractTests
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
         var options = UiRenderTestHelpers.AddDatabase(context);
 
+        var firstOwner = new User("Aaron Owner");
         var owner = new User("Release Manager");
         using (var db = new SealForgeDbContext(options))
         {
-            db.Add(owner);
+            db.AddRange(firstOwner, owner);
             db.SaveChanges();
         }
 
@@ -285,10 +293,10 @@ public sealed class AdminManagementUiContractTests
         var cut = context.Render<ApiClientsPage>();
 
         cut.WaitForAssertion(() => Assert.Contains("Create Client", cut.Markup));
-        var ownerSelect = cut.FindComponents<MudSelect<string>>()
+        var ownerSelect = cut.FindComponents<MudAutocomplete<Guid?>>()
             .Single(select => select.Instance.Label == "Owner");
 #pragma warning disable MUD0012 // Test-only read of the rendered component's parameter state.
-        Assert.Equal(owner.Id.ToString(), ownerSelect.Instance.Value);
+        Assert.Equal(owner.Id, ownerSelect.Instance.Value);
 #pragma warning restore MUD0012
     }
 
@@ -316,10 +324,11 @@ public sealed class AdminManagementUiContractTests
         var cut = context.Render<AssignmentsPage>();
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
-        var clientSelect = cut.FindComponents<MudSelect<string>>()
-            .Single(select => select.Instance.Label == "Client");
+        var principalSelect = cut.FindComponents<MudAutocomplete<AssignmentsPage.PrincipalOption>>()
+            .Single(select => select.Instance.Label == "User or client");
 #pragma warning disable MUD0012 // Test-only read of the rendered component's parameter state.
-        Assert.Equal(client.Id.ToString(), clientSelect.Instance.Value);
+        Assert.Equal(client.Id, principalSelect.Instance.Value?.Id);
+        Assert.True(principalSelect.Instance.Value?.IsApiClient);
 #pragma warning restore MUD0012
     }
 

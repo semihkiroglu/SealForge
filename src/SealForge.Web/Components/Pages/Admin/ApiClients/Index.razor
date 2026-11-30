@@ -16,6 +16,7 @@
 @inject IAdminActionAuthorizationService AdminAuth
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject DisplayTimeZoneFormatter DisplayTimeZone
 
 <MudText Typo="Typo.h4" GutterBottom="true">Clients</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
@@ -110,7 +111,7 @@ else
                     <MudTd DataLabel="Enabled">@(context.Enabled ? "Yes" : "No")</MudTd>
                     <MudTd DataLabel="Scopes">@(context.Scopes ?? "—")</MudTd>
                     <MudTd DataLabel="Permissions">@PermissionCountDisplay(context.Id)</MudTd>
-                    <MudTd DataLabel="Expires">@(context.ExpiresAt?.ToString("g") ?? "—")</MudTd>
+                    <MudTd DataLabel="Expires">@DisplayTimeZone.Format(context.ExpiresAt)</MudTd>
                     <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
@@ -150,13 +151,11 @@ else
                 <MudTextField @bind-Value="createName" Variant="Variant.Outlined" FullWidth="true" Immediate="true" Label="Name" Placeholder="e.g. CI Pipeline" />
             </div>
             <div class="mb-3">
-                <MudSelect T="string" @bind-Value="createOwnerId" Label="Owner" Required="true"
-                           Variant="Variant.Outlined" FullWidth="true">
-                    @foreach (var owner in availableOwners)
-                    {
-                        <MudSelectItem T="string" Value="@owner.Id.ToString()">@OwnerLabel(owner)</MudSelectItem>
-                    }
-                </MudSelect>
+                <MudAutocomplete T="Guid?" @bind-Value="createOwnerUserId" Label="Owner" Required="true"
+                                 Variant="Variant.Outlined" FullWidth="true"
+                                 SearchFunc="SearchOwnerIds"
+                                 ToStringFunc="OwnerLabelForId"
+                                 Clearable="false" />
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">
                     The accountable user for this machine credential. Disabling the owner does not disable the client.
                 </MudText>
@@ -218,8 +217,8 @@ else
                             <DetailField Label="Owner" Value="@OwnerDisplayName(_selectedClient)" />
                             <DetailField Label="Key Prefix" Value="@(_selectedClient.KeyPrefix + "...")" Code="true" />
                             <DetailField Label="Account" Value="@(_selectedClient.Enabled ? "Enabled" : "Disabled")" />
-                            <DetailField Label="Created" Value="@_selectedClient.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")" />
-                            <DetailField Label="Expires" Value="@(_selectedClient.ExpiresAt?.ToString("g") ?? "No expiry")" />
+                            <DetailField Label="Created" Value="@DisplayTimeZone.Format(_selectedClient.CreatedAt, "dd.MM.yyyy HH:mm")" />
+                            <DetailField Label="Expires" Value="@DisplayTimeZone.Format(_selectedClient.ExpiresAt, missingValue: "No expiry")" />
                             <DetailField Label="Scopes" Value="@(_selectedClient.Scopes ?? "No scopes — the key cannot access any API endpoints.")" />
                             <DetailField Label="IP Allowlist" Value="@(_selectedClient.IpAllowlist ?? "All IP addresses allowed")" />
                             <DetailField Label="Signing permissions" Value="@SelectedPermissionSummary" />
@@ -268,13 +267,10 @@ else
                             Accountability metadata only. It grants no signing authority and does not affect the client when the owner is disabled.
                         </MudText>
                         <div class="sf-input-action-group mb-2">
-                            <MudSelect T="string" @bind-Value="_ownerEditUserId" Label="Owner"
-                                       Variant="Variant.Outlined" Class="sf-field-grow">
-                                @foreach (var owner in availableOwners)
-                                {
-                                    <MudSelectItem T="string" Value="@owner.Id.ToString()">@OwnerLabel(owner)</MudSelectItem>
-                                }
-                            </MudSelect>
+                            <MudAutocomplete T="Guid?" @bind-Value="manageOwnerUserId" Label="Owner"
+                                             Variant="Variant.Outlined" Class="sf-field-grow"
+                                             SearchFunc="SearchOwnerIds"
+                                             ToStringFunc="OwnerLabelForId" />
                             <MudButton Variant="Variant.Outlined" Color="Color.Primary"
                                        Disabled="@(_manageActionBusy || !CanAssignOwner)"
                                        OnClick="AssignOwner"
@@ -458,7 +454,7 @@ else
     private bool showCreateDialog;
     private bool isCreating;
     private string createName = string.Empty;
-    private string createOwnerId = string.Empty;
+    private Guid? createOwnerUserId;
     private IReadOnlyCollection<ApiScope> createScopes = new HashSet<ApiScope>();
     private string createIpAllowlist = string.Empty;
     private DateTime? createExpiry;
@@ -467,7 +463,7 @@ else
     private bool showManageDialog;
     private bool _manageActionBusy;
     private ApiClient? _selectedClient;
-    private string _ownerEditUserId = string.Empty;
+    private Guid? manageOwnerUserId;
     private IReadOnlyCollection<ApiScope> _editScopes = new HashSet<ApiScope>();
     private DateTime? _editExpiry;
     private string _editIpAllowlist = string.Empty;
@@ -511,7 +507,9 @@ else
     private void LoadEditState(ApiClient client)
     {
         _editScopes = ParseScopes(client.Scopes);
-        _editExpiry = client.ExpiresAt?.UtcDateTime.Date;
+        _editExpiry = client.ExpiresAt.HasValue
+            ? DisplayTimeZone.ToLocalDate(client.ExpiresAt.Value)
+            : null;
         _editIpAllowlist = client.IpAllowlist ?? string.Empty;
         _deleteArmed = false;
     }
@@ -554,7 +552,7 @@ else
             : $"{selectedClientPermissions.Count} certificate permission{(selectedClientPermissions.Count == 1 ? string.Empty : "s")}";
 
     private bool CanAssignOwner =>
-        Guid.TryParse(_ownerEditUserId, out var ownerId) &&
+        manageOwnerUserId is Guid ownerId &&
         ownerId != Guid.Empty &&
         _selectedClient?.OwnerUserId != ownerId;
 
@@ -610,6 +608,20 @@ else
             .ToList());
     }
 
+    private Task<IEnumerable<Guid?>> SearchOwnerIds(string value, CancellationToken cancellationToken)
+    {
+        var search = value?.Trim() ?? string.Empty;
+        return Task.FromResult<IEnumerable<Guid?>>(ownerOptions
+            .Where(option => option.Label.Contains(search, StringComparison.OrdinalIgnoreCase))
+            .Select(option => (Guid?)option.Id)
+            .ToList());
+    }
+
+    private string OwnerLabelForId(Guid? ownerId) =>
+        ownerId is Guid id
+            ? ownerOptions.FirstOrDefault(option => option.Id == id)?.Label ?? string.Empty
+            : string.Empty;
+
     [SupplyParameterFromQuery(Name = "ownerId")]
     public string? OwnerIdQuery { get; set; }
 
@@ -640,7 +652,8 @@ else
 
         var ownerIdentityRows = await Db.UserIdentities
             .AsNoTracking()
-            .Where(identity => identity.AuthRealm != null && identity.DeletedAt == null)
+            .Where(identity => identity.Enabled && identity.DeletedAt == null &&
+                identity.AuthRealm != null && identity.AuthRealm.Enabled && identity.AuthRealm.DeletedAt == null)
             .Select(identity => new
             {
                 identity.UserId,
@@ -683,7 +696,10 @@ else
         if (_selectedClient is not null)
         {
             _selectedClient = clients?.FirstOrDefault(client => client.Id == _selectedClient.Id);
-            _ownerEditUserId = _selectedClient?.OwnerUserId?.ToString() ?? string.Empty;
+            manageOwnerUserId = _selectedClient?.OwnerUserId is Guid ownerId &&
+                ownerOptions.Any(option => option.Id == ownerId)
+                ? ownerId
+                : null;
             if (_selectedClient is not null)
                 LoadEditState(_selectedClient);
             await LoadSelectedClientPermissions();
@@ -726,7 +742,10 @@ else
             return;
         }
 
-        _ownerEditUserId = _selectedClient.OwnerUserId?.ToString() ?? string.Empty;
+        manageOwnerUserId = _selectedClient.OwnerUserId is Guid ownerId &&
+            ownerOptions.Any(option => option.Id == ownerId)
+            ? ownerId
+            : null;
         LoadEditState(_selectedClient);
         await LoadSelectedClientPermissions();
         showManageDialog = true;
@@ -740,7 +759,7 @@ else
 
         showManageDialog = false;
         _selectedClient = null;
-        _ownerEditUserId = string.Empty;
+        manageOwnerUserId = null;
         selectedClientPermissions = new List<SigningAssignment>();
         _editScopes = new HashSet<ApiScope>();
         _editExpiry = null;
@@ -759,7 +778,10 @@ else
 
         StatusMessage = null;
         createName = string.Empty;
-        createOwnerId = ownerId ?? string.Empty;
+        createOwnerUserId = Guid.TryParse(ownerId, out var selectedOwnerId) &&
+            ownerOptions.Any(option => option.Id == selectedOwnerId)
+            ? selectedOwnerId
+            : null;
         createScopes = new HashSet<ApiScope>();
         createIpAllowlist = string.Empty;
         createExpiry = null;
@@ -795,7 +817,7 @@ else
                 return;
             }
 
-            if (!Guid.TryParse(createOwnerId, out var ownerUserId) || ownerUserId == Guid.Empty)
+            if (createOwnerUserId is not Guid ownerUserId || ownerUserId == Guid.Empty)
             {
                 StatusMessage = "Owner is required.";
                 StatusMessageIsError = true;
@@ -835,14 +857,15 @@ else
         try
         {
             DateTimeOffset? expiry = createExpiry.HasValue
-                ? new DateTimeOffset(createExpiry.Value, TimeSpan.Zero)
+                ? DisplayTimeZone.ConvertLocalToUtc(createExpiry.Value)
                 : null;
 
             var scopesString = createScopes.Any()
                 ? string.Join(";", createScopes.Select(s => s.GetName()))
                 : null;
 
-            if (!Guid.TryParse(createOwnerId, out var ownerUserId) || ownerUserId == Guid.Empty)
+            var ownerUserId = createOwnerUserId ?? Guid.Empty;
+            if (ownerUserId == Guid.Empty)
             {
                 StatusMessage = "Owner is required.";
                 StatusMessageIsError = true;
@@ -988,7 +1011,7 @@ else
         try
         {
             if (_selectedClient is null ||
-                !Guid.TryParse(_ownerEditUserId, out var ownerUserId) ||
+                manageOwnerUserId is not Guid ownerUserId ||
                 ownerUserId == Guid.Empty)
             {
                 StatusMessage = "Select an enabled owner.";
@@ -1069,7 +1092,7 @@ else
                 ? null
                 : string.Join(";", _editScopes.Select(scope => scope.GetName()));
             DateTimeOffset? expiry = _editExpiry.HasValue
-                ? new DateTimeOffset(_editExpiry.Value, TimeSpan.Zero)
+                ? DisplayTimeZone.ConvertLocalToUtc(_editExpiry.Value)
                 : null;
 
             var result = await ApiClientService.UpdateSettingsAsync(

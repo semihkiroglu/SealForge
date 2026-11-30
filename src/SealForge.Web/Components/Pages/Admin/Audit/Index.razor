@@ -1,5 +1,6 @@
 @page "/admin/audit"
 <PageTitle>Audit Log — SealForge</PageTitle>
+@using SealForge.Application
 @using System.Globalization
 @using System.Text.Json
 @using Microsoft.EntityFrameworkCore
@@ -7,10 +8,12 @@
 @using SealForge.Domain.Entities
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
+@using SealForge.Web.Services
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
 @inject NavigationManager Navigation
+@inject DisplayTimeZoneFormatter DisplayTimeZone
 
 <MudText Typo="Typo.h4" GutterBottom="true">Audit Log</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
@@ -44,8 +47,8 @@
                           Label="Actor" Placeholder="Display name or actor type"
                           Variant="Variant.Outlined" Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "audit-actor-search" }' />
-            <MudDatePicker @bind-Date="fromDate" @bind-Date:after="LoadEventsAsync" Variant="Variant.Outlined" Label="From (UTC)" Class="sf-filter-field--sm" />
-            <MudDatePicker @bind-Date="toDate" @bind-Date:after="LoadEventsAsync" Variant="Variant.Outlined" Label="To (UTC)" Class="sf-filter-field--sm" />
+            <MudDatePicker @bind-Date="fromDate" @bind-Date:after="LoadEventsAsync" Variant="Variant.Outlined" Label="From" Class="sf-filter-field--sm" />
+            <MudDatePicker @bind-Date="toDate" @bind-Date:after="LoadEventsAsync" Variant="Variant.Outlined" Label="To" Class="sf-filter-field--sm" />
             <MudAutocomplete T="string" @bind-Value="eventTypeFilter" @bind-Value:after="LoadEventsAsync" Variant="Variant.Outlined" Label="Event Type" Class="sf-filter-field"
                              SearchFunc="SearchEventTypes" ToStringFunc="@(s => s ?? string.Empty)"
                              Clearable="true" CoerceValue="false" ResetValueOnEmptyText="true" OpenOnFocus="true" />
@@ -85,14 +88,14 @@ else
 {
     <MudTable Items="@events" Hover="true" Striped="true">
         <HeaderContent>
-            <MudTh>Time (UTC)</MudTh>
+            <MudTh>Time</MudTh>
             <MudTh>Event type</MudTh>
             <MudTh>Outcome</MudTh>
             <MudTh>Actor</MudTh>
             <MudTh Class="sf-table-actions-cell">Actions</MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Time (UTC)">@context.OccurredAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", CultureInfo.InvariantCulture)</MudTd>
+            <MudTd DataLabel="Time">@DisplayTimeZone.Format(context.OccurredAt, "yyyy-MM-dd HH:mm:ss.fff")</MudTd>
             <MudTd DataLabel="Event type">@(context.EventType ?? context.Category)</MudTd>
             <MudTd DataLabel="Outcome">@context.Outcome</MudTd>
             <MudTd DataLabel="Actor">@ActorLabel(context)</MudTd>
@@ -127,7 +130,7 @@ else
             }
             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                 Exports are limited to the latest @AuditLogExportFormatter.MaxExportRecords.ToString("N0", CultureInfo.InvariantCulture) matching records.
-                Timestamps are UTC; source IP addresses are excluded and sensitive data is redacted.
+                Timestamps use the application time zone and include offsets; source IP addresses are excluded and sensitive data is redacted.
             </MudText>
             <MudSelect id="audit-export-format" @bind-Value="exportFormat" Variant="Variant.Outlined"
                        Label="Export format" Class="sf-filter-field mb-4">
@@ -166,7 +169,7 @@ else
                         <DetailField Label="Event type" Value="@(_selectedEvent.EventType ?? _selectedEvent.Category)" />
                         <DetailField Label="Category" Value="@_selectedEvent.Category" />
                         <DetailField Label="Outcome" Value="@DisplayOrDash(_selectedEvent.Outcome)" />
-                        <DetailField Label="Time (UTC)" Value="@_selectedEvent.OccurredAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", CultureInfo.InvariantCulture)" />
+                        <DetailField Label="Time" Value="@DisplayTimeZone.Format(_selectedEvent.OccurredAt, "yyyy-MM-dd HH:mm:ss.fff")" />
                         <DetailField Label="Actor" Value="@ActorLabel(_selectedEvent)" />
                         <DetailField Label="Actor type" Value="@DisplayActorType(_selectedEvent.ActorType)" />
                         @if (_selectedEvent.ActorUserId is { } actorUserId)
@@ -427,13 +430,35 @@ else
         if (fromDate.HasValue)
         {
             var from = DateOnly.FromDateTime(fromDate.Value);
-            fromUtc = new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            try
+            {
+                fromUtc = TimeZoneConversion.GetStartOfLocalDateUtc(from, DisplayTimeZone.CurrentTimeZone);
+            }
+            catch (ArgumentException)
+            {
+                validationMessage = $"From date starts at a nonexistent local time in {DisplayTimeZone.CurrentTimeZone.Id}.";
+                return false;
+            }
         }
 
         if (toDate.HasValue)
         {
             var to = DateOnly.FromDateTime(toDate.Value);
-            toUtc = new DateTimeOffset(to.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            if (to == DateOnly.MaxValue)
+            {
+                validationMessage = "To date is out of range.";
+                return false;
+            }
+
+            try
+            {
+                toUtc = TimeZoneConversion.GetStartOfLocalDateUtc(to.AddDays(1), DisplayTimeZone.CurrentTimeZone);
+            }
+            catch (ArgumentException)
+            {
+                validationMessage = $"To date ends at a nonexistent local time in {DisplayTimeZone.CurrentTimeZone.Id}.";
+                return false;
+            }
         }
 
         if (fromUtc.HasValue && toUtc.HasValue && fromUtc.Value >= toUtc.Value)

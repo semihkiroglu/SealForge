@@ -291,6 +291,21 @@ else
                         </MudGrid>
                     </div>
                     break;
+
+                case 4:
+                    <div class="sf-settings-panel__content">
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                            User-visible timestamps and zone-less time input use this application time zone. Stored timestamps remain UTC.
+                        </MudText>
+                        <MudAutocomplete T="string" @bind-Value="_displayTimeZone"
+                                         SearchFunc="SearchDisplayTimeZones"
+                                         Label="Application time zone"
+                                         Variant="Variant.Outlined" FullWidth="true"
+                                         Clearable="false" CoerceValue="true"
+                                         ResetValueOnEmptyText="false" OpenOnFocus="true"
+                                         HelperText="Select an available IANA time zone." />
+                    </div>
+                    break;
             }
 
             <div class="sf-settings-actions d-flex justify-end align-center gap-3">
@@ -335,7 +350,8 @@ else
         ("Artifact Retention", Icons.Material.Filled.DeleteSweep),
         ("Token PIN", Icons.Material.Filled.Key),
         ("Signing", Icons.Material.Filled.VerifiedUser),
-        ("Authentication & MFA", Icons.Material.Filled.Security)
+        ("Authentication & MFA", Icons.Material.Filled.Security),
+        ("Display", Icons.Material.Filled.Schedule)
     };
 
     private bool _debugRetention;
@@ -351,6 +367,7 @@ else
     private string _timestampUrl = "";
     private string _pkcs11Modules = "";
     private bool _includeOpenSc = RuntimeConfigurationDefaults.IncludeOpenScDefault;
+    private string _displayTimeZone = RuntimeConfigurationDefaults.DisplayTimeZoneDefault;
     private string _moduleFilter = "";
     private bool _showRawModuleEditor;
     private IReadOnlyList<string> _moduleCandidates = [];
@@ -372,7 +389,8 @@ else
         || _mfaFreshnessWindow != (int)_loadedSnapshot.MfaFreshnessWindow.TotalMinutes
         || _timestampUrl != _loadedSnapshot.TimestampUrl
         || _pkcs11Modules != _loadedSnapshot.Pkcs11Modules
-        || _includeOpenSc != _loadedSnapshot.IncludeOpenSc;
+        || _includeOpenSc != _loadedSnapshot.IncludeOpenSc
+        || _displayTimeZone != _loadedSnapshot.DisplayTimeZone;
 
     private bool _isValid =>
         InRange(_neverDownloadedTtl, RuntimeConfigurationDefaults.NeverDownloadedTtlMinimumMinutes, RuntimeConfigurationDefaults.NeverDownloadedTtlMaximumMinutes)
@@ -382,7 +400,8 @@ else
         && InRange(_sweepInterval, RuntimeConfigurationDefaults.SweepIntervalMinimumMinutes, RuntimeConfigurationDefaults.SweepIntervalMaximumMinutes)
         && InRange(_sessionIdleTimeout, RuntimeConfigurationDefaults.SessionIdleTimeoutMinimumMinutes, RuntimeConfigurationDefaults.SessionIdleTimeoutMaximumMinutes)
         && InRange(_sessionAbsoluteLifetime, RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMinimumMinutes, RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMaximumMinutes)
-        && InRange(_mfaFreshnessWindow, RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes, RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes);
+        && InRange(_mfaFreshnessWindow, RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes, RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes)
+        && TimeZoneConversion.TryFind(_displayTimeZone, out _);
 
     protected override async Task OnInitializedAsync()
     {
@@ -425,6 +444,7 @@ else
         _timestampUrl = _loadedSnapshot.TimestampUrl;
         _pkcs11Modules = _loadedSnapshot.Pkcs11Modules;
         _includeOpenSc = _loadedSnapshot.IncludeOpenSc;
+        _displayTimeZone = _loadedSnapshot.DisplayTimeZone;
         _loading = false;
         _accessDenied = false;
         _awaitingInitialMfa = false;
@@ -500,6 +520,19 @@ else
         return filter.Length == 0 || path.Contains(filter, StringComparison.OrdinalIgnoreCase);
     }
 
+    private static Task<IEnumerable<string>> SearchDisplayTimeZones(
+        string search,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        IEnumerable<string> matches = TimeZoneConversion.GetAvailableZones()
+            .Select(timeZone => timeZone.Id)
+            .Where(id => string.IsNullOrWhiteSpace(search) ||
+                         id.Contains(search, StringComparison.OrdinalIgnoreCase))
+            .Take(string.IsNullOrWhiteSpace(search) ? 50 : 100);
+        return Task.FromResult(matches);
+    }
+
     private static string BundledModuleLabel(string path)
         => $"{Path.GetFileName(path)} (bundled)";
 
@@ -544,7 +577,8 @@ else
                 (RuntimeConfigurationDefaults.MfaFreshnessWindowKey, _mfaFreshnessWindow.ToString(CultureInfo.InvariantCulture)),
                 (RuntimeConfigurationDefaults.TimestampUrlKey, _timestampUrl),
                 (RuntimeConfigurationDefaults.Pkcs11ModulesKey, _pkcs11Modules),
-                (RuntimeConfigurationDefaults.IncludeOpenScKey, _includeOpenSc ? "true" : "false")
+                (RuntimeConfigurationDefaults.IncludeOpenScKey, _includeOpenSc ? "true" : "false"),
+                (RuntimeConfigurationDefaults.DisplayTimeZoneKey, _displayTimeZone)
             };
 
             var authorization = await AdminAuthorization.GetCurrentAsync();
@@ -659,6 +693,9 @@ else
                 ResetSessionIdleTimeout();
                 ResetSessionAbsoluteLifetime();
                 ResetMfaFreshnessWindow();
+                break;
+            case 4:
+                _displayTimeZone = RuntimeConfigurationDefaults.DisplayTimeZoneDefault;
                 break;
         }
     }

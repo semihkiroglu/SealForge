@@ -52,11 +52,26 @@ public sealed class CoreSigningUiConsistencyTests
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
 
-        // The certificate is chosen from the enrolled inventory select; ineligible
-        // certificates stay visible but disabled, and nothing is preselected.
+        Assert.DoesNotContain(cut.FindComponents<MudTextField<string>>(),
+            field => field.Instance.Label == "Name");
+        Assert.DoesNotContain(cut.FindComponents<MudSwitch<bool>>(),
+            toggle => toggle.Instance.Label == "Enabled");
+
+        var tokenSelect = cut.FindComponents<MudSelect<Guid?>>()
+            .Single(select => select.Instance.Label == "Token");
+        Assert.True(tokenSelect.Instance.Disabled);
+#pragma warning disable MUD0012 // Test-only read of the rendered component's parameter state.
+        Assert.Equal(seed.TokenId, tokenSelect.Instance.Value);
+#pragma warning restore MUD0012
+
+        // Fresh grants show enrolled certificates, disable ineligible entries,
+        // and keep the target explicit.
         var createCertificateSelect = FindCertificateSelect(cut);
         Assert.Null(createCertificateSelect.Instance.GetState(x => x.Value));
-        var createOptions = cut.FindComponents<MudSelectItem<Guid?>>();
+        var createOptions = cut.FindComponents<MudSelectItem<Guid?>>()
+            .Where(option => option.Instance.Value == seed.InvalidCertificateId
+                || option.Instance.Value == seed.ValidCertificateId)
+            .ToList();
         Assert.Equal(2, createOptions.Count);
         Assert.Equal(
             seed.InvalidCertificateId,
@@ -64,6 +79,8 @@ public sealed class CoreSigningUiConsistencyTests
         Assert.Equal(
             seed.ValidCertificateId,
             createOptions.Single(option => !option.Instance.Disabled).Instance.Value);
+        Assert.False(cut.FindAll(".sf-dialog-card button")
+            .Single(button => button.TextContent.Trim() == "Create").HasAttribute("disabled"));
 
         await cut.Find("button[aria-label='Close signing permission dialog']").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
@@ -76,12 +93,100 @@ public sealed class CoreSigningUiConsistencyTests
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
 
-        var nameField = cut.FindComponents<MudTextField<string>>()
-            .Single(field => field.Instance.Label == "Name");
-        Assert.Equal("Sample permission", nameField.Instance.GetState(x => x.Value));
+        Assert.DoesNotContain(cut.FindComponents<MudTextField<string>>(),
+            field => field.Instance.Label == "Name");
         var editCertificateSelect = FindCertificateSelect(cut);
         Assert.Equal(seed.InvalidCertificateId, editCertificateSelect.Instance.GetState(x => x.Value));
-        Assert.DoesNotContain(cut.FindComponents<MudSelectItem<Guid?>>(), option => option.Instance.Disabled);
+        Assert.DoesNotContain(
+            cut.FindComponents<MudSelectItem<Guid?>>()
+                .Where(option => option.Instance.Value == seed.InvalidCertificateId),
+            option => option.Instance.Disabled);
+        Assert.Single(cut.FindComponents<MudSwitch<bool>>());
+    }
+
+    [Fact]
+    public async Task SigningPermissionsPage_CreateSearchesTypedPrincipalsAndGeneratesName()
+    {
+        await using var context = CreateAdminContext();
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        var seed = SeedPermissionData(options);
+        var service = AddPermissionFakes(context);
+        var cut = context.Render<PermissionsPage>();
+
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Create")
+            .ClickAsync(new MouseEventArgs());
+        var principalAutocomplete = FindPrincipalAutocomplete(cut);
+        var search = principalAutocomplete.Instance.SearchFunc
+            ?? throw new InvalidOperationException("Principal search was not configured.");
+
+        async Task<IEnumerable<PermissionsPage.PrincipalOption>> SearchPrincipals(string term)
+        {
+            var pending = search(term, CancellationToken.None);
+            return pending is null ? [] : await pending;
+        }
+
+        var user = Assert.Single(await SearchPrincipals("alice.local"));
+        Assert.False(user.IsApiClient);
+        Assert.Equal("Alice Example (alice.local) (user)", user.DisplayLabel);
+        Assert.Empty(await SearchPrincipals("alice.disabled"));
+        Assert.Empty(await SearchPrincipals("alice.rotated"));
+        Assert.Empty(await SearchPrincipals("alice.disabled-realm"));
+        var client = Assert.Single(
+            await SearchPrincipals("client.owner"),
+            option => option.IsApiClient);
+        Assert.True(client.IsApiClient);
+        Assert.Contains("owner: Client Owner (client.owner)", client.Label);
+        await cut.InvokeAsync(() => principalAutocomplete.Instance.ValueChanged.InvokeAsync(user));
+
+        var certificateSelect = FindCertificateSelect(cut);
+        await cut.InvokeAsync(() =>
+            certificateSelect.Instance.ValueChanged.InvokeAsync(seed.ValidCertificateId));
+        await cut.FindAll(".sf-dialog-card button")
+            .Single(button => button.TextContent.Trim() == "Create")
+            .ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Contains("Permission granted successfully.", cut.Markup));
+        Assert.Equal("Alice Example (alice.local) — Signing certificate", service.CreatedChange?.Name);
+    }
+
+    [Fact]
+    public async Task SigningPermissionsPage_NoUsableCertificateBlocksCreateButEditCanDisableStalePermission()
+    {
+        await using var context = CreateAdminContext();
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        var seed = SeedPermissionWithoutUsableCertificate(options);
+        var service = AddPermissionFakes(context);
+        var cut = context.Render<PermissionsPage>();
+
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Create")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("No usable token or certificate is available.", cut.Markup));
+        Assert.True(cut.FindAll(".sf-dialog-card button")
+            .Single(button => button.TextContent.Trim() == "Create").HasAttribute("disabled"));
+
+        await cut.Find("button[aria-label='Close signing permission dialog']")
+            .ClickAsync(new MouseEventArgs());
+        var row = cut.FindAll("tbody tr")
+            .Single(item => item.TextContent.Contains("Legacy permission", StringComparison.Ordinal));
+        await row.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() =>
+            Assert.Contains("You can still disable this permission.", cut.Markup));
+        var certificateSelect = FindCertificateSelect(cut);
+        Assert.Equal(seed.CertificateId, certificateSelect.Instance.GetState(x => x.Value));
+        var enabled = cut.FindComponent<MudSwitch<bool>>();
+        await cut.InvokeAsync(() => enabled.Instance.ValueChanged.InvokeAsync(false));
+        await cut.FindAll(".sf-dialog-card button")
+            .Single(button => button.TextContent.Trim() == "Save")
+            .ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Contains("Permission updated successfully.", cut.Markup));
+        Assert.Equal("Legacy permission", service.UpdatedChange?.Name);
+        Assert.False(service.UpdatedChange?.Enabled ?? true);
     }
 
     [Fact]
@@ -435,16 +540,23 @@ public sealed class CoreSigningUiConsistencyTests
         return context;
     }
 
-    private static void AddPermissionFakes(BunitContext context)
+    private static CoreUiSigningAssignmentManagementService AddPermissionFakes(BunitContext context)
     {
+        var service = new CoreUiSigningAssignmentManagementService();
         context.Services.Add(ServiceDescriptor.Singleton<ISigningAssignmentManagementService>(
-            new CoreUiSigningAssignmentManagementService()));
+            service));
+        return service;
     }
 
     private static IRenderedComponent<MudSelect<Guid?>> FindCertificateSelect(
         IRenderedComponent<PermissionsPage> cut)
         => cut.FindComponents<MudSelect<Guid?>>()
             .Single(select => select.Instance.Label == "Certificate");
+
+    private static IRenderedComponent<MudAutocomplete<PermissionsPage.PrincipalOption>>
+        FindPrincipalAutocomplete(IRenderedComponent<PermissionsPage> cut) =>
+        cut.FindComponents<MudAutocomplete<PermissionsPage.PrincipalOption>>()
+            .Single(autocomplete => autocomplete.Instance.Label == "User or client");
 
     private static PermissionSeed SeedPermissionData(DbContextOptions<SealForgeDbContext> options)
     {
@@ -460,9 +572,26 @@ public sealed class CoreSigningUiConsistencyTests
         db.RegisteredTokens.Add(token);
         db.TokenCertificates.AddRange(validCertificate, invalidCertificate);
 
+        var localRealm = new AuthRealm("Local", AuthRealmProviderType.Local);
+        var ldapRealm = new AuthRealm("Corp LDAP", AuthRealmProviderType.Ldap);
         var user = new User("Alice Example");
+        user.AddIdentity(new UserIdentity("alice.ldap", ldapRealm, "cn=alice", isLdap: true));
+        user.AddIdentity(new UserIdentity("alice.local", localRealm, "password-hash"));
+        var disabledIdentity = new UserIdentity("alice.disabled", localRealm, "password-hash");
+        disabledIdentity.SetEnabled(false);
+        user.AddIdentity(disabledIdentity);
+        var deletedIdentity = new UserIdentity("alice.rotated", localRealm, "password-hash");
+        deletedIdentity.Delete();
+        user.AddIdentity(deletedIdentity);
+        var disabledRealm = new AuthRealm("Disabled LDAP", AuthRealmProviderType.Ldap);
+        disabledRealm.SetEnabled(false);
+        user.AddIdentity(new UserIdentity("alice.disabled-realm", disabledRealm, "cn=alice", isLdap: true));
+        var clientOwner = new User("Client Owner");
+        clientOwner.AddIdentity(new UserIdentity("client.owner", localRealm, "password-hash"));
         var apiClient = new ApiClient("CI Pipeline", "ci-pipe-01", "hash-ci");
-        db.Users.Add(user);
+        apiClient.AssignOwner(clientOwner.Id);
+        db.AuthRealms.AddRange(localRealm, ldapRealm, disabledRealm);
+        db.Users.AddRange(user, clientOwner);
         db.ApiClients.Add(apiClient);
 
         // The editable permission points at the non-code-signing certificate on
@@ -475,7 +604,28 @@ public sealed class CoreSigningUiConsistencyTests
         db.SigningAssignments.AddRange(userPermission, apiPermission);
         db.SaveChanges();
 
-        return new PermissionSeed(validCertificate.Id, invalidCertificate.Id);
+        return new PermissionSeed(validCertificate.Id, invalidCertificate.Id, token.Id, user.Id);
+    }
+
+    private static PermissionSeedWithoutUsableCertificateSeed SeedPermissionWithoutUsableCertificate(
+        DbContextOptions<SealForgeDbContext> options)
+    {
+        using var db = new SealForgeDbContext(options);
+        var token = new RegisteredToken(42, "/usr/lib/pkcs11/vendor.so", "Legacy token", "SERIAL-OLD", "Test vendor");
+        var certificate = new TokenCertificate(
+            token.Id,
+            "Legacy certificate",
+            CreateCertificateDer("CN=Legacy certificate", "1.3.6.1.5.5.7.3.1"),
+            "ddeeff");
+        var user = new User("Legacy User");
+        db.AddRange(token, certificate, user);
+
+        var assignment = new SigningAssignment("Legacy permission");
+        assignment.Configure("Legacy permission", user.Id, null, certificate.Id, enabled: true);
+        db.SigningAssignments.Add(assignment);
+        db.SaveChanges();
+
+        return new PermissionSeedWithoutUsableCertificateSeed(certificate.Id);
     }
 
     private static void SeedSignablePermission(
@@ -537,7 +687,12 @@ public sealed class CoreSigningUiConsistencyTests
         Token: new(HardwareTokenState.TokenPresent, "Registered token", "SERIAL-001", null),
         SigningReadiness: new(SigningReadinessState.Ready, null, "Ready"));
 
-    private sealed record PermissionSeed(Guid ValidCertificateId, Guid InvalidCertificateId);
+    private sealed record PermissionSeed(
+        Guid ValidCertificateId,
+        Guid InvalidCertificateId,
+        Guid TokenId,
+        Guid UserId);
+    private sealed record PermissionSeedWithoutUsableCertificateSeed(Guid CertificateId);
 
     // ── fixtures ────────────────────────────────────────────
 
@@ -563,16 +718,25 @@ public sealed class CoreSigningUiConsistencyTests
 
     private sealed class CoreUiSigningAssignmentManagementService : ISigningAssignmentManagementService
     {
+        public SigningAssignmentChange? CreatedChange { get; private set; }
+        public SigningAssignmentChange? UpdatedChange { get; private set; }
+
         public Task<SigningAssignmentManagementResult> CreateAsync(
             SigningAssignmentChange change,
             CancellationToken cancellationToken = default)
-            => Task.FromResult(SigningAssignmentManagementResult.Success(Guid.NewGuid(), true));
+        {
+            CreatedChange = change;
+            return Task.FromResult(SigningAssignmentManagementResult.Success(Guid.NewGuid(), true));
+        }
 
         public Task<SigningAssignmentManagementResult> UpdateAsync(
             Guid assignmentId,
             SigningAssignmentChange change,
             CancellationToken cancellationToken = default)
-            => Task.FromResult(SigningAssignmentManagementResult.Success(assignmentId, true));
+        {
+            UpdatedChange = change;
+            return Task.FromResult(SigningAssignmentManagementResult.Success(assignmentId, true));
+        }
     }
 
     private sealed class CoreUiTokenConfigurationService : ITokenConfigurationService

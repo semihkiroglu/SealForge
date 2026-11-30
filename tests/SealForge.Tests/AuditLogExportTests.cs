@@ -7,6 +7,25 @@ namespace SealForge.Tests;
 public class AuditLogExportFormatterTests
 {
     [Fact]
+    public void CreateRows_UsesConfiguredTimeZoneAndIncludesOffset()
+    {
+        var auditEvent = new AuditEvent(
+            category: "AdminAudit",
+            eventType: "AuditExport",
+            outcome: "Success",
+            actorType: "AdminUser");
+        typeof(AuditEvent)
+            .GetProperty(nameof(AuditEvent.OccurredAt))!
+            .SetValue(auditEvent, new DateTimeOffset(2026, 7, 1, 10, 0, 0, TimeSpan.Zero));
+
+        var row = Assert.Single(AuditLogExportFormatter.CreateRows(
+            [auditEvent],
+            displayTimeZone: TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin")));
+
+        Assert.Equal("2026-07-01T12:00:00.0000000+02:00", row.OccurredAt);
+    }
+
+    [Fact]
     public void CreateRows_MapsStructuredFields_AndExcludesSourceIp()
     {
         var actorUserId = Guid.NewGuid();
@@ -37,12 +56,12 @@ public class AuditLogExportFormatterTests
         Assert.Equal(jobId, row.JobId);
         Assert.Equal("correlation-1", row.ClientCorrelationId);
         Assert.Equal("request-1", row.RequestId);
-        Assert.EndsWith("Z", row.OccurredAtUtc, StringComparison.Ordinal);
+        Assert.EndsWith("+00:00", row.OccurredAt, StringComparison.Ordinal);
         Assert.Contains("[REDACTED]", row.SanitizedData, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void ToJson_UsesCamelCaseUtcSchema_AndDoesNotExposeSourceIp()
+    public void ToJson_UsesCamelCaseTimeZoneAwareSchema_AndDoesNotExposeSourceIp()
     {
         var auditEvent = new AuditEvent(
             category: "Security",
@@ -56,8 +75,8 @@ public class AuditLogExportFormatterTests
         using var document = JsonDocument.Parse(json);
         var row = Assert.Single(document.RootElement.EnumerateArray().ToArray());
 
-        Assert.True(row.TryGetProperty("occurredAtUtc", out var timestamp));
-        Assert.EndsWith("Z", timestamp.GetString(), StringComparison.Ordinal);
+        Assert.True(row.TryGetProperty("occurredAt", out var timestamp));
+        Assert.EndsWith("+00:00", timestamp.GetString(), StringComparison.Ordinal);
         Assert.True(row.TryGetProperty("sanitizedData", out var sanitizedData));
         Assert.Contains("[REDACTED]", sanitizedData.GetString(), StringComparison.OrdinalIgnoreCase);
         Assert.False(row.TryGetProperty("sourceIp", out _));
@@ -83,7 +102,7 @@ public class AuditLogExportFormatterTests
         var csv = AuditLogExportFormatter.ToCsv(new[] { auditEvent });
 
         Assert.StartsWith(
-            "Id,OccurredAtUtc,Category,EventType,Outcome,ActorType,ActorUserId,ActorApiClientId,JobId,ClientCorrelationId,RequestId,SanitizedData",
+            "Id,OccurredAt,Category,EventType,Outcome,ActorType,ActorUserId,ActorApiClientId,JobId,ClientCorrelationId,RequestId,SanitizedData",
             csv,
             StringComparison.Ordinal);
         Assert.DoesNotContain("Endpoint", csv, StringComparison.Ordinal);

@@ -12,6 +12,7 @@
 @inject AdminAuthRealmService RealmService
 @inject IAdminActionAuthorizationService AdminAuth
 @inject ILdapDirectoryService LdapDirectoryService
+@inject DisplayTimeZoneFormatter DisplayTimeZone
 
 <MudText Typo="Typo.h4" GutterBottom="true">Realms</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
@@ -439,7 +440,7 @@ else
                     <DetailField Label="Name" Value="@_selectedRealm.Name" />
                     <DetailField Label="Type" Value="@(_selectedRealm.IsLocal ? "Local" : "LDAP")" />
                     <DetailField Label="Enabled" Value="@(_selectedRealm.Enabled ? "Yes" : "No")" />
-                    <DetailField Label="Created At" Value="@_selectedRealm.CreatedAt.ToString("g")" />
+                    <DetailField Label="Created At" Value="@DisplayTimeZone.Format(_selectedRealm.CreatedAt)" />
                     @if (_selectedRealm.IsLdap)
                     {
                         <DetailField Label="LDAP Server" Value="@(_selectedRealm.LdapServer ?? "—")" />

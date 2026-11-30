@@ -20,6 +20,7 @@
 @inject ILdapDirectoryService LdapDirectoryService
 @inject IServiceProvider Services
 @inject IJSRuntime JS
+@inject DisplayTimeZoneFormatter DisplayTimeZone
 
 <MudText Typo="Typo.h4" GutterBottom="true">Users</MudText>
 
@@ -274,7 +275,7 @@ else
                     <MudTd DataLabel="Enabled">@(context.Enabled ? "Yes" : "No")</MudTd>
                     <MudTd DataLabel="Admin">@(context.IsAdmin ? "Yes" : "No")</MudTd>
                     <MudTd DataLabel="MFA Enrolled">@(context.MfaEnrolled ? "Yes" : "No")</MudTd>
-                    <MudTd DataLabel="Created">@context.CreatedAt.ToString("g")</MudTd>
+                    <MudTd DataLabel="Created">@DisplayTimeZone.Format(context.CreatedAt)</MudTd>
                     <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
@@ -317,7 +318,7 @@ else
                         <DetailField Label="Display Name" Value="@_selectedUser.DisplayName" />
                         <DetailField Label="Username" Value="@_selectedUsername" />
                         <DetailField Label="Authentication Realm" Value="@_selectedRealm" />
-                        <DetailField Label="Created" Value="@_selectedUser.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")" />
+                        <DetailField Label="Created" Value="@DisplayTimeZone.Format(_selectedUser.CreatedAt, "dd.MM.yyyy HH:mm")" />
                         <DetailField Label="Account" Value="@(_selectedUser.Enabled ? "Enabled" : "Disabled")" />
                         <DetailField Label="Role" Value="@(_selectedUser.IsAdmin ? "Administrator" : "User")" />
                         <DetailField Label="Last activity / updated" Value="@GetLastActivityDisplay()" />
@@ -344,7 +345,7 @@ else
                             <DetailField Label="Enrolled" Value="@GetYesNo(_selectedMfaState.Enrolled)" />
                             <DetailField Label="Reset Required" Value="@GetYesNo(_selectedMfaState.ResetRequired)" />
                             <DetailField Label="Recovery Re-enroll Required" Value="@GetYesNo(_selectedMfaState.RecoveryCodeReenrollRequired)" />
-                            <DetailField Label="Last Updated" Value="@_selectedMfaState.UpdatedAt.ToString("g")" />
+                            <DetailField Label="Last Updated" Value="@DisplayTimeZone.Format(_selectedMfaState.UpdatedAt)" />
                         </div>
 
                     }
@@ -381,7 +382,7 @@ else
                                         <td><code>@client.KeyPrefix...</code></td>
                                         <td>@(client.Enabled ? "Yes" : "No")</td>
                                         <td>@OwnedClientPermissionCount(client.Id)</td>
-                                        <td>@(client.ExpiresAt?.ToString("g") ?? "No expiry")</td>
+                                        <td>@DisplayTimeZone.Format(client.ExpiresAt, missingValue: "No expiry")</td>
                                     </tr>
                                 }
                             </tbody>
@@ -1573,7 +1574,7 @@ else
 
     private string GetLastActivityDisplay() => _selectedMfaState is null
         ? "Not available"
-        : _selectedMfaState.UpdatedAt.ToString("g");
+        : DisplayTimeZone.Format(_selectedMfaState.UpdatedAt);
 
     private void SetStatus(string message, bool isError)
     {

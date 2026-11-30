@@ -13,7 +13,7 @@ public sealed class RuntimeConfigurationTests
     [Fact]
     public void Catalog_contains_bounded_runtime_settings_with_required_defaults()
     {
-        Assert.Equal(13, RuntimeConfigurationDefaults.Definitions.Count);
+        Assert.Equal(14, RuntimeConfigurationDefaults.Definitions.Count);
         Assert.Equal(15, RuntimeConfigurationDefaults.SessionIdleTimeoutDefaultMinutes);
         Assert.Equal(60, RuntimeConfigurationDefaults.SessionAbsoluteLifetimeDefaultMinutes);
         Assert.Equal(5, RuntimeConfigurationDefaults.MfaFreshnessWindowDefaultMinutes);
@@ -29,7 +29,7 @@ public sealed class RuntimeConfigurationTests
             });
 
         var textDefinitions = RuntimeConfigurationDefaults.Definitions.Where(definition => definition.IsText).ToList();
-        Assert.Equal(2, textDefinitions.Count);
+        Assert.Equal(3, textDefinitions.Count);
         Assert.All(textDefinitions, definition =>
         {
             Assert.NotNull(definition.MaximumLength);
@@ -39,6 +39,7 @@ public sealed class RuntimeConfigurationTests
         Assert.Equal("", RuntimeConfigurationDefaults.DefaultSnapshot.TimestampUrl);
         Assert.Equal("", RuntimeConfigurationDefaults.DefaultSnapshot.Pkcs11Modules);
         Assert.True(RuntimeConfigurationDefaults.DefaultSnapshot.IncludeOpenSc);
+        Assert.Equal("UTC", RuntimeConfigurationDefaults.DefaultSnapshot.DisplayTimeZone);
 
         // Legacy V1 preview alias keys are gone from the catalog; they are not readable or writable.
         Assert.DoesNotContain(
@@ -64,6 +65,7 @@ public sealed class RuntimeConfigurationTests
 
         Assert.Equal("", snapshot.TimestampUrl);
         Assert.Equal("", snapshot.Pkcs11Modules);
+        Assert.Equal("UTC", snapshot.DisplayTimeZone);
     }
 
     [Fact]
@@ -77,9 +79,10 @@ public sealed class RuntimeConfigurationTests
             db.RuntimeConfigurations.AddRange(
                 new RuntimeConfiguration(RuntimeConfigurationDefaults.SessionIdleTimeoutKey, "30", isRuntimeModifiable: true),
                 new RuntimeConfiguration(RuntimeConfigurationDefaults.SessionAbsoluteLifetimeKey, "not-a-number", isRuntimeModifiable: true),
+                new RuntimeConfiguration(RuntimeConfigurationDefaults.DisplayTimeZoneKey, "Invalid/Zone", isRuntimeModifiable: true),
                 new RuntimeConfiguration(RuntimeConfigurationDefaults.DebugRetentionKey, "true", isRuntimeModifiable: true));
             await db.SaveChangesAsync();
-            Assert.Equal(3, await db.RuntimeConfigurations.CountAsync());
+            Assert.Equal(4, await db.RuntimeConfigurations.CountAsync());
             Assert.Equal("30", await db.RuntimeConfigurations
                 .Where(configuration => configuration.Key == RuntimeConfigurationDefaults.SessionIdleTimeoutKey)
                 .Select(configuration => configuration.Value)
@@ -91,6 +94,7 @@ public sealed class RuntimeConfigurationTests
 
         Assert.Equal(TimeSpan.FromMinutes(30), snapshot.SessionIdleTimeout);
         Assert.Equal(RuntimeConfigurationDefaults.DefaultSnapshot.SessionAbsoluteLifetime, snapshot.SessionAbsoluteLifetime);
+        Assert.Equal("UTC", snapshot.DisplayTimeZone);
         Assert.True(snapshot.DebugRetention);
     }
 
@@ -155,6 +159,16 @@ public sealed class RuntimeConfigurationTests
         Assert.True(pinChange.Changed);
         Assert.False(RuntimeConfigurationDefaults.DefaultSnapshot.PinPersist);
         Assert.True(service.Current.PinPersist);
+
+        var timeZoneChange = await service.SetValueAsync(
+            RuntimeConfigurationDefaults.DisplayTimeZoneKey,
+            " Europe/Istanbul ");
+        Assert.Equal("UTC", timeZoneChange.OldValue);
+        Assert.Equal("Europe/Istanbul", timeZoneChange.NewValue);
+        Assert.Equal("Europe/Istanbul", service.Current.DisplayTimeZone);
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SetValueAsync(
+            RuntimeConfigurationDefaults.DisplayTimeZoneKey,
+            "Not/A-Time-Zone"));
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.SetValueAsync(
             RuntimeConfigurationDefaults.MfaFreshnessWindowKey,

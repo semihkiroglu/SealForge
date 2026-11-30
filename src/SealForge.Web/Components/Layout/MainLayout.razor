@@ -8,6 +8,7 @@
 @inject IHttpContextAccessor HttpContextAccessor
 @inject INotificationService NotificationService
 @inject ILogger<MainLayout> Logger
+@inject DisplayTimeZoneFormatter DisplayTimeZone
 
 <MudThemeProvider @bind-IsDarkMode="_isDarkMode" Theme="_theme" ObserveSystemDarkModeChange="false" />
 <MudDialogProvider />
@@ -154,7 +155,7 @@
                 <div class="sf-footer__brand">
                     <span class="sf-footer__name">SealForge</span>
                     <span>v@(Assembly.GetEntryAssembly()?.GetName()?.Version?.ToString(3) ?? "1.0.0")</span>
-                    <span>&copy; @DateTime.Now.Year</span>
+                    <span>&copy; @DisplayTimeZone.Format(DateTimeOffset.UtcNow, "yyyy")</span>
                 </div>
             </div>
         </footer>
@@ -283,7 +284,7 @@
         _ => Color.Info
     };
 
-    private static string GetRelativeTime(DateTimeOffset timestamp)
+    private string GetRelativeTime(DateTimeOffset timestamp)
     {
         var elapsed = DateTimeOffset.UtcNow - timestamp;
         if (elapsed < TimeSpan.Zero)
@@ -298,7 +299,7 @@
         if (elapsed.TotalDays < 7)
             return $"{(int)elapsed.TotalDays} days ago";
 
-        return timestamp.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
+        return DisplayTimeZone.Format(timestamp, "dd.MM.yyyy HH:mm");
     }
 
     public async ValueTask DisposeAsync()

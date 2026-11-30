@@ -181,7 +181,7 @@ public sealed class HealthPkcs11ModulesUiContractTests
         await cut.Find("[role='region'][aria-label='PKCS#11 modules'] .sf-health-card__body")
             .ClickAsync(new MouseEventArgs());
 
-        provider.WaitForAssertion(() => Assert.Contains("PKCS#11 modules", provider.Markup));
+        provider.WaitForAssertion(() => Assert.Contains("PKCS#11 Modules", provider.Markup));
 
         // Every module is listed with path and status.
         Assert.Contains("/usr/lib/pkcs11/opensc-pkcs11.so", provider.Markup);

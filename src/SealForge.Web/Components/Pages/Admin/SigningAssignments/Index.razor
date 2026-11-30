@@ -4,7 +4,6 @@
 @using SealForge.Application.Interfaces
 @using SealForge.Application.Services
 @using SealForge.Domain.Entities
-@using SealForge.Domain.Enums
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
@@ -98,51 +97,53 @@
 
             <MudGrid Spacing="2">
                 <MudItem xs="12">
-                    <MudTextField @bind-Value="formName" Label="Name" Variant="Variant.Outlined" FullWidth="true" Immediate="true" />
+                    <MudAutocomplete T="PrincipalOption" @bind-Value="formPrincipal" Label="User or client"
+                                     Variant="Variant.Outlined" FullWidth="true"
+                                     SearchFunc="SearchPrincipals"
+                                     ToStringFunc="@(principal => principal?.DisplayLabel ?? string.Empty)"
+                                     CoerceValue="false" ResetValueOnEmptyText="true" />
                 </MudItem>
                 <MudItem xs="12" md="6">
-                    <MudRadioGroup T="PermissionPrincipalKind" @bind-Value="principalKind">
-                        <MudRadio T="PermissionPrincipalKind" Value="PermissionPrincipalKind.User">User</MudRadio>
-                        <MudRadio T="PermissionPrincipalKind" Value="PermissionPrincipalKind.ApiClient">Client</MudRadio>
-                    </MudRadioGroup>
-                    @if (principalKind == PermissionPrincipalKind.User)
-                    {
-                        <MudSelect T="string" @bind-Value="formUserId" Label="User" Required="true" Variant="Variant.Outlined" FullWidth="true">
-                            @foreach (var user in availableUsers)
-                            {
-                                <MudSelectItem T="string" Value="@user.Id.ToString()">@UserLabel(user)</MudSelectItem>
-                            }
-                        </MudSelect>
-                    }
-                    else
-                    {
-                        <MudSelect T="string" @bind-Value="formApiClientId" Label="Client" Required="true" Variant="Variant.Outlined" FullWidth="true">
-                            @foreach (var client in availableApiClients)
-                            {
-                                <MudSelectItem T="string" Value="@client.Id.ToString()">@ApiClientLabel(client)</MudSelectItem>
-                            }
-                        </MudSelect>
-                    }
+                    <MudSelect T="Guid?" @bind-Value="formTokenId" Label="Token" Variant="Variant.Outlined" FullWidth="true" Disabled="true">
+                        @foreach (var token in availableTokens)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)token.Id)">@TokenLabel(token)</MudSelectItem>
+                        }
+                    </MudSelect>
                 </MudItem>
                 <MudItem xs="12" md="6">
                     <MudSelect T="Guid?" @bind-Value="formCertificateId" Label="Certificate" Required="true" Variant="Variant.Outlined" FullWidth="true">
-                        @foreach (var certificate in availableCertificates)
+                        @foreach (var certificate in FormCertificates)
                         {
                             <MudSelectItem T="Guid?" Value="@((Guid?)certificate.Id)" Disabled="@(!IsEligible(certificate) && certificate.Id != formCertificateId)">
-                                @certificate.Label — @certificate.Thumbprint
+                                @CertificateLabel(certificate)
                             </MudSelectItem>
                         }
                     </MudSelect>
                 </MudItem>
-                <MudItem xs="12">
-                    <MudSwitch @bind-Value="formEnabled" Color="Color.Primary" Label="Enabled" />
-                </MudItem>
+                @if (!HasUsableTokenAndCertificate)
+                {
+                    <MudItem xs="12">
+                        <MudAlert Severity="Severity.Warning" Dense="true">
+                            @(editingAssignmentId.HasValue
+                                ? "No enabled token with an eligible certificate is available. You can still disable this permission."
+                                : "No usable token or certificate is available. Enroll or enable a token before creating a signing permission.")
+                        </MudAlert>
+                    </MudItem>
+                }
+                @if (editingAssignmentId.HasValue)
+                {
+                    <MudItem xs="12">
+                        <MudSwitch @bind-Value="formEnabled" Color="Color.Primary" Label="Enabled" />
+                    </MudItem>
+                }
             </MudGrid>
             </div>
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseDialog" Disabled="@_saving">Cancel</MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@SaveAssignment" Disabled="@_saving">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@SaveAssignment"
+                           Disabled="@(_saving || (!editingAssignmentId.HasValue && !HasUsableTokenAndCertificate))">
                     @(_saving ? "Saving..." : editingAssignmentId.HasValue ? "Save" : "Create")
                 </MudButton>
                 </div>
@@ -210,17 +211,18 @@ else
     private List<User> availableUsers = new();
     private Dictionary<Guid, string> userUsernames = new();
     private List<ApiClient> availableApiClients = new();
+    private List<PrincipalOption> principalOptions = new();
+    private List<RegisteredToken> availableTokens = new();
+    private RegisteredToken? activeToken;
     private string? StatusMessage;
     private bool StatusMessageIsError;
 
     // Form state
     private string formName = "";
-    private string formUserId = "";
-    private string formApiClientId = "";
+    private PrincipalOption? formPrincipal;
+    private Guid? formTokenId;
     private Guid? formCertificateId;
-    private PermissionPrincipalKind principalKind;
     private List<TokenCertificate> availableCertificates = new();
-    private enum PermissionPrincipalKind { User, ApiClient }
     private bool formEnabled = true;
     private Guid? editingAssignmentId;
     private bool _showMfaReVerification;
@@ -258,23 +260,21 @@ else
     private void OpenPrefilledDialogFromQuery()
     {
         if (Guid.TryParse(ClientIdQuery, out var clientId) &&
-            availableApiClients.Any(client => client.Id == clientId))
+            principalOptions.FirstOrDefault(option => option.IsApiClient && option.Id == clientId) is { } client)
         {
             ClearForm();
             editingAssignmentId = null;
-            principalKind = PermissionPrincipalKind.ApiClient;
-            formApiClientId = clientId.ToString();
+            formPrincipal = client;
             _showPermissionDialog = true;
             return;
         }
 
         if (Guid.TryParse(UserIdQuery, out var userId) &&
-            availableUsers.Any(user => user.Id == userId))
+            principalOptions.FirstOrDefault(option => !option.IsApiClient && option.Id == userId) is { } user)
         {
             ClearForm();
             editingAssignmentId = null;
-            principalKind = PermissionPrincipalKind.User;
-            formUserId = userId.ToString();
+            formPrincipal = user;
             _showPermissionDialog = true;
         }
     }
@@ -288,25 +288,94 @@ else
             .ToListAsync();
 
         availableCertificates = await Db.TokenCertificates.Include(c => c.RegisteredToken).OrderBy(c => c.Label).ToListAsync();
+        availableTokens = await Db.RegisteredTokens
+            .Where(token => token.Enabled)
+            .OrderBy(token => token.Label)
+            .ToListAsync();
+        activeToken = availableTokens.FirstOrDefault();
         availableUsers = await Db.Users
             .Where(u => u.Enabled)
             .OrderBy(u => u.DisplayName)
             .ToListAsync();
-        userUsernames = await Db.UserIdentities
-            .Where(identity => identity.AuthRealm != null &&
-                identity.AuthRealm.ProviderType == AuthRealmProviderType.Local)
-            .ToDictionaryAsync(identity => identity.UserId, identity => identity.Username);
+        var identityUsernames = await Db.UserIdentities
+            .Where(identity => identity.Enabled && identity.DeletedAt == null &&
+                identity.AuthRealm != null && identity.AuthRealm.Enabled && identity.AuthRealm.DeletedAt == null)
+            .OrderBy(identity => identity.AuthRealm!.ProviderType)
+            .ThenBy(identity => identity.AuthRealm!.Name)
+            .ThenBy(identity => identity.Username)
+            .Select(identity => new { identity.UserId, identity.Username })
+            .ToListAsync();
+        userUsernames = identityUsernames
+            .GroupBy(identity => identity.UserId)
+            .ToDictionary(group => group.Key, group => group.First().Username);
 
         availableApiClients = await Db.ApiClients
             .Include(c => c.OwnerUser)
-            .Where(c => c.Enabled && (c.ExpiresAt == null || c.ExpiresAt > DateTimeOffset.UtcNow))
+            .Where(c => c.Enabled && c.DeletedAt == null &&
+                (c.ExpiresAt == null || c.ExpiresAt > DateTimeOffset.UtcNow))
             .OrderBy(c => c.Name)
             .ToListAsync();
+
+        principalOptions = availableUsers
+            .Select(user => new PrincipalOption(user.Id, UserLabel(user), IsApiClient: false))
+            .Concat(availableApiClients.Select(client => new PrincipalOption(client.Id, ApiClientLabel(client), IsApiClient: true)))
+            .OrderBy(option => option.Label, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     private static bool IsEligible(TokenCertificate certificate) => certificate.RegisteredToken.Enabled &&
         !string.IsNullOrWhiteSpace(certificate.Label) && !string.IsNullOrWhiteSpace(certificate.KeyId) &&
         CodeSigningCertificatePolicy.Validate(certificate.Der, DateTimeOffset.UtcNow) is null;
+
+    private bool HasUsableTokenAndCertificate =>
+        activeToken is not null && availableCertificates.Any(certificate =>
+            certificate.RegisteredTokenId == activeToken.Id && IsEligible(certificate));
+
+    private IEnumerable<TokenCertificate> FormCertificates =>
+        availableCertificates
+            .Where(certificate =>
+                (formTokenId.HasValue && certificate.RegisteredTokenId == formTokenId.Value) ||
+                certificate.Id == formCertificateId)
+            .OrderBy(certificate => certificate.Label);
+
+    private static string TokenLabel(RegisteredToken token) => $"{token.Label} — {token.Serial}";
+
+    private string CertificateLabel(TokenCertificate certificate)
+    {
+        var stale = editingAssignmentId.HasValue && certificate.RegisteredTokenId != formTokenId;
+        return $"{certificate.Label} — {certificate.Thumbprint}{(stale ? " (stale)" : string.Empty)}";
+    }
+
+    private static string BuildPermissionName(PrincipalOption principal, TokenCertificate certificate)
+    {
+        var name = $"{principal.Label} — {certificate.Label}";
+        return name.Length <= 255 ? name : name[..252] + "...";
+    }
+
+    private Task<IEnumerable<PrincipalOption>> SearchPrincipals(string value, CancellationToken cancellationToken)
+    {
+        var term = value?.Trim() ?? string.Empty;
+        IEnumerable<PrincipalOption> matches = principalOptions.Where(option =>
+            option.DisplayLabel.Contains(term, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(matches.Take(50));
+    }
+
+    private PrincipalOption? PrincipalForAssignment(SigningAssignment assignment)
+    {
+        if (assignment.ApiClientId is { } clientId)
+        {
+            return principalOptions.FirstOrDefault(option => option.IsApiClient && option.Id == clientId)
+                ?? new PrincipalOption(clientId, assignment.ApiClient?.Name ?? clientId.ToString(), IsApiClient: true);
+        }
+
+        if (assignment.UserId is { } userId)
+        {
+            return principalOptions.FirstOrDefault(option => !option.IsApiClient && option.Id == userId)
+                ?? new PrincipalOption(userId, userId.ToString(), IsApiClient: false);
+        }
+
+        return null;
+    }
 
     private int ActiveFilterCount =>
         (string.IsNullOrWhiteSpace(searchText) ? 0 : 1) +
@@ -360,10 +429,10 @@ else
     private string UserLabel(User user) =>
         $"{user.DisplayName} ({userUsernames.GetValueOrDefault(user.Id) ?? "—"})";
 
-    private static string ApiClientLabel(ApiClient client) =>
+    private string ApiClientLabel(ApiClient client) =>
         client.OwnerUser is null
             ? client.Name
-            : $"{client.Name} (owner: {client.OwnerUser.DisplayName})";
+            : $"{client.Name} (owner: {UserLabel(client.OwnerUser)})";
 
     private string PrincipalDisplayName(SigningAssignment assignment)
     {
@@ -396,10 +465,9 @@ else
         StatusMessage = null;
         editingAssignmentId = assignment.Id;
         formName = assignment.Name;
-        formUserId = assignment.UserId?.ToString() ?? "";
-        formApiClientId = assignment.ApiClientId?.ToString() ?? "";
+        formPrincipal = PrincipalForAssignment(assignment);
+        formTokenId = activeToken?.Id;
         formCertificateId = assignment.TokenCertificateId;
-        principalKind = assignment.ApiClientId.HasValue ? PermissionPrincipalKind.ApiClient : PermissionPrincipalKind.User;
         formEnabled = assignment.Enabled;
         _showPermissionDialog = true;
     }
@@ -419,10 +487,9 @@ else
     private void ClearForm()
     {
         formName = "";
-        formUserId = "";
-        formApiClientId = "";
+        formPrincipal = null;
+        formTokenId = activeToken?.Id;
         formCertificateId = null;
-        principalKind = PermissionPrincipalKind.User;
         formEnabled = true;
     }
 
@@ -460,21 +527,46 @@ else
 
         try
         {
-            if (string.IsNullOrWhiteSpace(formName))
+            if (!editingAssignmentId.HasValue && !HasUsableTokenAndCertificate)
+            {
+                StatusMessage = "No usable token or certificate is available. Enroll or enable a token before creating a signing permission.";
+                StatusMessageIsError = true;
+                return;
+            }
+
+            if (formPrincipal is null)
+            {
+                StatusMessage = "Select a user or client.";
+                StatusMessageIsError = true;
+                return;
+            }
+
+            var selectedCertificate = formCertificateId.HasValue
+                ? availableCertificates.FirstOrDefault(certificate => certificate.Id == formCertificateId.Value)
+                : null;
+            if (selectedCertificate is null)
+            {
+                StatusMessage = "Select a certificate.";
+                StatusMessageIsError = true;
+                return;
+            }
+
+            var name = editingAssignmentId.HasValue ? formName : BuildPermissionName(formPrincipal, selectedCertificate);
+            if (string.IsNullOrWhiteSpace(name))
             {
                 StatusMessage = "Permission name is required.";
                 StatusMessageIsError = true;
                 return;
             }
 
-            Guid? userId = principalKind == PermissionPrincipalKind.User && Guid.TryParse(formUserId, out var uid) && uid != Guid.Empty ? uid : null;
-            Guid? apiClientId = principalKind == PermissionPrincipalKind.ApiClient && Guid.TryParse(formApiClientId, out var cid) && cid != Guid.Empty ? cid : null;
+            Guid? userId = formPrincipal.IsApiClient ? null : formPrincipal.Id;
+            Guid? apiClientId = formPrincipal.IsApiClient ? formPrincipal.Id : null;
 
             var change = new SigningAssignmentChange(
-                formName.Trim(),
+                name.Trim(),
                 userId,
                 apiClientId,
-                formCertificateId ?? Guid.Empty,
+                selectedCertificate.Id,
                 formEnabled);
 
             if (editingAssignmentId.HasValue)
@@ -568,5 +660,10 @@ else
         // The source action kept its lock while the modal was open; cancelling is a failure path.
         _saving = false;
         return Task.CompletedTask;
+    }
+
+    public sealed record PrincipalOption(Guid Id, string Label, bool IsApiClient)
+    {
+        public string DisplayLabel => $"{Label} ({(IsApiClient ? "client" : "user")})";
     }
 }

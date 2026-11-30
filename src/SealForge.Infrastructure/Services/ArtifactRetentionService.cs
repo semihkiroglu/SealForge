@@ -352,7 +352,12 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
                     defaults.MfaFreshnessWindow),
                 Read(RuntimeConfigurationDefaults.TimestampUrlKey) ?? defaults.TimestampUrl,
                 Read(RuntimeConfigurationDefaults.Pkcs11ModulesKey) ?? defaults.Pkcs11Modules,
-                ParseBoolean(Read(RuntimeConfigurationDefaults.IncludeOpenScKey), defaults.IncludeOpenSc));
+                ParseBoolean(Read(RuntimeConfigurationDefaults.IncludeOpenScKey), defaults.IncludeOpenSc),
+                TimeZoneConversion.TryFind(
+                    Read(RuntimeConfigurationDefaults.DisplayTimeZoneKey),
+                    out var displayTimeZone)
+                        ? displayTimeZone.Id
+                        : defaults.DisplayTimeZone);
         }
         catch (OperationCanceledException)
         {

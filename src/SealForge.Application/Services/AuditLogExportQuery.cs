@@ -5,7 +5,7 @@ namespace SealForge.Application.Services;
 
 /// <summary>
 /// Validated filtering and pagination contract for an audit log export request.
-/// Date-only bounds are interpreted in UTC and the end date is inclusive.
+/// Date-only bounds use the configured display time zone and the end date is inclusive.
 /// </summary>
 public sealed record AuditLogExportQuery(
     string Format,
@@ -26,9 +26,11 @@ public sealed record AuditLogExportQuery(
         string? actor,
         string? limit,
         string? offset,
+        TimeZoneInfo timeZone,
         out AuditLogExportQuery? query,
         out string? error)
     {
+        ArgumentNullException.ThrowIfNull(timeZone);
         query = null;
         error = null;
 
@@ -78,12 +80,22 @@ public sealed record AuditLogExportQuery(
             return false;
         }
 
-        DateTimeOffset? startDateUtc = parsedStartDate.HasValue
-            ? AtUtcMidnight(parsedStartDate.Value)
-            : null;
-        DateTimeOffset? endDateExclusiveUtc = parsedEndDate.HasValue
-            ? AtUtcMidnight(parsedEndDate.Value.AddDays(1))
-            : null;
+        DateTimeOffset? startDateUtc;
+        DateTimeOffset? endDateExclusiveUtc;
+        try
+        {
+            startDateUtc = parsedStartDate.HasValue
+                ? TimeZoneConversion.GetStartOfLocalDateUtc(parsedStartDate.Value, timeZone)
+                : null;
+            endDateExclusiveUtc = parsedEndDate.HasValue
+                ? TimeZoneConversion.GetStartOfLocalDateUtc(parsedEndDate.Value.AddDays(1), timeZone)
+                : null;
+        }
+        catch (ArgumentException)
+        {
+            error = $"A selected date starts at a nonexistent local time in time zone '{timeZone.Id}'.";
+            return false;
+        }
 
         query = new AuditLogExportQuery(
             normalizedFormat,
@@ -175,9 +187,6 @@ public sealed record AuditLogExportQuery(
 
         return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out parsed) && parsed >= 0;
     }
-
-    private static DateTimeOffset AtUtcMidnight(DateOnly date) =>
-        new(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();

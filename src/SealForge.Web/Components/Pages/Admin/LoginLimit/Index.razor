@@ -8,6 +8,7 @@
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject IAdminActionAuthorizationService AdminAuthorization
 @inject RateLimitAdminService RateLimitAdmin
+@inject DisplayTimeZoneFormatter DisplayTimeZone
 
 <MudText Typo="Typo.h4" GutterBottom="true">Rate Limits</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
@@ -88,7 +89,7 @@ else
                     <MudTd DataLabel="Limit Kind">@LimitKindOption.LabelFor(entry.Kind)</MudTd>
                     <MudTd DataLabel="Key"><MudText Typo="Typo.body2"><code>@entry.Key</code></MudText></MudTd>
                     <MudTd DataLabel="Count">@entry.FailureCount</MudTd>
-                    <MudTd DataLabel="Blocked Until">@entry.BlockedUntil.ToString("g")</MudTd>
+                    <MudTd DataLabel="Blocked Until">@DisplayTimeZone.Format(entry.BlockedUntil)</MudTd>
                     <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
                                    StartIcon="@Icons.Material.Filled.LockOpen"

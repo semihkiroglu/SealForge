@@ -641,17 +641,23 @@ html[data-theme-mode="light"] {
    instead of letting a long label run underneath it. (MudBlazor 9 wraps the
    chip in a display:contents container, so the chip itself is the flex item.) */
 .sf-health-card__header .mud-chip {
+    flex: 0 0 auto;
+    max-width: 100%;
     margin-left: auto;
 }
 
 .sf-health-card__title-group {
     display: flex;
+    flex: 1 1 auto;
     min-width: 0;
+    max-width: 100%;
     align-items: center;
     gap: 0.65rem;
 }
 
 .sf-health-card__label {
+    flex: 1 1 auto;
+    min-width: 0;
     color: var(--sf-muted);
     font-size: 0.78rem;
     font-weight: 700;

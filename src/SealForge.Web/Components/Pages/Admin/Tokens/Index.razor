@@ -22,6 +22,7 @@
 @inject IAuditService AuditService
 @inject IJSRuntime JSRuntime
 @inject IPagePollingTimerFactory PagePollingTimerFactory
+@inject DisplayTimeZoneFormatter DisplayTimeZone
 
 <PageTitle>Tokens — SealForge</PageTitle>
 
@@ -587,7 +588,7 @@
                                         </MudTd>
                                         <MudTd DataLabel="Can Sign">@(context.CanSign ? "Yes" : "No")</MudTd>
                                         <MudTd DataLabel="Sanitized Summary">@(context.SanitizedSummary ?? "—")</MudTd>
-                                        <MudTd DataLabel="Locked At">@(context.LockedAt?.ToString("g") ?? "—")</MudTd>
+                                        <MudTd DataLabel="Locked At">@DisplayTimeZone.Format(context.LockedAt)</MudTd>
                                         <MudTd DataLabel="Re-enabled By">@(context.ReEnabledBy ?? "—")</MudTd>
                                         <MudTd DataLabel="Action">
                                             @if (context.IsLocked)
@@ -1951,7 +1952,7 @@
             : _tokenStatus.PinPersistenceEnabled ? "Enabled" : "Disabled";
 
     private string GetLastStatusLabel()
-        => _tokenStatus?.CheckedAtUtc.ToLocalTime().ToString("g") ?? "Unavailable";
+        => DisplayTimeZone.Format(_tokenStatus?.CheckedAtUtc, missingValue: "Unavailable");
 
     private static string BuildRowKey(TokenRegistration selection)
         => string.Join(

@@ -430,6 +430,82 @@ public sealed class ApiClientActionLockTests
         Assert.Contains("Name is required.", cut.Find("[role='dialog'][aria-label='Create Client']").TextContent);
     }
 
+    [Fact]
+    public async Task CreateClient_UsesOwnerSelectedFromSearchableAutocomplete()
+    {
+        var fixture = CreateFixture();
+        var selectedOwner = new User("Selected Owner");
+        using (var db = new SealForgeDbContext(fixture.Options))
+        {
+            db.Users.Add(selectedOwner);
+            db.SaveChanges();
+        }
+
+        await using var context = fixture.Context;
+        var cut = context.Render<ApiClientsPage>();
+        await OpenCreateDialog(cut, fixture.AdminUserId);
+        FillCreateName(cut);
+
+        var ownerAutocomplete = cut.FindComponents<MudAutocomplete<Guid?>>()
+            .Single(component => component.Instance.Label == "Owner");
+        var search = ownerAutocomplete.Instance.SearchFunc
+            ?? throw new InvalidOperationException("Owner search was not configured.");
+        var searchTask = search("Selected", CancellationToken.None);
+        Assert.Contains(
+            (Guid?)selectedOwner.Id,
+            searchTask is null ? Enumerable.Empty<Guid?>() : await searchTask);
+        await cut.InvokeAsync(() => ownerAutocomplete.Instance.ValueChanged.InvokeAsync(selectedOwner.Id));
+        await CreateDialogPrimary(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Contains("Client Created", cut.Markup));
+        using var verifyDb = new SealForgeDbContext(fixture.Options);
+        Assert.Equal(
+            selectedOwner.Id,
+            verifyDb.ApiClients.Single(client => client.Name == "CI Pipeline").OwnerUserId);
+    }
+
+    [Fact]
+    public async Task ManageClient_AssignsOwnerSelectedFromSearchableAutocomplete()
+    {
+        var fixture = CreateFixture(seedClient: true);
+        var selectedOwner = new User("Selected Owner");
+        using (var db = new SealForgeDbContext(fixture.Options))
+        {
+            db.Users.Add(selectedOwner);
+            db.ApiClients.Single().AssignOwner(fixture.AdminUserId);
+            db.SaveChanges();
+        }
+
+        await using var context = fixture.Context;
+        var cut = context.Render<ApiClientsPage>();
+        var clientRow = cut.FindAll("tbody tr")
+            .Single(row => row.TextContent.Contains("CI Pipeline", StringComparison.Ordinal));
+        await clientRow.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
+        await cut.FindAll(".mud-tab")
+            .Single(tab => tab.TextContent.Trim() == "Settings")
+            .ClickAsync(new MouseEventArgs());
+
+        var ownerAutocomplete = cut.FindComponents<MudAutocomplete<Guid?>>()
+            .Single(component => component.Instance.Label == "Owner");
+#pragma warning disable MUD0012 // Test-only read of the rendered component's parameter state.
+        Assert.Equal(fixture.AdminUserId, ownerAutocomplete.Instance.Value);
+#pragma warning restore MUD0012
+        var search = ownerAutocomplete.Instance.SearchFunc
+            ?? throw new InvalidOperationException("Owner search was not configured.");
+        var searchTask = search("Selected", CancellationToken.None);
+        Assert.Contains(
+            (Guid?)selectedOwner.Id,
+            searchTask is null ? Enumerable.Empty<Guid?>() : await searchTask);
+        await cut.InvokeAsync(() => ownerAutocomplete.Instance.ValueChanged.InvokeAsync(selectedOwner.Id));
+        await cut.Find("button[aria-label='Save owner']").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Contains("Owner assigned successfully.", cut.Markup));
+        using var verifyDb = new SealForgeDbContext(fixture.Options);
+        Assert.Equal(selectedOwner.Id, verifyDb.ApiClients.Single().OwnerUserId);
+    }
+
     private static (BunitContext Context, GatedAdminAuthorizationService Authorization,
         GatedSessionGuard Guard, RecordingApiKeyCredentialService Credentials, Guid AdminUserId,
         DbContextOptions<SealForgeDbContext> Options)
@@ -467,9 +543,9 @@ public sealed class ApiClientActionLockTests
         await createButton.ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Expiry (optional)", cut.Markup));
 
-        var ownerSelect = cut.FindComponents<MudSelect<string>>()
+        var ownerSelect = cut.FindComponents<MudAutocomplete<Guid?>>()
             .Single(select => select.Instance.Label == "Owner");
-        await cut.InvokeAsync(() => ownerSelect.Instance.ValueChanged.InvokeAsync(ownerId.ToString()));
+        await cut.InvokeAsync(() => ownerSelect.Instance.ValueChanged.InvokeAsync(ownerId));
     }
 
     private static void FillCreateName(IRenderedComponent<ApiClientsPage> cut)

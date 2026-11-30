@@ -13,6 +13,7 @@
 @inject SealForgeDbContext Db
 @inject HealthSnapshotService HealthSnapshots
 @inject ILogger<Dashboard> Logger
+@inject DisplayTimeZoneFormatter DisplayTimeZone
 
 <PageTitle>Dashboard — SealForge</PageTitle>
 
@@ -200,7 +201,7 @@ else
                 </div>
                 <div class="sf-dashboard-token-card__footer">
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                        Last checked @_health.CheckedAtUtc.ToLocalTime().ToString("HH:mm:ss")
+                        Last checked @DisplayTimeZone.Format(_health.CheckedAtUtc, "HH:mm:ss")
                     </MudText>
                     <MudButton Href="/admin/health" Variant="Variant.Text" Color="Color.Primary" EndIcon="@Icons.Material.Filled.ArrowForward">
                         Open health
@@ -219,17 +220,35 @@ else
     private Guid? _userId;
     private bool IsAdmin { get; set; }
 
-    private HealthStatus HealthLevel => _health?.Report.Status ?? HealthStatus.Healthy;
+    private HealthStatus? HealthLevel
+    {
+        get
+        {
+            var entries = _health?.Report.Entries.Values;
+            if (entries is null || !entries.Any())
+                return null;
+            if (entries.Any(entry => entry.Status == HealthStatus.Unhealthy))
+                return HealthStatus.Unhealthy;
+            if (entries.Any(entry => entry.Status == HealthStatus.Degraded))
+                return HealthStatus.Degraded;
+
+            return entries.All(entry => entry.Status == HealthStatus.Healthy)
+                ? HealthStatus.Healthy
+                : HealthStatus.Degraded;
+        }
+    }
 
     private string HealthLabel => HealthLevel switch
     {
+        null => "Not reported",
         HealthStatus.Healthy => "Healthy",
-        HealthStatus.Degraded => "Degraded",
+        HealthStatus.Degraded => "Warning",
         _ => "Unhealthy"
     };
 
     private Color HealthColor => HealthLevel switch
     {
+        null => Color.Default,
         HealthStatus.Healthy => Color.Success,
         HealthStatus.Degraded => Color.Warning,
         _ => Color.Error
@@ -237,6 +256,7 @@ else
 
     private string HealthIcon => HealthLevel switch
     {
+        null => Icons.Material.Filled.HelpOutline,
         HealthStatus.Healthy => Icons.Material.Filled.CheckCircle,
         HealthStatus.Degraded => Icons.Material.Filled.Warning,
         _ => Icons.Material.Filled.Error
@@ -248,6 +268,8 @@ else
         {
             if (_health is null)
                 return "No health snapshot yet.";
+            if (HealthLevel is null)
+                return "No health checks reported.";
 
             var attention = _health.Report.Entries.Values
                 .Count(entry => entry.Status != HealthStatus.Healthy);

@@ -18,6 +18,7 @@ public class AuditLogExportQueryTests
             actor: null,
             limit: null,
             offset: null,
+            timeZone: TimeZoneInfo.Utc,
             out var query,
             out var error);
 
@@ -44,6 +45,7 @@ public class AuditLogExportQueryTests
             actor: null,
             limit: null,
             offset: null,
+            timeZone: TimeZoneInfo.Utc,
             out var query,
             out var error);
 
@@ -67,12 +69,34 @@ public class AuditLogExportQueryTests
             actor: null,
             limit: limit,
             offset: offset,
+            timeZone: TimeZoneInfo.Utc,
             out var query,
             out var error);
 
         Assert.False(parsed);
         Assert.Null(query);
         Assert.Equal(expectedError, error);
+    }
+
+    [Fact]
+    public void TryParse_ConvertsInclusiveLocalDatesToUtcBoundaries()
+    {
+        var parsed = AuditLogExportQuery.TryParse(
+            format: "csv",
+            startDate: "2026-07-01",
+            endDate: "2026-07-03",
+            eventType: null,
+            outcome: null,
+            actor: null,
+            limit: null,
+            offset: null,
+            timeZone: TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin"),
+            out var query,
+            out var error);
+
+        Assert.True(parsed, error);
+        Assert.Equal(new DateTimeOffset(2026, 6, 30, 22, 0, 0, TimeSpan.Zero), query!.StartDateUtc);
+        Assert.Equal(new DateTimeOffset(2026, 7, 3, 22, 0, 0, TimeSpan.Zero), query.EndDateExclusiveUtc);
     }
 
     [Fact]
@@ -118,6 +142,7 @@ public class AuditLogExportQueryTests
             actor: "  Alice  ",
             limit: null,
             offset: null,
+            timeZone: TimeZoneInfo.Utc,
             out var query,
             out var error);
 
@@ -214,6 +239,7 @@ public class AuditLogExportQueryTests
             actor: actor,
             limit: limit,
             offset: offset,
+            timeZone: TimeZoneInfo.Utc,
             out var query,
             out var error);
 

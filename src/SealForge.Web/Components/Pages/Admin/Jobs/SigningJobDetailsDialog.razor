@@ -1,6 +1,7 @@
-@using System.Globalization
 @using SealForge.Domain.Entities
 @using SealForge.Domain.ValueObjects
+@using SealForge.Web.Services
+@inject DisplayTimeZoneFormatter DisplayTimeZone
 
 <MudDialog Class="sf-modal sf-job-details-dialog">
     <TitleContent>
@@ -59,7 +60,7 @@
                                 <div class="d-flex align-center justify-space-between flex-wrap gap-2">
                                     <MudText Typo="Typo.body2" Class="font-weight-bold">@jobEvent.EventType</MudText>
                                     <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                        @jobEvent.OccurredAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", CultureInfo.InvariantCulture)
+                                        @DisplayTimeZone.Format(jobEvent.OccurredAt, "yyyy-MM-dd HH:mm:ss.fff")
                                     </MudText>
                                 </div>
                                 @if (!string.IsNullOrWhiteSpace(jobEvent.Details))
@@ -88,15 +89,15 @@
                 {
                     <MudTable Items="@AuditEvents" Hover="true" Striped="true" Dense="true" Breakpoint="Breakpoint.Sm">
                         <HeaderContent>
-                            <MudTh>Time (UTC)</MudTh>
+                            <MudTh>Time</MudTh>
                             <MudTh>Event type</MudTh>
                             <MudTh>Outcome</MudTh>
                             <MudTh>Actor</MudTh>
                             <MudTh>Sanitized data</MudTh>
                         </HeaderContent>
                         <RowTemplate Context="audit">
-                            <MudTd DataLabel="Time (UTC)">
-                                @audit.OccurredAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", CultureInfo.InvariantCulture)
+                            <MudTd DataLabel="Time">
+                                @DisplayTimeZone.Format(audit.OccurredAt, "yyyy-MM-dd HH:mm:ss.fff")
                             </MudTd>
                             <MudTd DataLabel="Event type">@(audit.EventType ?? audit.Category)</MudTd>
                             <MudTd DataLabel="Outcome">@DisplayValue(audit.Outcome)</MudTd>

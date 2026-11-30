@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
+using SealForge.Application;
+using SealForge.Application.Interfaces;
 using SealForge.Application.Services;
 using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
@@ -55,7 +57,8 @@ public sealed class AuditLogUiTests
         Assert.Single(cut.FindAll(".mud-overlay-scrim.mud-overlay-dark"));
         var modal = cut.Find("[role='dialog'][aria-label='Export audit log']");
         Assert.Contains("10,000", modal.TextContent);
-        Assert.Contains("UTC", modal.TextContent);
+        Assert.Contains("application time zone", modal.TextContent, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("include offsets", modal.TextContent, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("redacted", modal.TextContent);
 
         var format = cut.FindComponents<MudSelect<string>>()
@@ -342,8 +345,8 @@ public sealed class AuditLogUiTests
             .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
             .ClickAsync(new MouseEventArgs());
 
-        var from = cut.FindComponents<MudDatePicker>().Single(picker => picker.Instance.Label == "From (UTC)");
-        var to = cut.FindComponents<MudDatePicker>().Single(picker => picker.Instance.Label == "To (UTC)");
+        var from = cut.FindComponents<MudDatePicker>().Single(picker => picker.Instance.Label == "From");
+        var to = cut.FindComponents<MudDatePicker>().Single(picker => picker.Instance.Label == "To");
         await cut.InvokeAsync(() => from.Instance.DateChanged.InvokeAsync(new DateTime(2026, 5, 2)));
         await cut.InvokeAsync(() => to.Instance.DateChanged.InvokeAsync(new DateTime(2026, 5, 1)));
 
@@ -410,6 +413,32 @@ public sealed class AuditLogUiTests
     }
 
     [Fact]
+    public async Task AuditTimestamps_UseConfiguredDisplayTimeZoneInRowsAndDetails()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        var auditEvent = Event("LoginSucceeded", "Success", "AdminUser", "timezone-event");
+        typeof(AuditEvent)
+            .GetProperty(nameof(AuditEvent.OccurredAt))!
+            .SetValue(auditEvent, new DateTimeOffset(2026, 7, 1, 10, 0, 0, TimeSpan.Zero));
+        Seed(options, auditEvent);
+        context.Services.AddSingleton<IRuntimeConfigurationService>(
+            new AuditTimeZoneRuntimeConfiguration("Europe/Berlin"));
+        context.Services.AddSingleton<SealForge.Web.Services.DisplayTimeZoneFormatter>();
+
+        var cut = context.Render<AuditPage>();
+        cut.WaitForAssertion(() => Assert.Contains("2026-07-01 12:00:00.000", cut.Markup));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Contains(
+            "2026-07-01 12:00:00.000",
+            cut.Find("[role='dialog'][aria-label='Audit event details']").TextContent));
+    }
+
+    [Fact]
     public async Task DetailsAction_UsesStandardCompactListButton()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
@@ -453,6 +482,22 @@ public sealed class AuditLogUiTests
         using var db = new SealForgeDbContext(options);
         db.AuditEvents.AddRange(events);
         db.SaveChanges();
+    }
+
+    private sealed class AuditTimeZoneRuntimeConfiguration(string displayTimeZone)
+        : IRuntimeConfigurationService
+    {
+        public RuntimeConfigurationSnapshot Current { get; } =
+            RuntimeConfigurationSnapshot.Defaults with { DisplayTimeZone = displayTimeZone };
+
+        public Task<RuntimeConfigurationSnapshot> RefreshAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(Current);
+
+        public Task<RuntimeConfigurationChange> SetValueAsync(
+            string key,
+            string value,
+            CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
     }
 
     private sealed class GatedAuditPage : AuditPage

@@ -85,6 +85,7 @@ builder.Services.AddDbContext<SealForgeDbContext>((serviceProvider, options) =>
     options.UseNpgsql(sealForgeConnectionString)
         .UseApplicationServiceProvider(serviceProvider));
 builder.Services.AddSingleton<IRuntimeConfigurationService, RuntimeConfigurationService>();
+builder.Services.AddSingleton<DisplayTimeZoneFormatter>();
 
 builder.Services.Configure<DiskSpaceHealthCheckOptions>(options =>
 {
@@ -691,6 +692,7 @@ app.MapGet("/admin/audit/export", async (
     HttpRequest request,
     HttpResponse response,
     SealForgeDbContext db,
+    IRuntimeConfigurationService runtimeConfiguration,
     CancellationToken ct) =>
 {
     var startDate = request.Query["startDate"].ToString();
@@ -703,6 +705,12 @@ app.MapGet("/admin/audit/export", async (
     if (string.IsNullOrWhiteSpace(endDate))
         endDate = request.Query["to"].ToString();
 
+    var displayTimeZone = TimeZoneConversion.TryFind(
+        runtimeConfiguration.Current.DisplayTimeZone,
+        out var configuredTimeZone)
+            ? configuredTimeZone
+            : TimeZoneInfo.Utc;
+
     if (!AuditLogExportQuery.TryParse(
             request.Query["format"].ToString(),
             startDate,
@@ -712,6 +720,7 @@ app.MapGet("/admin/audit/export", async (
             request.Query["actor"].ToString(),
             request.Query["limit"].ToString(),
             request.Query["offset"].ToString(),
+            displayTimeZone,
             out var exportQuery,
             out var validationError))
     {
@@ -741,8 +750,8 @@ app.MapGet("/admin/audit/export", async (
         .ToListAsync(ct);
 
     var content = validatedQuery.Format == "csv"
-        ? AuditLogExportFormatter.ToCsv(auditEvents)
-        : AuditLogExportFormatter.ToJson(auditEvents);
+        ? AuditLogExportFormatter.ToCsv(auditEvents, displayTimeZone: displayTimeZone)
+        : AuditLogExportFormatter.ToJson(auditEvents, displayTimeZone: displayTimeZone);
     var contentType = validatedQuery.Format == "csv"
         ? "text/csv; charset=utf-8"
         : "application/json; charset=utf-8";
