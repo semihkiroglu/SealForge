@@ -662,6 +662,12 @@ html[data-theme-mode="light"] {
     --sf-health-accent: var(--mud-palette-error);
 }
 
+.sf-health-card--degraded:hover,
+.sf-health-card--unhealthy:hover {
+    border-color: color-mix(in srgb, var(--sf-health-accent) 70%, var(--sf-border));
+    background: color-mix(in srgb, var(--sf-health-accent) 6%, var(--sf-surface));
+}
+
 .sf-health-card__body {
     display: flex;
     flex: 1;
