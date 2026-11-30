@@ -511,6 +511,9 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
 
+                    b.Property<bool>("PinPersist")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Serial")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -519,6 +522,11 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("SlotId")
                         .HasPrecision(20)
                         .HasColumnType("numeric(20,0)");
+
+                    b.Property<string>("TimestampUrl")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
 
                     b.HasKey("Id");
 

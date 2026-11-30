@@ -12,8 +12,9 @@ a successful simulation does not replace it.
   creates no PIN ENV/file path, and sends no direct Jsign command to the token.
 - An API Client explicitly authorized for the relevant certificate in Admin →
   Signing Permissions, with `submit`, `status`, and `download` scopes.
-- Timestamp URL in Admin → Settings → Signing; the required vendor `.so` is
-  available through a read-only deployment mount and selected through the UI.
+- Timestamp URL on the token in Admin → Tokens → Details; the required vendor
+  `.so` is available through a read-only deployment mount and selected through
+  the UI.
 - `python3` and `osslsigncode` on the test machine; HTTPS and signing/TSA trust roots.
 
 For PIN-free connectivity/hardening diagnostics, first use

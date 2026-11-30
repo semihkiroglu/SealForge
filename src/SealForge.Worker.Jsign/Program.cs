@@ -118,7 +118,7 @@ builder.Services.AddSingleton<JsignCommandBuilder>();
 
 // ── Encrypted PIN store ──────────────────────────────────────
 // The private RSA-2048 key is generated inside EncryptedPinStore and remains
-// process-local unless token.pin_persist is enabled. Only encrypted AES-GCM
+// process-local unless the registered token enables persistence. Only encrypted AES-GCM
 // blobs and, when explicitly enabled, the owner-read-only PKCS#8 key are written
 // to the mounted store. The store is the ONLY secret-file lease provider:
 // the legacy plaintext token_pin file flow was removed — the browser-encrypted
@@ -131,7 +131,9 @@ var encryptedPinStoreOptions = new EncryptedPinStoreOptions
         ?? "/dev/shm/sealforge-leases"
 };
 builder.Services.AddSingleton(encryptedPinStoreOptions);
-builder.Services.AddSingleton<EncryptedPinStore>();
+builder.Services.AddSingleton<EncryptedPinStore>(sp => new EncryptedPinStore(
+    encryptedPinStoreOptions,
+    configurationResolver: sp.GetRequiredService<WorkerTokenConfigurationResolver>()));
 builder.Services.AddSingleton<IEncryptedPinStore>(sp =>
     sp.GetRequiredService<EncryptedPinStore>());
 builder.Services.AddSingleton<ISecretFileLeaseProvider>(sp =>

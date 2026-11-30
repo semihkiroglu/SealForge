@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using SealForge.Application;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
@@ -11,89 +13,203 @@ public sealed class AdminTokenConfigurationService(
     SealForgeDbContext db,
     IAdminActionAuthorizationService authorizationService,
     ISessionAuthorizationGuard sessionGuard,
-    IAuditService auditService,
-    WorkerTokenSlotsService workerInventory) : ITokenConfigurationService
+    WorkerTokenSlotsService workerInventory,
+    WorkerPinSecretService pinSecretService,
+    IServiceScopeFactory scopeFactory) : ITokenConfigurationService
 {
+    private static readonly SemaphoreSlim MutationGate = new(1, 1);
+
     public async Task<TokenRegistration?> GetRegistrationAsync(CancellationToken cancellationToken = default)
     {
-        var token = await db.RegisteredTokens.AsNoTracking().Include(t => t.Certificates)
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var commandDb = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        var token = await commandDb.RegisteredTokens.AsNoTracking().Include(t => t.Certificates)
             .SingleOrDefaultAsync(t => t.Enabled, cancellationToken);
         return token is null ? null : new(token.Id, token.SlotId, token.Label, token.ModulePath, token.Serial,
-            token.Manufacturer, token.Certificates.Select(c => new TokenCertificateInfo(c.Thumbprint, c.Label, c.Der, c.KeyId)).ToArray());
+            token.Manufacturer, token.TimestampUrl, token.PinPersist,
+            token.Certificates.Select(c => new TokenCertificateInfo(c.Thumbprint, c.Label, c.Der, c.KeyId)).ToArray());
     }
 
-    public async Task<TokenConfigurationResult> RegisterAsync(TokenSlotInfo requested, CancellationToken cancellationToken = default)
+    public async Task<TokenConfigurationResult> RegisterAsync(TokenSlotInfo requested,
+        TokenOperationalSettings settings, EncryptedPinBlob encryptedPin, CancellationToken cancellationToken = default)
     {
-        var adminId = await AuthorizeAsync(cancellationToken);
-        if (!adminId.HasValue) return TokenConfigurationResult.Failure("A fresh MFA-authenticated administrator session is required.");
-        if (await db.RegisteredTokens.AnyAsync(t => t.Enabled, cancellationToken))
-            return TokenConfigurationResult.Failure("V1 supports one registered signing token. Remove it before enrolling another.");
-        // Registration-time authenticated inventory: the worker re-checks the
-        // selected identity against the configured discovery and reads every
-        // certificate object (public and PIN-protected) through a fresh PIN
-        // session. The unauthenticated discovery scan is not authoritative for
-        // enrollment and may not claim a complete inventory.
-        var inventory = await workerInventory.GetEnrollmentInventoryAsync(requested, cancellationToken);
-        if (!inventory.Succeeded) return TokenConfigurationResult.Failure(inventory.Error!);
-        // The worker round trip can outlive the fresh MFA window; re-check the
-        // administrator session before anything is persisted.
-        if (await AuthorizeAsync(cancellationToken) != adminId)
-            return TokenConfigurationResult.Failure("A fresh MFA-authenticated administrator session is required.");
-        var token = inventory.Token!;
-        if (token.Certificates is not { Count: > 0 })
-            return TokenConfigurationResult.Failure("The token has no complete readable X.509 inventory.");
-        RegisteredToken registration;
+        await MutationGate.WaitAsync(cancellationToken);
         try
         {
-            registration = new RegisteredToken(token.SlotId, token.SourceLib, token.Label ?? string.Empty, token.Serial!, token.Manufacturer!);
-            foreach (var item in token.Certificates)
+            var adminId = await AuthorizeAsync(cancellationToken);
+            if (!adminId.HasValue)
+                return TokenConfigurationResult.Failure("A fresh MFA-authenticated administrator session is required.");
+            if (!TimestampAuthorityUrl.TryNormalize(settings.TimestampUrl, out var timestampUrl, out _))
+                return TokenConfigurationResult.Failure("The timestamp authority URL is invalid.");
+
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var commandDb = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            var commandAudit = scope.ServiceProvider.GetRequiredService<IAuditService>();
+            if (await commandDb.RegisteredTokens.AsNoTracking().AnyAsync(t => t.Enabled, cancellationToken))
+                return TokenConfigurationResult.Failure("V1 supports one registered signing token. Remove it before enrolling another.");
+
+            var pinResult = await pinSecretService.StoreEncryptedBlobAsync(encryptedPin, cancellationToken);
+            if (!pinResult.Success)
+                return TokenConfigurationResult.Failure(pinResult.Message ?? "The encrypted PIN could not be delivered to the worker.");
+
+            var commitAttempted = false;
+            TokenConfigurationResult? result = null;
+            try
             {
-                if (item.Error is not null || item.Der is not { Length: > 0 })
-                    return TokenConfigurationResult.Failure("A certificate is missing its public DER data. Enrollment was not changed.");
-                var certificate = new TokenCertificate(registration.Id, item.Label, item.Der, item.KeyId);
-                if (certificate.Thumbprint != item.Thumbprint)
-                    return TokenConfigurationResult.Failure("Certificate inventory fingerprint validation failed.");
-                var duplicate = registration.Certificates.SingleOrDefault(c => c.Fingerprint == certificate.Fingerprint);
-                if (duplicate is not null)
+                // Authenticated enrollment checks identity and inventories every certificate with a fresh PIN session.
+                var inventory = await workerInventory.GetEnrollmentInventoryAsync(requested, cancellationToken);
+                if (!inventory.Succeeded)
+                    result = TokenConfigurationResult.Failure(inventory.Error ?? "Authenticated token inventory failed.");
+                else if (await AuthorizeAsync(cancellationToken) != adminId)
+                    result = TokenConfigurationResult.Failure("A fresh MFA-authenticated administrator session is required.");
+                else if (inventory.Token!.Certificates is not { Count: > 0 })
+                    result = TokenConfigurationResult.Failure("The token has no complete readable X.509 inventory.");
+                else
                 {
-                    if (duplicate.Label != certificate.Label || duplicate.KeyId != certificate.KeyId)
-                        return TokenConfigurationResult.Failure("The token exposes ambiguous duplicate certificate objects.");
-                    continue;
+                    try
+                    {
+                        var token = inventory.Token;
+                        var registration = new RegisteredToken(token.SlotId, token.SourceLib,
+                            token.Label ?? string.Empty, token.Serial!, token.Manufacturer!);
+                        registration.SetOperationalSettings(timestampUrl, settings.PinPersist);
+                        foreach (var item in token.Certificates!)
+                        {
+                            if (item.Error is not null || item.Der is not { Length: > 0 })
+                            {
+                                result = TokenConfigurationResult.Failure(
+                                    "A certificate is missing its public DER data. Enrollment was not changed.");
+                                break;
+                            }
+
+                            var certificate = new TokenCertificate(registration.Id, item.Label, item.Der, item.KeyId);
+                            if (certificate.Thumbprint != item.Thumbprint)
+                            {
+                                result = TokenConfigurationResult.Failure("Certificate inventory fingerprint validation failed.");
+                                break;
+                            }
+
+                            var duplicate = registration.Certificates.SingleOrDefault(c => c.Fingerprint == certificate.Fingerprint);
+                            if (duplicate is not null)
+                            {
+                                if (duplicate.Label != certificate.Label || duplicate.KeyId != certificate.KeyId)
+                                    result = TokenConfigurationResult.Failure(
+                                        "The token exposes ambiguous duplicate certificate objects.");
+                                if (result is not null)
+                                    break;
+                                continue;
+                            }
+
+                            registration.Certificates.Add(certificate);
+                        }
+
+                        if (result is null)
+                        {
+                            commandDb.RegisteredTokens.Add(registration);
+                            await SaveAuditedAsync(commandDb, commandAudit, "TokenConfigurationRegistered", adminId.Value,
+                                registration, cancellationToken, () => commitAttempted = true);
+                            result = TokenConfigurationResult.Success();
+                        }
+                    }
+                    catch (Exception error) when (error is ArgumentException or CryptographicException)
+                    {
+                        result = TokenConfigurationResult.Failure(
+                            "The token identity or certificate inventory is invalid. Enrollment was not changed.");
+                    }
+                    catch (DbUpdateException)
+                    {
+                        result = TokenConfigurationResult.Failure(
+                            "Token registration conflicted with another operation. Reload and retry.");
+                    }
                 }
-                registration.Certificates.Add(certificate);
             }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                result = TokenConfigurationResult.Failure("The token configuration could not be saved.");
+            }
+            finally
+            {
+                if (result?.Succeeded != true && !commitAttempted)
+                    await CleanupKnownFailedEnrollmentAsync(commandDb);
+            }
+
+            return result ?? TokenConfigurationResult.Failure("The token configuration could not be saved.");
         }
-        catch (Exception error) when (error is ArgumentException or CryptographicException)
-        {
-            return TokenConfigurationResult.Failure("The token identity or certificate inventory is invalid. Enrollment was not changed.");
-        }
-        db.RegisteredTokens.Add(registration);
-        try { await db.SaveChangesAsync(cancellationToken); }
-        catch (DbUpdateException)
-        {
-            // Detach only this registration's graph so nothing is retried by a
-            // later save; unrelated tracked changes are left untouched.
-            foreach (var certificate in registration.Certificates)
-                db.Entry(certificate).State = EntityState.Detached;
-            db.Entry(registration).State = EntityState.Detached;
-            return TokenConfigurationResult.Failure("Token registration conflicted with another operation. Reload and retry.");
-        }
-        await AuditAsync("TokenConfigurationRegistered", adminId.Value, registration, cancellationToken);
-        return TokenConfigurationResult.Success();
+        finally { MutationGate.Release(); }
     }
 
-    public async Task<TokenConfigurationResult> RemoveAsync(CancellationToken cancellationToken = default)
+    public async Task<TokenConfigurationResult> UpdateSettingsAsync(Guid expectedRegistrationId,
+        TokenOperationalSettings originalSettings, TokenOperationalSettings settings, CancellationToken cancellationToken = default)
     {
-        var adminId = await AuthorizeAsync(cancellationToken);
-        if (!adminId.HasValue) return TokenConfigurationResult.Failure("A fresh MFA-authenticated administrator session is required.");
-        var registration = await db.RegisteredTokens.SingleOrDefaultAsync(t => t.Enabled, cancellationToken);
-        if (registration is not null)
+        await MutationGate.WaitAsync(cancellationToken);
+        try
         {
-            registration.Retire();
-            await db.SaveChangesAsync(cancellationToken);
-            await AuditAsync("TokenConfigurationRemoved", adminId.Value, registration, cancellationToken);
+            var adminId = await AuthorizeAsync(cancellationToken);
+            if (!adminId.HasValue) return TokenConfigurationResult.Failure("A fresh MFA-authenticated administrator session is required.");
+            if (!TimestampAuthorityUrl.TryNormalize(settings.TimestampUrl, out var normalized, out _))
+                return TokenConfigurationResult.Failure("The timestamp authority URL is invalid.");
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var commandDb = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            var commandAudit = scope.ServiceProvider.GetRequiredService<IAuditService>();
+            var token = await commandDb.RegisteredTokens.SingleOrDefaultAsync(t => t.Enabled, cancellationToken);
+            if (token is null || token.Id != expectedRegistrationId ||
+                token.TimestampUrl != originalSettings.TimestampUrl || token.PinPersist != originalSettings.PinPersist)
+                return TokenConfigurationResult.Failure("Token settings changed or registration is stale. Reload and retry.");
+            token.SetOperationalSettings(normalized, settings.PinPersist);
+            commandDb.Entry(token).Property(item => item.TimestampUrl).IsModified = true;
+            commandDb.Entry(token).Property(item => item.PinPersist).IsModified = true;
+            await SaveAuditedAsync(commandDb, commandAudit, "TokenConfigurationSettingsChanged", adminId.Value, token, cancellationToken);
+            return TokenConfigurationResult.Success();
         }
-        return TokenConfigurationResult.Success();
+        finally { MutationGate.Release(); }
+    }
+
+    public async Task<TokenConfigurationResult> ReplacePinAsync(Guid expectedRegistrationId, EncryptedPinBlob encryptedPin,
+        CancellationToken cancellationToken = default)
+    {
+        await MutationGate.WaitAsync(cancellationToken);
+        try
+        {
+            var adminId = await AuthorizeAsync(cancellationToken);
+            if (!adminId.HasValue) return TokenConfigurationResult.Failure("A fresh MFA-authenticated administrator session is required.");
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var commandDb = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            if (!await commandDb.RegisteredTokens.AsNoTracking().AnyAsync(t => t.Enabled && t.Id == expectedRegistrationId, cancellationToken))
+                return TokenConfigurationResult.Failure("Token registration is stale. Reload and retry.");
+            var result = await pinSecretService.StoreEncryptedBlobAsync(encryptedPin, cancellationToken);
+            return result.Success ? TokenConfigurationResult.Success() :
+                TokenConfigurationResult.Failure(result.Message ?? "The encrypted PIN could not be delivered to the worker.");
+        }
+        finally { MutationGate.Release(); }
+    }
+
+    public async Task<TokenConfigurationResult> RemoveAsync(Guid expectedRegistrationId, CancellationToken cancellationToken = default)
+    {
+        await MutationGate.WaitAsync(cancellationToken);
+        try
+        {
+            var adminId = await AuthorizeAsync(cancellationToken);
+            if (!adminId.HasValue)
+                return TokenConfigurationResult.Failure("A fresh MFA-authenticated administrator session is required.");
+
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var commandDb = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            var commandAudit = scope.ServiceProvider.GetRequiredService<IAuditService>();
+            var registration = await commandDb.RegisteredTokens.SingleOrDefaultAsync(t => t.Enabled, cancellationToken);
+            if (registration is null || registration.Id != expectedRegistrationId)
+                return TokenConfigurationResult.Failure("Token registration is stale. Reload and retry.");
+
+            registration.Retire();
+            await SaveAuditedAsync(commandDb, commandAudit, "TokenConfigurationRemoved", adminId.Value,
+                registration, cancellationToken);
+            var zeroizeResult = await ZeroizeAfterCommitAsync();
+            return zeroizeResult.Success ? TokenConfigurationResult.Success() :
+                new TokenConfigurationResult(true, Warning: SanitizeCleanupWarning(zeroizeResult.Message));
+        }
+        finally { MutationGate.Release(); }
     }
 
     private async Task<Guid?> AuthorizeAsync(CancellationToken ct)
@@ -105,8 +221,61 @@ public sealed class AdminTokenConfigurationService(
         return await db.Users.AsNoTracking().AnyAsync(u => u.Id == id && u.Enabled && u.IsAdmin, ct) ? id : null;
     }
 
-    private Task AuditAsync(string eventType, Guid adminId, RegisteredToken token, CancellationToken ct) =>
-        auditService.RecordAuditAsync(new AuditRecord("TokenConfiguration", eventType, AuditOutcomes.Success,
+    private static Task AuditAsync(IAuditService audit, string eventType, Guid adminId, RegisteredToken token, CancellationToken ct) =>
+        audit.RecordAuditAsync(new AuditRecord("TokenConfiguration", eventType, AuditOutcomes.Success,
             AuditActorTypes.AdminUser, ActorUserId: adminId,
-            Metadata: new Dictionary<string, object?> { ["registeredTokenId"] = token.Id, ["certificateCount"] = token.Certificates.Count }), ct);
+             Metadata: new Dictionary<string, object?> { ["registeredTokenId"] = token.Id, ["certificateCount"] = token.Certificates.Count }), ct);
+
+    private static async Task SaveAuditedAsync(SealForgeDbContext commandDb, IAuditService commandAudit,
+        string eventType, Guid adminId, RegisteredToken token, CancellationToken ct, Action? commitStarting = null)
+    {
+        await using var transaction = commandDb.Database.IsRelational() ? await commandDb.Database.BeginTransactionAsync(ct) : null;
+        try
+        {
+            await commandDb.SaveChangesAsync(ct);
+            await AuditAsync(commandAudit, eventType, adminId, token, ct);
+            commitStarting?.Invoke();
+            if (transaction is not null) await transaction.CommitAsync(ct);
+        }
+        catch
+        {
+            if (transaction is not null) await transaction.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
+    private async Task CleanupKnownFailedEnrollmentAsync(SealForgeDbContext commandDb)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            if (await commandDb.RegisteredTokens.AsNoTracking().AnyAsync(t => t.Enabled, timeout.Token))
+                return;
+            await pinSecretService.ZeroizeAsync(timeout.Token);
+        }
+        catch
+        {
+            // Preserve original enrollment failure; cleanup is best-effort.
+        }
+    }
+
+    private async Task<PinStoreOperationResponse> ZeroizeAfterCommitAsync()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            return await pinSecretService.ZeroizeAsync(timeout.Token);
+        }
+        catch
+        {
+            return new PinStoreOperationResponse(false, "Worker encrypted PIN store timed out.");
+        }
+    }
+
+    private static string SanitizeCleanupWarning(string? message) => message switch
+    {
+        "Worker encrypted PIN store timed out." => "Worker PIN cleanup timed out. Re-enter the PIN before signing, or restart the worker.",
+        "Worker encrypted PIN store is unavailable." => "Worker PIN cleanup could not reach the worker. Re-enter the PIN before signing, or restart the worker.",
+        _ => "Worker PIN cleanup was rejected. Re-enter the PIN before signing, or restart the worker."
+    };
 }

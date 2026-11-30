@@ -93,7 +93,7 @@ public sealed class HardwareTokenStatusProbe
         {
             var reason = openScEnabled
                 ? "PKCS#11 module is unavailable. No OpenSC library was found in the worker image."
-                : "PKCS#11 module is unavailable. Enable the bundled OpenSC module or select a vendor module in Admin → Settings → Signing.";
+                : "PKCS#11 module is unavailable. Enable the bundled OpenSC module or select a vendor module in Settings → PKCS#11 Modules.";
             return CreateStatus(
                 new Pkcs11ModuleStatus(
                     Pkcs11ModuleState.NotConfigured,
@@ -454,7 +454,7 @@ public sealed class HardwareTokenStatusProbe
         {
             return Blocked(
                 "TIMESTAMP_NOT_CONFIGURED",
-                "Timestamp authority is not configured. Set signing.timestamp_url before signing.");
+                "Timestamp authority is not configured. Configure it in Token Configuration before signing.");
         }
 
         if (!timestampReachable)

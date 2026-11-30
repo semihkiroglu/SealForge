@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
@@ -24,7 +25,8 @@ public sealed class AdminTokenConfigurationServiceTests
         var audit = new StubAuditService();
         var service = CreateService(db, FreshAdmin(admin.Id), audit, SlotResponse(token));
 
-        var result = await service.RegisterAsync(token);
+        var settings = new TokenOperationalSettings("https://tsa.example.test/timestamp", true);
+        var result = await service.RegisterAsync(token, settings, Pin());
 
         Assert.True(result.Succeeded, result.Error);
 
@@ -33,6 +35,8 @@ public sealed class AdminTokenConfigurationServiceTests
         Assert.Equal("SealForge Test Token", registration.TokenLabel);
         Assert.Equal("02956272", registration.TokenSerial);
         Assert.Equal("SafeNet", registration.TokenManufacturer);
+        Assert.Equal(settings.TimestampUrl, registration.TimestampUrl);
+        Assert.True(registration.PinPersist);
         // Every readable certificate is inventoried; none is selected as a default.
         Assert.Equal(2, registration.Certificates.Count);
         Assert.Contains(registration.Certificates, certificate => certificate.Thumbprint == release.Thumbprint);
@@ -58,7 +62,7 @@ public sealed class AdminTokenConfigurationServiceTests
         var audit = new StubAuditService();
         var service = CreateService(db, FreshAdmin(admin.Id), audit, SlotResponse(TokenSlot()));
 
-        var result = await service.RegisterAsync(TokenSlot());
+        var result = await service.RegisterAsync(TokenSlot(), Settings(), Pin());
 
         Assert.False(result.Succeeded);
         Assert.Null(await service.GetRegistrationAsync());
@@ -78,7 +82,7 @@ public sealed class AdminTokenConfigurationServiceTests
             new TokenCertificateInfo(null, "unreadable", Error: "CKR_FUNCTION_FAILED"));
         var service = CreateService(db, FreshAdmin(admin.Id), audit, SlotResponse(token));
 
-        var result = await service.RegisterAsync(token);
+        var result = await service.RegisterAsync(token, Settings(), Pin());
 
         Assert.False(result.Succeeded);
         Assert.Contains("missing its public DER data", result.Error);
@@ -98,7 +102,7 @@ public sealed class AdminTokenConfigurationServiceTests
         var token = TokenSlot(release, release with { Label = "same-fingerprint-different-label" });
         var service = CreateService(db, FreshAdmin(admin.Id), audit, SlotResponse(token));
 
-        var result = await service.RegisterAsync(token);
+        var result = await service.RegisterAsync(token, Settings(), Pin());
 
         Assert.False(result.Succeeded);
         Assert.Contains("ambiguous duplicate", result.Error);
@@ -117,7 +121,7 @@ public sealed class AdminTokenConfigurationServiceTests
         var otherToken = requested with { SlotId = 4, Serial = "OTHER-SERIAL" };
         var service = CreateService(db, FreshAdmin(admin.Id), audit, SlotResponse(otherToken));
 
-        var result = await service.RegisterAsync(requested);
+        var result = await service.RegisterAsync(requested, Settings(), Pin());
 
         Assert.False(result.Succeeded);
         Assert.Contains("unexpected response", result.Error);
@@ -134,7 +138,7 @@ public sealed class AdminTokenConfigurationServiceTests
         var token = TokenSlot(CertificateInfo("Release"));
         var service = CreateService(db, FreshAdmin(admin.Id), audit, SlotResponse(token, token));
 
-        var result = await service.RegisterAsync(token);
+        var result = await service.RegisterAsync(token, Settings(), Pin());
 
         Assert.False(result.Succeeded);
         Assert.Contains("unexpected response", result.Error);
@@ -154,7 +158,7 @@ public sealed class AdminTokenConfigurationServiceTests
         var token = TokenSlot(CertificateInfo("Release"));
         var service = CreateService(db, FreshAdmin(admin.Id), audit, SlotResponse(token));
 
-        var result = await service.RegisterAsync(token);
+        var result = await service.RegisterAsync(token, Settings(), Pin());
 
         Assert.False(result.Succeeded);
         Assert.Equal(
@@ -174,7 +178,7 @@ public sealed class AdminTokenConfigurationServiceTests
         var audit = new StubAuditService();
         var service = CreateService(db, FreshAdmin(admin.Id), audit);
 
-        var result = await service.RemoveAsync();
+        var result = await service.RemoveAsync(seeded.Id);
 
         Assert.True(result.Succeeded, result.Error);
         Assert.Null(await service.GetRegistrationAsync());
@@ -192,18 +196,18 @@ public sealed class AdminTokenConfigurationServiceTests
     }
 
     [Fact]
-    public async Task RemoveAsync_WhenNoRegistrationIsPersisted_StillSucceeds()
+    public async Task RemoveAsync_WhenNoRegistrationIsPersisted_RejectsTheStaleRequest()
     {
         await using var db = CreateDbContext();
         var admin = await AddAdminAsync(db);
         var audit = new StubAuditService();
         var service = CreateService(db, FreshAdmin(admin.Id), audit);
 
-        var result = await service.RemoveAsync();
+        var result = await service.RemoveAsync(Guid.NewGuid());
 
-        Assert.True(result.Succeeded, result.Error);
+        Assert.False(result.Succeeded);
+        Assert.Contains("stale", result.Error, StringComparison.OrdinalIgnoreCase);
         Assert.Null(await service.GetRegistrationAsync());
-        // Nothing was retired, so the service records no removal audit.
         Assert.Empty(audit.Records);
     }
 
@@ -212,11 +216,11 @@ public sealed class AdminTokenConfigurationServiceTests
     {
         await using var db = CreateDbContext();
         var admin = await AddAdminAsync(db);
-        SeedRegistration(db);
+        var seeded = SeedRegistration(db);
         var audit = new StubAuditService();
         var service = CreateService(db, StaleAdmin(admin.Id), audit);
 
-        var result = await service.RemoveAsync();
+        var result = await service.RemoveAsync(seeded.Id);
 
         Assert.False(result.Succeeded);
         Assert.NotNull(await service.GetRegistrationAsync());
@@ -231,7 +235,7 @@ public sealed class AdminTokenConfigurationServiceTests
         var nonAdmin = new User("User");
         db.Users.Add(nonAdmin);
         await db.SaveChangesAsync();
-        SeedRegistration(db);
+        var seeded = SeedRegistration(db);
         var audit = new StubAuditService();
         var service = CreateService(db, new AdminActionAuthorization
         {
@@ -241,7 +245,7 @@ public sealed class AdminTokenConfigurationServiceTests
             AdminUserId = nonAdmin.Id.ToString()
         }, audit);
 
-        var result = await service.RemoveAsync();
+        var result = await service.RemoveAsync(seeded.Id);
 
         Assert.False(result.Succeeded);
         Assert.NotNull(await service.GetRegistrationAsync());
@@ -292,26 +296,70 @@ public sealed class AdminTokenConfigurationServiceTests
         SealForgeDbContext db,
         AdminActionAuthorization authorization,
         IAuditService auditService,
-        TokenSlotsResponse? workerResponse = null) =>
-        new(db, new StubAdminActionAuthorizationService(authorization),
-            new StubSessionAuthorizationGuard(), auditService,
-            new WorkerTokenSlotsService(new HttpClient(new UiHttpMessageHandler(request =>
-            {
-                Assert.Equal(HttpMethod.Post, request.Method);
-                Assert.Equal("/api/v1/token-enrollment-inventory", request.RequestUri?.AbsolutePath);
-                var selected = System.Text.Json.JsonSerializer.Deserialize<TokenSlotInfo>(
-                    request.Content!.ReadAsStringAsync().GetAwaiter().GetResult(),
-                    new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
-                var matches = (workerResponse ?? SlotResponse()).Tokens.Where(item =>
-                    item.SlotId == selected.SlotId && item.SourceLib == selected.SourceLib &&
-                    item.Serial == selected.Serial && item.Manufacturer == selected.Manufacturer).ToArray();
-                return matches.Length == 1
-                    ? new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(matches[0]) }
-                    : new HttpResponseMessage(HttpStatusCode.Conflict);
-            }))
+        TokenSlotsResponse? workerResponse = null)
+    {
+        var authorizationService = new StubAdminActionAuthorizationService(authorization);
+        var inventory = new WorkerTokenSlotsService(new HttpClient(new UiHttpMessageHandler(request =>
+        {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("/api/v1/token-enrollment-inventory", request.RequestUri?.AbsolutePath);
+            var selected = System.Text.Json.JsonSerializer.Deserialize<TokenSlotInfo>(
+                request.Content!.ReadAsStringAsync().GetAwaiter().GetResult(),
+                new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+            var matches = (workerResponse ?? SlotResponse()).Tokens.Where(item =>
+                item.SlotId == selected.SlotId && item.SourceLib == selected.SourceLib &&
+                item.Serial == selected.Serial && item.Manufacturer == selected.Manufacturer).ToArray();
+            return matches.Length == 1
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(matches[0]) }
+                : new HttpResponseMessage(HttpStatusCode.Conflict);
+        }))
+        {
+            BaseAddress = new Uri("http://localhost/")
+        });
+        var pinSecrets = new WorkerPinSecretService(
+            new HttpClient(new UiHttpMessageHandler(request => request.Method == HttpMethod.Put
+                ? new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new PinStoreOperationResponse(true))
+                }
+                : new HttpResponseMessage(HttpStatusCode.OK)))
             {
                 BaseAddress = new Uri("http://localhost/")
-            }));
+            },
+            authorizationService);
+
+        return new AdminTokenConfigurationService(
+            db,
+            authorizationService,
+            new StubSessionAuthorizationGuard(),
+            inventory,
+            pinSecrets,
+            new TestScopeFactory(db, auditService));
+    }
+
+    private static TokenOperationalSettings Settings() => new(string.Empty, false);
+
+    private static EncryptedPinBlob Pin() => new("key", "wrapped", "nonce", "cipher");
+
+    private sealed class TestScopeFactory(SealForgeDbContext db, IAuditService audit) : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope() => new TestScope(db, audit);
+
+        private sealed class TestScope(SealForgeDbContext db, IAuditService audit)
+            : IServiceScope, IServiceProvider
+        {
+            public IServiceProvider ServiceProvider => this;
+
+            public object? GetService(Type serviceType) =>
+                serviceType == typeof(SealForgeDbContext) ? db
+                : serviceType == typeof(IAuditService) ? audit
+                : null;
+
+            public void Dispose()
+            {
+            }
+        }
+    }
 
     private static AdminActionAuthorization FreshAdmin(Guid adminId) => new()
     {

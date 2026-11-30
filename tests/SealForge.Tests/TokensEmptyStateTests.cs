@@ -83,6 +83,8 @@ public sealed class TokensEmptyStateTests
         SourceLib: "/usr/lib/pkcs11/libtoken.so",
         TokenSerial: "SERIAL-001",
         TokenManufacturer: "Test manufacturer",
+        TimestampUrl: "",
+        PinPersist: false,
         Certificates:
         [
             new TokenCertificateInfo(

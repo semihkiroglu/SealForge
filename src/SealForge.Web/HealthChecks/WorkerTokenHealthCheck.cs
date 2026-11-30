@@ -194,8 +194,10 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
             issues.Add("Signing or verification tools are unavailable.");
         }
 
-        // TSA check — only meaningful once a token is registered.
-        if (status.RegisteredTokenId is not null && !status.TimestampReachable)
+        // TSA check — only meaningful once a token is registered. A missing URL
+        // is a fault even if a stale probe result still reports reachability.
+        if (status.RegisteredTokenId is not null &&
+            (string.IsNullOrWhiteSpace(status.TimestampUrl) || !status.TimestampReachable))
         {
             issues.Add(string.IsNullOrWhiteSpace(status.TimestampUrl)
                 ? "Timestamp authority is not configured."

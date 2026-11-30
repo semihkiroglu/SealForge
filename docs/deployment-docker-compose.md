@@ -130,10 +130,11 @@ POSTGRES_PASSWORD=change-me
 
 # Worker: directory mount overrides (paths on Docker host)
 # Place vendor PKCS#11 modules under ./pkcs11/ and write their in-container
-# paths in the Admin → Settings → Signing (pkcs11.modules) setting. The module,
-# slot, certificate, PIN and timestamp URL are NOT environment variables; they
-# are runtime configuration records in PostgreSQL, managed from the Admin UI
-# (PKCS11_DIR only selects the read-only mount path).
+# paths in the Admin → Settings → PKCS#11 Modules (pkcs11.modules) setting. The
+# module, slot, certificate, PIN and timestamp URL are NOT environment
+# variables; they are PostgreSQL records managed from the Admin UI. Timestamp
+# URL and PIN persistence belong to the token record (PKCS11_DIR only selects
+# the read-only mount path).
 # PKCS11_DIR=./pkcs11
 # TRUST_DIR=./trust
 
@@ -479,7 +480,7 @@ The signing worker must never receive `/dev/bus/usb` directly.
 
 3. Place the PKCS#11 module that matches the worker architecture at
    `./pkcs11/your-module.so` (it is not bundled with SealForge). Admin →
-   Settings → Signing lists the mounted `.so` candidates; select the module
+   Settings → PKCS#11 Modules lists the mounted `.so` candidates; select the module
    to add `/usr/lib/pkcs11/your-module.so` to `pkcs11.modules`. Manual paths
    remain available. There is no environment override.
 

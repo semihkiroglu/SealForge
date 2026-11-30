@@ -601,7 +601,7 @@ public sealed class HealthWarningServiceTokenTests
         Assert.Contains(warnings, w =>
             w.Code == "VERIFICATION_UNAVAILABLE" && w.Severity == HealthWarningSeverity.Critical);
         Assert.Contains(warnings, w =>
-            w.Code == "TIMESTAMP_UNAVAILABLE" && w.Severity == HealthWarningSeverity.Critical);
+            w.Code == "TIMESTAMP_UNAVAILABLE" && w.Severity == HealthWarningSeverity.Warning);
     }
 
     [Fact]
@@ -617,7 +617,7 @@ public sealed class HealthWarningServiceTokenTests
     }
 
     [Fact]
-    public async Task GetWarningsAsync_RegisteredTokenWithoutTimestampAuthority_EmitsCriticalNotConfiguredWarning()
+    public async Task GetWarningsAsync_RegisteredTokenWithoutTimestampAuthority_EmitsWarningNotConfiguredWarning()
     {
         var snapshot = HealthySnapshot with
         {
@@ -630,7 +630,7 @@ public sealed class HealthWarningServiceTokenTests
 
         var warning = Assert.Single(warnings);
         Assert.Equal("TIMESTAMP_NOT_CONFIGURED", warning.Code);
-        Assert.Equal(HealthWarningSeverity.Critical, warning.Severity);
+        Assert.Equal(HealthWarningSeverity.Warning, warning.Severity);
         Assert.Contains("not configured", warning.Message, StringComparison.OrdinalIgnoreCase);
     }
 

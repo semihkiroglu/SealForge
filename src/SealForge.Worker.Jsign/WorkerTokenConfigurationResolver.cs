@@ -16,17 +16,14 @@ public sealed class WorkerTokenConfigurationResolver(JsignOptions options, IServ
         await _refreshGate.WaitAsync(cancellationToken);
         try
         {
-            await using var scope = scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-            var token = await db.RegisteredTokens.AsNoTracking().SingleOrDefaultAsync(t => t.Enabled, cancellationToken);
-            var timestamp = await db.RuntimeConfigurations.AsNoTracking()
-                .Where(c => c.Key == RuntimeConfigurationDefaults.TimestampUrlKey).Select(c => c.Value)
-                .SingleOrDefaultAsync(cancellationToken) ?? string.Empty;
+            var token = await ReadActiveRegistrationAsync(cancellationToken);
             options.RegisteredTokenId = token?.Id;
             options.Pkcs11ModulePath = token?.ModulePath;
             options.Pkcs11Slot = token?.SlotId.ToString(CultureInfo.InvariantCulture);
-            options.TimestampUrl = Uri.TryCreate(timestamp, UriKind.Absolute, out var uri) &&
-                uri.Scheme is "https" or "http" && string.IsNullOrEmpty(uri.UserInfo) ? timestamp : null;
+            options.TimestampUrl = TimestampAuthorityUrl.TryNormalize(token?.TimestampUrl, out var timestampUrl, out _) &&
+                !string.IsNullOrWhiteSpace(timestampUrl)
+                    ? timestampUrl
+                    : null;
         }
         catch
         {
@@ -38,4 +35,37 @@ public sealed class WorkerTokenConfigurationResolver(JsignOptions options, IServ
         }
         finally { _refreshGate.Release(); }
     }
+
+    public async Task<bool> ReadPinPersistencePolicyAsync(CancellationToken cancellationToken = default)
+    {
+        await _refreshGate.WaitAsync(cancellationToken);
+        try
+        {
+            var token = await ReadActiveRegistrationAsync(cancellationToken);
+            return token?.PinPersist ?? false;
+        }
+        finally { _refreshGate.Release(); }
+    }
+
+    private async Task<ActiveRegistration?> ReadActiveRegistrationAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        return await db.RegisteredTokens.AsNoTracking()
+            .Where(token => token.Enabled)
+            .Select(token => new ActiveRegistration(
+                token.Id,
+                token.ModulePath,
+                token.SlotId,
+                token.TimestampUrl,
+                token.PinPersist))
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
+    private sealed record ActiveRegistration(
+        Guid Id,
+        string ModulePath,
+        ulong SlotId,
+        string TimestampUrl,
+        bool PinPersist);
 }

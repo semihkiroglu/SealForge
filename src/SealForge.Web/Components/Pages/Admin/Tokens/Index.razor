@@ -50,7 +50,7 @@
 
     @if (_message is not null && !_showTokenDetails)
     {
-        <MudAlert Severity="@(_messageIsError ? Severity.Error : Severity.Success)"
+        <MudAlert Severity="@(_messageIsError ? Severity.Error : _messageIsWarning ? Severity.Warning : Severity.Success)"
                   Dense="true"
                   Class="mb-4">
             @_message
@@ -194,7 +194,7 @@
                                     {
                                         <MudText Typo="Typo.caption" Class="d-block mt-2">
                                             Using a vendor token? Select its PKCS#11 module under
-                                            <MudLink Href="/admin/settings?section=signing">Settings → Signing</MudLink>,
+                                            <MudLink Href="/admin/settings?section=modules">Settings → PKCS#11 Modules</MudLink>,
                                             then scan again.
                                         </MudText>
                                     }
@@ -316,6 +316,15 @@
                             }
 
                             <MudPaper Class="pa-4 mt-4 sf-token-wizard-pin-settings" Outlined="true">
+                                <MudTextField Label="Timestamp authority URL (optional)"
+                                              @bind-Value="_wizardTimestampUrl"
+                                              Variant="Variant.Outlined"
+                                              FullWidth="true"
+                                              Disabled="@_wizardBusy"
+                                              Adornment="Adornment.Start"
+                                              AdornmentIcon="@Icons.Material.Filled.Public"
+                                              HelperText="Use an absolute HTTP or HTTPS URL. Leave empty to block signing until configured." />
+                                <MudDivider Class="my-4" />
                                 <MudField Label="Token PIN *"
                                           Variant="Variant.Outlined"
                                           FullWidth="true"
@@ -345,9 +354,6 @@
                                 <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
                                     Off: the worker creates a new key after every restart and the PIN must be entered again.
                                     On: the encrypted PIN and RSA key remain in the owner-only secret volume.
-                                </MudText>
-                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
-                                    Runtime setting: <code>token.pin_persist</code>
                                 </MudText>
                             </MudPaper>
 
@@ -414,8 +420,8 @@
                                             <MudText Typo="Typo.body2"><code>@_wizardSelectedToken.SourceLib</code></MudText>
                                         </MudItem>
                                         <MudItem xs="12" sm="6" md="4">
-                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Timestamp authority (Settings)</MudText>
-                                            <MudText Typo="Typo.body2">@TimestampAuthorityLabel(RuntimeConfiguration.Current.TimestampUrl)</MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Timestamp authority</MudText>
+                                            <MudText Typo="Typo.body2">@TimestampAuthorityLabel(_wizardTimestampUrl)</MudText>
                                         </MudItem>
                                         <MudItem xs="12" sm="6" md="4">
                                             <MudText Typo="Typo.caption" Class="mud-text-secondary">PIN persistence</MudText>
@@ -423,6 +429,13 @@
                                         </MudItem>
                                     </MudGrid>
                                 </MudPaper>
+
+                                @if (string.IsNullOrWhiteSpace(_wizardTimestampUrl))
+                                {
+                                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                                        No timestamp authority is configured. Signing stays blocked until one is set in Token Details after saving.
+                                    </MudAlert>
+                                }
                             }
 
                         </MudStep>
@@ -524,6 +537,10 @@
                     @_detailsMessage
                 </MudAlert>
             }
+            @if (_detailsWarning is not null)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">@_detailsWarning</MudAlert>
+            }
 
             <MudTabs @bind-ActivePanelIndex="_detailsTabIndex"
                      Rounded="true"
@@ -542,8 +559,8 @@
                             <DetailField Label="Slot" Value="@_selectedTokenRow.SlotId.ToString(CultureInfo.InvariantCulture)" />
                             <DetailField Label="Token label" Value="@DisplayValue(_selectedTokenRow.TokenLabel)" />
                             <DetailField Label="PIN storage" Value="Encrypted worker flow" />
-                            <DetailField Label="PIN persistence" Value="@GetPinPersistenceLabel()" />
-                            <DetailField Label="Timestamp authority (Settings)" Value="@TimestampAuthorityLabel(RuntimeConfiguration.Current.TimestampUrl)" />
+                            <DetailField Label="PIN persistence" Value="@(_persistedSelection?.PinPersist == true ? "Enabled" : "Disabled")" />
+                            <DetailField Label="Timestamp authority" Value="@TimestampAuthorityLabel(_persistedSelection?.TimestampUrl)" />
                             <DetailField Label="Last status" Value="@GetLastStatusLabel()" />
                             <DetailField Label="Source library" Value="@_selectedTokenRow.SourceLib" Code="true" Full="true" />
                             <div>
@@ -553,6 +570,57 @@
                                 </MudChip>
                             </div>
                         </div>
+
+                        <MudPaper Class="pa-4 mt-4 sf-token-wizard-pin-settings" Outlined="true">
+                            <div class="d-flex align-center gap-2 mb-1">
+                                <MudIcon Icon="@Icons.Material.Filled.Tune" Size="Size.Small" />
+                                <MudText Typo="Typo.subtitle1">Signing configuration</MudText>
+                            </div>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-3">
+                                Timestamp authority and PIN persistence belong to this token. Saving this policy does not change the PIN.
+                            </MudText>
+                            <MudTextField Label="Timestamp authority URL (optional)"
+                                          @bind-Value="_editTimestampUrl"
+                                          Variant="Variant.Outlined"
+                                          FullWidth="true"
+                                          Disabled="@IsTokenDetailsBusy"
+                                          Adornment="Adornment.Start"
+                                          AdornmentIcon="@Icons.Material.Filled.Public"
+                                          HelperText="Use an absolute HTTP or HTTPS URL. Leave empty to block signing until configured." />
+                            <MudSwitch T="bool"
+                                       @bind-Value="_editPinPersist"
+                                       Color="Color.Warning"
+                                       Disabled="@IsTokenDetailsBusy"
+                                       Label="Persist encrypted PIN/key across worker restart" />
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                Off: the worker creates a new key after every restart and the PIN must be entered again.
+                                On: the encrypted PIN and RSA key remain in the owner-only secret volume.
+                            </MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
+                                Saved: @TimestampAuthorityLabel(_persistedSelection?.TimestampUrl) ·
+                                PIN persistence @(_persistedSelection?.PinPersist == true ? "enabled" : "disabled")
+                            </MudText>
+                            <div class="d-flex align-center flex-wrap gap-2 mt-3">
+                                <MudButton Variant="Variant.Filled"
+                                           Color="Color.Primary"
+                                           Size="Size.Small"
+                                           StartIcon="@Icons.Material.Filled.Save"
+                                           OnClick="SaveTokenSettingsAsync"
+                                           Disabled="@(IsTokenDetailsBusy || !HasSettingsDraftChanged)">
+                                    @(_settingsSaving ? "Saving..." : "Save configuration")
+                                </MudButton>
+                                <MudButton Variant="Variant.Text"
+                                           Color="Color.Default"
+                                           Size="Size.Small"
+                                           OnClick="CancelTokenSettingsEdit"
+                                           Disabled="@(IsTokenDetailsBusy || !HasSettingsDraftChanged)">
+                                    Cancel
+                                </MudButton>
+                                <MudChip T="string" Size="Size.Small" Color="@GetWorkerPolicyColor()">
+                                    @GetWorkerPolicyLabel()
+                                </MudChip>
+                            </div>
+                        </MudPaper>
 
                         <div class="mt-4">
                             <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">Registered certificates</MudText>
@@ -716,7 +784,8 @@
                         <MudDivider Class="my-6" />
                         <MudText Typo="Typo.h6">Worker PIN</MudText>
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                            The browser encrypts the PIN before the worker receives it. The plaintext PIN is never written to runtime_config.
+                            The browser encrypts the PIN before the worker receives it. The plaintext PIN is never stored in PostgreSQL.
+                            Replacing the PIN is separate from saving the signing configuration.
                         </MudText>
                         <div class="mt-3">
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">Current state</MudText>
@@ -724,26 +793,35 @@
                                 @_selectedTokenRow.PinState
                             </MudChip>
                         </div>
-                        <label for="token-pin-input" class="mud-input-label mud-input-label-inputcontrol mt-3">
-                            Token PIN (optional)
-                        </label>
-                        <input id="token-pin-input"
-                               name="token-pin"
-                               type="password"
-                               autocomplete="off"
-                               class="mud-input-root mud-input mud-input-outlined w-100"
-                               aria-describedby="token-pin-help"
-                               disabled="@IsTokenDetailsBusy" />
-                        <MudText id="token-pin-help" Typo="Typo.caption" Class="mud-text-secondary">
-                            Enter a PIN only when provisioning or re-provisioning the worker.
-                        </MudText>
-                        <MudButton Variant="Variant.Outlined" Size="Size.Small"
-                                   Color="Color.Warning"
-                                   OnClick="ProvisionTokenPinAsync"
-                                   Disabled="@IsTokenDetailsBusy"
-                                   Class="mt-3 sf-token-pin-provision">
-                            @(_pinProvisioning ? "Provisioning..." : "Provision / re-provision PIN")
-                        </MudButton>
+                        <MudPaper Class="pa-4 mt-4 sf-token-wizard-pin-settings" Outlined="true">
+                            <MudField Label="Replacement token PIN (optional)"
+                                      Variant="Variant.Outlined"
+                                      FullWidth="true"
+                                      Disabled="@IsTokenDetailsBusy"
+                                      Adornment="Adornment.Start"
+                                      AdornmentIcon="@Icons.Material.Filled.Key">
+                                @* Keep PIN in the browser DOM; a bound text field sends plaintext through Blazor. *@
+                                <input id="token-pin-input"
+                                       name="token-pin"
+                                       type="password"
+                                       autocomplete="off"
+                                       class="mud-input-slot sf-token-wizard-pin-input"
+                                       aria-label="Replacement token PIN"
+                                       aria-describedby="token-pin-help"
+                                       disabled="@IsTokenDetailsBusy" />
+                            </MudField>
+                            <MudText id="token-pin-help" Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
+                                Leave blank to keep the current PIN. A filled field is encrypted in the browser and sent only when you choose Replace PIN.
+                            </MudText>
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                                       Color="Color.Warning"
+                                       StartIcon="@Icons.Material.Filled.Key"
+                                       OnClick="ReplaceTokenPinAsync"
+                                       Disabled="@IsTokenDetailsBusy"
+                                       Class="mt-3 sf-token-pin-provision">
+                                @(_pinProvisioning ? "Replacing..." : "Replace PIN")
+                            </MudButton>
+                        </MudPaper>
 
                         <MudDivider Class="my-6" />
                         <MudText Typo="Typo.h6" Class="sf-warning-text">Danger zone</MudText>
@@ -805,6 +883,7 @@
     private string? _detailsMessage;
     private string? _wizardMessage;
     private bool _messageIsError;
+    private bool _messageIsWarning;
     private bool _detailsMessageIsError;
     private bool _wizardMessageIsError;
     private bool _messageHasHardwareTokenLink;
@@ -820,6 +899,11 @@
     private bool _wizardScanning;
     private bool _wizardBusy;
     private bool _wizardPinPersist;
+    private string _wizardTimestampUrl = string.Empty;
+    private string _editTimestampUrl = string.Empty;
+    private bool _editPinPersist;
+    private bool _settingsSaving;
+    private bool _pendingSettingsSave;
     private EncryptedPinBlob? _wizardEncryptedPin;
     private int _wizardStep;
     private DateTimeOffset? _lastWizardScanAt;
@@ -835,6 +919,7 @@
     private Func<Task>? _pendingMfaAction;
     private bool _pendingKeyReEnable;
     private bool _pendingTokenRemoval;
+    private string? _detailsWarning;
     private string ConfirmationPhrase { get; set; } = string.Empty;
     private AdminActionAuthorization _keyAdminAuthorization = AdminActionAuthorization.Denied;
     private bool _isKeyMfaFresh;
@@ -1035,7 +1120,28 @@
             _selectedTokenRow = row.RowKey == _selectedTokenRow.RowKey ? row : null;
     }
 
-    private bool IsTokenDetailsBusy => _reEnabling || _removing || _pinProvisioning;
+    private bool IsTokenDetailsBusy => _reEnabling || _removing || _pinProvisioning || _settingsSaving;
+
+    private bool HasSettingsDraftChanged =>
+        _persistedSelection is not null &&
+        (!string.Equals(_editTimestampUrl.Trim(), _persistedSelection.TimestampUrl, StringComparison.Ordinal) ||
+         _editPinPersist != _persistedSelection.PinPersist);
+
+    private void ResetTokenSettingsDraft()
+    {
+        _editTimestampUrl = _persistedSelection?.TimestampUrl ?? string.Empty;
+        _editPinPersist = _persistedSelection?.PinPersist ?? false;
+    }
+
+    private void CancelTokenSettingsEdit()
+    {
+        if (IsTokenDetailsBusy)
+            return;
+
+        ResetTokenSettingsDraft();
+        _detailsMessage = null;
+        _detailsMessageIsError = false;
+    }
 
     private void SelectLockedToken(KeyAccessState state)
     {
@@ -1057,6 +1163,7 @@
         _showTokenDetails = true;
         _detailsTabIndex = row.KeyAccessState == "Soft-locked" ? 1 : 0;
         _detailsMessage = null;
+        _detailsWarning = null;
         _detailsMessageIsError = false;
         _keyMessage = null;
         _keyMessageIsError = false;
@@ -1065,6 +1172,9 @@
         _removeArmed = false;
         _message = null;
         _messageHasHardwareTokenLink = false;
+        _pendingSettingsSave = false;
+        _settingsSaving = false;
+        ResetTokenSettingsDraft();
     }
 
     private Task CloseTokenDetailsAsync()
@@ -1078,12 +1188,114 @@
         _selectedTokenRow = null;
         _selectedKeyState = null;
         _detailsMessage = null;
+        _detailsWarning = null;
         _detailsMessageIsError = false;
         _keyMessage = null;
         _keyMessageIsError = false;
         ConfirmationPhrase = string.Empty;
         _removeArmed = false;
+        _pendingSettingsSave = false;
+        _settingsSaving = false;
+        ResetTokenSettingsDraft();
         await ClearTokenPinInputAsync();
+    }
+
+    private async Task SaveTokenSettingsAsync()
+    {
+        if (_persistedSelection is not { } registration || IsTokenDetailsBusy || !HasSettingsDraftChanged)
+            return;
+
+        if (!TimestampAuthorityUrl.TryNormalize(_editTimestampUrl, out var normalizedUrl, out _))
+        {
+            _detailsMessage = "Enter an absolute HTTP or HTTPS timestamp authority URL without user information, or leave it empty.";
+            _detailsMessageIsError = true;
+            return;
+        }
+
+        var expectedRegistrationId = registration.Id;
+        var original = new TokenOperationalSettings(registration.TimestampUrl, registration.PinPersist);
+        var desired = new TokenOperationalSettings(normalizedUrl, _editPinPersist);
+        _settingsSaving = true;
+        try
+        {
+            var authorization = await AdminAuth.GetCurrentAsync();
+            if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+            {
+                _detailsMessage = "An MFA-authenticated administrator session is required to save the token configuration.";
+                _detailsMessageIsError = true;
+                return;
+            }
+
+            if (!authorization.IsMfaFresh)
+            {
+                _pendingSettingsSave = true;
+                RequestWizardMfa("saving the token configuration",
+                    () => SaveTokenSettingsCoreAsync(expectedRegistrationId, original, desired));
+                return;
+            }
+
+            await SaveTokenSettingsCoreAsync(expectedRegistrationId, original, desired);
+        }
+        finally
+        {
+            // A pending MFA callback owns the lock until it runs or is cancelled.
+            if (!_pendingSettingsSave)
+                _settingsSaving = false;
+        }
+    }
+
+    private async Task SaveTokenSettingsCoreAsync(
+        Guid expectedRegistrationId,
+        TokenOperationalSettings original,
+        TokenOperationalSettings desired)
+    {
+        try
+        {
+            var authorization = await AdminAuth.GetCurrentAsync();
+            if (!authorization.IsAdmin ||
+                !authorization.IsMfaAuthenticated ||
+                !authorization.IsMfaFresh ||
+                string.IsNullOrEmpty(authorization.AdminUserId))
+            {
+                _detailsMessage = "Fresh MFA verification is required to save the token configuration.";
+                _detailsMessageIsError = true;
+                return;
+            }
+
+            var result = await TokenConfigurationService.UpdateSettingsAsync(
+                expectedRegistrationId, original, desired);
+            if (!result.Succeeded)
+            {
+                if (IsMfaFailure(result.Error))
+                {
+                    _pendingSettingsSave = true;
+                    RequestWizardMfa("saving the token configuration",
+                        () => SaveTokenSettingsCoreAsync(expectedRegistrationId, original, desired));
+                    return;
+                }
+
+                _detailsMessage = result.Error ?? "The token configuration could not be saved.";
+                _detailsMessageIsError = true;
+                return;
+            }
+
+            _persistedSelection = await TokenConfigurationService.GetRegistrationAsync();
+            await LoadTokenStatusAsync();
+            RefreshTokenRows();
+            ResetTokenSettingsDraft();
+            _detailsMessage = result.Warning ?? "Token configuration saved.";
+            _detailsMessageIsError = false;
+        }
+        catch
+        {
+            _detailsMessage = "The token configuration could not be saved.";
+            _detailsMessageIsError = true;
+        }
+        finally
+        {
+            if (!_pendingSettingsSave)
+                _settingsSaving = false;
+        }
     }
 
     private bool CanReEnableToken()
@@ -1209,6 +1421,8 @@
 
         _showAddTokenWizard = true;
         _wizardStep = 0;
+        _wizardTimestampUrl = string.Empty;
+        _wizardPinPersist = false;
         _wizardEncryptedPin = null;
         _response = null;
         _wizardSelectedToken = null;
@@ -1222,8 +1436,6 @@
         StartWizardPolling();
         try
         {
-            var configuration = await RuntimeConfiguration.RefreshAsync();
-            _wizardPinPersist = configuration.PinPersist;
             await ScanWizardAsync();
         }
         catch (OperationCanceledException) when (_wizardPollingCts?.IsCancellationRequested == true)
@@ -1381,9 +1593,10 @@
         await RemoveTokenCoreAsync();
     }
 
-    private async Task RemoveTokenCoreAsync()
+    private async Task RemoveTokenCoreAsync(Guid? expectedRegistrationId = null)
     {
-        if (_persistedSelection is null)
+        expectedRegistrationId ??= _persistedSelection?.Id;
+        if (expectedRegistrationId is null)
         {
             _removing = false;
             return;
@@ -1391,6 +1604,7 @@
 
         try
         {
+            var registrationId = expectedRegistrationId.Value;
             var authorization = await AdminAuth.GetCurrentAsync();
             if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
             {
@@ -1402,7 +1616,7 @@
             if (!authorization.IsMfaFresh)
             {
                 _pendingTokenRemoval = true;
-                RequestWizardMfa("removing the token configuration", RemoveTokenCoreAsync);
+                RequestWizardMfa("removing the token configuration", () => RemoveTokenCoreAsync(registrationId));
                 return;
             }
 
@@ -1419,7 +1633,7 @@
             }
 
             _detailsMessage = null;
-            var clearResult = await TokenConfigurationService.RemoveAsync();
+            var clearResult = await TokenConfigurationService.RemoveAsync(registrationId);
             if (!clearResult.Succeeded)
             {
                 _detailsMessage = clearResult.Error ?? "The token configuration could not be removed.";
@@ -1427,13 +1641,13 @@
                 return;
             }
 
-            var zeroizeResult = await WorkerPinSecretService.ZeroizeAsync();
             _persistedSelection = null;
             RefreshTokenRows();
-            _message = zeroizeResult.Success
-                ? "Token configuration removed and the worker PIN was zeroized."
-                : "Token configuration removed, but the worker PIN could not be zeroized. Re-enter the PIN before signing, or restart the worker.";
+            _message = "Token configuration removed.";
             _messageIsError = false;
+            _messageIsWarning = clearResult.Warning is not null;
+            if (clearResult.Warning is not null)
+                _message += $" {clearResult.Warning}";
             _messageHasHardwareTokenLink = true;
             await CloseTokenDetailsCoreAsync();
         }
@@ -1566,6 +1780,14 @@
         _wizardMessageIsError = true;
         try
         {
+            if (!TimestampAuthorityUrl.TryNormalize(_wizardTimestampUrl, out var normalizedTimestampUrl, out _))
+            {
+                _wizardMessage = "Enter an absolute HTTP or HTTPS timestamp authority URL without user information, or leave it empty.";
+                return;
+            }
+
+            _wizardTimestampUrl = normalizedTimestampUrl;
+
             if (!await JSRuntime.InvokeAsync<bool>("SealForge.tokenPinHasInput", "token-wizard-pin-input"))
             {
                 _wizardMessage = "Enter the PKCS#11 user PIN to continue.";
@@ -1648,56 +1870,9 @@
             if (!IsWizardSelected(token))
                 return;
 
-            RuntimeConfigurationChange persistChange;
-            try
-            {
-                persistChange = await RuntimeConfiguration.SetValueAsync(
-                    RuntimeConfigurationDefaults.PinPersistKey,
-                    _wizardPinPersist ? "true" : "false");
-            }
-            catch
-            {
-                _wizardMessage = "Token enrollment was not completed because the PIN persistence setting could not be applied.";
-                _wizardMessageIsError = true;
-                return;
-            }
-
-            if (persistChange.Changed && Guid.TryParse(authorization.AdminUserId, out var actorUserId))
-            {
-                await AuditService.RecordAuditAsync(new AuditRecord(
-                    Category: "RuntimeConfiguration",
-                    EventType: AuditEventTypes.RuntimeConfigurationChanged,
-                    Outcome: AuditOutcomes.Success,
-                    ActorType: AuditActorTypes.AdminUser,
-                    ActorUserId: actorUserId,
-                    Metadata: new Dictionary<string, object?>
-                    {
-                        ["key"] = persistChange.Key,
-                        ["oldValue"] = persistChange.OldValue,
-                        ["newValue"] = persistChange.NewValue
-                    }));
-            }
-
-            if (!IsWizardSelected(token))
-                return;
-
             _wizardEncryptedPin = null;
-            var pinResult = await WorkerPinSecretService.StoreEncryptedBlobAsync(encryptedPin);
-            if (!pinResult.Success)
-            {
-                _wizardStep = 1;
-                if (await IsMfaFailureAfterPinRequestAsync(pinResult.Message))
-                {
-                    RequestWizardMfa("provisioning the token PIN", ResumeWizardAfterMfaAsync);
-                    return;
-                }
-
-                _wizardMessage = pinResult.Message ?? "The encrypted PIN could not be delivered to the worker.";
-                _wizardMessageIsError = true;
-                return;
-            }
-
-            var selectionResult = await TokenConfigurationService.RegisterAsync(token);
+            var selectionResult = await TokenConfigurationService.RegisterAsync(token,
+                new TokenOperationalSettings(_wizardTimestampUrl, _wizardPinPersist), encryptedPin);
             if (!selectionResult.Succeeded)
             {
                 if (IsMfaFailure(selectionResult.Error))
@@ -1720,12 +1895,13 @@
             await LoadTokenStatusAsync();
             RefreshTokenRows();
             _message = "Token saved and PIN provisioned through the encrypted worker flow.";
-            if (string.IsNullOrWhiteSpace(RuntimeConfiguration.Current.TimestampUrl))
+            if (string.IsNullOrWhiteSpace(_persistedSelection?.TimestampUrl))
             {
-                _message += " No timestamp authority is configured; signing remains blocked until one is set in Admin → Settings → Signing.";
+                _message += " No timestamp authority is configured; signing remains blocked until one is set in Token Details.";
             }
 
             _messageIsError = false;
+            _messageIsWarning = false;
             _messageHasHardwareTokenLink = true;
             await StopWizardPollingAsync();
             _showAddTokenWizard = false;
@@ -1781,6 +1957,7 @@
         _pendingKeyReEnable = false;
         _pendingTokenRemoval = false;
         _pendingPinProvision = false;
+        _pendingSettingsSave = false;
         _showMfaReVerification = false;
         await pendingAction();
     }
@@ -1793,11 +1970,13 @@
         var pendingKeyReEnable = _pendingKeyReEnable;
         var pendingTokenRemoval = _pendingTokenRemoval;
         var pendingPinProvision = _pendingPinProvision;
+        var pendingSettingsSave = _pendingSettingsSave;
         var actionDescription = _mfaActionDescription;
         _pendingMfaAction = null;
         _pendingKeyReEnable = false;
         _pendingTokenRemoval = false;
         _pendingPinProvision = false;
+        _pendingSettingsSave = false;
         if (pendingKeyReEnable)
         {
             _reEnabling = false;
@@ -1807,6 +1986,9 @@
 
         if (pendingTokenRemoval)
             _removing = false;
+
+        if (pendingSettingsSave)
+            _settingsSaving = false;
 
         if (pendingPinProvision)
         {
@@ -1994,10 +2176,38 @@
         return _tokenStatus.Message ?? $"Worker token status: {_tokenStatus.Status}.";
     }
 
-    private string GetPinPersistenceLabel()
-        => _tokenStatus is null || _tokenStatus.IsTransportFailure
-            ? "Unavailable"
-            : _tokenStatus.PinPersistenceEnabled ? "Enabled" : "Disabled";
+    private string GetWorkerPolicyLabel()
+    {
+        if (_persistedSelection is null ||
+            _tokenStatus is null ||
+            _tokenStatus.IsTransportFailure)
+        {
+            return "Worker policy: unavailable";
+        }
+
+        if (_tokenStatus.RegisteredTokenId != _persistedSelection.Id)
+            return "Worker policy: pending for this token";
+
+        var applied = _tokenStatus.PinPersistenceEnabled ? "enabled" : "disabled";
+        return _tokenStatus.PinPersistenceEnabled == _persistedSelection.PinPersist
+            ? $"Worker applied: {applied}"
+            : $"Worker reports: {applied} — pending";
+    }
+
+    private Color GetWorkerPolicyColor()
+    {
+        if (_persistedSelection is null ||
+            _tokenStatus is null ||
+            _tokenStatus.IsTransportFailure ||
+            _tokenStatus.RegisteredTokenId != _persistedSelection.Id)
+        {
+            return Color.Default;
+        }
+
+        return _tokenStatus.PinPersistenceEnabled == _persistedSelection.PinPersist
+            ? Color.Success
+            : Color.Warning;
+    }
 
     private string GetLastStatusLabel()
         => DisplayTimeZone.Format(_tokenStatus?.CheckedAtUtc, missingValue: "Unavailable");
@@ -2026,9 +2236,9 @@
         Color KeyAccessColor,
         int LockedCount);
 
-    private async Task ProvisionTokenPinAsync()
+    private async Task ReplaceTokenPinAsync()
     {
-        if (_selectedTokenRow is null || IsTokenDetailsBusy)
+        if (_selectedTokenRow is null || _persistedSelection is null || IsTokenDetailsBusy)
             return;
 
         _pinProvisioning = true;
@@ -2045,11 +2255,12 @@
             if (!authorization.IsMfaFresh)
             {
                 _pendingPinProvision = true;
-                RequestWizardMfa("provisioning the token PIN", ProvisionTokenPinCoreAsync);
+                var expectedId = _persistedSelection.Id;
+                RequestWizardMfa("replacing the token PIN", () => ReplaceTokenPinCoreAsync(expectedId));
                 return;
             }
 
-            await ProvisionTokenPinCoreAsync();
+            await ReplaceTokenPinCoreAsync(_persistedSelection.Id);
         }
         finally
         {
@@ -2059,13 +2270,17 @@
         }
     }
 
-    private async Task ProvisionTokenPinCoreAsync()
+    private async Task ReplaceTokenPinCoreAsync(Guid expectedRegistrationId)
     {
         _detailsMessage = null;
         try
         {
-            if (_selectedTokenRow is null)
+            if (_selectedTokenRow is null || _persistedSelection?.Id != expectedRegistrationId)
+            {
+                _detailsMessage = "Token registration is stale. Reload and retry.";
+                _detailsMessageIsError = true;
                 return;
+            }
             var authorization = await AdminAuth.GetCurrentAsync();
             if (!authorization.IsAdmin ||
                 !authorization.IsMfaAuthenticated ||
@@ -2129,24 +2344,23 @@
                 return;
             }
 
-            var pinResult = await WorkerPinSecretService.StoreEncryptedBlobAsync(encryptedPin);
-            if (!pinResult.Success)
+            var pinResult = await TokenConfigurationService.ReplacePinAsync(expectedRegistrationId, encryptedPin);
+            if (!pinResult.Succeeded)
             {
-                if (await IsMfaFailureAfterPinRequestAsync(pinResult.Message))
+                if (await IsMfaFailureAfterPinRequestAsync(pinResult.Error))
                 {
                     _pendingPinProvision = true;
-                    RequestWizardMfa("provisioning the token PIN", ProvisionTokenPinCoreAsync);
+                    RequestWizardMfa("replacing the token PIN", () => ReplaceTokenPinCoreAsync(expectedRegistrationId));
                     return;
                 }
 
-                _detailsMessage = pinResult.Message
-                    ?? "The encrypted PIN could not be delivered to the worker.";
+                _detailsMessage = pinResult.Error ?? "The encrypted PIN could not be delivered to the worker.";
                 _detailsMessageIsError = true;
                 return;
             }
 
             await LoadTokenStatusAsync();
-            _detailsMessage = "PIN provisioned through the encrypted worker flow.";
+            _detailsMessage = "PIN replaced through the encrypted worker flow.";
             _detailsMessageIsError = false;
         }
         catch (JSException)

@@ -140,7 +140,6 @@ public class Worker : BackgroundService
                 return;
             }
             var keyAccessState = await GetOrCreateTokenKeyAccessStateAsync(dbContext, decision.Target!.RegisteredTokenId, stoppingToken);
-            await services.GetRequiredService<WorkerTokenConfigurationResolver>().RefreshAsync(stoppingToken);
             await dbContext.SaveChangesAsync(stoppingToken);
 
             // 4. Run the signing pipeline

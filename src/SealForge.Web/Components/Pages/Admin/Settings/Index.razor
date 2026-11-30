@@ -135,33 +135,10 @@ else
                 case 1:
                     <div class="sf-settings-panel__content">
                         <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                            The PIN envelope is always stored encrypted. This option only controls whether the worker RSA private key is kept across restarts.
-                        </MudText>
-                        <MudPaper Class="pa-4" Outlined="true">
-                            <MudSwitch T="bool" @bind-Value="_pinPersist" Color="Color.Warning" Label="Persist encrypted PIN/key across worker restart" />
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
-                                When disabled, the worker creates a new key after every restart and the admin must re-enter the PIN. Default: Disabled.
-                            </MudText>
-                        </MudPaper>
-                    </div>
-                    break;
-
-                case 2:
-                    <div class="sf-settings-panel__content">
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                            Timestamp authority and additional PKCS#11 modules. Token selection is on Admin → Tokens.
+                            PKCS#11 module discovery. Token selection and the timestamp authority are configured per token on Admin → Tokens.
                         </MudText>
 
                         <MudGrid>
-                            <MudItem xs="12">
-                                <MudTextField T="string" @bind-Value="_timestampUrl" Label="Timestamp authority URL (RFC 3161)"
-                                              Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                              Placeholder="https://tsa.example.com" />
-                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
-                                    Required. An empty value blocks signing.
-                                </MudText>
-                            </MudItem>
-
                             <MudItem xs="12">
                                 <MudPaper Outlined="true" Elevation="0" Class="pa-3">
                                     <div class="d-flex flex-wrap align-center justify-space-between gap-2">
@@ -252,7 +229,7 @@ else
                     </div>
                     break;
 
-                case 3:
+                case 2:
                     <div class="sf-settings-panel__content">
                         <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                             These values affect newly issued sessions and the next server-side validation or high-risk action.
@@ -292,7 +269,7 @@ else
                     </div>
                     break;
 
-                case 4:
+                case 3:
                     <div class="sf-settings-panel__content">
                         <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                             User-visible timestamps and zone-less time input use this application time zone. Stored timestamps remain UTC.
@@ -309,12 +286,9 @@ else
             }
 
             <div class="sf-settings-actions d-flex justify-end align-center gap-3">
-                @if (_activeSection != 2)
-                {
-                    <MudButton Variant="Variant.Outlined" Color="Color.Default" Disabled="@(!_isDirty || _saving)" OnClick="@ResetActiveSection">
-                        Reset to recommended
-                    </MudButton>
-                }
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" Disabled="@(!_isDirty || _saving)" OnClick="@ResetActiveSection">
+                    Reset to recommended
+                </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!_isDirty || !_isValid || _saving)" OnClick="@SaveAsync">
                     @(_saving ? "Saving..." : "Save changes")
                 </MudButton>
@@ -348,8 +322,7 @@ else
     private static readonly (string Label, string Icon)[] SettingsCategories =
     {
         ("Artifact Retention", Icons.Material.Filled.DeleteSweep),
-        ("Token PIN", Icons.Material.Filled.Key),
-        ("Signing", Icons.Material.Filled.VerifiedUser),
+        ("PKCS#11 Modules", Icons.Material.Filled.Extension),
         ("Authentication & MFA", Icons.Material.Filled.Security),
         ("Display", Icons.Material.Filled.Schedule)
     };
@@ -363,8 +336,6 @@ else
     private int _sessionIdleTimeout;
     private int _sessionAbsoluteLifetime;
     private int _mfaFreshnessWindow;
-    private bool _pinPersist;
-    private string _timestampUrl = "";
     private string _pkcs11Modules = "";
     private bool _includeOpenSc = RuntimeConfigurationDefaults.IncludeOpenScDefault;
     private string _displayTimeZone = RuntimeConfigurationDefaults.DisplayTimeZoneDefault;
@@ -378,7 +349,6 @@ else
 
     private bool _isDirty =>
         _debugRetention != _loadedSnapshot.DebugRetention
-        || _pinPersist != _loadedSnapshot.PinPersist
         || _neverDownloadedTtl != (int)_loadedSnapshot.NeverDownloadedTtl.TotalMinutes
         || _postDownloadTtl != (int)_loadedSnapshot.PostDownloadTtl.TotalMinutes
         || _failedInputTtl != (int)_loadedSnapshot.FailedInputTtl.TotalMinutes
@@ -387,7 +357,6 @@ else
         || _sessionIdleTimeout != (int)_loadedSnapshot.SessionIdleTimeout.TotalMinutes
         || _sessionAbsoluteLifetime != (int)_loadedSnapshot.SessionAbsoluteLifetime.TotalMinutes
         || _mfaFreshnessWindow != (int)_loadedSnapshot.MfaFreshnessWindow.TotalMinutes
-        || _timestampUrl != _loadedSnapshot.TimestampUrl
         || _pkcs11Modules != _loadedSnapshot.Pkcs11Modules
         || _includeOpenSc != _loadedSnapshot.IncludeOpenSc
         || _displayTimeZone != _loadedSnapshot.DisplayTimeZone;
@@ -424,15 +393,14 @@ else
 
         await LoadSettingsAsync();
 
-        if (string.Equals(Section, "signing", StringComparison.OrdinalIgnoreCase))
-            await SelectSectionAsync(2);
+        if (string.Equals(Section, "modules", StringComparison.OrdinalIgnoreCase))
+            await SelectSectionAsync(1);
     }
 
     private async Task LoadSettingsAsync()
     {
         _loadedSnapshot = await RuntimeConfiguration.RefreshAsync();
         _debugRetention = _loadedSnapshot.DebugRetention;
-        _pinPersist = _loadedSnapshot.PinPersist;
         _neverDownloadedTtl = (int)_loadedSnapshot.NeverDownloadedTtl.TotalMinutes;
         _postDownloadTtl = (int)_loadedSnapshot.PostDownloadTtl.TotalMinutes;
         _failedInputTtl = (int)_loadedSnapshot.FailedInputTtl.TotalMinutes;
@@ -441,7 +409,6 @@ else
         _sessionIdleTimeout = (int)_loadedSnapshot.SessionIdleTimeout.TotalMinutes;
         _sessionAbsoluteLifetime = (int)_loadedSnapshot.SessionAbsoluteLifetime.TotalMinutes;
         _mfaFreshnessWindow = (int)_loadedSnapshot.MfaFreshnessWindow.TotalMinutes;
-        _timestampUrl = _loadedSnapshot.TimestampUrl;
         _pkcs11Modules = _loadedSnapshot.Pkcs11Modules;
         _includeOpenSc = _loadedSnapshot.IncludeOpenSc;
         _displayTimeZone = _loadedSnapshot.DisplayTimeZone;
@@ -454,7 +421,7 @@ else
     private async Task SelectSectionAsync(int index)
     {
         _activeSection = index;
-        if (index == 2 && !_moduleCandidatesLoaded && !_loadingModuleCandidates)
+        if (index == 1 && !_moduleCandidatesLoaded && !_loadingModuleCandidates)
             await LoadModuleCandidatesAsync();
     }
 
@@ -566,7 +533,6 @@ else
             var changes = new List<(string Key, string Value)>
             {
                 (RuntimeConfigurationDefaults.DebugRetentionKey, _debugRetention ? "true" : "false"),
-                (RuntimeConfigurationDefaults.PinPersistKey, _pinPersist ? "true" : "false"),
                 (RuntimeConfigurationDefaults.NeverDownloadedTtlKey, _neverDownloadedTtl.ToString(CultureInfo.InvariantCulture)),
                 (RuntimeConfigurationDefaults.PostDownloadTtlKey, _postDownloadTtl.ToString(CultureInfo.InvariantCulture)),
                 (RuntimeConfigurationDefaults.FailedInputTtlKey, _failedInputTtl.ToString(CultureInfo.InvariantCulture)),
@@ -575,7 +541,6 @@ else
                 (RuntimeConfigurationDefaults.SessionIdleTimeoutKey, _sessionIdleTimeout.ToString(CultureInfo.InvariantCulture)),
                 (RuntimeConfigurationDefaults.SessionAbsoluteLifetimeKey, _sessionAbsoluteLifetime.ToString(CultureInfo.InvariantCulture)),
                 (RuntimeConfigurationDefaults.MfaFreshnessWindowKey, _mfaFreshnessWindow.ToString(CultureInfo.InvariantCulture)),
-                (RuntimeConfigurationDefaults.TimestampUrlKey, _timestampUrl),
                 (RuntimeConfigurationDefaults.Pkcs11ModulesKey, _pkcs11Modules),
                 (RuntimeConfigurationDefaults.IncludeOpenScKey, _includeOpenSc ? "true" : "false"),
                 (RuntimeConfigurationDefaults.DisplayTimeZoneKey, _displayTimeZone)
@@ -687,21 +652,21 @@ else
                 ResetSweepInterval();
                 break;
             case 1:
-                ResetPinPersist();
+                _pkcs11Modules = RuntimeConfigurationDefaults.Pkcs11ModulesDefault;
+                _includeOpenSc = RuntimeConfigurationDefaults.IncludeOpenScDefault;
                 break;
-            case 3:
+            case 2:
                 ResetSessionIdleTimeout();
                 ResetSessionAbsoluteLifetime();
                 ResetMfaFreshnessWindow();
                 break;
-            case 4:
+            case 3:
                 _displayTimeZone = RuntimeConfigurationDefaults.DisplayTimeZoneDefault;
                 break;
         }
     }
 
     private void ResetDebugRetention() => _debugRetention = false;
-    private void ResetPinPersist() => _pinPersist = false;
     private void ResetNeverDownloadedTtl() => _neverDownloadedTtl = RuntimeConfigurationDefaults.NeverDownloadedTtlDefaultMinutes;
     private void ResetPostDownloadTtl() => _postDownloadTtl = RuntimeConfigurationDefaults.PostDownloadTtlDefaultMinutes;
     private void ResetFailedInputTtl() => _failedInputTtl = RuntimeConfigurationDefaults.FailedInputTtlDefaultMinutes;

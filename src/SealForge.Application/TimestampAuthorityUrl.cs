@@ -1,8 +1,8 @@
 namespace SealForge.Application;
 
 /// <summary>
-/// Single source of truth for the RFC 3161 timestamp authority URL
-/// (<c>signing.timestamp_url</c>). The value has no default: an empty value is
+/// Single source of truth for the RFC 3161 timestamp authority URL stored on
+/// the active token registration. The value has no default: an empty value is
 /// valid to store but blocks signing, so every consumer must treat it as
 /// "not configured" rather than substitute a fallback.
 /// </summary>
@@ -26,7 +26,7 @@ public static class TimestampAuthorityUrl
             throw new ArgumentOutOfRangeException(
                 nameof(value),
                 value,
-                $"'{RuntimeConfigurationDefaults.TimestampUrlKey}' must be at most {MaximumLength} characters.");
+                $"The timestamp authority URL must be at most {MaximumLength} characters.");
         }
 
         if (text.Any(char.IsControl) ||
@@ -35,7 +35,7 @@ public static class TimestampAuthorityUrl
             !string.IsNullOrEmpty(uri.UserInfo))
         {
             throw new ArgumentException(
-                $"'{RuntimeConfigurationDefaults.TimestampUrlKey}' must be an absolute http(s) URL without user information.",
+                "The timestamp authority must be an absolute http(s) URL without user information.",
                 nameof(value));
         }
 

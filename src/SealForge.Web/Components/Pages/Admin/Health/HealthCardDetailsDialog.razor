@@ -9,31 +9,19 @@
         @if (!string.IsNullOrWhiteSpace(StatusLabel) || DetailItems.Count > 0)
         {
             <div class="sf-health-detail-grid">
-                @if (CardType == "worker")
+                @if (!string.IsNullOrWhiteSpace(StatusLabel))
                 {
                     <DetailField Label="Status"
                                  Value="@StatusLabel"
                                  ValueClass="@GetDetailValueClass(StatusColor)" />
-                    <DetailField Label="@DetailItems[0].Label" Value="@ValueOrNone(DetailItems[0].Value)" />
-                    <DetailField Label="@DetailItems[1].Label" Value="@ValueOrNone(DetailItems[1].Value)" />
-                    <DetailField Label="@DetailItems[2].Label" Value="@ValueOrNone(DetailItems[2].Value)" />
                 }
-                else
-                {
-                    @if (!string.IsNullOrWhiteSpace(StatusLabel))
-                    {
-                        <DetailField Label="Status"
-                                     Value="@StatusLabel"
-                                     ValueClass="@GetDetailValueClass(StatusColor)" />
-                    }
 
-                    @foreach (var item in DetailItems)
-                    {
-                        <DetailField Label="@item.Label"
-                                     Value="@ValueOrNone(item.Value)"
-                                     Code="@item.ValueIsCode"
-                                     ValueClass="@GetDetailValueClass(item.ValueColor)" />
-                    }
+                @foreach (var item in DetailItems)
+                {
+                    <DetailField Label="@item.Label"
+                                 Value="@ValueOrNone(item.Value)"
+                                 Code="@item.ValueIsCode"
+                                 ValueClass="@GetDetailValueClass(item.ValueColor)" />
                 }
             </div>
         }

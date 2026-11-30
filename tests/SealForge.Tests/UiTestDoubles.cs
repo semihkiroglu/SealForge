@@ -50,6 +50,8 @@ internal sealed class UiTokenConfigurationService : ITokenConfigurationService
 
     public Task<TokenConfigurationResult> RegisterAsync(
         TokenSlotInfo token,
+        TokenOperationalSettings settings,
+        EncryptedPinBlob encryptedPin,
         CancellationToken cancellationToken = default)
     {
         Registration = new TokenRegistration(
@@ -59,13 +61,22 @@ internal sealed class UiTokenConfigurationService : ITokenConfigurationService
             token.SourceLib,
             token.Serial ?? string.Empty,
             token.Manufacturer ?? string.Empty,
+            settings.TimestampUrl,
+            settings.PinPersist,
             token.Certificates ?? []);
         return Task.FromResult(TokenConfigurationResult.Success());
     }
 
-    public Task<TokenConfigurationResult> RemoveAsync(
+    public Task<TokenConfigurationResult> UpdateSettingsAsync(Guid expectedRegistrationId,
+        TokenOperationalSettings originalSettings, TokenOperationalSettings settings,
         CancellationToken cancellationToken = default)
         => Task.FromResult(TokenConfigurationResult.Success());
+
+    public Task<TokenConfigurationResult> ReplacePinAsync(Guid expectedRegistrationId, EncryptedPinBlob encryptedPin,
+        CancellationToken cancellationToken = default) => Task.FromResult(TokenConfigurationResult.Success());
+
+    public Task<TokenConfigurationResult> RemoveAsync(Guid expectedRegistrationId,
+        CancellationToken cancellationToken = default) => Task.FromResult(TokenConfigurationResult.Success());
 }
 
 internal sealed class UiSigningPermissionAuthorizationService : ISigningPermissionAuthorizationService
@@ -277,6 +288,7 @@ internal static class UiTestData
         PinPersistenceEnabled: true,
         ToolsReady: true,
         TimestampReachable: true,
+        TimestampUrl: "https://tsa.example.test/timestamp",
         Pkcs11Module: new Pkcs11ModuleStatus(Pkcs11ModuleState.Loaded, null, null),
         Token: new HardwareTokenDetails(
             HardwareTokenState.TokenPresent, "Test token", "SERIAL-001", null),

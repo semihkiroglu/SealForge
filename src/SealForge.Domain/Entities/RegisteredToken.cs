@@ -9,6 +9,8 @@ public sealed class RegisteredToken
     public string Label { get; private set; } = null!;
     public string Serial { get; private set; } = null!;
     public string Manufacturer { get; private set; } = null!;
+    public string TimestampUrl { get; private set; } = string.Empty;
+    public bool PinPersist { get; private set; }
     public bool Enabled { get; private set; } = true;
     public DateTimeOffset CreatedAt { get; private set; }
     public List<TokenCertificate> Certificates { get; private set; } = [];
@@ -29,6 +31,16 @@ public sealed class RegisteredToken
         Serial = serial.Trim();
         Manufacturer = manufacturer.Trim();
         CreatedAt = DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>
+    /// Stores the signing policy owned by this token. The caller normalizes and
+    /// validates the URL; a blank value is valid to store and blocks signing.
+    /// </summary>
+    public void SetOperationalSettings(string timestampUrl, bool pinPersist)
+    {
+        TimestampUrl = timestampUrl ?? throw new ArgumentNullException(nameof(timestampUrl));
+        PinPersist = pinPersist;
     }
 
     public void Retire() => Enabled = false;

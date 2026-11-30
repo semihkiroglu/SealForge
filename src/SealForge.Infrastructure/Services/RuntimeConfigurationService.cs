@@ -117,7 +117,6 @@ public sealed class RuntimeConfigurationService : IRuntimeConfigurationService
         var defaults = RuntimeConfigurationDefaults.DefaultSnapshot;
         return new RuntimeConfigurationSnapshot(
             DebugRetention: ParseBoolean(Read(RuntimeConfigurationDefaults.DebugRetentionKey), defaults.DebugRetention),
-            PinPersist: ParseBoolean(Read(RuntimeConfigurationDefaults.PinPersistKey), defaults.PinPersist),
             NeverDownloadedTtl: ParseMinutes(
                 Read(RuntimeConfigurationDefaults.NeverDownloadedTtlKey),
                 defaults.NeverDownloadedTtl,
@@ -158,7 +157,6 @@ public sealed class RuntimeConfigurationService : IRuntimeConfigurationService
                 defaults.MfaFreshnessWindow,
                 RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes,
                 RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes),
-            TimestampUrl: Read(RuntimeConfigurationDefaults.TimestampUrlKey) ?? defaults.TimestampUrl,
             Pkcs11Modules: Read(RuntimeConfigurationDefaults.Pkcs11ModulesKey) ?? defaults.Pkcs11Modules,
             IncludeOpenSc: ParseBoolean(Read(RuntimeConfigurationDefaults.IncludeOpenScKey), defaults.IncludeOpenSc),
             DisplayTimeZone: TimeZoneConversion.TryFind(
@@ -216,7 +214,6 @@ public sealed class RuntimeConfigurationService : IRuntimeConfigurationService
 
         return definition.Key switch
         {
-            RuntimeConfigurationDefaults.TimestampUrlKey => TimestampAuthorityUrl.Normalize(text),
             RuntimeConfigurationDefaults.Pkcs11ModulesKey => NormalizePkcs11Modules(text),
             RuntimeConfigurationDefaults.DisplayTimeZoneKey => TimeZoneConversion.NormalizeId(text),
             _ => text

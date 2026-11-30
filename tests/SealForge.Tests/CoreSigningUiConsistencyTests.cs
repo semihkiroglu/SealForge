@@ -388,12 +388,10 @@ public sealed class CoreSigningUiConsistencyTests
         // A single configuration form is not a listing: no Add affordance.
         Assert.DoesNotContain(cut.FindAll("button"), button => button.TextContent.Trim() == "Create");
 
-        var pinCategory = cut.FindAll(".sf-settings-nav__item")
-            .Single(item => item.TextContent.Trim() == "Token PIN");
-        await pinCategory.ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<MudSwitch<bool>>(),
-            component => component.Instance.Label == "Persist encrypted PIN/key across worker restart"));
-        Assert.Contains("stored encrypted", cut.Markup);
+        var modulesCategory = cut.FindAll(".sf-settings-nav__item")
+            .Single(item => item.TextContent.Trim() == "PKCS#11 Modules");
+        await modulesCategory.ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("Advanced: edit raw list", cut.Markup));
         Assert.DoesNotContain("zarfı", cut.Markup);
         Assert.DoesNotContain("Kapalı", cut.Markup);
     }
@@ -531,13 +529,19 @@ public sealed class CoreSigningUiConsistencyTests
         public bool PinProvisioned { get; set; }
         public Task<TokenRegistration?> GetRegistrationAsync(CancellationToken cancellationToken = default)
             => Task.FromResult<TokenRegistration?>(null);
-        public Task<TokenConfigurationResult> RegisterAsync(TokenSlotInfo token, CancellationToken cancellationToken = default)
+        public Task<TokenConfigurationResult> RegisterAsync(TokenSlotInfo token, TokenOperationalSettings settings,
+            EncryptedPinBlob encryptedPin, CancellationToken cancellationToken = default)
         {
             events.Add("enroll");
             return Task.FromResult(PinProvisioned ? TokenConfigurationResult.Success()
                 : TokenConfigurationResult.Failure("Authenticated inventory requires the encrypted PIN."));
         }
-        public Task<TokenConfigurationResult> RemoveAsync(CancellationToken cancellationToken = default)
+        public Task<TokenConfigurationResult> UpdateSettingsAsync(Guid expectedRegistrationId,
+            TokenOperationalSettings originalSettings, TokenOperationalSettings settings,
+            CancellationToken cancellationToken = default) => Task.FromResult(TokenConfigurationResult.Success());
+        public Task<TokenConfigurationResult> ReplacePinAsync(Guid expectedRegistrationId, EncryptedPinBlob encryptedPin,
+            CancellationToken cancellationToken = default) => Task.FromResult(TokenConfigurationResult.Success());
+        public Task<TokenConfigurationResult> RemoveAsync(Guid expectedRegistrationId, CancellationToken cancellationToken = default)
             => Task.FromResult(TokenConfigurationResult.Success());
     }
 
@@ -764,8 +768,10 @@ public sealed class CoreSigningUiConsistencyTests
                 42,
                 "Registered token",
                 "/usr/lib/pkcs11/vendor.so",
-                "SERIAL-001",
-                "Test vendor",
+                 "SERIAL-001",
+                 "Test vendor",
+                 string.Empty,
+                 false,
                 new[]
                 {
                     new TokenCertificateInfo("AAAA111122223333444455556666777788889999", "Signing certificate", KeyId: "aabb01"),
@@ -774,10 +780,17 @@ public sealed class CoreSigningUiConsistencyTests
 
         public Task<TokenConfigurationResult> RegisterAsync(
             TokenSlotInfo token,
+            TokenOperationalSettings settings,
+            EncryptedPinBlob encryptedPin,
             CancellationToken cancellationToken = default)
             => Task.FromResult(TokenConfigurationResult.Success());
 
-        public Task<TokenConfigurationResult> RemoveAsync(CancellationToken cancellationToken = default)
+        public Task<TokenConfigurationResult> UpdateSettingsAsync(Guid expectedRegistrationId,
+            TokenOperationalSettings originalSettings, TokenOperationalSettings settings,
+            CancellationToken cancellationToken = default) => Task.FromResult(TokenConfigurationResult.Success());
+        public Task<TokenConfigurationResult> ReplacePinAsync(Guid expectedRegistrationId, EncryptedPinBlob encryptedPin,
+            CancellationToken cancellationToken = default) => Task.FromResult(TokenConfigurationResult.Success());
+        public Task<TokenConfigurationResult> RemoveAsync(Guid expectedRegistrationId, CancellationToken cancellationToken = default)
             => Task.FromResult(TokenConfigurationResult.Success());
     }
 
@@ -792,11 +805,7 @@ public sealed class CoreSigningUiConsistencyTests
             string key,
             string value,
             CancellationToken cancellationToken = default)
-        {
-            if (string.Equals(key, RuntimeConfigurationDefaults.PinPersistKey, StringComparison.Ordinal))
-                Current = Current with { PinPersist = string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) };
-            return Task.FromResult(new RuntimeConfigurationChange(key, string.Empty, value, true));
-        }
+            => Task.FromResult(new RuntimeConfigurationChange(key, string.Empty, value, true));
     }
 
     private sealed class CoreUiSigningPermissionAuthorizationService : ISigningPermissionAuthorizationService

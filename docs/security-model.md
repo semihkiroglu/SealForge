@@ -96,7 +96,7 @@ exists.
   envelope (`/var/lib/sealforge/pin/encrypted-pin.blob`). Encryption is done
   with the RSA-2048 key generated inside `EncryptedPinStore`; the private key
   is process-local and never leaves the worker. Persistence is managed by the
-  `token.pin_persist` runtime setting.
+  token-owned PIN persistence setting.
 - **PIN materialization:** The plaintext PIN is decrypted on demand into a
   short-lived, owner-only (0400) lease file under `/dev/shm`. The lease
   directory lives on tmpfs (`size=16m`). `SecretFileMaterializer`
@@ -131,7 +131,7 @@ exists.
   only `PKCS11_DIR`; module selection is not an environment variable. The
   worker scans the OpenSC default together with the modules in the
   `pkcs11.modules` runtime registry (the registry is managed from
-  Admin → Settings → Signing). The Settings page may list `.so` candidates
+  Admin → Settings → PKCS#11 Modules). The Settings page may list `.so` candidates
   from the mount, but discovery never loads a library; only selected paths
   are scanned.
 - The SunPKCS11 configuration is passed to Jsign as `--keystore` (the worker
@@ -358,10 +358,10 @@ exists.
   browser encrypts the PIN with the worker's RSA public key using WebCrypto,
   and the server only carries the encrypted envelope.
 - Runtime settings are managed from the Admin UI: the PKCS#11 module list
-  (`pkcs11.modules`) and the RFC 3161 timestamp URL (`signing.timestamp_url`)
-  in Admin → Settings → Signing; token/slot/certificate inventory and PIN in
-  Admin → Tokens; certificate-use permissions in Admin → Signing
-  Permissions. Token/slot/certificate selection is not an environment
+  (`pkcs11.modules`) in Admin → Settings → PKCS#11 Modules;
+  token/slot/certificate inventory, the RFC 3161 timestamp URL and PIN
+  persistence in Admin → Tokens; certificate-use permissions in Admin →
+  Signing Permissions. Token/slot/certificate selection is not an environment
   variable.
 - Token re-enable requires an MFA-verified admin with the exact confirmation
   phrase.

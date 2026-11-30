@@ -1,8 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using SealForge.Application;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
+using SealForge.Infrastructure.Persistence;
 using SealForge.Worker.Jsign;
 
 namespace SealForge.Tests;
@@ -282,26 +285,40 @@ public sealed class EncryptedPinStoreTests
     }
 
     [Fact]
-    public async Task RuntimePersistToggle_WritesAndRemovesPrivateKeyWithoutRestartingWorker()
+    public async Task TokenPinPersistenceToggle_WritesAndRemovesPrivateKeyWithoutRestartingWorker()
     {
         var root = Directory.CreateTempSubdirectory("sealforge-pin-toggle-");
         try
         {
-            var runtime = new MutableRuntimeConfiguration();
+            var services = new ServiceCollection();
+            services.AddDbContext<SealForgeDbContext>(options =>
+                options.UseInMemoryDatabase($"pin-policy-{Guid.NewGuid():N}"));
+            await using var provider = services.BuildServiceProvider();
+            await using (var scope = provider.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+                db.RegisteredTokens.Add(SigningTestInventory.Token());
+                await db.SaveChangesAsync();
+            }
+
+            var resolver = new WorkerTokenConfigurationResolver(
+                new JsignOptions(),
+                provider.GetRequiredService<IServiceScopeFactory>());
             var keyPath = Path.Combine(root.FullName, "pin", "private-key.der");
             using var store = new EncryptedPinStore(new EncryptedPinStoreOptions
             {
                 BlobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob"),
                 KeyPath = keyPath,
                 LeaseDirectory = Path.Combine(root.FullName, "leases")
-            }, runtime);
+            }, resolver);
 
             Assert.False((await store.GetStatusAsync("token_pin")).IsPersistent);
-            runtime.SetPinPersist(true);
+
+            await SetPinPersistAsync(provider, true);
             Assert.True((await store.GetStatusAsync("token_pin")).IsPersistent);
             Assert.True(File.Exists(keyPath));
 
-            runtime.SetPinPersist(false);
+            await SetPinPersistAsync(provider, false);
             Assert.False((await store.GetStatusAsync("token_pin")).IsPersistent);
             Assert.False(File.Exists(keyPath));
         }
@@ -309,6 +326,15 @@ public sealed class EncryptedPinStoreTests
         {
             TryDeleteDirectory(root.FullName);
         }
+    }
+
+    private static async Task SetPinPersistAsync(IServiceProvider provider, bool value)
+    {
+        await using var scope = provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        var token = await db.RegisteredTokens.SingleAsync();
+        token.SetOperationalSettings(token.TimestampUrl, value);
+        await db.SaveChangesAsync();
     }
 
     private static EncryptedPinBlob Encrypt(PinPublicKeyResponse publicKey, string pin)
@@ -356,27 +382,6 @@ public sealed class EncryptedPinStoreTests
         catch
         {
             // Test cleanup only.
-        }
-    }
-
-    private sealed class MutableRuntimeConfiguration : IRuntimeConfigurationService
-    {
-        public RuntimeConfigurationSnapshot Current { get; private set; } =
-            RuntimeConfigurationDefaults.DefaultSnapshot;
-
-        public Task<RuntimeConfigurationSnapshot> RefreshAsync(
-            CancellationToken cancellationToken = default)
-            => Task.FromResult(Current);
-
-        public Task<RuntimeConfigurationChange> SetValueAsync(
-            string key,
-            string value,
-            CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
-
-        public void SetPinPersist(bool value)
-        {
-            Current = Current with { PinPersist = value };
         }
     }
 }

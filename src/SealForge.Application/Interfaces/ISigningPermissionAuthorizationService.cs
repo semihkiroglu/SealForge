@@ -12,7 +12,8 @@ public sealed record SigningPermissionDecision(SigningAssignment? Assignment, To
     {
         var token = certificate.RegisteredToken;
         return new(token.Id, certificate.Id, token.ModulePath, token.SlotId, token.Serial, token.Manufacturer,
-            certificate.Thumbprint, certificate.Fingerprint, certificate.Label, certificate.KeyId);
+            certificate.Thumbprint, certificate.Fingerprint, certificate.Label, certificate.KeyId,
+            token.TimestampUrl);
     }
 }
 

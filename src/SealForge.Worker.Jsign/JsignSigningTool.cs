@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
+using SealForge.Application;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Enums;
@@ -73,7 +74,7 @@ public class JsignSigningTool : ISigningTool
         CancellationToken cancellationToken = default)
     {
         _lastSignSucceededWithTimestampUrl = false;
-        var timestampUrl = _options.TimestampUrl;
+        var timestampUrl = target?.TimestampUrl;
 
         if (string.IsNullOrWhiteSpace(_options.ExecutablePath))
         {
@@ -102,7 +103,8 @@ public class JsignSigningTool : ISigningTool
                 "The authorized signing target is missing.");
         }
 
-        if (string.IsNullOrWhiteSpace(timestampUrl))
+        if (!TimestampAuthorityUrl.TryNormalize(timestampUrl, out var normalizedTimestampUrl, out _) ||
+            string.IsNullOrWhiteSpace(normalizedTimestampUrl))
         {
             return Failure(
                 filePath,
@@ -110,6 +112,7 @@ public class JsignSigningTool : ISigningTool
                 "Timestamp URL is not configured.",
                 "Timestamping is mandatory and requires a configured timestamp URL.");
         }
+        timestampUrl = normalizedTimestampUrl;
 
         if (_keyAccessProvider is null)
         {

@@ -9,7 +9,6 @@ namespace SealForge.Application;
 public static class RuntimeConfigurationDefaults
 {
     public const string DebugRetentionKey = "artifacts.debug_retention";
-    public const string PinPersistKey = "token.pin_persist";
     public const string NeverDownloadedTtlKey = "artifacts.retention.never_downloaded_ttl";
     public const string PostDownloadTtlKey = "artifacts.retention.post_download_ttl";
     public const string FailedInputTtlKey = "artifacts.retention.failed_input_ttl";
@@ -18,7 +17,6 @@ public static class RuntimeConfigurationDefaults
     public const string SessionIdleTimeoutKey = "auth.session_idle_timeout";
     public const string SessionAbsoluteLifetimeKey = "auth.session_absolute_lifetime";
     public const string MfaFreshnessWindowKey = "auth.mfa_freshness_window";
-    public const string TimestampUrlKey = "signing.timestamp_url";
     public const string Pkcs11ModulesKey = "pkcs11.modules";
     public const string IncludeOpenScKey = "pkcs11.include_opensc";
     public const string DisplayTimeZoneKey = "display.time_zone";
@@ -71,7 +69,6 @@ public static class RuntimeConfigurationDefaults
 
     public static readonly RuntimeConfigurationSnapshot DefaultSnapshot = new(
         DebugRetention: false,
-        PinPersist: false,
         NeverDownloadedTtl: TimeSpan.FromMinutes(NeverDownloadedTtlDefaultMinutes),
         PostDownloadTtl: TimeSpan.FromMinutes(PostDownloadTtlDefaultMinutes),
         FailedInputTtl: TimeSpan.FromMinutes(FailedInputTtlDefaultMinutes),
@@ -80,7 +77,6 @@ public static class RuntimeConfigurationDefaults
         SessionIdleTimeout: TimeSpan.FromMinutes(SessionIdleTimeoutDefaultMinutes),
         SessionAbsoluteLifetime: TimeSpan.FromMinutes(SessionAbsoluteLifetimeDefaultMinutes),
         MfaFreshnessWindow: TimeSpan.FromMinutes(MfaFreshnessWindowDefaultMinutes),
-        TimestampUrl: string.Empty,
         Pkcs11Modules: Pkcs11ModulesDefault,
         IncludeOpenSc: IncludeOpenScDefault,
         DisplayTimeZone: DisplayTimeZoneDefault);
@@ -91,15 +87,6 @@ public static class RuntimeConfigurationDefaults
             DebugRetentionKey,
             "Debug retention mode",
             "Keep artifacts for debugging; disables automatic artifact deletion.",
-            "Boolean",
-            "false",
-            null,
-            null,
-            IsBoolean: true),
-        new(
-            PinPersistKey,
-            "Persist encrypted token PIN",
-            "Keep the worker RSA private key and encrypted PIN blob across worker restarts.",
             "Boolean",
             "false",
             null,
@@ -170,16 +157,6 @@ public static class RuntimeConfigurationDefaults
             MfaFreshnessWindowMinimumMinutes,
             MfaFreshnessWindowMaximumMinutes),
         new(
-            TimestampUrlKey,
-            "RFC 3161 timestamp authority URL",
-            "Timestamp authority used for signed artifacts. Empty blocks signing because timestamping is mandatory.",
-            "Text",
-            string.Empty,
-            null,
-            null,
-            IsText: true,
-            MaximumLength: TimestampUrlMaximumLength),
-        new(
             Pkcs11ModulesKey,
             "PKCS#11 modules",
             "Absolute Linux .so module paths, one per line. The bundled OpenSC module is controlled separately.",
@@ -229,7 +206,6 @@ public sealed record RuntimeConfigurationDefinition(
 
 public sealed record RuntimeConfigurationSnapshot(
     bool DebugRetention,
-    bool PinPersist,
     TimeSpan NeverDownloadedTtl,
     TimeSpan PostDownloadTtl,
     TimeSpan FailedInputTtl,
@@ -238,7 +214,6 @@ public sealed record RuntimeConfigurationSnapshot(
     TimeSpan SessionIdleTimeout,
     TimeSpan SessionAbsoluteLifetime,
     TimeSpan MfaFreshnessWindow,
-    string TimestampUrl = "",
     string Pkcs11Modules = RuntimeConfigurationDefaults.Pkcs11ModulesDefault,
     bool IncludeOpenSc = RuntimeConfigurationDefaults.IncludeOpenScDefault,
     string DisplayTimeZone = RuntimeConfigurationDefaults.DisplayTimeZoneDefault)

@@ -512,6 +512,8 @@ public sealed class HardwareTokenStatusUiContractTests
                 SourceLib: sourceLib,
                 TokenSerial: "SERIAL-001",
                 TokenManufacturer: "Test manufacturer",
+                TimestampUrl: string.Empty,
+                PinPersist: false,
                 Certificates:
                 [
                     new TokenCertificateInfo(
@@ -919,10 +921,10 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
             Assert.Contains("No token was detected", cut.Markup);
         });
 
-        // The no-token alert points to the Signing settings for vendor modules.
+        // The no-token alert points to the module settings for vendor modules.
         Assert.Contains("Select its PKCS#11 module under", cut.Markup);
-        var settingsLink = cut.Find("a[href='/admin/settings?section=signing']");
-        Assert.Contains("Settings → Signing", settingsLink.TextContent);
+        var settingsLink = cut.Find("a[href='/admin/settings?section=modules']");
+        Assert.Contains("Settings → PKCS#11 Modules", settingsLink.TextContent);
 
         // No raw enum values rendered
         Assert.DoesNotContain("Unknown", cut.Markup);

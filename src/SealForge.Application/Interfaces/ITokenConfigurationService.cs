@@ -4,9 +4,12 @@ namespace SealForge.Application.Interfaces;
 
 /// <summary>One physical registration in V1; every certificate is inventoried without a default.</summary>
 public sealed record TokenRegistration(Guid Id, ulong SlotId, string TokenLabel, string SourceLib,
-    string TokenSerial, string TokenManufacturer, IReadOnlyList<TokenCertificateInfo> Certificates);
+    string TokenSerial, string TokenManufacturer, string TimestampUrl, bool PinPersist,
+    IReadOnlyList<TokenCertificateInfo> Certificates);
 
-public sealed record TokenConfigurationResult(bool Succeeded, string? Error = null)
+public sealed record TokenOperationalSettings(string TimestampUrl, bool PinPersist);
+
+public sealed record TokenConfigurationResult(bool Succeeded, string? Error = null, string? Warning = null)
 {
     public static TokenConfigurationResult Success() => new(true);
     public static TokenConfigurationResult Failure(string error) => new(false, error);
@@ -15,6 +18,13 @@ public sealed record TokenConfigurationResult(bool Succeeded, string? Error = nu
 public interface ITokenConfigurationService
 {
     Task<TokenRegistration?> GetRegistrationAsync(CancellationToken cancellationToken = default);
-    Task<TokenConfigurationResult> RegisterAsync(TokenSlotInfo token, CancellationToken cancellationToken = default);
-    Task<TokenConfigurationResult> RemoveAsync(CancellationToken cancellationToken = default);
+    Task<TokenConfigurationResult> RegisterAsync(TokenSlotInfo token, TokenOperationalSettings settings,
+        EncryptedPinBlob encryptedPin, CancellationToken cancellationToken = default);
+    Task<TokenConfigurationResult> UpdateSettingsAsync(Guid expectedRegistrationId,
+        TokenOperationalSettings originalSettings, TokenOperationalSettings settings,
+        CancellationToken cancellationToken = default);
+    Task<TokenConfigurationResult> ReplacePinAsync(Guid expectedRegistrationId, EncryptedPinBlob encryptedPin,
+        CancellationToken cancellationToken = default);
+    Task<TokenConfigurationResult> RemoveAsync(Guid expectedRegistrationId,
+        CancellationToken cancellationToken = default);
 }

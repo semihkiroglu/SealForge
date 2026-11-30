@@ -13,7 +13,7 @@ public sealed class RuntimeConfigurationTests
     [Fact]
     public void Catalog_contains_bounded_runtime_settings_with_required_defaults()
     {
-        Assert.Equal(14, RuntimeConfigurationDefaults.Definitions.Count);
+        Assert.Equal(12, RuntimeConfigurationDefaults.Definitions.Count);
         Assert.Equal(15, RuntimeConfigurationDefaults.SessionIdleTimeoutDefaultMinutes);
         Assert.Equal(60, RuntimeConfigurationDefaults.SessionAbsoluteLifetimeDefaultMinutes);
         Assert.Equal(5, RuntimeConfigurationDefaults.MfaFreshnessWindowDefaultMinutes);
@@ -29,14 +29,13 @@ public sealed class RuntimeConfigurationTests
             });
 
         var textDefinitions = RuntimeConfigurationDefaults.Definitions.Where(definition => definition.IsText).ToList();
-        Assert.Equal(3, textDefinitions.Count);
+        Assert.Equal(2, textDefinitions.Count);
         Assert.All(textDefinitions, definition =>
         {
             Assert.NotNull(definition.MaximumLength);
             Assert.True(definition.DefaultValue.Length <= definition.MaximumLength);
         });
 
-        Assert.Equal("", RuntimeConfigurationDefaults.DefaultSnapshot.TimestampUrl);
         Assert.Equal("", RuntimeConfigurationDefaults.DefaultSnapshot.Pkcs11Modules);
         Assert.True(RuntimeConfigurationDefaults.DefaultSnapshot.IncludeOpenSc);
         Assert.Equal("UTC", RuntimeConfigurationDefaults.DefaultSnapshot.DisplayTimeZone);
@@ -49,11 +48,10 @@ public sealed class RuntimeConfigurationTests
     }
 
     [Fact]
-    public void Snapshot_constructor_defaults_expose_the_signing_defaults()
+    public void Snapshot_constructor_defaults_expose_the_module_defaults()
     {
         var snapshot = new RuntimeConfigurationSnapshot(
             DebugRetention: false,
-            PinPersist: false,
             NeverDownloadedTtl: TimeSpan.FromMinutes(1),
             PostDownloadTtl: TimeSpan.FromMinutes(1),
             FailedInputTtl: TimeSpan.FromMinutes(1),
@@ -63,7 +61,6 @@ public sealed class RuntimeConfigurationTests
             SessionAbsoluteLifetime: TimeSpan.FromMinutes(1),
             MfaFreshnessWindow: TimeSpan.FromMinutes(1));
 
-        Assert.Equal("", snapshot.TimestampUrl);
         Assert.Equal("", snapshot.Pkcs11Modules);
         Assert.Equal("UTC", snapshot.DisplayTimeZone);
     }
@@ -99,7 +96,7 @@ public sealed class RuntimeConfigurationTests
     }
 
     [Fact]
-    public async Task Refresh_reads_canonical_signing_values_and_ignores_legacy_alias_rows()
+    public async Task Refresh_reads_canonical_module_values_and_ignores_legacy_alias_rows()
     {
         await using var provider = BuildProvider();
         await using (var scope = provider.CreateAsyncScope())
@@ -107,10 +104,6 @@ public sealed class RuntimeConfigurationTests
             var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
             await db.Database.EnsureCreatedAsync();
             db.RuntimeConfigurations.AddRange(
-                new RuntimeConfiguration(
-                    RuntimeConfigurationDefaults.TimestampUrlKey,
-                    "https://tsa.example.test/timestamp",
-                    isRuntimeModifiable: true),
                 new RuntimeConfiguration(
                     RuntimeConfigurationDefaults.Pkcs11ModulesKey,
                     "/usr/lib/pkcs11/vendor-one.so\n/usr/lib/pkcs11/vendor-two.so",
@@ -127,7 +120,6 @@ public sealed class RuntimeConfigurationTests
         var service = provider.GetRequiredService<IRuntimeConfigurationService>();
         var snapshot = await service.RefreshAsync();
 
-        Assert.Equal("https://tsa.example.test/timestamp", snapshot.TimestampUrl);
         Assert.Equal("/usr/lib/pkcs11/vendor-one.so\n/usr/lib/pkcs11/vendor-two.so", snapshot.Pkcs11Modules);
         Assert.False(snapshot.IncludeOpenSc);
         Assert.Equal(RuntimeConfigurationDefaults.DefaultSnapshot.MfaFreshnessWindow, snapshot.MfaFreshnessWindow);
@@ -153,13 +145,6 @@ public sealed class RuntimeConfigurationTests
         Assert.Equal("10", change.NewValue);
         Assert.Equal(TimeSpan.FromMinutes(10), service.Current.MfaFreshnessWindow);
 
-        var pinChange = await service.SetValueAsync(
-            RuntimeConfigurationDefaults.PinPersistKey,
-            "true");
-        Assert.True(pinChange.Changed);
-        Assert.False(RuntimeConfigurationDefaults.DefaultSnapshot.PinPersist);
-        Assert.True(service.Current.PinPersist);
-
         var timeZoneChange = await service.SetValueAsync(
             RuntimeConfigurationDefaults.DisplayTimeZoneKey,
             " Europe/Istanbul ");
@@ -176,7 +161,7 @@ public sealed class RuntimeConfigurationTests
     }
 
     [Fact]
-    public async Task SetValue_validates_timestamp_url_and_pkcs11_modules()
+    public async Task SetValue_validates_pkcs11_modules()
     {
         await using var provider = BuildProvider();
         await using (var scope = provider.CreateAsyncScope())
@@ -187,38 +172,12 @@ public sealed class RuntimeConfigurationTests
 
         var service = provider.GetRequiredService<IRuntimeConfigurationService>();
 
-        var timestampChange = await service.SetValueAsync(
-            RuntimeConfigurationDefaults.TimestampUrlKey,
-            "  https://tsa.example.test/timestamp  ");
-        Assert.True(timestampChange.Changed);
-        Assert.Equal("", timestampChange.OldValue);
-        Assert.Equal("https://tsa.example.test/timestamp", timestampChange.NewValue);
-        Assert.Equal("https://tsa.example.test/timestamp", service.Current.TimestampUrl);
-
         var modulesChange = await service.SetValueAsync(
             RuntimeConfigurationDefaults.Pkcs11ModulesKey,
             "/usr/lib/pkcs11/vendor-one.so\r\n\r\n/usr/lib/pkcs11/vendor-two.so\n");
         Assert.True(modulesChange.Changed);
         Assert.Equal("/usr/lib/pkcs11/vendor-one.so\n/usr/lib/pkcs11/vendor-two.so", modulesChange.NewValue);
         Assert.Equal(modulesChange.NewValue, service.Current.Pkcs11Modules);
-
-        // An empty value is persisted but blocks signing; no TSA default exists.
-        var disabledChange = await service.SetValueAsync(
-            RuntimeConfigurationDefaults.TimestampUrlKey,
-            "   ");
-        Assert.True(disabledChange.Changed);
-        Assert.Equal("", disabledChange.NewValue);
-        Assert.Equal("", service.Current.TimestampUrl);
-
-        await Assert.ThrowsAsync<ArgumentException>(() => service.SetValueAsync(
-            RuntimeConfigurationDefaults.TimestampUrlKey, "not-a-url"));
-        await Assert.ThrowsAsync<ArgumentException>(() => service.SetValueAsync(
-            RuntimeConfigurationDefaults.TimestampUrlKey, "ftp://tsa.example.test"));
-        await Assert.ThrowsAsync<ArgumentException>(() => service.SetValueAsync(
-            RuntimeConfigurationDefaults.TimestampUrlKey, "https://user:secret@tsa.example.test"));
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.SetValueAsync(
-            RuntimeConfigurationDefaults.TimestampUrlKey,
-            "https://tsa.example.test/" + new string('a', RuntimeConfigurationDefaults.TimestampUrlMaximumLength)));
 
         await Assert.ThrowsAsync<ArgumentException>(() => service.SetValueAsync(
             RuntimeConfigurationDefaults.Pkcs11ModulesKey, "relative/vendor.so"));

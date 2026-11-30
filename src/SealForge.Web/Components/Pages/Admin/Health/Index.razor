@@ -72,7 +72,7 @@
 
         <section class="sf-health-section">
             <MudGrid Class="sf-health-grid" Spacing="2">
-            <MudItem xs="12" sm="6" md="3">
+            <MudItem xs="12" sm="6" md="4">
                 <MudPaper Class="@GetCardClass(PostgresEntry)" Elevation="0"
                           role="region" aria-label="PostgreSQL">
                     <div class="sf-health-card__body"
@@ -101,7 +101,7 @@
                 </MudPaper>
             </MudItem>
 
-            <MudItem xs="12" sm="6" md="3">
+            <MudItem xs="12" sm="6" md="4">
                 <MudPaper Class="@GetCardClass(WorkerEntry)" Elevation="0"
                           role="region" aria-label="Worker">
                     <div class="sf-health-card__body"
@@ -130,7 +130,7 @@
                 </MudPaper>
             </MudItem>
 
-            <MudItem xs="12" sm="6" md="3">
+            <MudItem xs="12" sm="6" md="4">
                 <MudPaper Class="@GetCardClass(DiskEntry)" Elevation="0"
                           role="region" aria-label="Disk">
                     <div class="sf-health-card__body"
@@ -169,7 +169,7 @@
                 </MudPaper>
             </MudItem>
 
-            <MudItem xs="12" sm="6" md="3">
+            <MudItem xs="12" sm="6" md="4">
                 <MudPaper Class="@GetCardClass(TrustBundleEntry)" Elevation="0"
                           role="region" aria-label="Trust bundle">
                     <div class="sf-health-card__body"
@@ -197,133 +197,75 @@
                     </div>
                 </MudPaper>
             </MudItem>
+
+            <MudItem xs="12" sm="6" md="4">
+                <MudPaper id="hardware-token-status" Class="@GetTokenCardClass()" Elevation="0"
+                          role="region" aria-label="Token">
+                    <div class="sf-health-card__body"
+                         @onclick="@(() => OpenTokenDialogAsync())"
+                         @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTokenDialogAsync))"
+                         tabindex="0" role="button">
+                        <div class="sf-health-card__header">
+                            <div class="sf-health-card__title-group">
+                                <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Token" Size="Size.Small" /></span>
+                                <span class="sf-health-card__label">Token</span>
+                            </div>
+                            <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small"
+                                     Class="sf-health-card__chevron" aria-hidden="true" />
+                        </div>
+                        <div class="sf-health-card__content">
+                            <span class="sf-health-card__value">@GetTokenValue()</span>
+                            @if (GetLockedCount() > 0)
+                            {
+                                <span class="sf-health-card__note sf-health-card__note--warning">
+                                    @GetLockedCount() locked
+                                </span>
+                            }
+                            @if (GetTsaCardNote() is { } tsaNote)
+                            {
+                                <span class="sf-health-card__note sf-health-card__note--warning">@tsaNote</span>
+                            }
+                            <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                                @GetDescription(TokenEntry)
+                            </MudText>
+                        </div>
+                        <div class="@GetHealthCardStatusClass(GetTokenStatusColor())">
+                            <span class="sf-health-card__status-dot" aria-hidden="true"></span>
+                            <span class="sf-health-card__status-label">@GetTokenStatusLabel()</span>
+                        </div>
+                    </div>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" sm="6" md="4">
+                <MudPaper Class="@GetModulesCardClass()" Elevation="0"
+                          role="region" aria-label="PKCS#11 modules">
+                    <div class="sf-health-card__body"
+                         @onclick="@(() => OpenModulesDialogAsync())"
+                         @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenModulesDialogAsync))"
+                         tabindex="0" role="button">
+                        <div class="sf-health-card__header">
+                            <div class="sf-health-card__title-group">
+                                <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Extension" Size="Size.Small" /></span>
+                                <span class="sf-health-card__label">PKCS#11 Modules</span>
+                            </div>
+                            <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small"
+                                     Class="sf-health-card__chevron" aria-hidden="true" />
+                        </div>
+                        <div class="sf-health-card__content">
+                            <span class="sf-health-card__value">@GetModulesValue()</span>
+                            <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                                @GetModulesDescription()
+                            </MudText>
+                        </div>
+                        <div class="@GetHealthCardStatusClass(GetModulesColor())">
+                            <span class="sf-health-card__status-dot" aria-hidden="true"></span>
+                            <span class="sf-health-card__status-label">@GetModulesLabel()</span>
+                        </div>
+                    </div>
+                </MudPaper>
+            </MudItem>
         </MudGrid>
-        </section>
-
-        <section class="sf-health-section">
-            <MudGrid Class="sf-health-grid" Spacing="2">
-                <MudItem xs="12" sm="6" md="3">
-                    <MudPaper id="hardware-token-status" Class="@GetTokenCardClass()" Elevation="0"
-                              role="region" aria-label="Token">
-                        <div class="sf-health-card__body"
-                             @onclick="@(() => OpenTokenDialogAsync())"
-                             @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTokenDialogAsync))"
-                             tabindex="0" role="button">
-                            <div class="sf-health-card__header">
-                                <div class="sf-health-card__title-group">
-                                    <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Token" Size="Size.Small" /></span>
-                                    <span class="sf-health-card__label">Token</span>
-                                </div>
-                                <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small"
-                                         Class="sf-health-card__chevron" aria-hidden="true" />
-                            </div>
-                            <div class="sf-health-card__content">
-                                <span class="sf-health-card__value">@GetTokenValue()</span>
-                                @if (GetLockedCount() > 0)
-                                {
-                                    <span class="sf-health-card__note sf-health-card__note--warning">
-                                        @GetLockedCount() locked
-                                    </span>
-                                }
-                                <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                                    @GetDescription(TokenEntry)
-                                </MudText>
-                            </div>
-                            <div class="@GetHealthCardStatusClass(GetTokenStatusColor())">
-                                <span class="sf-health-card__status-dot" aria-hidden="true"></span>
-                                <span class="sf-health-card__status-label">@GetTokenStatusLabel()</span>
-                            </div>
-                        </div>
-                    </MudPaper>
-                </MudItem>
-
-                <MudItem xs="12" sm="6" md="3">
-                    <MudPaper Class="@GetTsaCardClass()" Elevation="0"
-                              role="region" aria-label="Timestamp authority">
-                        <div class="sf-health-card__body"
-                             @onclick="@(() => OpenTsaDialogAsync())"
-                             @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTsaDialogAsync))"
-                             tabindex="0" role="button">
-                            <div class="sf-health-card__header">
-                                <div class="sf-health-card__title-group">
-                                    <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Schedule" Size="Size.Small" /></span>
-                                    <span class="sf-health-card__label">Timestamp Authority</span>
-                                </div>
-                                <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small"
-                                         Class="sf-health-card__chevron" aria-hidden="true" />
-                            </div>
-                            <div class="sf-health-card__content">
-                                <span class="sf-health-card__value">@GetTsaValue()</span>
-                                <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                                    @GetTsaDescription()
-                                </MudText>
-                            </div>
-                            <div class="@GetHealthCardStatusClass(GetTsaColor())">
-                                <span class="sf-health-card__status-dot" aria-hidden="true"></span>
-                                <span class="sf-health-card__status-label">@GetTsaLabel()</span>
-                            </div>
-                        </div>
-                    </MudPaper>
-                </MudItem>
-
-                <MudItem xs="12" sm="6" md="3">
-                    <MudPaper Class="@GetToolsCardClass()" Elevation="0"
-                              role="region" aria-label="Signing tools">
-                        <div class="sf-health-card__body"
-                             @onclick="@(() => OpenToolsDialogAsync())"
-                             @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenToolsDialogAsync))"
-                             tabindex="0" role="button">
-                            <div class="sf-health-card__header">
-                                <div class="sf-health-card__title-group">
-                                    <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Build" Size="Size.Small" /></span>
-                                    <span class="sf-health-card__label">Signing Tools</span>
-                                </div>
-                                <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small"
-                                         Class="sf-health-card__chevron" aria-hidden="true" />
-                            </div>
-                            <div class="sf-health-card__content">
-                                <span class="sf-health-card__value">@GetToolsValue()</span>
-                                <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                                    @GetToolsDescription()
-                                </MudText>
-                            </div>
-                            <div class="@GetHealthCardStatusClass(GetToolsColor())">
-                                <span class="sf-health-card__status-dot" aria-hidden="true"></span>
-                                <span class="sf-health-card__status-label">@GetToolsLabel()</span>
-                            </div>
-                        </div>
-                    </MudPaper>
-                </MudItem>
-
-                <MudItem xs="12" sm="6" md="3">
-                    <MudPaper Class="@GetModulesCardClass()" Elevation="0"
-                              role="region" aria-label="PKCS#11 modules">
-                        <div class="sf-health-card__body"
-                             @onclick="@(() => OpenModulesDialogAsync())"
-                             @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenModulesDialogAsync))"
-                             tabindex="0" role="button">
-                            <div class="sf-health-card__header">
-                                <div class="sf-health-card__title-group">
-                                    <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Extension" Size="Size.Small" /></span>
-                                    <span class="sf-health-card__label">PKCS#11 Modules</span>
-                                </div>
-                                <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small"
-                                         Class="sf-health-card__chevron" aria-hidden="true" />
-                            </div>
-                            <div class="sf-health-card__content">
-                                <span class="sf-health-card__value">@GetModulesValue()</span>
-                                <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                                    @GetModulesDescription()
-                                </MudText>
-                            </div>
-                            <div class="@GetHealthCardStatusClass(GetModulesColor())">
-                                <span class="sf-health-card__status-dot" aria-hidden="true"></span>
-                                <span class="sf-health-card__status-label">@GetModulesLabel()</span>
-                            </div>
-                        </div>
-                    </MudPaper>
-                </MudItem>
-            </MudGrid>
         </section>
     }
 
@@ -705,8 +647,6 @@
             GetStatusColor(DiskEntry),
             GetStatusColor(TrustBundleEntry),
             GetTokenStatusColor(),
-            GetTsaColor(),
-            GetToolsColor(),
             GetModulesColor()
         };
 
@@ -1048,7 +988,9 @@
         {
             new("Last heartbeat", GetHeartbeatLabel()),
             new("Active leases", GetDataNumber(WorkerEntry, "activeLeases")),
-            new("Stale leases", GetDataNumber(WorkerEntry, "staleLeases"))
+            new("Stale leases", GetDataNumber(WorkerEntry, "staleLeases")),
+            new("Jsign", GetToolValue("jsignAvailable"), ValueColor: GetToolColor("jsignAvailable")),
+            new("Verification", GetToolValue("verificationAvailable"), ValueColor: GetToolColor("verificationAvailable"))
         };
         await ShowCardDetailsDialogAsync("Worker", "worker", WorkerEntry, details);
     }
@@ -1168,13 +1110,32 @@
         IsTokenNotConfigured() && TokenEntry?.Status == HealthStatus.Healthy;
 
     private string GetTokenStatusLabel() =>
-        IsExpectedUnregisteredToken() ? "Not configured" : GetStatusLabel(TokenEntry);
+        IsExpectedUnregisteredToken() ? "Not configured"
+        : GetTokenStatusColor() == Color.Warning ? "Warning"
+        : GetStatusLabel(TokenEntry);
 
-    private Color GetTokenStatusColor() =>
-        IsExpectedUnregisteredToken() ? Color.Default : GetStatusColor(TokenEntry);
+    private Color GetTokenStatusColor()
+    {
+        if (IsExpectedUnregisteredToken())
+            return Color.Default;
 
-    private string GetTokenCardClass() =>
-        IsExpectedUnregisteredToken() ? GetNeutralCardClass() : GetCardClass(TokenEntry);
+        var status = GetStatusColor(TokenEntry);
+        return status == Color.Success && IsTsaWarning() ? Color.Warning : status;
+    }
+
+    private string GetTokenCardClass()
+    {
+        if (IsExpectedUnregisteredToken())
+            return GetNeutralCardClass();
+
+        return GetStatusColor(TokenEntry) == Color.Success && IsTsaWarning()
+            ? "sf-health-card sf-health-card--degraded sf-health-card--equal"
+            : GetCardClass(TokenEntry);
+    }
+
+    private bool IsTsaWarning() =>
+        IsTokenRegistered() &&
+        GetTsaState() is TsaState.NotConfigured or TsaState.Unreachable;
 
     private string GetPinSecretValue()
     {
@@ -1330,102 +1291,41 @@
         _ => "Unreachable"
     };
 
-    private string GetTsaDescription() => GetTsaState() switch
+    private string? GetTsaCardNote() => GetTsaState() switch
     {
-        TsaState.NotReported => "Timestamp authority status was not reported.",
-        TsaState.NotRequired => "Timestamp authority is not required until a token is registered.",
-        TsaState.NotConfigured => "Timestamp authority is not configured.",
-        TsaState.Reachable => "Timestamp authority is reachable.",
-        _ => "Timestamp authority is unreachable."
-    };
-
-    private string GetTsaLabel() => GetTsaState() switch
-    {
-        TsaState.NotReported => "Not reported",
-        TsaState.NotRequired => "Not required",
-        TsaState.NotConfigured => IsTokenRegistered() ? "Unhealthy" : "Not configured",
-        TsaState.Reachable => "Healthy",
-        _ => IsTokenRegistered() ? "Unhealthy" : "Warning"
+        TsaState.NotConfigured => "TSA not configured",
+        TsaState.Unreachable => "TSA unreachable",
+        _ => null
     };
 
     private Color GetTsaColor() => GetTsaState() switch
     {
         TsaState.Reachable => Color.Success,
-        TsaState.NotReported => Color.Default,
-        TsaState.NotRequired => Color.Default,
-        TsaState.NotConfigured => IsTokenRegistered() ? Color.Error : Color.Default,
-        _ => IsTokenRegistered() ? Color.Error : Color.Warning
-    };
-
-    private string GetTsaCardClass() => GetTsaState() switch
-    {
-        TsaState.Reachable => "sf-health-card sf-health-card--healthy sf-health-card--equal",
-        TsaState.NotReported => GetNeutralCardClass(),
-        TsaState.NotRequired => GetNeutralCardClass(),
-        TsaState.NotConfigured => IsTokenRegistered()
-            ? "sf-health-card sf-health-card--unhealthy sf-health-card--equal"
-            : GetNeutralCardClass(),
-        _ => IsTokenRegistered()
-            ? "sf-health-card sf-health-card--unhealthy sf-health-card--equal"
-            : "sf-health-card sf-health-card--degraded sf-health-card--equal"
+        TsaState.NotConfigured => IsTokenRegistered() ? Color.Warning : Color.Default,
+        TsaState.Unreachable => Color.Warning,
+        _ => Color.Default
     };
 
     private bool IsTokenRegistered() =>
         GetDataBoolean(TokenEntry?.Data, "tokenRegistered") == true;
 
-    private bool? GetToolsReady() => GetDataBoolean(TokenEntry?.Data, "toolsReady");
-
-    private string GetToolsLabel() => GetToolsReady() switch
+    private string GetToolValue(string key) => GetDataBoolean(TokenEntry?.Data, key) switch
     {
-        true => "Healthy",
-        false => "Unhealthy",
+        true => "Ready",
+        false => "Missing",
         _ => "Not reported"
     };
 
-    private Color GetToolsColor() => GetToolsReady() switch
+    private Color GetToolColor(string key) => GetDataBoolean(TokenEntry?.Data, key) switch
     {
         true => Color.Success,
         false => Color.Error,
         _ => Color.Default
     };
 
-    private string GetToolsCardClass() => GetToolsReady() switch
-    {
-        true => "sf-health-card sf-health-card--healthy sf-health-card--equal",
-        false => "sf-health-card sf-health-card--unhealthy sf-health-card--equal",
-        _ => GetNeutralCardClass()
-    };
-
-    private string GetToolsValue() => GetToolsReady() switch
-    {
-        true => "Ready",
-        false => "Unavailable",
-        _ => "Not reported"
-    };
-
-    private string GetToolsDescription()
-    {
-        var jsign = GetDataBoolean(TokenEntry?.Data, "jsignAvailable");
-        var verification = GetDataBoolean(TokenEntry?.Data, "verificationAvailable");
-        var missing = new List<string>();
-        if (jsign == false)
-            missing.Add("Jsign");
-        if (verification == false)
-            missing.Add("verification");
-        if (missing.Count > 0)
-            return $"Signing tools unavailable; missing: {string.Join(", ", missing)}.";
-
-        return GetToolsReady() switch
-        {
-            true => "Jsign and verification tools are ready.",
-            false => "Signing tools reported not ready.",
-            _ => "Tool readiness was not reported."
-        };
-    }
-
     // ── PKCS#11 modules helpers ─────────────────────────────
     // Evaluated from the worker token-slots inventory only — never from the
-    // composite token entry status (same isolation as TSA and Tools above).
+    // composite token entry status (same isolation as the TSA state above).
 
     private bool HasModulesData() => GetDataValue(TokenEntry?.Data, "loadedLibraries") is not null;
 
@@ -1571,7 +1471,8 @@
                 new List<DetailItem>
                 {
                     new("Configuration", "Not registered — enroll a signing token in the token wizard."),
-                    new("Signing readiness", GetSigningReadinessValue())
+                    new("Signing readiness", GetSigningReadinessValue()),
+                    new("Timestamp authority", GetTsaValue(), ValueColor: GetTsaColor())
                 },
                 statusLabel: GetTokenStatusLabel(),
                 statusColor: GetTokenStatusColor());
@@ -1602,6 +1503,7 @@
 
         details.Add(new("Certificate selection", "Explicit signing permission"));
         details.Add(new("PIN secret", GetPinSecretValue()));
+        details.Add(new("Timestamp authority", GetTsaValue(), ValueColor: GetTsaColor()));
         details.Add(new("Timestamp URL", GetDataString(TokenEntry, "timestampUrl")));
         details.Add(new("Locked key access", GetLockedKeyAccessValue(lockedInstances)));
         details.Add(new("Last checked", GetTokenLastCheckedLabel()));
@@ -1617,35 +1519,6 @@
             details,
             inlineAlert,
             lockedInstances: lockedInstances);
-    }
-
-    private async Task OpenTsaDialogAsync()
-    {
-        var details = new List<DetailItem>
-        {
-            new("Timestamp URL", GetDataString(TokenEntry, "timestampUrl")),
-            new("Reachable", GetDataBoolean(TokenEntry?.Data, "timestampReachable") == true ? "Yes" : "No")
-        };
-
-        // TSA and Tools are evaluated independently of the token entry's overall
-        // status — the dialog badge must match the card badge, not the composite
-        // token status.
-        await ShowCardDetailsDialogAsync(
-            "Timestamp Authority", "tsa", TokenEntry, details,
-            statusLabel: GetTsaLabel(), statusColor: GetTsaColor());
-    }
-
-    private async Task OpenToolsDialogAsync()
-    {
-        var details = new List<DetailItem>
-        {
-            new("Jsign", GetDataBoolean(TokenEntry?.Data, "jsignAvailable") == true ? "Ready" : "Missing"),
-            new("Verification", GetDataBoolean(TokenEntry?.Data, "verificationAvailable") == true ? "Ready" : "Missing")
-        };
-
-        await ShowCardDetailsDialogAsync(
-            "Signing Tools", "tools", TokenEntry, details,
-            statusLabel: GetToolsLabel(), statusColor: GetToolsColor());
     }
 
     private async Task OpenModulesDialogAsync()

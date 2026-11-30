@@ -128,10 +128,10 @@ cp .env.example .env
 `.env` carries only host-specific paths. **`INTERNAL_API_SECRET` is generated
 automatically** — the one-shot `sealforge-secret-init` service writes it (and
 the SecretProtector key) to the `app-secrets` volume on first startup; no
-`.env` entry is needed. The token module/slot/certificate and timestamp URL
-are runtime configuration records in PostgreSQL (`pkcs11.modules`,
-`signing.timestamp_url`) and are managed from the Admin UI; environment
-overrides have been removed.
+`.env` entry is needed. Token module/slot/certificate selections and the
+token-owned timestamp URL and PIN persistence live in PostgreSQL token records;
+module discovery (`pkcs11.modules`) is runtime configuration. All are managed
+from the Admin UI; environment overrides have been removed.
 
 ```env
 # ── PostgreSQL (optional — local dev defaults are sufficient) ──
@@ -179,8 +179,8 @@ The Compose worker mount is fixed: host `./pkcs11/` becomes
 PKCS11_DIR=./pkcs11
 ```
 
-Then copy the `.so` files into this directory. Admin → Settings → Signing
-lists every `.so` found under `/usr/lib/pkcs11`; select the module to add its
+Then copy the `.so` files into this directory. Admin → Settings → PKCS#11
+Modules lists every `.so` found under `/usr/lib/pkcs11`; select the module to add its
 in-container path to **pkcs11.modules**. Manual absolute paths are still
 accepted (one per line):
 
@@ -188,7 +188,7 @@ accepted (one per line):
 mkdir -p ./pkcs11
 cp /path/to/vendor-module.so ./pkcs11/
 
-# Admin → Settings → Signing (pkcs11.modules):
+# Admin → Settings → PKCS#11 Modules (pkcs11.modules):
 #   /usr/lib/pkcs11/vendor-module.so
 #   /usr/lib/pkcs11/another-module.so
 ```
@@ -196,7 +196,7 @@ cp /path/to/vendor-module.so ./pkcs11/
 Module discovery only lists files; it never loads a library. The scanner
 loads the bundled OpenSC module when `pkcs11.include_opensc` is enabled
 (default `true`) together with the modules in the `pkcs11.modules` list.
-Unchecking every module in Admin → Settings → Signing loads no PKCS#11 module.
+Unchecking every module in Admin → Settings → PKCS#11 Modules loads no PKCS#11 module.
 The scanner deduplicates tokens by serial/label and keeps the source library
 in the Admin → Tokens inventory. Saving either setting applies to the next
 scan without restarting the worker.
@@ -246,7 +246,7 @@ You should see lines indicating the PKCS#11 module loaded successfully. If
 you see module load failures, check first: whether the module file is in the
 host directory and mounted read-only at `/usr/lib/pkcs11` via
 `${PKCS11_DIR}`; whether the in-container absolute `.so` path is listed in
-the `pkcs11.modules` record under Admin → Settings → Signing; or whether the
+the `pkcs11.modules` record under Admin → Settings → PKCS#11 Modules; or whether the
 vendor library has missing dependencies (`ldd`). OpenSC ships with the image,
 so it needs no extra configuration.
 
@@ -324,8 +324,8 @@ dotnet watch run
 ## Environment variables reference
 
 This section lists infrastructure/bootstrap/deployment values. **Runtime
-settings managed through the UI (token/module/slot/certificate selection,
-timestamp URL, PIN persistence) have no ENV equivalent**; the single source
+settings managed through the UI (module discovery, token/slot/certificate
+selection, timestamp URL, PIN persistence) have no ENV equivalent**; the single source
 is the UI + PostgreSQL. The remaining values use `.env`, and `.env` is in
 `gitignore` — your settings stay local.
 
@@ -362,12 +362,12 @@ equivalents or override paths.
 
 | Setting | Default | UI | Behavior |
 |---|---|---|---|
-| `pkcs11.modules` | Empty | Admin → Settings → Signing | Absolute Linux `.so` paths to scan, selected from the bundled and vendor module list |
-| `pkcs11.include_opensc` | On | Admin → Settings → Signing | Scan the bundled OpenSC module; turn off together with an empty module list to load no module |
-| `signing.timestamp_url` | Empty (no default) | Admin → Settings → Signing | Mandatory timestamp authority, global to all tokens; an empty value blocks signing (no bypass) and is reported as a critical health issue while a token is registered. Token pages show the value read-only |
+| `pkcs11.modules` | Empty | Admin → Settings → PKCS#11 Modules | Absolute Linux `.so` paths to scan, selected from the bundled and vendor module list |
+| `pkcs11.include_opensc` | On | Admin → Settings → PKCS#11 Modules | Scan the bundled OpenSC module; turn off together with an empty module list to load no module |
+| Timestamp authority | Empty per token (no default) | Admin → Tokens → Details | Mandatory per active token; an empty or unreachable value blocks signing (no bypass) and is reported as a warning in Token health |
 | Token/slot/certificate inventory | No records | Admin → Tokens | Full inventory, no default certificate |
 | Certificate use permission | No permissions | Admin → Signing Permissions | Certificate permission per principal; the request selects an explicit `assignmentId` |
-| PIN persistence | Off | Admin → Settings → Signing (`token.pin_persist`) | Persistence of the encrypted PIN envelope / worker RSA key across restarts |
+| PIN persistence | Off per token | Admin → Tokens (Add/Edit) | Persistence of the encrypted PIN envelope / worker RSA key across restarts for the active token |
 
 | Variable | Required | Compose default | Description |
 |---|---|---|---|
@@ -666,7 +666,7 @@ order:
 1. Is the vendor module on the host under `./pkcs11/` (or `${PKCS11_DIR}`)
    and mounted read-only into the worker as `/usr/lib/pkcs11`?
 2. Is the module path listed in the `pkcs11.modules` record under
-   Admin → Settings → Signing as an in-container absolute `.so` path?
+   Admin → Settings → PKCS#11 Modules as an in-container absolute `.so` path?
 3. OpenSC comes as the default in the worker image; no extra configuration
    is needed for the in-image module.
 4. Does the library architecture match the Docker Engine architecture and do
@@ -746,10 +746,10 @@ Common causes:
 - **PIN envelope cannot be read** — the encrypted PIN envelope is missing or
   stale. Re-enter the PIN on Admin → Tokens; the plaintext PIN file flow
   (and the `SECRETS_DIR` mount) has been removed.
-- **Timestamp URL unreachable** — update the `signing.timestamp_url` record
-  under Admin → Settings. **Do not leave it empty:** a blank/empty timestamp
-  URL blocks signing (fail-closed); there is no path that skips or disables
-  the timestamp.
+- **Timestamp URL unreachable** — update the token's Timestamp authority
+  under Admin → Tokens → Details. **Do not leave it empty:** a blank/empty
+  timestamp URL blocks signing (fail-closed); there is no path that skips or
+  disables the timestamp.
 - **Queued job rejected** — the permission may have been revoked/disabled,
   the token retired, or the principal deactivated; check the
   `SIGNING_PERMISSION_DENIED` ErrorCode from Admin Jobs.

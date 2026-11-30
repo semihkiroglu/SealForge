@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Net.Pkcs11Interop.Common;
 using Net.Pkcs11Interop.HighLevelAPI;
 using SealForge.Application.Dtos;
@@ -434,10 +435,10 @@ public sealed class AdminTokenRegistrationInventoryTests
         var inventory = CreateInventory();
         var handler = new RecordingWorkerHandler(inventory);
         var worker = new WorkerTokenSlotsService(CreateWorkerClient(handler));
-        var service = new AdminTokenConfigurationService(
-            db, new StubAuthorization(admin.Id), new StubSessionGuard(true), new StubAudit(), worker);
+        var service = CreateService(db, new StubAuthorization(admin.Id), new StubSessionGuard(true),
+            new StubAudit(), worker);
 
-        var result = await service.RegisterAsync(RequestedToken());
+        var result = await service.RegisterAsync(RequestedToken(), Settings(), Pin());
 
         Assert.True(result.Succeeded, result.Error);
         Assert.Equal(EnrollmentPath, Assert.Single(handler.RequestPaths));
@@ -453,7 +454,7 @@ public sealed class AdminTokenRegistrationInventoryTests
         }
 
         // V1 remains one enabled physical registration.
-        var second = await service.RegisterAsync(RequestedToken());
+        var second = await service.RegisterAsync(RequestedToken(), Settings(), Pin());
         Assert.False(second.Succeeded);
     }
 
@@ -472,11 +473,10 @@ public sealed class AdminTokenRegistrationInventoryTests
             ]
         };
         var handler = new RecordingWorkerHandler(inventory);
-        var service = new AdminTokenConfigurationService(
-            db, new StubAuthorization(admin.Id), new StubSessionGuard(true), new StubAudit(),
-            new WorkerTokenSlotsService(CreateWorkerClient(handler)));
+        var service = CreateService(db, new StubAuthorization(admin.Id), new StubSessionGuard(true),
+            new StubAudit(), new WorkerTokenSlotsService(CreateWorkerClient(handler)));
 
-        var result = await service.RegisterAsync(RequestedToken());
+        var result = await service.RegisterAsync(RequestedToken(), Settings(), Pin());
 
         Assert.False(result.Succeeded);
         Assert.Empty(db.RegisteredTokens);
@@ -489,11 +489,10 @@ public sealed class AdminTokenRegistrationInventoryTests
         await using var db = CreateDbContext();
         var admin = SeedAdmin(db);
         var handler = new RecordingWorkerHandler(CreateInventory());
-        var service = new AdminTokenConfigurationService(
-            db, new StubAuthorization(admin.Id), new StubSessionGuard(true, false), new StubAudit(),
-            new WorkerTokenSlotsService(CreateWorkerClient(handler)));
+        var service = CreateService(db, new StubAuthorization(admin.Id), new StubSessionGuard(true, false),
+            new StubAudit(), new WorkerTokenSlotsService(CreateWorkerClient(handler)));
 
-        var result = await service.RegisterAsync(RequestedToken());
+        var result = await service.RegisterAsync(RequestedToken(), Settings(), Pin());
 
         Assert.False(result.Succeeded);
         Assert.Contains("MFA", result.Error!, StringComparison.OrdinalIgnoreCase);
@@ -512,15 +511,61 @@ public sealed class AdminTokenRegistrationInventoryTests
             Certificates = null,
             Message = "The selected token is no longer uniquely available in the configured PKCS#11 discovery. Scan again."
         });
-        var service = new AdminTokenConfigurationService(
-            db, new StubAuthorization(admin.Id), new StubSessionGuard(true), new StubAudit(),
-            new WorkerTokenSlotsService(CreateWorkerClient(handler)));
+        var service = CreateService(db, new StubAuthorization(admin.Id), new StubSessionGuard(true),
+            new StubAudit(), new WorkerTokenSlotsService(CreateWorkerClient(handler)));
 
-        var result = await service.RegisterAsync(RequestedToken());
+        var result = await service.RegisterAsync(RequestedToken(), Settings(), Pin());
 
         Assert.False(result.Succeeded);
         Assert.Contains("no longer uniquely available", result.Error!, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(db.RegisteredTokens);
+    }
+
+    private static AdminTokenConfigurationService CreateService(
+        SealForgeDbContext db,
+        IAdminActionAuthorizationService authorization,
+        ISessionAuthorizationGuard guard,
+        IAuditService audit,
+        WorkerTokenSlotsService worker)
+    {
+        var pinSecrets = new WorkerPinSecretService(
+            new HttpClient(new UiHttpMessageHandler(request => request.Method == HttpMethod.Put
+                ? new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new PinStoreOperationResponse(true))
+                }
+                : new HttpResponseMessage(HttpStatusCode.OK)))
+            {
+                BaseAddress = new Uri("http://localhost/")
+            },
+            authorization);
+
+        return new AdminTokenConfigurationService(
+            db, authorization, guard, worker, pinSecrets, new TestScopeFactory(db, audit));
+    }
+
+    private static TokenOperationalSettings Settings() => new(string.Empty, false);
+
+    private static EncryptedPinBlob Pin() => new("key", "wrapped", "nonce", "cipher");
+
+    private sealed class TestScopeFactory(SealForgeDbContext db, IAuditService audit) : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope() => new TestScope(db, audit);
+
+        private sealed class TestScope(SealForgeDbContext db, IAuditService audit)
+            : IServiceScope, IServiceProvider
+        {
+            public IServiceProvider ServiceProvider => this;
+
+            public object? GetService(Type serviceType) =>
+                serviceType == typeof(SealForgeDbContext) ? db
+                : serviceType == typeof(IAuditService) ? audit
+                : null;
+
+            public void Dispose()
+            {
+            }
+        }
     }
 
     private static TokenSlotInfo CreateInventory()

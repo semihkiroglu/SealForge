@@ -18,4 +18,5 @@ public sealed record SigningTarget(
     string CertificateThumbprint,
     string CertificateFingerprint,
     string CertificateLabel,
-    string KeyId);
+    string KeyId,
+    string TimestampUrl = "");

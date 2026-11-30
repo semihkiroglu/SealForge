@@ -83,13 +83,14 @@ public sealed class Pkcs11UiTokenSelectionTests
 
         var token = SigningTestInventory.Token();
         const string canonicalTimestampUrl = "https://tsa.example.invalid/";
+        token.SetOperationalSettings(canonicalTimestampUrl, false);
         await using (var scope = provider.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
             db.RegisteredTokens.Add(token);
+            // Legacy global rows must not influence the worker.
             db.RuntimeConfigurations.Add(
-                new RuntimeConfiguration(RuntimeConfigurationDefaults.TimestampUrlKey, canonicalTimestampUrl));
-            // A leftover legacy selection row must not influence anything.
+                new RuntimeConfiguration("signing.timestamp_url", "http://legacy-env.example/"));
             db.RuntimeConfigurations.Add(
                 new RuntimeConfiguration("token.selected.thumbprint", SelectedThumbprint));
             await db.SaveChangesAsync();
@@ -149,8 +150,9 @@ public sealed class Pkcs11UiTokenSelectionTests
         await using (var scope = provider.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-            db.RuntimeConfigurations.Add(
-                new RuntimeConfiguration(RuntimeConfigurationDefaults.TimestampUrlKey, "file:///etc/shadow"));
+            var token = SigningTestInventory.Token();
+            token.SetOperationalSettings("file:///etc/shadow", false);
+            db.RegisteredTokens.Add(token);
             await db.SaveChangesAsync();
         }
 

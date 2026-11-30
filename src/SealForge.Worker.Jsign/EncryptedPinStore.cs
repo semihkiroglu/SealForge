@@ -8,8 +8,7 @@ namespace SealForge.Worker.Jsign;
 
 /// <summary>
 /// Configuration for the worker-owned encrypted PIN blob and RAM-backed lease
-/// directory. Persisting the RSA key is opt-in and is controlled at runtime by
-/// the token.pin_persist runtime configuration value.
+/// directory. Persisting the RSA key is opt-in and follows the active registered token.
 /// </summary>
 public sealed class EncryptedPinStoreOptions
 {
@@ -30,7 +29,7 @@ public sealed class EncryptedPinStoreOptions
 /// authentication tag detects tampering; RSA-OAEP protects the wrapped key.
 /// Only the public SPKI key crosses the worker boundary. By default the private
 /// key stays in this process memory for the lifetime of the worker. When the
-/// token.pin_persist runtime setting is enabled, the PKCS#8 private key is kept
+/// registered token enables PIN persistence, the PKCS#8 private key is kept
 /// in the worker-owned secret volume with owner-read-only permissions.
 /// </summary>
 public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
@@ -49,7 +48,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         WriteIndented = false
     };
 
-    private readonly IRuntimeConfigurationService? _runtimeConfiguration;
+    private readonly WorkerTokenConfigurationResolver? _configurationResolver;
     private readonly string _blobPath;
     private readonly string _blobDirectory;
     private readonly string _keyPath;
@@ -67,7 +66,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
 
     public EncryptedPinStore(
         EncryptedPinStoreOptions options,
-        IRuntimeConfigurationService? runtimeConfiguration = null)
+        WorkerTokenConfigurationResolver? configurationResolver = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (string.IsNullOrWhiteSpace(options.BlobPath))
@@ -85,7 +84,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         _keyDirectory = Path.GetDirectoryName(_keyPath)
             ?? throw new ArgumentException("The private key path must include a directory.", nameof(options));
         _defaultPersistKey = options.PersistKey;
-        _runtimeConfiguration = runtimeConfiguration;
+        _configurationResolver = configurationResolver;
         Directory.CreateDirectory(_blobDirectory);
         EnsureUnixMode(
             _blobDirectory,
@@ -339,26 +338,13 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
     {
         ThrowIfDisposed();
 
-        var persistKey = _defaultPersistKey;
-        if (_runtimeConfiguration is not null)
-        {
-            try
-            {
-                persistKey = (await _runtimeConfiguration.RefreshAsync(cancellationToken)).PinPersist;
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch
-            {
-                persistKey = _runtimeConfiguration.Current.PinPersist;
-            }
-        }
-
         await _stateGate.WaitAsync(cancellationToken);
         try
         {
+            // Read and apply policy under the same gate; a stale concurrent read cannot overwrite newer policy.
+            var persistKey = _configurationResolver is null
+                ? _defaultPersistKey
+                : await _configurationResolver.ReadPinPersistencePolicyAsync(cancellationToken);
             if (!_initialized)
             {
                 await InitializeKeyAsync(persistKey, cancellationToken);
@@ -388,13 +374,26 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             persistedKey = RSA.Create(2048);
         }
 
-        _privateKey = persistedKey;
-        _persistKeyEnabled = persistKey;
-        _initialized = true;
-        UpdatePublicKey();
+        var candidateKey = persistedKey!;
+        _privateKey = candidateKey;
+        try
+        {
+            UpdatePublicKey();
+            if (persistKey && !loadedPersistedKey)
+                await PersistPrivateKeyAsync(cancellationToken);
 
-        if (persistKey && !loadedPersistedKey)
-            await PersistPrivateKeyAsync(cancellationToken);
+            _persistKeyEnabled = persistKey;
+            _initialized = true;
+        }
+        catch
+        {
+            candidateKey.Dispose();
+            _privateKey = null;
+            _publicKey = null;
+            _persistKeyEnabled = false;
+            _initialized = false;
+            throw;
+        }
     }
 
     private async Task SetPersistenceModeAsync(

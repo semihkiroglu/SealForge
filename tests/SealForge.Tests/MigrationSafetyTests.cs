@@ -903,7 +903,8 @@ internal static class AuditHttpCopySql
 /// </summary>
 public sealed class MigrationSafetyTestsPostgreSql : IAsyncLifetime
 {
-    private const string LatestMigrationId = "20261013225127_CertificateSigningPermissions";
+    private const string LatestMigrationId = "20261130211911_TOKEN001_TokenOwnedSettings";
+    private const string BeforeTokenOwnedSettingsMigrationId = "20261127210044_NUPKG001_InnerArtifactTypes";
 
     // The migration the certificate-permission schema supersedes; migrating to it
     // rebuilds the schema shape the certificate-permission migration upgrades from.
@@ -963,22 +964,30 @@ public sealed class MigrationSafetyTestsPostgreSql : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TimestampDefaultMigration_RemovesOnlyTheUntouchedSeedValue()
+    public async Task TokenOwnedSettingsMigration_RemovesLegacyGlobalSettingsAndAddsTokenColumns()
     {
-        // Land on the schema that seeds the DigiCert URL, then let an operator
-        // replace it: only the untouched seed may be deleted afterwards.
-        await MigrateToAsync(LatestMigrationId);
+        await MigrateToAsync(BeforeTokenOwnedSettingsMigrationId);
         await ExecuteSqlAsync($"""
-            UPDATE runtime_configuration
-            SET "Value" = 'https://tsa.example.com/'
-            WHERE "Key" = 'signing.timestamp_url'
+            INSERT INTO runtime_configuration
+                ("Id", "Key", "Value", "Description", "IsRuntimeModifiable", "CreatedAt", "UpdatedAt")
+            VALUES
+                (gen_random_uuid(), 'signing.timestamp_url', 'https://tsa.example.com/', 'legacy TSA', true, now(), now()),
+                (gen_random_uuid(), 'token.pin_persist', 'true', 'legacy PIN persistence', true, now(), now())
+            ON CONFLICT ("Key") DO UPDATE SET "Value" = EXCLUDED."Value"
             """);
 
+        // No active registration exists, so the migration adopts nothing.
         await MigrateToAsync(null);
 
-        Assert.Equal(
-            "https://tsa.example.com/",
-            await ScalarStringAsync($"""SELECT "Value"::text FROM runtime_configuration WHERE "Key" = 'signing.timestamp_url'"""));
+        Assert.Equal(0, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM runtime_configuration
+            WHERE "Key" IN ('signing.timestamp_url', 'token.pin_persist')
+            """));
+        Assert.Equal(2, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM information_schema.columns
+            WHERE table_name = 'registered_tokens'
+              AND column_name IN ('TimestampUrl', 'PinPersist')
+            """));
     }
 
     // ───────────────────────────────────────────────────────────────────

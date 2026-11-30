@@ -662,6 +662,8 @@ public sealed class TokenActionLockTests
                 SourceLib: "/usr/lib/pkcs11/libtoken.so",
                 TokenSerial: "SERIAL-001",
                 TokenManufacturer: "Test manufacturer",
+                TimestampUrl: string.Empty,
+                PinPersist: false,
                 Certificates:
                 [
                     new TokenCertificateInfo(
@@ -828,10 +830,17 @@ public sealed class TokenActionLockTests
 
         public Task<TokenConfigurationResult> RegisterAsync(
             TokenSlotInfo token,
+            TokenOperationalSettings settings,
+            EncryptedPinBlob encryptedPin,
             CancellationToken cancellationToken = default)
             => Task.FromResult(TokenConfigurationResult.Success());
 
-        public Task<TokenConfigurationResult> RemoveAsync(CancellationToken cancellationToken = default)
+        public Task<TokenConfigurationResult> UpdateSettingsAsync(Guid expectedRegistrationId,
+            TokenOperationalSettings originalSettings, TokenOperationalSettings settings,
+            CancellationToken cancellationToken = default) => Task.FromResult(TokenConfigurationResult.Success());
+        public Task<TokenConfigurationResult> ReplacePinAsync(Guid expectedRegistrationId, EncryptedPinBlob encryptedPin,
+            CancellationToken cancellationToken = default) => Task.FromResult(TokenConfigurationResult.Success());
+        public Task<TokenConfigurationResult> RemoveAsync(Guid expectedRegistrationId, CancellationToken cancellationToken = default)
         {
             RemoveCalls++;
             return Task.FromResult(RemoveResult);

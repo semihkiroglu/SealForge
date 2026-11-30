@@ -180,7 +180,9 @@ public class HealthWarningService : IHealthWarningService
             }
 
             // A registered token makes TSA configuration mandatory. Before
-            // registration, TSA status is not required.
+            // registration, TSA status is not required. This is part of Token
+            // health and stays a warning: an unreachable TSA blocks signing but
+            // does not make the worker itself unhealthy.
             if (snapshot.TokenRegistered && !snapshot.TimestampReachable)
             {
                 var timestampConfigured = !string.IsNullOrWhiteSpace(snapshot.TimestampUrl);
@@ -188,9 +190,9 @@ public class HealthWarningService : IHealthWarningService
                 {
                     Code = timestampConfigured ? "TIMESTAMP_UNAVAILABLE" : "TIMESTAMP_NOT_CONFIGURED",
                     Message = timestampConfigured
-                        ? "Timestamp authority (TSA) server is unreachable or returned errors. Signed artifacts cannot be timestamped until it responds."
-                        : "Timestamp authority (TSA) is not configured. Configure signing.timestamp_url under Admin → Settings → Signing; signing remains blocked without mandatory timestamping.",
-                    Severity = HealthWarningSeverity.Critical
+                        ? "Timestamp authority (TSA) is unreachable. Signed artifacts cannot be timestamped until it responds."
+                        : "Timestamp authority (TSA) is not configured. Set it in Admin → Tokens → Details; signing remains blocked without mandatory timestamping.",
+                    Severity = HealthWarningSeverity.Warning
                 });
             }
 
