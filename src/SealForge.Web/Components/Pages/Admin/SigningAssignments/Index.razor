@@ -367,7 +367,8 @@ else
         var term = value?.Trim() ?? string.Empty;
         IEnumerable<PrincipalOption> matches = principalOptions.Where(option =>
             option.Label.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-            option.GroupLabel.Contains(term, StringComparison.OrdinalIgnoreCase));
+            option.GroupLabel.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+            (option.IsApiClient && "API client".Contains(term, StringComparison.OrdinalIgnoreCase)));
         var results = matches
             .OrderBy(option => option.IsApiClient)
             .ThenBy(option => option.Label, StringComparer.OrdinalIgnoreCase)
@@ -690,7 +691,7 @@ else
     public sealed record PrincipalOption(Guid Id, string Label, bool IsApiClient)
     {
         public string DisplayLabel => Label;
-        public string GroupLabel => IsApiClient ? "API client" : "User";
+        public string GroupLabel => IsApiClient ? "Client" : "User";
         public bool ShowGroupHeading { get; init; }
     }
 }

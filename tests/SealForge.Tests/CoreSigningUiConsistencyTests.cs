@@ -143,12 +143,12 @@ public sealed class CoreSigningUiConsistencyTests
             await SearchPrincipals("API client"),
             option => option.IsApiClient);
         Assert.True(client.IsApiClient);
-        Assert.Equal("API client", client.GroupLabel);
+        Assert.Equal("Client", client.GroupLabel);
         Assert.DoesNotContain("(client)", client.DisplayLabel);
         Assert.Contains("owner: Client Owner (client.owner)", client.Label);
         var suggestions = await SearchPrincipals(string.Empty);
         Assert.Contains(suggestions, option => option.GroupLabel == "User" && option.ShowGroupHeading);
-        Assert.Contains(suggestions, option => option.GroupLabel == "API client" && option.ShowGroupHeading);
+        Assert.Contains(suggestions, option => option.GroupLabel == "Client" && option.ShowGroupHeading);
         await cut.InvokeAsync(() => principalAutocomplete.Instance.ValueChanged.InvokeAsync(user));
 
         var certificateSelect = FindCertificateSelect(cut);
