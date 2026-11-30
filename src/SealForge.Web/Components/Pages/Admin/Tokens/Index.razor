@@ -33,13 +33,15 @@
             Manage the PKCS#11 token used by the signing worker.
         </MudText>
         <div class="d-flex flex-wrap align-center gap-2">
-            <MudTooltip Text="V1 supports a single registered token; remove the registered token to add another"
-                        Disabled="@(!HasConfiguredToken)">
+            <MudTooltip Text="@(_registrationLoaded
+                                   ? "V1 supports a single registered token; remove the registered token to add another"
+                                   : "Checking whether a token is registered")"
+                        Disabled="@(_registrationLoaded && !HasConfiguredToken)">
                 <MudButton Variant="Variant.Filled"
                            Color="Color.Primary"
                            StartIcon="@Icons.Material.Filled.Add"
                            OnClick="AddTokenAsync"
-                           Disabled="@HasConfiguredToken">
+                           Disabled="@(!_registrationLoaded || HasConfiguredToken)">
                     Add
                 </MudButton>
             </MudTooltip>
@@ -61,7 +63,20 @@
         </MudAlert>
     }
 
-    @if (_persistedSelection is null)
+    @if (!_registrationLoaded || (HasConfiguredToken && _loadingRegisteredToken))
+    {
+        <MudPaper Class="mb-8 sf-token-empty" Elevation="1">
+            <div class="d-flex align-center justify-center gap-3 pa-4 sf-empty-state"
+                 role="status"
+                 aria-live="polite">
+                <MudProgressCircular Color="Color.Primary" Size="Size.Small" Indeterminate="true" />
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    @(HasConfiguredToken ? "Loading registered token status..." : "Checking for a registered token...")
+                </MudText>
+            </div>
+        </MudPaper>
+    }
+    else if (_persistedSelection is null)
     {
         <MudPaper Class="mb-8 sf-token-empty" Elevation="1">
             <MudText Typo="Typo.body2"
@@ -800,6 +815,8 @@
     private bool _reEnabling;
     private bool _showAddTokenWizard;
     private bool _showTokenDetails;
+    private bool _registrationLoaded;
+    private bool _loadingRegisteredToken = true;
     private bool _wizardScanning;
     private bool _wizardBusy;
     private bool _wizardPinPersist;
@@ -860,12 +877,15 @@
     protected override async Task OnInitializedAsync()
     {
         _persistedSelection = await TokenConfigurationService.GetRegistrationAsync();
+        _registrationLoaded = true;
+        await InvokeAsync(StateHasChanged);
         await RuntimeConfiguration.RefreshAsync();
         _keyAdminAuthorization = await AdminAuth.GetCurrentAsync();
         _isKeyMfaFresh = _keyAdminAuthorization.IsMfaFresh;
         await RefreshKeyAccessStatesAsync();
         await LoadTokenStatusAsync();
         RefreshTokenRows();
+        _loadingRegisteredToken = false;
         StartHealthPolling();
     }
 
