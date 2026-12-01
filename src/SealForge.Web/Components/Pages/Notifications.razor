@@ -208,8 +208,10 @@
     {
         if (_table is null)
             return;
-        _table.CurrentPage = 0;
-        await _table.ReloadServerData();
+        if (_table.CurrentPage == 0)
+            await _table.ReloadServerData();
+        else
+            _table.NavigateTo(0);
     }
 
     private async Task ClearFiltersAsync()
