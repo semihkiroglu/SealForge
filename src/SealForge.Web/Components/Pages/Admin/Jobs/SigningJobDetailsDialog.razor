@@ -7,42 +7,28 @@
 
 <MudDialog Class="sf-modal sf-job-details-dialog">
     <TitleContent>
-        <div class="d-flex align-center justify-space-between flex-wrap gap-2">
-            <MudText Typo="Typo.h6">Signing job details</MudText>
+        <div class="d-flex flex-column">
+            <MudText Typo="Typo.h6">Signing Job Details</MudText>
             <MudText Typo="Typo.caption" Class="mud-text-secondary font-monospace">@Job.ExternalJobId</MudText>
         </div>
     </TitleContent>
     <DialogContent>
-        <div class="sf-detail-grid mb-3">
-            <DetailField Label="File" Value="@Job.FileName" Full="true" />
-            <DetailField Label="Owner" Value="@Owner" />
-            <DetailField Label="Artifact type" Value="@Job.ArtifactType.ToString()" />
-            <DetailField Label="Signing permission ID" Value="@(Job.SigningAssignmentId?.ToString() ?? "—")" Code="true" Full="true" />
-            <DetailField Label="Certificate thumbprint" Value="@(Job.CertificateThumbprint ?? "—")" Code="true" Full="true" />
-        </div>
-        @if (_confirmation is not null)
-        {
-            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">The job will not be signed. Confirm to continue.</MudAlert>
-        }
         <MudTabs>
             <MudTabPanel Text="Summary">
-                <MudPaper Class="pa-4 mt-4" Outlined="true">
-                    <MudText Typo="Typo.subtitle1" GutterBottom="true">Failure summary (L1)</MudText>
-                    <MudGrid>
-                        <MudItem xs="12" sm="6">
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Error code</MudText>
-                            <MudText Typo="Typo.body2" Class="font-monospace">@DisplayValue(ErrorCode)</MudText>
-                        </MudItem>
-                        <MudItem xs="12" sm="6">
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Status</MudText>
-                            <MudText Typo="Typo.body2">@SigningJobStatusText.Of(Job.Status)</MudText>
-                        </MudItem>
-                        <MudItem xs="12">
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Failure reason</MudText>
-                            <MudText Typo="Typo.body2">@DisplayValue(Job.FailureReason)</MudText>
-                        </MudItem>
-                    </MudGrid>
-                </MudPaper>
+                @if (_confirmation is not null)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">The job will not be signed. Confirm to continue.</MudAlert>
+                }
+                <div class="sf-detail-grid">
+                    <DetailField Label="File" Value="@Job.FileName" Full="true" />
+                    <DetailField Label="Owner" Value="@Owner" />
+                    <DetailField Label="Artifact type" Value="@Job.ArtifactType.ToString()" />
+                    <DetailField Label="Status" Value="@SigningJobStatusText.Of(Job.Status)" />
+                    <DetailField Label="Error code" Value="@DisplayValue(ErrorCode)" Code="true" />
+                    <DetailField Label="Failure reason" Value="@DisplayValue(Job.FailureReason)" Full="true" ValueClass="sf-detail-value--wrap" />
+                    <DetailField Label="Signing permission ID" Value="@(Job.SigningAssignmentId?.ToString() ?? "—")" Code="true" Full="true" />
+                    <DetailField Label="Certificate thumbprint" Value="@(Job.CertificateThumbprint ?? "—")" Code="true" Full="true" />
+                </div>
             </MudTabPanel>
 
             <MudTabPanel Text="Diagnostics">

@@ -230,7 +230,7 @@ public sealed class AdminListUiConsistencyTests
         await jobRow.QuerySelectorAll("button")
             .Single(button => button.TextContent.Trim() == "Details")
             .ClickAsync(new MouseEventArgs());
-        provider.WaitForAssertion(() => Assert.Contains("Signing job details", provider.Markup));
+        provider.WaitForAssertion(() => Assert.Contains("Signing Job Details", provider.Markup));
         Assert.Contains("job-admin-001", provider.Markup);
 
         await cut.FindAll("button")

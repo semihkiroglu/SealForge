@@ -33,7 +33,7 @@ public sealed class AdminJobsDetailsUiContractTests
 
         var row = cut.FindAll("tbody tr").Single(item => item.TextContent.Contains("job-admin-001", StringComparison.Ordinal));
         await row.ClickAsync(new MouseEventArgs());
-        provider.WaitForAssertion(() => Assert.Contains("Signing job details", provider.Markup));
+        provider.WaitForAssertion(() => Assert.Contains("Signing Job Details", provider.Markup));
         Assert.Contains("job-admin-001", provider.Markup);
     }
 
@@ -52,11 +52,14 @@ public sealed class AdminJobsDetailsUiContractTests
         };
 
         await context.Services.GetRequiredService<IDialogService>()
-            .ShowAsync<SigningJobDetailsDialog>("Signing job details", parameters);
-        provider.WaitForAssertion(() => Assert.Contains("Failure summary (L1)", provider.Markup));
+            .ShowAsync<SigningJobDetailsDialog>("Signing Job Details", parameters);
+        provider.WaitForAssertion(() => Assert.Contains("Signing Job Details", provider.Markup));
+        Assert.DoesNotContain("Failure summary (L1)", provider.Markup);
 
         Assert.Contains("Error code", provider.Markup);
         Assert.Contains("Failure reason", provider.Markup);
+        Assert.Contains("Signing permission ID", provider.Markup);
+        Assert.Contains("Certificate thumbprint", provider.Markup);
         Assert.DoesNotContain("sanitized diagnostic detail", provider.Markup);
 
         await provider.FindAll(".mud-tab")
