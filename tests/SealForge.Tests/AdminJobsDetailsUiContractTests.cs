@@ -89,7 +89,7 @@ public sealed class AdminJobsDetailsUiContractTests
 
         await provider.Find(".sf-job-details__audit-trigger")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
-        provider.WaitForAssertion(() => Assert.Contains("Audit event data", provider.Markup));
+        provider.WaitForAssertion(() => Assert.Contains("Audit Event Data", provider.Markup));
         Assert.Contains("\"stage\": \"sign\"", provider.Markup);
     }
 

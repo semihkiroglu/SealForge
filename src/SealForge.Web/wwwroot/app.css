@@ -1318,6 +1318,14 @@ html[data-theme-mode="light"] {
                       rendered inside the appbar collapses to the appbar box */
 }
 
+/* Audit data opens above its job dialog; session warnings stay above both. */
+.mud-dialog-container:has(.sf-audit-data-dialog) {
+    z-index: calc(var(--mud-zindex-dialog) + 1);
+}
+.mud-dialog-container:has(.sf-dialog-session) {
+    z-index: calc(var(--mud-zindex-dialog) + 2);
+}
+
 /* User details modal: fixed width so the paper never follows its content;
    height stays content-driven. */
 .sf-user-details-dialog {

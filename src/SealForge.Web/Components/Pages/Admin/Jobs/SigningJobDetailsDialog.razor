@@ -3,6 +3,7 @@
 @using SealForge.Domain.ValueObjects
 @using SealForge.Web.Services
 @using SealForge.Web.Ui
+@inject IDialogService DialogService
 @inject DisplayTimeZoneFormatter DisplayTimeZone
 
 <MudDialog Class="sf-modal sf-job-details-dialog">
@@ -94,7 +95,7 @@
                             <MudTd DataLabel="Sanitized data">
                                 <button type="button" class="sf-job-details__audit-trigger"
                                         aria-label="Open formatted audit data"
-                                        @onclick="() => ShowAuditData(audit.SanitizedData)">
+                                        @onclick="() => ShowAuditDataAsync(audit.SanitizedData)">
                                     <code>@audit.SanitizedData</code>
                                 </button>
                             </MudTd>
@@ -127,30 +128,6 @@
     </DialogActions>
 </MudDialog>
 
-@if (_selectedAuditData is not null)
-{
-    <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card-xl" role="dialog" aria-modal="true" aria-label="Audit event data">
-            <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">Audit event data</MudText>
-                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
-                               OnClick="@CloseAuditData"
-                               aria-label="Close audit event data" />
-            </div>
-            <div class="sf-modal__body">
-                <MudPaper Outlined="true" Class="pa-3">
-                    <pre class="sf-job-details__audit-json"><code>@AuditDataFormatter.PrettifyJson(_selectedAuditData)</code></pre>
-                </MudPaper>
-            </div>
-            <div class="sf-modal__footer">
-                <div class="sf-modal__primary-actions">
-                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@CloseAuditData">Close</MudButton>
-                </div>
-            </div>
-        </MudPaper>
-    </MudOverlay>
-}
-
 @code {
     [CascadingParameter]
     public IMudDialogInstance MudDialog { get; set; } = default!;
@@ -175,10 +152,24 @@
 
     private SigningJobAction? _confirmation;
     private bool _submitted;
-    private string? _selectedAuditData;
 
-    private void ShowAuditData(string data) => _selectedAuditData = data;
-    private void CloseAuditData() => _selectedAuditData = null;
+    private async Task ShowAuditDataAsync(string data)
+    {
+        var parameters = new DialogParameters<AuditEventDataDialog>
+        {
+            { dialog => dialog.SanitizedData, data }
+        };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.Large,
+            FullWidth = true,
+            CloseButton = true,
+            BackdropClick = false,
+            CloseOnEscapeKey = true
+        };
+
+        await DialogService.ShowAsync<AuditEventDataDialog>("Audit Event Data", parameters, options);
+    }
 
     private async Task SubmitActionAsync(SigningJobAction action)
     {
