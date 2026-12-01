@@ -12,9 +12,9 @@
 <MudText Typo="Typo.h4" GutterBottom="true">Notifications</MudText>
 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">Read and unread notifications, newest first.</MudText>
 
-@if (_error is not null)
+@if (_actionError is not null)
 {
-    <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_actionError</MudAlert>
 }
 
 <MudTable T="NotificationItem" @ref="_table" ServerData="LoadHistoryAsync" Hover="true" Striped="true"
@@ -43,7 +43,11 @@
     </RowTemplate>
     <LoadingContent><MudText Class="pa-4 mud-text-secondary">Loading notifications…</MudText></LoadingContent>
     <NoRecordsContent>
-        @if (_error is null)
+        @if (_loadError)
+        {
+            <MudAlert Severity="Severity.Error">Could not load notifications. Reload the page to try again.</MudAlert>
+        }
+        else
         {
             <MudText Class="pa-4 mud-text-secondary">No notifications yet.</MudText>
         }
@@ -54,20 +58,28 @@
 @code {
     private MudTable<NotificationItem>? _table;
     private bool _busy;
-    private string? _error;
+    private bool _initializedHistory;
+    private bool _loadError;
+    private string? _actionError;
 
     private async Task<TableData<NotificationItem>> LoadHistoryAsync(TableState state, CancellationToken ct)
     {
         try
         {
+            if (!_initializedHistory)
+            {
+                await NotificationService.RefreshAsync(ct);
+                _initializedHistory = true;
+            }
             var (items, total) = await NotificationService.GetHistoryAsync(state.Page * state.PageSize, state.PageSize, ct);
-            _error = null;
+            ct.ThrowIfCancellationRequested();
+            _loadError = false;
             return new TableData<NotificationItem> { Items = items, TotalItems = total };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Logger.LogWarning(ex, "Could not load notification history.");
-            _error = "Could not load notifications. Reload the page to try again.";
+            _loadError = true;
             return new TableData<NotificationItem> { Items = [] };
         }
     }
@@ -79,7 +91,7 @@
         if (_busy)
             return;
         _busy = true;
-        _error = null;
+        _actionError = null;
         try
         {
             var found = await NotificationService.SetReadAsync(notification.Id, isRead);
@@ -94,7 +106,7 @@
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Could not update notification read state.");
-            _error = "Could not update the notification. Try again.";
+            _actionError = "Could not update the notification. Try again.";
         }
         finally
         {

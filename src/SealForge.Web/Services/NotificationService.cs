@@ -5,6 +5,7 @@ using Npgsql;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
+using SealForge.Domain.Security;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Auth;
 
@@ -150,12 +151,13 @@ public sealed class NotificationService(
         foreach (var entry in known)
         {
             if (active.Remove(entry.HealthCode!, out var warning))
-                entry.UpdateHealthMessage(warning.Message);
+                entry.UpdateHealthMessage(SensitiveDataSanitizer.Sanitize(warning.Message));
             else
                 entry.Resolve(now);
         }
         foreach (var warning in active.Values)
-            db.Notifications.Add(NotificationEntry.ForHealth(userId, warning.Code, warning.Message, warning.Timestamp));
+            db.Notifications.Add(NotificationEntry.ForHealth(userId, warning.Code,
+                SensitiveDataSanitizer.Sanitize(warning.Message), warning.Timestamp));
     }
 
     private async Task LoadMenuAsync(SealForgeDbContext db, Guid userId, bool isAdmin, CancellationToken ct)

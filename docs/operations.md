@@ -87,8 +87,8 @@ Manage retention/session thresholds in Admin → Settings. "Disable automatic ar
 
 Update Web and Worker together for the approval/cancellation migration. Stop
 both old services before starting the updated Web and letting it migrate the
-schema. Then start the updated Worker. The migration preserves PIN-held jobs and prior health
-acknowledgements. Downgrading the schema cancels unapproved jobs rather than
+schema. Then start the updated Worker. The migration preserves PIN-held jobs
+and prior health acknowledgements. Downgrading the schema cancels unapproved jobs rather than
 releasing them; it cannot retain the full notification history.
 
 ### Admin recovery
