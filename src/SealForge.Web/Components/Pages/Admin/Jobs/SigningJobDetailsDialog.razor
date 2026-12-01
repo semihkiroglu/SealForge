@@ -11,103 +11,111 @@
         </div>
     </TitleContent>
     <DialogContent>
-        <div class="d-flex flex-column gap-4">
-            <MudPaper Class="pa-4" Outlined="true">
-                <MudText Typo="Typo.subtitle1" GutterBottom="true">Failure summary (L1)</MudText>
-                <MudGrid>
-                    <MudItem xs="12" sm="6">
-                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Error code</MudText>
-                        <MudText Typo="Typo.body2" Class="font-monospace">@DisplayValue(ErrorCode)</MudText>
-                    </MudItem>
-                    <MudItem xs="12" sm="6">
-                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Status</MudText>
-                        <MudText Typo="Typo.body2">@Job.Status</MudText>
-                    </MudItem>
-                    <MudItem xs="12">
-                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Failure reason</MudText>
-                        <MudText Typo="Typo.body2">@DisplayValue(Job.FailureReason)</MudText>
-                    </MudItem>
-                </MudGrid>
-            </MudPaper>
+        <MudTabs>
+            <MudTabPanel Text="Summary">
+                <MudPaper Class="pa-4 mt-4" Outlined="true">
+                    <MudText Typo="Typo.subtitle1" GutterBottom="true">Failure summary (L1)</MudText>
+                    <MudGrid>
+                        <MudItem xs="12" sm="6">
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Error code</MudText>
+                            <MudText Typo="Typo.body2" Class="font-monospace">@DisplayValue(ErrorCode)</MudText>
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Status</MudText>
+                            <MudText Typo="Typo.body2">@Job.Status</MudText>
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Failure reason</MudText>
+                            <MudText Typo="Typo.body2">@DisplayValue(Job.FailureReason)</MudText>
+                        </MudItem>
+                    </MudGrid>
+                </MudPaper>
+            </MudTabPanel>
 
-            <MudPaper Class="pa-4" Outlined="true">
-                <MudText Typo="Typo.subtitle1" GutterBottom="true">Diagnostic detail (L2)</MudText>
-                @if (string.IsNullOrWhiteSpace(Job.FailureDetail))
-                {
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary">No diagnostic detail was recorded for this job.</MudText>
-                }
-                else
-                {
-                    <MudText Typo="Typo.body2" Class="sf-job-details__preformatted">@Job.FailureDetail</MudText>
-                }
-            </MudPaper>
+            <MudTabPanel Text="Diagnostics">
+                <MudPaper Class="pa-4 mt-4" Outlined="true">
+                    <MudText Typo="Typo.subtitle1" GutterBottom="true">Diagnostic detail (L2)</MudText>
+                    @if (string.IsNullOrWhiteSpace(Job.FailureDetail))
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">No diagnostic detail was recorded for this job.</MudText>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2" Class="sf-job-details__preformatted">@Job.FailureDetail</MudText>
+                    }
+                </MudPaper>
+            </MudTabPanel>
 
-            <MudPaper Class="pa-4" Outlined="true">
-                <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-3">
-                    <MudText Typo="Typo.subtitle1">Job events timeline</MudText>
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@JobEvents.Count event(s)</MudText>
-                </div>
-                @if (JobEvents.Count == 0)
-                {
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary">No lifecycle events were recorded.</MudText>
-                }
-                else
-                {
-                    <ol class="sf-job-event-timeline">
-                        @foreach (var jobEvent in JobEvents)
-                        {
-                            <li class="sf-job-event-timeline__item">
-                                <div class="d-flex align-center justify-space-between flex-wrap gap-2">
-                                    <MudText Typo="Typo.body2" Class="font-weight-bold">@jobEvent.EventType</MudText>
-                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                        @DisplayTimeZone.Format(jobEvent.OccurredAt, "yyyy-MM-dd HH:mm:ss.fff")
-                                    </MudText>
-                                </div>
-                                @if (!string.IsNullOrWhiteSpace(jobEvent.Details))
-                                {
-                                    <MudText Typo="Typo.body2" Class="sf-job-details__preformatted mt-1">@jobEvent.Details</MudText>
-                                }
-                            </li>
-                        }
-                    </ol>
-                }
-            </MudPaper>
+            <MudTabPanel Text="Events">
+                <MudPaper Class="pa-4 mt-4" Outlined="true">
+                    <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-3">
+                        <MudText Typo="Typo.subtitle1">Job events timeline</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">@JobEvents.Count event(s)</MudText>
+                    </div>
+                    @if (JobEvents.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">No lifecycle events were recorded.</MudText>
+                    }
+                    else
+                    {
+                        <ol class="sf-job-event-timeline">
+                            @foreach (var jobEvent in JobEvents)
+                            {
+                                <li class="sf-job-event-timeline__item">
+                                    <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                                        <MudText Typo="Typo.body2" Class="font-weight-bold">@jobEvent.EventType</MudText>
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                            @DisplayTimeZone.Format(jobEvent.OccurredAt, "yyyy-MM-dd HH:mm:ss.fff")
+                                        </MudText>
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(jobEvent.Details))
+                                    {
+                                        <MudText Typo="Typo.body2" Class="sf-job-details__preformatted mt-1">@jobEvent.Details</MudText>
+                                    }
+                                </li>
+                            }
+                        </ol>
+                    }
+                </MudPaper>
+            </MudTabPanel>
 
-            <MudPaper Class="pa-4" Outlined="true">
-                <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-2">
-                    <MudText Typo="Typo.subtitle1">Audit records for this job</MudText>
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@AuditEvents.Count record(s)</MudText>
-                </div>
-                <MudText Typo="Typo.caption" Class="mud-text-secondary mb-3">
-                    Filtered by job ID <code>@Job.Id</code>.
-                </MudText>
-                @if (AuditEvents.Count == 0)
-                {
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary">No audit records were recorded for this job.</MudText>
-                }
-                else
-                {
-                    <MudTable Items="@AuditEvents" Hover="true" Striped="true" Dense="true" Breakpoint="Breakpoint.Sm">
-                        <HeaderContent>
-                            <MudTh>Time</MudTh>
-                            <MudTh>Event type</MudTh>
-                            <MudTh>Outcome</MudTh>
-                            <MudTh>Actor</MudTh>
-                            <MudTh>Sanitized data</MudTh>
-                        </HeaderContent>
-                        <RowTemplate Context="audit">
-                            <MudTd DataLabel="Time">
-                                @DisplayTimeZone.Format(audit.OccurredAt, "yyyy-MM-dd HH:mm:ss.fff")
-                            </MudTd>
-                            <MudTd DataLabel="Event type">@(audit.EventType ?? audit.Category)</MudTd>
-                            <MudTd DataLabel="Outcome">@DisplayValue(audit.Outcome)</MudTd>
-                            <MudTd DataLabel="Actor">@DisplayValue(audit.ActorType)</MudTd>
-                            <MudTd DataLabel="Sanitized data"><code class="sf-job-details__audit-data">@audit.SanitizedData</code></MudTd>
-                        </RowTemplate>
-                    </MudTable>
-                }
-            </MudPaper>
-        </div>
+            <MudTabPanel Text="Audit">
+                <MudPaper Class="pa-4 mt-4" Outlined="true">
+                    <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-2">
+                        <MudText Typo="Typo.subtitle1">Audit records for this job</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">@AuditEvents.Count record(s)</MudText>
+                    </div>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary mb-3">
+                        Filtered by job ID <code>@Job.Id</code>.
+                    </MudText>
+                    @if (AuditEvents.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">No audit records were recorded for this job.</MudText>
+                    }
+                    else
+                    {
+                        <MudTable Items="@AuditEvents" Hover="true" Striped="true" Dense="true" Breakpoint="Breakpoint.Sm">
+                            <HeaderContent>
+                                <MudTh>Time</MudTh>
+                                <MudTh>Event type</MudTh>
+                                <MudTh>Outcome</MudTh>
+                                <MudTh>Actor</MudTh>
+                                <MudTh>Sanitized data</MudTh>
+                            </HeaderContent>
+                            <RowTemplate Context="audit">
+                                <MudTd DataLabel="Time">
+                                    @DisplayTimeZone.Format(audit.OccurredAt, "yyyy-MM-dd HH:mm:ss.fff")
+                                </MudTd>
+                                <MudTd DataLabel="Event type">@(audit.EventType ?? audit.Category)</MudTd>
+                                <MudTd DataLabel="Outcome">@DisplayValue(audit.Outcome)</MudTd>
+                                <MudTd DataLabel="Actor">@DisplayValue(audit.ActorType)</MudTd>
+                                <MudTd DataLabel="Sanitized data"><code class="sf-job-details__audit-data">@audit.SanitizedData</code></MudTd>
+                            </RowTemplate>
+                        </MudTable>
+                    }
+                </MudPaper>
+            </MudTabPanel>
+        </MudTabs>
     </DialogContent>
     <DialogActions>
         <div class="sf-modal__primary-actions">

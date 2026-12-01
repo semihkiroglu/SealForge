@@ -1116,6 +1116,27 @@ public class LocalArtifactStorageTests
     }
 
     [Fact]
+    public async Task StoreInputAsync_RemovesPartialFileWhenCopyFails()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        try
+        {
+            var storage = new LocalArtifactStorage(baseDir);
+            await using var stream = new FailingReadStream();
+
+            await Assert.ThrowsAsync<IOException>(() =>
+                storage.StoreInputAsync(stream, "test.exe", CancellationToken.None));
+
+            Assert.Empty(Directory.EnumerateFiles(Path.Combine(baseDir, "input")));
+        }
+        finally
+        {
+            if (Directory.Exists(baseDir))
+                Directory.Delete(baseDir, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task PrepareForProcessingAsync_ReturnsFullPath()
     {
         var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
@@ -1172,6 +1193,84 @@ public class LocalArtifactStorageTests
         {
             if (Directory.Exists(baseDir))
                 Directory.Delete(baseDir, recursive: true);
+        }
+    }
+
+    private sealed class FailingReadStream : Stream
+    {
+        private bool _sentFirstByte;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() { }
+
+        public override int Read(byte[] buffer, int offset, int count)
+            => ReadChunk(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+            => ReadChunk(buffer);
+
+        public override Task<int> ReadAsync(
+            byte[] buffer,
+            int offset,
+            int count,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return Task.FromResult(ReadChunk(buffer.AsSpan(offset, count)));
+            }
+            catch (Exception ex)
+            {
+                return Task.FromException<int>(ex);
+            }
+        }
+
+        public override ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return ValueTask.FromResult(ReadChunk(buffer.Span));
+            }
+            catch (Exception ex)
+            {
+                return ValueTask.FromException<int>(ex);
+            }
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+            => throw new NotSupportedException();
+
+        public override void SetLength(long value)
+            => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count)
+            => throw new NotSupportedException();
+
+        private int ReadChunk(Span<byte> buffer)
+        {
+            if (buffer.IsEmpty)
+                return 0;
+            if (!_sentFirstByte)
+            {
+                _sentFirstByte = true;
+                buffer[0] = 0x4d;
+                return 1;
+            }
+
+            throw new IOException("Synthetic input stream failure.");
         }
     }
 }

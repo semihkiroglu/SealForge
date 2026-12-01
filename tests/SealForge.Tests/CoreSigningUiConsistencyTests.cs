@@ -45,7 +45,7 @@ public sealed class CoreSigningUiConsistencyTests
         AddPermissionFakes(context);
 
         var cut = context.Render<PermissionsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Sample permission", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Alice Example", cut.Markup));
 
         await cut.FindAll("button")
             .Single(button => button.TextContent.Trim() == "Create")
@@ -87,7 +87,10 @@ public sealed class CoreSigningUiConsistencyTests
 
         // Row-end Details opens the editable modal prefilled with this row's
         // permission — including its own certificate, even when ineligible.
-        var sampleRow = cut.FindAll("tbody tr").Single(row => row.TextContent.Contains("Sample permission"));
+        var sampleRow = cut.FindAll("tbody tr").Single(row => row.TextContent.Contains("Alice Example"));
+        Assert.Contains("Backup certificate", sampleRow.TextContent);
+        Assert.Contains("ccdd02", sampleRow.TextContent);
+        Assert.DoesNotContain("Sample permission", sampleRow.TextContent);
         await sampleRow.QuerySelectorAll("button")
             .Single(button => button.TextContent.Trim() == "Details")
             .ClickAsync(new MouseEventArgs());
@@ -209,7 +212,7 @@ public sealed class CoreSigningUiConsistencyTests
         AddPermissionFakes(context);
 
         var cut = context.Render<PermissionsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Sample permission", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Alice Example", cut.Markup));
 
         // The filter bar narrows the list to matching permissions.
         await cut.FindAll("button")
@@ -223,19 +226,31 @@ public sealed class CoreSigningUiConsistencyTests
         var search = cut.FindComponents<MudTextField<string>>()
             .Single(field => field.Instance.Label == "Search");
         await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("CI pipeline"));
-        cut.WaitForAssertion(() => Assert.DoesNotContain("Sample permission", cut.Markup));
+        cut.WaitForAssertion(() => Assert.DoesNotContain("Alice Example", cut.Markup));
 
         await cut.FindAll("button")
             .Single(button => button.TextContent.Trim() == "Clear")
             .ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("Sample permission", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Alice Example", cut.Markup));
+
+        await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("Sample permission"));
+        cut.WaitForAssertion(() => Assert.Contains("Alice Example", cut.Find("tbody").TextContent));
+        Assert.DoesNotContain("Sample permission", cut.Find("tbody").TextContent);
+
+        await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("Backup certificate"));
+        cut.WaitForAssertion(() => Assert.Contains("Alice Example", cut.Find("tbody").TextContent));
+        await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("ccdd02"));
+        cut.WaitForAssertion(() => Assert.Contains("Alice Example", cut.Find("tbody").TextContent));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Clear")
+            .ClickAsync(new MouseEventArgs());
 
         // Principal filter keeps only API-client permissions.
         var principal = cut.FindComponents<MudSelect<string>>()
             .Single(select => select.Instance.Label == "Principal");
         await cut.InvokeAsync(() => principal.Instance.ValueChanged.InvokeAsync("api-client"));
-        cut.WaitForAssertion(() => Assert.DoesNotContain("Sample permission", cut.Markup));
-        Assert.Contains("CI pipeline permission", cut.Markup);
+        cut.WaitForAssertion(() => Assert.DoesNotContain("Alice Example", cut.Markup));
+        Assert.Contains("CI Pipeline", cut.Markup);
 
         // State filter keeps only disabled permissions.
         var state = cut.FindComponents<MudSelect<string>>()
@@ -247,7 +262,7 @@ public sealed class CoreSigningUiConsistencyTests
         await cut.FindAll("button")
             .Single(button => button.TextContent.Trim() == "Clear")
             .ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("Sample permission", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Alice Example", cut.Markup));
     }
 
     [Fact]

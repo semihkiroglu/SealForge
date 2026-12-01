@@ -185,6 +185,49 @@ window.SealForge = {
         }
     },
 
+    downloadArtifact: async function (jobId) {
+        const id = String(jobId ?? '');
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+            return 'The signing job ID is invalid.';
+        }
+
+        try {
+            const response = await fetch(`/jobs/${encodeURIComponent(id)}/download-ticket`, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Accept': 'application/json' }
+            });
+            if (response.redirected) {
+                return 'Your session has expired. Sign in again, then retry the download.';
+            }
+            if (!response.ok) {
+                let payload = {};
+                try {
+                    payload = await response.json();
+                } catch {
+                    // Preserve a useful message for a non-JSON failure.
+                }
+                return payload.error || `Could not prepare the download (${response.status}). Try again.`;
+            }
+
+            const link = document.createElement('a');
+            link.href = `/jobs/${encodeURIComponent(id)}/download`;
+            link.download = '';
+            link.hidden = true;
+            document.body.appendChild(link);
+            try {
+                link.click();
+                return null;
+            } catch {
+                return 'The browser could not start the download. Try again.';
+            } finally {
+                link.remove();
+            }
+        } catch {
+            return 'Could not contact the download endpoint. Check your connection and try again.';
+        }
+    },
+
     // Returns whether the PIN input currently holds a value (used by the admin
     // token screen to decide whether provisioning a PIN was requested).
     tokenPinHasInput: function (inputId) {

@@ -204,20 +204,33 @@ internal sealed class UiPasswordResetRateLimiter : IPasswordResetRateLimiter
 
 internal sealed class UiArtifactStorage : IArtifactStorage
 {
+    public List<string> DeletedArtifactReferences { get; } = [];
+    public List<string> PreparedFilePaths { get; } = [];
+
     public Task<string> StoreAsync(string sourcePath, string category, CancellationToken cancellationToken = default)
         => Task.FromResult("artifact-reference");
 
-    public Task<string> StoreInputAsync(Stream stream, string fileName, CancellationToken cancellationToken = default)
-        => Task.FromResult("artifact-reference");
+    public async Task<string> StoreInputAsync(Stream stream, string fileName, CancellationToken cancellationToken = default)
+    {
+        await stream.CopyToAsync(Stream.Null, cancellationToken);
+        return "artifact-reference";
+    }
 
     public Task<string> PrepareForProcessingAsync(string artifactReference, CancellationToken cancellationToken = default)
-        => Task.FromResult(Path.GetTempFileName());
+    {
+        var path = Path.GetTempFileName();
+        PreparedFilePaths.Add(path);
+        return Task.FromResult(path);
+    }
 
     public Task<Stream> RetrieveAsync(string artifactReference, CancellationToken cancellationToken = default)
         => Task.FromResult<Stream>(new MemoryStream());
 
     public Task DeleteAsync(string artifactReference, CancellationToken cancellationToken = default)
-        => Task.CompletedTask;
+    {
+        DeletedArtifactReferences.Add(artifactReference);
+        return Task.CompletedTask;
+    }
 
     public Task DeleteInputAsync(string inputPath, CancellationToken cancellationToken = default)
         => Task.CompletedTask;
@@ -228,14 +241,17 @@ internal sealed class UiArtifactStorage : IArtifactStorage
 
 internal sealed class UiArtifactTypeDetector : IArtifactTypeDetector
 {
+    public Func<string, Stream, CancellationToken, Task<ArtifactTypeDetectionResult>>? DetectOverride { get; set; }
+
     public Task<ArtifactTypeDetectionResult> DetectAsync(
         string fileName,
         Stream contentStream,
         CancellationToken cancellationToken = default)
-        => Task.FromResult(ArtifactTypeDetectionResult.Success(
-            string.Equals(Path.GetExtension(fileName), ".nupkg", StringComparison.OrdinalIgnoreCase)
-                ? ArtifactType.Nupkg
-                : ArtifactType.Exe));
+        => DetectOverride?.Invoke(fileName, contentStream, cancellationToken)
+            ?? Task.FromResult(ArtifactTypeDetectionResult.Success(
+                string.Equals(Path.GetExtension(fileName), ".nupkg", StringComparison.OrdinalIgnoreCase)
+                    ? ArtifactType.Nupkg
+                    : ArtifactType.Exe));
 }
 
 internal sealed class UiTotpVerificationService : ITotpVerificationService

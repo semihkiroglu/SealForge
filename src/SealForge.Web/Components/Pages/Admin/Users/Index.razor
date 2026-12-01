@@ -415,7 +415,6 @@ else
                         <MudSimpleTable Dense="true" Hover="true" Class="mb-2">
                             <thead>
                                 <tr>
-                                    <th>Permission</th>
                                     <th>Certificate</th>
                                     <th>Enabled</th>
                                 </tr>
@@ -424,8 +423,12 @@ else
                                 @foreach (var permission in _selectedUserPermissions)
                                 {
                                     <tr>
-                                        <td>@permission.Name</td>
-                                        <td>@permission.TokenCertificate.Label</td>
+                                        <td>
+                                            <MudText Typo="Typo.body2">@permission.TokenCertificate.Label</MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary font-monospace sf-permission-thumbprint">
+                                                @permission.TokenCertificate.Thumbprint
+                                            </MudText>
+                                        </td>
                                         <td>@(permission.Enabled ? "Yes" : "No")</td>
                                     </tr>
                                 }

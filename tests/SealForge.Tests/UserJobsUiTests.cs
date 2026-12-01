@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
+using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
@@ -203,42 +204,32 @@ public sealed class UserJobsUiTests
     }
 
     [Fact]
-    public async Task JobsPage_SubmitClosesTheModalAfterQueueing_WithoutWaitingForAWorker()
+    public async Task JobsPage_SubmitsQueuedFilesIndependently_AndKeepsResultsUntilClosed()
     {
         await using var context = CreateContext(false, out var options);
-        using (var db = new SealForgeDbContext(options))
-        {
-            using var key = RSA.Create(2048);
-            var request = new CertificateRequest("CN=UI signing fixture", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-            request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
-            request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.3") }, true));
-            using var publicCertificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
-            var token = new RegisteredToken(42, "/usr/lib/pkcs11/ui-fixture.so", "UI token", "UI-001", "Test vendor");
-            var certificate = new TokenCertificate(token.Id, "UI certificate", publicCertificate.RawData, "aabb");
-            var permission = new SigningAssignment("UI permission");
-            permission.Configure("UI permission", CurrentUserId, null, certificate.Id, true);
-            db.RegisteredTokens.Add(token);
-            db.TokenCertificates.Add(certificate);
-            db.SigningAssignments.Add(permission);
-            db.SaveChanges();
-            context.Services.AddSingleton<ISigningPermissionAuthorizationService>(new UiSigningPermissionAuthorizationService
-            {
-                Decision = new SigningPermissionDecision(permission, certificate)
-            });
-        }
+        var permissionId = SeedSigningPermission(context, options, 42);
+        var storage = (UiArtifactStorage)context.Services.GetRequiredService<IArtifactStorage>();
+        var detector = (UiArtifactTypeDetector)context.Services.GetRequiredService<IArtifactTypeDetector>();
+        detector.DetectOverride = (fileName, _, _) => Task.FromResult(
+            fileName == "bad-installer.exe"
+                ? ArtifactTypeDetectionResult.Unsupported("Synthetic invalid artifact.")
+                : ArtifactTypeDetectionResult.Success(ArtifactType.Exe));
+
         var cut = context.Render<JobsPage>();
         await cut.FindAll("button")
             .Single(button => button.TextContent.Trim() == "New")
             .ClickAsync(new MouseEventArgs());
         var permissionSelect = cut.FindComponents<MudSelect<Guid?>>()
             .Single(select => select.Instance.Label == "Signing Permission");
-        using (var db = new SealForgeDbContext(options))
-            await cut.InvokeAsync(() => permissionSelect.Instance.ValueChanged.InvokeAsync((Guid?)db.SigningAssignments.Single().Id));
-        var upload = cut.FindComponent<MudFileUpload<IBrowserFile>>();
-        await cut.InvokeAsync(() => upload.Instance.FilesChanged.InvokeAsync(new BrowserFile { Size = long.MaxValue }));
+        await cut.InvokeAsync(() => permissionSelect.Instance.ValueChanged.InvokeAsync((Guid?)permissionId));
+        Assert.Contains("UI certificate (aabb)", cut.Find("[role='dialog'][aria-label='New Job']").TextContent);
+        Assert.DoesNotContain("UI permission", cut.Find("[role='dialog'][aria-label='New Job']").TextContent);
+        var upload = cut.FindComponent<MudFileUpload<IReadOnlyList<IBrowserFile>>>();
+        await cut.InvokeAsync(() => upload.Instance.FilesChanged.InvokeAsync(
+            new IBrowserFile[] { new BrowserFile { Size = long.MaxValue } }));
         var requestDialog = cut.Find("[role='dialog'][aria-label='New Job']");
         Assert.Contains("The selected file exceeds the configured upload limit", requestDialog.TextContent);
-        Assert.Single(cut.FindAll(".mud-alert"),
+        Assert.DoesNotContain(requestDialog.QuerySelectorAll(".mud-alert"),
             alert => alert.TextContent.Contains("The selected file exceeds the configured upload limit", StringComparison.Ordinal));
 
         await cut.InvokeAsync(() => cut.Find("[role='dialog'][aria-label='New Job']")
@@ -251,28 +242,117 @@ public sealed class UserJobsUiTests
             .ClickAsync(new MouseEventArgs()));
         permissionSelect = cut.FindComponents<MudSelect<Guid?>>()
             .Single(select => select.Instance.Label == "Signing Permission");
-        using (var db = new SealForgeDbContext(options))
-            await cut.InvokeAsync(() => permissionSelect.Instance.ValueChanged.InvokeAsync((Guid?)db.SigningAssignments.Single().Id));
-        upload = cut.FindComponent<MudFileUpload<IBrowserFile>>();
-        await cut.InvokeAsync(() => upload.Instance.FilesChanged.InvokeAsync(new BrowserFile()));
-        var staleCancel = cut.FindComponents<MudButton>()
-            .Single(button => button.Find("button").TextContent.Trim() == "Cancel").Instance.OnClick;
+        await cut.InvokeAsync(() => permissionSelect.Instance.ValueChanged.InvokeAsync((Guid?)permissionId));
+        upload = cut.FindComponent<MudFileUpload<IReadOnlyList<IBrowserFile>>>();
+        var progressStream = new PausedProgressStream();
+        await cut.InvokeAsync(() => upload.Instance.FilesChanged.InvokeAsync(new IBrowserFile[]
+        {
+            new BrowserFile
+            {
+                Name = "bad-installer.exe",
+                Size = 3,
+                ContentStream = progressStream
+            },
+            new BrowserFile { Name = "signed-installer.exe" },
+            new BrowserFile { Name = "another-library.dll" }
+        }));
+        var queue = cut.Find("[role='dialog'][aria-label='New Job']");
+        Assert.Equal(3, queue.QuerySelectorAll(".sf-upload-queue__item").Length);
+        Assert.Equal(1, queue.QuerySelectorAll(".sf-upload-queue__item").Count(
+            item => item.TextContent.Contains("bad-installer.exe", StringComparison.Ordinal)));
+        Assert.Equal(1, queue.QuerySelectorAll(".sf-upload-queue__item").Count(
+            item => item.TextContent.Contains("another-library.dll", StringComparison.Ordinal)));
         var submit = cut.FindAll("button")
             .Single(button => button.TextContent.Trim() is "Submit" or "Sign");
         Assert.False(submit.HasAttribute("disabled"));
-        await submit.ClickAsync(new MouseEventArgs()).WaitAsync(TimeSpan.FromSeconds(5));
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label='New Job']")));
-        Assert.Contains("The signing job was queued.", cut.Markup);
-        await cut.InvokeAsync(() => staleCancel.InvokeAsync(new MouseEventArgs()));
-        Assert.Contains("The signing job was queued.", cut.Markup);
-        Assert.Contains("new-installer.exe", cut.Find("tbody").TextContent);
+        var submitTask = submit.ClickAsync(new MouseEventArgs());
+        await progressStream.WaitingForFinalChunk.WaitAsync(TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Contains(
+            "2 bytes of 3 bytes (67%)",
+            cut.Find("[role='dialog'][aria-label='New Job']").TextContent));
+        progressStream.ReleaseFinalChunk();
+        await submitTask.WaitAsync(TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Contains(
+            "2 files queued; 1 file failed. Select failed files again to resubmit.",
+            cut.Markup));
+        Assert.Single(cut.FindAll("[role='dialog'][aria-label='New Job']"));
+        var queueItems = cut.Find("[role='dialog'][aria-label='New Job']")
+            .QuerySelectorAll(".sf-upload-queue__item");
+        Assert.Equal(3, queueItems.Length);
+        Assert.Contains("Synthetic invalid artifact.", queueItems[0].TextContent);
+        Assert.Equal(2, cut.Find("[role='dialog'][aria-label='New Job']")
+            .QuerySelectorAll(".sf-upload-queue__item")
+            .Count(item => item.TextContent.Contains("Signing job queued", StringComparison.Ordinal)));
+        Assert.Contains("signed-installer.exe", cut.Find("tbody").TextContent);
+        Assert.Contains("another-library.dll", cut.Find("tbody").TextContent);
+        Assert.Equal(new[] { "artifact-reference" }, storage.DeletedArtifactReferences);
         using (var db = new SealForgeDbContext(options))
         {
-            var queued = Assert.Single(db.SigningJobs);
-            Assert.Equal(SigningJobStatus.Queued, queued.Status);
-            Assert.Equal(CurrentUserId, queued.UserId);
-            Assert.Null(queued.ApiClientId);
-            Assert.NotNull(queued.SigningAssignmentId);
+            var queued = db.SigningJobs.ToList();
+            Assert.Equal(2, queued.Count);
+            Assert.All(queued, job =>
+            {
+                Assert.Equal(SigningJobStatus.Queued, job.Status);
+                Assert.Equal(CurrentUserId, job.UserId);
+                Assert.Null(job.ApiClientId);
+                Assert.NotNull(job.SigningAssignmentId);
+            });
+        }
+
+        await cut.Find("[role='dialog'][aria-label='New Job']")
+            .QuerySelectorAll("button").Single(button => button.TextContent.Trim() == "Cancel")
+            .ClickAsync(new MouseEventArgs());
+        Assert.Empty(cut.FindAll("[role='dialog'][aria-label='New Job']"));
+    }
+
+    [Fact]
+    public async Task JobsPage_CancellationAfterStorageDeletesUnqueuedInput()
+    {
+        var context = CreateContext(false, out var options);
+        var permissionId = SeedSigningPermission(context, options, 43);
+        var storage = (UiArtifactStorage)context.Services.GetRequiredService<IArtifactStorage>();
+        var detector = (UiArtifactTypeDetector)context.Services.GetRequiredService<IArtifactTypeDetector>();
+        var detectorStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        detector.DetectOverride = async (_, _, cancellationToken) =>
+        {
+            detectorStarted.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return ArtifactTypeDetectionResult.Success(ArtifactType.Exe);
+        };
+
+        var contextDisposed = false;
+        try
+        {
+            var cut = context.Render<JobsPage>();
+            await cut.FindAll("button")
+                .Single(button => button.TextContent.Trim() == "New")
+                .ClickAsync(new MouseEventArgs());
+            var permissionSelect = cut.FindComponents<MudSelect<Guid?>>()
+                .Single(select => select.Instance.Label == "Signing Permission");
+            await cut.InvokeAsync(() => permissionSelect.Instance.ValueChanged.InvokeAsync((Guid?)permissionId));
+            var upload = cut.FindComponent<MudFileUpload<IReadOnlyList<IBrowserFile>>>();
+            await cut.InvokeAsync(() => upload.Instance.FilesChanged.InvokeAsync(
+                new IBrowserFile[] { new BrowserFile() }));
+            var submit = cut.FindAll("button")
+                .Single(button => button.TextContent.Trim() is "Submit" or "Sign");
+
+            var submitTask = submit.ClickAsync(new MouseEventArgs());
+            await detectorStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            contextDisposed = true;
+            await context.DisposeAsync();
+            await submitTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal(new[] { "artifact-reference" }, storage.DeletedArtifactReferences);
+            using var db = new SealForgeDbContext(options);
+            Assert.Empty(db.SigningJobs);
+        }
+        finally
+        {
+            if (!contextDisposed)
+                await context.DisposeAsync();
+            foreach (var path in storage.PreparedFilePaths)
+                if (File.Exists(path))
+                    File.Delete(path);
         }
     }
 
@@ -310,9 +390,9 @@ public sealed class UserJobsUiTests
         using (var db = new SealForgeDbContext(options))
             await cut.InvokeAsync(() => permissionSelect.Instance.ValueChanged.InvokeAsync((Guid?)db.SigningAssignments.Single().Id));
 
-        var upload = cut.FindComponent<MudFileUpload<IBrowserFile>>();
+        var upload = cut.FindComponent<MudFileUpload<IReadOnlyList<IBrowserFile>>>();
         await cut.InvokeAsync(() => upload.Instance.FilesChanged.InvokeAsync(
-            new BrowserFile { Name = "wix-setup.nupkg", Size = 4096 }));
+            new IBrowserFile[] { new BrowserFile { Name = "wix-setup.nupkg", Size = 4096 } }));
 
         var dialog = cut.Find("[role='dialog'][aria-label='New Job']");
         Assert.Contains("Files inside the package", dialog.TextContent);
@@ -356,8 +436,9 @@ public sealed class UserJobsUiTests
         await cut.FindAll("button")
             .Single(button => button.TextContent.Trim() == "New")
             .ClickAsync(new MouseEventArgs());
-        var upload = cut.FindComponent<MudFileUpload<IBrowserFile>>();
-        await cut.InvokeAsync(() => upload.Instance.FilesChanged.InvokeAsync(new BrowserFile()));
+        var upload = cut.FindComponent<MudFileUpload<IReadOnlyList<IBrowserFile>>>();
+        await cut.InvokeAsync(() => upload.Instance.FilesChanged.InvokeAsync(
+            new IBrowserFile[] { new BrowserFile() }));
 
         Assert.DoesNotContain("Files inside the package", cut.Markup);
     }
@@ -368,8 +449,125 @@ public sealed class UserJobsUiTests
         public DateTimeOffset LastModified => DateTimeOffset.UtcNow;
         public long Size { get; init; } = 2;
         public string ContentType => "application/octet-stream";
+        public Stream? ContentStream { get; init; }
         public Stream OpenReadStream(long maxAllowedSize = 512000, CancellationToken cancellationToken = default)
-            => new MemoryStream([0x4d, 0x5a]);
+            => ContentStream ?? new MemoryStream([0x4d, 0x5a]);
+    }
+
+    private static Guid SeedSigningPermission(
+        BunitContext context,
+        DbContextOptions<SealForgeDbContext> options,
+        ulong slotId)
+    {
+        using var db = new SealForgeDbContext(options);
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest(
+            "CN=UI signing fixture",
+            key,
+            HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(
+            new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(
+            new OidCollection { new("1.3.6.1.5.5.7.3.3") },
+            true));
+        using var publicCertificate = request.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddDays(-1),
+            DateTimeOffset.UtcNow.AddDays(30));
+        var token = new RegisteredToken(
+            slotId,
+            "/usr/lib/pkcs11/ui-fixture.so",
+            "UI token",
+            $"UI-{slotId:000}",
+            "Test vendor");
+        var certificate = new TokenCertificate(
+            token.Id,
+            "UI certificate",
+            publicCertificate.RawData,
+            "aabb");
+        var permission = new SigningAssignment("UI permission");
+        permission.Configure("UI permission", CurrentUserId, null, certificate.Id, true);
+        db.RegisteredTokens.Add(token);
+        db.TokenCertificates.Add(certificate);
+        db.SigningAssignments.Add(permission);
+        db.SaveChanges();
+        context.Services.AddSingleton<ISigningPermissionAuthorizationService>(
+            new UiSigningPermissionAuthorizationService
+            {
+                Decision = new SigningPermissionDecision(permission, certificate)
+            });
+        return permission.Id;
+    }
+
+    private sealed class PausedProgressStream : Stream
+    {
+        private readonly TaskCompletionSource _waitingForFinalChunk =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _releaseFinalChunk =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _position;
+
+        public Task WaitingForFinalChunk => _waitingForFinalChunk.Task;
+
+        public void ReleaseFinalChunk() => _releaseFinalChunk.TrySetResult();
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() { }
+
+        public override int Read(byte[] buffer, int offset, int count)
+            => _position < 3 ? WriteNextByte(buffer.AsSpan(offset, count)) : 0;
+
+        public override int Read(Span<byte> buffer)
+            => _position < 3 ? WriteNextByte(buffer) : 0;
+
+        public override async Task<int> ReadAsync(
+            byte[] buffer,
+            int offset,
+            int count,
+            CancellationToken cancellationToken)
+            => await ReadAsync(buffer.AsMemory(offset, count), cancellationToken);
+
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default)
+        {
+            if (_position >= 3)
+                return 0;
+            if (_position == 1)
+                await Task.Delay(TimeSpan.FromMilliseconds(200), cancellationToken);
+            if (_position == 2)
+            {
+                _waitingForFinalChunk.TrySetResult();
+                await _releaseFinalChunk.Task.WaitAsync(cancellationToken);
+            }
+
+            return WriteNextByte(buffer.Span);
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+            => throw new NotSupportedException();
+
+        public override void SetLength(long value)
+            => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count)
+            => throw new NotSupportedException();
+
+        private int WriteNextByte(Span<byte> buffer)
+        {
+            buffer[0] = (byte)(_position + 1);
+            _position++;
+            return 1;
+        }
     }
 
     private static BunitContext CreateContext(bool isAdmin, out DbContextOptions<SealForgeDbContext> options, bool missingIdentity = false)

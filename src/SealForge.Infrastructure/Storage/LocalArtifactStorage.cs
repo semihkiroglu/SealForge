@@ -24,8 +24,7 @@ public class LocalArtifactStorage : IArtifactStorage
 
         var destPath = Path.Combine(subDir, fileName);
         await using var sourceStream = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        await using var destStream = new FileStream(destPath, FileMode.CreateNew, FileAccess.Write);
-        await sourceStream.CopyToAsync(destStream, cancellationToken);
+        await CopyToNewFileAsync(sourceStream, destPath, cancellationToken);
 
         // Return relative path as artifact reference
         return Path.Combine(category, fileName);
@@ -38,8 +37,7 @@ public class LocalArtifactStorage : IArtifactStorage
         Directory.CreateDirectory(subDir);
 
         var destPath = Path.Combine(subDir, storedName);
-        await using var destStream = new FileStream(destPath, FileMode.CreateNew, FileAccess.Write);
-        await stream.CopyToAsync(destStream, cancellationToken);
+        await CopyToNewFileAsync(stream, destPath, cancellationToken);
 
         return Path.Combine("input", storedName);
     }
@@ -96,6 +94,39 @@ public class LocalArtifactStorage : IArtifactStorage
         {
             // If DriveInfo fails (e.g. non-rooted path), return max as unknown
             return Task.FromResult(long.MaxValue);
+        }
+    }
+
+    private static async Task CopyToNewFileAsync(
+        Stream sourceStream,
+        string destinationPath,
+        CancellationToken cancellationToken)
+    {
+        var destinationCreated = false;
+        try
+        {
+            await using var destinationStream = new FileStream(
+                destinationPath,
+                FileMode.CreateNew,
+                FileAccess.Write);
+            destinationCreated = true;
+            await sourceStream.CopyToAsync(destinationStream, cancellationToken);
+        }
+        catch (Exception copyException) when (destinationCreated)
+        {
+            try
+            {
+                File.Delete(destinationPath);
+            }
+            catch (Exception cleanupException)
+            {
+                throw new AggregateException(
+                    "Artifact copy failed and its partial file could not be removed.",
+                    copyException,
+                    cleanupException);
+            }
+
+            throw;
         }
     }
 

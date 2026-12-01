@@ -12,6 +12,8 @@
 @using SealForge.Web.Services
 @using SealForge.Web.Ui
 @using System.Security.Claims
+@using System.Diagnostics
+@using Microsoft.JSInterop
 @attribute [Authorize(Policy = AuthConstants.InteractiveUserPolicy)]
 @implements IAsyncDisposable
 @inject IArtifactStorage ArtifactStorage
@@ -25,6 +27,7 @@
 @inject IConfiguration Configuration
 @inject DisplayTimeZoneFormatter DisplayTimeZone
 @inject ILogger<Jobs> Logger
+@inject IJSRuntime JS
 @inject IPagePollingTimerFactory PagePollingTimerFactory
 
 <PageTitle>Jobs — SealForge</PageTitle>
@@ -125,17 +128,25 @@ else
                     else
                     {
                         <MudSelect T="Guid?" @bind-Value="_assignmentId" Label="Signing Permission" Required="true" Variant="Variant.Outlined"
+                                   ToStringFunc="FormatSigningPermissionOption"
                                    Disabled="@IsBusy" Class="mb-4">
                             @foreach (var permission in _permissions)
                             {
-                                <MudSelectItem T="Guid?" Value="@((Guid?)permission.Id)">@permission.Name — @permission.TokenCertificate.Label (@permission.TokenCertificate.Thumbprint)</MudSelectItem>
+                                <MudSelectItem T="Guid?" Value="@((Guid?)permission.Id)">
+                                    <MudStack Spacing="0">
+                                        <MudText Typo="Typo.body2">@permission.TokenCertificate.Label</MudText>
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary font-monospace sf-permission-thumbprint">
+                                            @permission.TokenCertificate.Thumbprint
+                                        </MudText>
+                                    </MudStack>
+                                </MudSelectItem>
                             }
                         </MudSelect>
                     }
                     <div role="group" aria-labelledby="job-artifact-label">
                         <MudText id="job-artifact-label" Typo="Typo.subtitle2" Class="mb-2">Artifact *</MudText>
-                        <MudFileUpload T="IBrowserFile"
-                                       FilesChanged="OnFileSelected"
+                        <MudFileUpload T="IReadOnlyList<IBrowserFile>"
+                                       FilesChanged="OnFilesSelected"
                                        Accept=".exe,.dll,.msi,.nupkg"
                                        Disabled="@(IsBusy || _permissions.Count == 0)"
                                        Class="sf-full-width">
@@ -146,19 +157,61 @@ else
                                            StartIcon="@Icons.Material.Filled.UploadFile"
                                            OnClick="@fileUpload.OpenFilePickerAsync"
                                            FullWidth="true">
-                                    Choose artifact
+                                    Choose files
                                 </MudButton>
                             </CustomContent>
                         </MudFileUpload>
                     </div>
 
-                    @if (_selectedFile is not null)
+                    @if (_uploadQueue.Count > 0)
                     {
                         <MudPaper Class="pa-4 mt-4" Outlined="true">
-                            <MudText Typo="Typo.subtitle1">@_selectedFile.Name</MudText>
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                                @FormatBytes(_selectedFile.Size)
-                            </MudText>
+                            <MudText Typo="Typo.subtitle1">Upload queue</MudText>
+                            <div class="d-flex flex-column gap-2 mt-3">
+                                @foreach (var upload in _uploadQueue)
+                                {
+                                    <div @key="upload.Id" class="d-flex flex-column gap-1 pa-3 sf-upload-queue__item">
+                                        <div class="d-flex align-start justify-space-between gap-2">
+                                            <div class="d-flex flex-column">
+                                                <MudText Typo="Typo.body1">@upload.File.Name</MudText>
+                                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                                    @FormatBytes(upload.File.Size)
+                                                </MudText>
+                                            </div>
+                                            @if (upload.State == UploadState.Pending)
+                                            {
+                                                <MudIconButton Icon="@Icons.Material.Filled.Close"
+                                                               Size="Size.Small"
+                                                               OnClick="@(() => RemovePendingUpload(upload))"
+                                                               aria-label="@($"Remove {upload.File.Name}")" />
+                                            }
+                                        </div>
+                                        @if (upload.State == UploadState.Pending && !string.IsNullOrWhiteSpace(upload.ValidationError))
+                                        {
+                                            <MudText Typo="Typo.caption" Color="Color.Error">@upload.ValidationError</MudText>
+                                        }
+                                        else if (upload.State == UploadState.Uploading)
+                                        {
+                                            <MudText Typo="Typo.body2">Uploading @upload.File.Name</MudText>
+                                            <MudProgressLinear Value="@GetUploadPercentage(upload)"
+                                                               aria-label="@($"Uploading {upload.File.Name}")" />
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                                @($"{FormatBytes(upload.BytesRead)} of {FormatBytes(upload.File.Size)} ({GetUploadPercentage(upload):0}%)")
+                                            </MudText>
+                                        }
+                                        else if (upload.State == UploadState.Queued)
+                                        {
+                                            <MudText Typo="Typo.caption" Color="Color.Success">
+                                                Signing job queued · @upload.JobId
+                                            </MudText>
+                                        }
+                                        else if (upload.State == UploadState.Failed)
+                                        {
+                                            <MudText Typo="Typo.caption" Color="Color.Error">@upload.Error</MudText>
+                                        }
+                                    </div>
+                                }
+                            </div>
                         </MudPaper>
                     }
 
@@ -252,6 +305,12 @@ else
                                      Full="true" />
                     }
                 </div>
+                @if (!string.IsNullOrWhiteSpace(_downloadError))
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">
+                        @_downloadError
+                    </MudAlert>
+                }
             </div>
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
@@ -259,8 +318,17 @@ else
                     @if (string.Equals(_jobStatus.Status, nameof(SigningJobStatus.ReadyForDownload), StringComparison.Ordinal))
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                                   Href="@($"/jobs/{_jobStatus.JobId}/download")">
-                            Download
+                                   Disabled="@_isDownloading"
+                                   OnClick="DownloadArtifactAsync">
+                            @if (_isDownloading)
+                            {
+                                <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
+                                <span>Preparing download…</span>
+                            }
+                            else
+                            {
+                                <span>Download</span>
+                            }
                         </MudButton>
                     }
                 </div>
@@ -277,12 +345,14 @@ else
 @code {
     private const long StorageOverheadBytes = 64L * 1024 * 1024;
     private static readonly TimeSpan StatusPollInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan UploadProgressRenderInterval = TimeSpan.FromMilliseconds(150);
 
     private readonly CancellationTokenSource _lifetimeCts = new();
     private MudForm? _form;
-    private IBrowserFile? _selectedFile;
+    private readonly List<QueuedUpload> _uploadQueue = [];
     private SigningJobStatusResponse? _jobStatus;
     private string? _message;
+    private string? _downloadError;
     private Severity _messageSeverity = Severity.Info;
     private long _maxUploadSizeBytes;
     private bool IsBusy { get; set; }
@@ -290,6 +360,7 @@ else
     private List<SigningAssignment> _permissions = [];
     private bool _showRequestDialog;
     private bool _showResultDialog;
+    private bool _isDownloading;
     private List<SigningJob>? _jobs;
     private string _searchText = string.Empty;
     private SigningJobStatus? _statusFilter;
@@ -309,15 +380,24 @@ else
     }
     private bool _signInnerExe;
     private bool _signInnerDll;
-    private bool _isNupkgSelected =>
-        _selectedFile is not null &&
-        Path.GetExtension(_selectedFile.Name).Equals(".nupkg", StringComparison.OrdinalIgnoreCase);
+    private bool _isNupkgSelected => _uploadQueue.Any(upload =>
+        (upload.State is UploadState.Pending or UploadState.Uploading) &&
+        Path.GetExtension(upload.File.Name).Equals(".nupkg", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Package-internal types the user wants signed; empty means package only.</summary>
     private ArtifactType InnerSelection =>
         (_signInnerExe ? ArtifactType.Exe : 0) | (_signInnerDll ? ArtifactType.Dll : 0);
 
-    private bool CanSubmit => !IsBusy && _assignmentId.HasValue && _selectedFile is not null && _selectedFile.Size <= _maxUploadSizeBytes;
+    private bool CanSubmit => !IsBusy && _assignmentId.HasValue &&
+        _uploadQueue.Any(upload => upload.State == UploadState.Pending);
+
+    private string FormatSigningPermissionOption(Guid? permissionId)
+    {
+        var permission = _permissions.FirstOrDefault(item => item.Id == permissionId);
+        return permission is null
+            ? string.Empty
+            : $"{permission.TokenCertificate.Label} ({permission.TokenCertificate.Thumbprint})";
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -344,7 +424,9 @@ else
     private void OpenRequestDialog()
     {
         _assignmentId = null;
-        _selectedFile = null;
+        _uploadQueue.Clear();
+        _signInnerExe = false;
+        _signInnerDll = false;
         _message = null;
         _messageSeverity = Severity.Info;
         _showRequestDialog = true;
@@ -358,11 +440,13 @@ else
             return;
 
         _showRequestDialog = false;
+        _uploadQueue.Clear();
         _message = null;
     }
 
     private async Task OpenJobDetailsAsync(Guid jobId)
     {
+        _downloadError = null;
         _jobStatus = await LoadStatusAsync(jobId, _lifetimeCts.Token);
         _showResultDialog = _jobStatus is not null;
         if (_jobStatus is null)
@@ -374,20 +458,56 @@ else
 
     private void CloseResultDialog() => _showResultDialog = false;
 
-    private void OnFileSelected(IBrowserFile file)
+    private async Task DownloadArtifactAsync()
     {
-        _selectedFile = file;
-        // The inner-file choice belongs to one artifact; never carry it over.
-        _signInnerExe = false;
-        _signInnerDll = false;
+        if (_jobStatus is null || _isDownloading)
+            return;
+
+        _isDownloading = true;
+        _downloadError = null;
+        try
+        {
+            _downloadError = await JS.InvokeAsync<string?>(
+                "SealForge.downloadArtifact",
+                _lifetimeCts.Token,
+                _jobStatus.JobId);
+        }
+        catch (JSException ex)
+        {
+            Logger.LogWarning(ex, "Could not start the interactive artifact download.");
+            _downloadError = "The browser could not start the download. Try again.";
+        }
+        catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested)
+        {
+            // Navigation cancels page-scoped interop calls.
+        }
+        finally
+        {
+            _isDownloading = false;
+        }
+    }
+
+    private void OnFilesSelected(IReadOnlyList<IBrowserFile> files)
+    {
+        foreach (var file in files)
+        {
+            var upload = new QueuedUpload(file);
+            if (string.IsNullOrWhiteSpace(NormalizeFileName(file.Name)))
+                upload.ValidationError = "The selected file name is not valid.";
+            else if (file.Size > _maxUploadSizeBytes)
+                upload.ValidationError = $"The selected file exceeds the configured upload limit of {FormatBytes(_maxUploadSizeBytes)}.";
+            _uploadQueue.Add(upload);
+        }
+
         _jobStatus = null;
         _message = null;
         _messageSeverity = Severity.Info;
+    }
 
-        if (_selectedFile.Size > _maxUploadSizeBytes)
-        {
-            SetError($"The selected file exceeds the configured upload limit of {FormatBytes(_maxUploadSizeBytes)}.");
-        }
+    private void RemovePendingUpload(QueuedUpload upload)
+    {
+        if (upload.State == UploadState.Pending)
+            _uploadQueue.Remove(upload);
     }
 
     private async Task SubmitAsync()
@@ -395,58 +515,163 @@ else
         if (!CanSubmit)
             return;
 
-        var file = _selectedFile!;
-        var fileName = NormalizeFileName(file.Name);
-        if (string.IsNullOrWhiteSpace(fileName))
-        {
-            SetError("The selected file name is not valid.");
-            return;
-        }
-
+        var assignmentId = _assignmentId!.Value;
         IsBusy = true;
         _jobStatus = null;
-        _message = "Uploading the artifact and preparing the signing job…";
+        _message = "Preparing the signing jobs…";
         _messageSeverity = Severity.Info;
         await RefreshAsync();
 
+        var queuedCount = 0;
+        var failedCount = 0;
+
+        try
+        {
+            while (true)
+            {
+                var upload = _uploadQueue.FirstOrDefault(item => item.State == UploadState.Pending);
+                if (upload is null)
+                    break;
+
+                if (!string.IsNullOrWhiteSpace(upload.ValidationError))
+                {
+                    upload.State = UploadState.Failed;
+                    upload.Error = upload.ValidationError;
+                    failedCount++;
+                    await RefreshAsync();
+                    continue;
+                }
+
+                upload.State = UploadState.Uploading;
+                upload.BytesRead = 0;
+                upload.LastProgressTimestamp = Stopwatch.GetTimestamp();
+                await RefreshAsync();
+
+                if (await SubmitFileAsync(upload, assignmentId))
+                    queuedCount++;
+                else
+                    failedCount++;
+
+                await RefreshAsync();
+            }
+
+            try
+            {
+                await LoadJobsAsync(_lifetimeCts.Token);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Logger.LogWarning(ex, "Could not refresh the user's job list after upload.");
+                _message = "The queue finished, but the job list could not be refreshed.";
+                _messageSeverity = Severity.Warning;
+                return;
+            }
+
+            if (queuedCount == 0 && failedCount == 0)
+            {
+                _message = "No pending files were left to upload.";
+                _messageSeverity = Severity.Warning;
+            }
+            else
+            {
+                var queuedLabel = $"{queuedCount} {GetFileCountLabel(queuedCount)} queued";
+                var failedLabel = $"{failedCount} {GetFileCountLabel(failedCount)} failed";
+                _message = failedCount == 0
+                    ? $"{queuedLabel} for signing."
+                    : queuedCount == 0
+                        ? $"{failedLabel}. Select failed files again to resubmit."
+                        : $"{queuedLabel}; {failedLabel}. Select failed files again to resubmit.";
+                _messageSeverity = failedCount == 0
+                    ? Severity.Success
+                    : queuedCount == 0
+                        ? Severity.Error
+                        : Severity.Warning;
+            }
+        }
+        catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested)
+        {
+            // Component disposal cancels the in-flight browser upload or status poll.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Interactive signing upload queue failed.");
+            _message = "The upload queue stopped unexpectedly. Review each file before resubmitting.";
+            _messageSeverity = Severity.Error;
+        }
+        finally
+        {
+            IsBusy = false;
+            await RefreshAsync();
+        }
+    }
+
+    private async Task<bool> SubmitFileAsync(QueuedUpload upload, Guid assignmentId)
+    {
         string? inputArtifactReference = null;
         Guid? userId = null;
+        SigningJob? pendingJob = null;
+        var fileName = NormalizeFileName(upload.File.Name);
 
         try
         {
             userId = await GetCurrentUserIdAsync();
             if (!userId.HasValue)
             {
-                SetError("The authenticated user identity could not be resolved.");
-                return;
+                FailUpload(upload, "The authenticated user identity could not be resolved.");
+                await RecordAccessSafeAsync(
+                    AuditOutcomes.Denied,
+                    StatusCodes.Status403Forbidden,
+                    userId,
+                    reason: "Signing user identity unavailable",
+                    fileName: fileName);
+                return false;
             }
 
-            var guard = await SessionGuard.AuthorizeAsync("SigningJobSubmit", requireAdmin: false, requireMfaFresh: false, _lifetimeCts.Token);
-            var permission = await SigningPermissions.AuthorizeAsync(_assignmentId!.Value, userId, null, _lifetimeCts.Token);
+            var guard = await SessionGuard.AuthorizeAsync(
+                "SigningJobSubmit",
+                requireAdmin: false,
+                requireMfaFresh: false,
+                _lifetimeCts.Token);
+            var permission = await SigningPermissions.AuthorizeAsync(
+                assignmentId,
+                userId,
+                null,
+                _lifetimeCts.Token);
             if (!guard.IsAuthorized || !permission.IsAuthorized)
             {
-                SetError("The signing permission is unavailable or unauthorized.");
-                await RecordAccessSafeAsync(AuditOutcomes.Denied, StatusCodes.Status403Forbidden, userId, reason: "Signing permission denied");
-                return;
+                FailUpload(upload, "The signing permission is unavailable or unauthorized.");
+                await RecordAccessSafeAsync(
+                    AuditOutcomes.Denied,
+                    StatusCodes.Status403Forbidden,
+                    userId,
+                    reason: "Signing permission denied",
+                    fileName: fileName);
+                return false;
             }
 
-            var requiredCapacity = checked((file.Size * 2) + StorageOverheadBytes);
+            var requiredCapacity = checked((upload.File.Size * 2) + StorageOverheadBytes);
             var availableSpace = await ArtifactStorage.GetAvailableFreeSpaceAsync(_lifetimeCts.Token);
             if (availableSpace < requiredCapacity)
             {
-                SetError("There is not enough storage capacity to process this artifact.");
+                FailUpload(upload, "There is not enough storage capacity to process this artifact.");
                 await RecordAccessSafeAsync(
                     AuditOutcomes.Failure,
                     StatusCodes.Status507InsufficientStorage,
                     userId,
-                    reason: "Insufficient storage capacity");
-                return;
+                    reason: "Insufficient storage capacity",
+                    fileName: fileName);
+                return false;
             }
 
-            await using (var uploadStream = file.OpenReadStream(_maxUploadSizeBytes, _lifetimeCts.Token))
+            await using (var uploadStream = upload.File.OpenReadStream(
+                             _maxUploadSizeBytes,
+                             _lifetimeCts.Token))
+            await using (var progressStream = new ProgressReadStream(
+                             uploadStream,
+                             bytesRead => ReportUploadProgress(upload, bytesRead)))
             {
                 inputArtifactReference = await ArtifactStorage.StoreInputAsync(
-                    uploadStream,
+                    progressStream,
                     fileName,
                     _lifetimeCts.Token);
             }
@@ -468,7 +693,7 @@ else
             {
                 await DeleteInputSafeAsync(inputArtifactReference);
                 inputArtifactReference = null;
-                SetError(detection.ErrorDetail ?? "The uploaded artifact could not be validated.");
+                FailUpload(upload, detection.ErrorDetail ?? "The uploaded artifact could not be validated.");
                 await RecordAccessSafeAsync(
                     AuditOutcomes.Failure,
                     detection.ErrorKind == DetectionErrorKind.UnsupportedType
@@ -477,72 +702,116 @@ else
                     userId,
                     reason: detection.ErrorKind.ToString(),
                     fileName: fileName);
-                return;
+                return false;
             }
 
-            var currentPermission = await SigningPermissions.AuthorizeAsync(_assignmentId.Value, userId, null, _lifetimeCts.Token);
-            var currentGuard = await SessionGuard.AuthorizeAsync("SigningJobSubmit", requireAdmin: false, requireMfaFresh: false, _lifetimeCts.Token);
-            if (!currentGuard.IsAuthorized || !currentPermission.IsAuthorized || currentPermission.Assignment!.Revision != permission.Assignment!.Revision)
+            var currentPermission = await SigningPermissions.AuthorizeAsync(
+                assignmentId,
+                userId,
+                null,
+                _lifetimeCts.Token);
+            var currentGuard = await SessionGuard.AuthorizeAsync(
+                "SigningJobSubmit",
+                requireAdmin: false,
+                requireMfaFresh: false,
+                _lifetimeCts.Token);
+            if (!currentGuard.IsAuthorized ||
+                !currentPermission.IsAuthorized ||
+                currentPermission.Assignment!.Revision != permission.Assignment!.Revision)
             {
                 await DeleteInputSafeAsync(inputArtifactReference);
                 inputArtifactReference = null;
-                SetError("The signing permission changed during upload. Submit again with a current permission.");
-                return;
+                FailUpload(upload, "The signing permission changed during upload. Submit again with a current permission.");
+                await RecordAccessSafeAsync(
+                    AuditOutcomes.Denied,
+                    StatusCodes.Status403Forbidden,
+                    userId,
+                    reason: "Signing permission changed during upload",
+                    fileName: fileName);
+                return false;
             }
+
             var job = new SigningJob(
                 Guid.NewGuid().ToString("N"),
                 fileName,
                 detection.DetectedType!.Value);
-            job.BindPermission(currentPermission.Assignment!, currentPermission.Certificate!, currentPermission.Certificate!.RegisteredToken);
+            job.BindPermission(
+                currentPermission.Assignment!,
+                currentPermission.Certificate!,
+                currentPermission.Certificate!.RegisteredToken);
             job.SetInputArtifactReference(inputArtifactReference);
             var innerSelection = detection.DetectedType == ArtifactType.Nupkg ? InnerSelection : 0;
             if (innerSelection != 0)
                 job.SelectNupkgInnerArtifacts(innerSelection);
             job.Enqueue();
 
+            pendingJob = job;
             Db.SigningJobs.Add(job);
             await Db.SaveChangesAsync(_lifetimeCts.Token);
             inputArtifactReference = null;
-            _signInnerExe = false;
-            _signInnerDll = false;
-
-            _jobStatus = ToStatusResponse(job);
-            _message = "The signing job was queued. Its progress will update in the list.";
+            pendingJob = null;
+            upload.JobId = job.Id;
+            upload.State = UploadState.Queued;
             await RecordAccessSafeAsync(
                 AuditOutcomes.Success,
                 StatusCodes.Status201Created,
                 userId,
                 jobId: job.Id,
                 fileName: job.FileName);
-            await RefreshAsync();
-
-            await LoadJobsAsync(_lifetimeCts.Token);
-            _selectedFile = null;
-            _assignmentId = null;
+            return true;
         }
         catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested)
         {
-            // Component disposal cancels the in-flight browser upload or status poll.
+            var jobWasPersisted = pendingJob is not null &&
+                await IsJobPersistedAsync(pendingJob.Id);
+            if (pendingJob is not null)
+                Db.Entry(pendingJob).State = EntityState.Detached;
+            if (!jobWasPersisted)
+                await DeleteInputSafeAsync(inputArtifactReference);
+            throw;
         }
         catch (Exception ex)
         {
+            if (pendingJob is not null)
+                Db.Entry(pendingJob).State = EntityState.Detached;
             await DeleteInputSafeAsync(inputArtifactReference);
-            Logger.LogError(ex, "Interactive signing upload failed.");
-            SetError("The artifact could not be submitted for signing.");
+            Logger.LogError(ex, "Interactive signing upload failed for {FileName}.", fileName);
+            FailUpload(upload, "The artifact could not be submitted for signing.");
             await RecordAccessSafeAsync(
                 AuditOutcomes.Failure,
                 StatusCodes.Status500InternalServerError,
                 userId,
-                reason: "Unexpected artifact processing error");
-        }
-        finally
-        {
-            IsBusy = false;
-            // A persisted job is tracked in the list, not a blocking upload dialog.
-            if (_jobStatus is not null)
-                _showRequestDialog = false;
+                reason: "Unexpected artifact processing error",
+                fileName: fileName);
+            return false;
         }
     }
+
+    private void ReportUploadProgress(QueuedUpload upload, int bytesRead)
+    {
+        upload.BytesRead = Math.Min(upload.File.Size, upload.BytesRead + bytesRead);
+        var now = Stopwatch.GetTimestamp();
+        if (upload.BytesRead >= upload.File.Size ||
+            Stopwatch.GetElapsedTime(upload.LastProgressTimestamp, now) >= UploadProgressRenderInterval)
+        {
+            upload.LastProgressTimestamp = now;
+            _ = RefreshAsync();
+        }
+    }
+
+    private static double GetUploadPercentage(QueuedUpload upload)
+        => upload.File.Size <= 0
+            ? 0
+            : Math.Clamp((double)upload.BytesRead / upload.File.Size * 100d, 0d, 100d);
+
+    private static void FailUpload(QueuedUpload upload, string error)
+    {
+        upload.State = UploadState.Failed;
+        upload.Error = error;
+    }
+
+    private static string GetFileCountLabel(int count)
+        => count == 1 ? "file" : "files";
 
     private async Task LoadJobsAsync(CancellationToken cancellationToken)
     {
@@ -664,6 +933,25 @@ else
         }
     }
 
+    private async Task<bool> IsJobPersistedAsync(Guid jobId)
+    {
+        try
+        {
+            using var scope = ScopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            return await db.SigningJobs.AsNoTracking()
+                .AnyAsync(job => job.Id == jobId, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(
+                ex,
+                "Could not verify persistence of canceled signing job {JobId}; preserving its input artifact.",
+                jobId);
+            return true;
+        }
+    }
+
     private async Task RefreshAsync()
     {
         try
@@ -715,6 +1003,97 @@ else
     {
         var normalized = fileName.Replace('\\', '/');
         return Path.GetFileName(normalized);
+    }
+
+    private enum UploadState
+    {
+        Pending,
+        Uploading,
+        Queued,
+        Failed
+    }
+
+    private sealed class QueuedUpload(IBrowserFile file)
+    {
+        public Guid Id { get; } = Guid.NewGuid();
+        public IBrowserFile File { get; } = file;
+        public UploadState State { get; set; } = UploadState.Pending;
+        public long BytesRead { get; set; }
+        public long LastProgressTimestamp { get; set; }
+        public string? ValidationError { get; set; }
+        public string? Error { get; set; }
+        public Guid? JobId { get; set; }
+    }
+
+    private sealed class ProgressReadStream : Stream
+    {
+        private readonly Stream _inner;
+        private readonly Action<int> _onBytesRead;
+
+        public ProgressReadStream(Stream inner, Action<int> onBytesRead)
+        {
+            _inner = inner;
+            _onBytesRead = onBytesRead;
+        }
+
+        public override bool CanRead => _inner.CanRead;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() { }
+
+        public override int Read(byte[] buffer, int offset, int count)
+            => Report(_inner.Read(buffer, offset, count));
+
+        public override int Read(Span<byte> buffer)
+            => Report(_inner.Read(buffer));
+
+        public override async Task<int> ReadAsync(
+            byte[] buffer,
+            int offset,
+            int count,
+            CancellationToken cancellationToken)
+            => Report(await _inner.ReadAsync(buffer, offset, count, cancellationToken));
+
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default)
+            => Report(await _inner.ReadAsync(buffer, cancellationToken));
+
+        public override long Seek(long offset, SeekOrigin origin)
+            => throw new NotSupportedException();
+
+        public override void SetLength(long value)
+            => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count)
+            => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                _inner.Dispose();
+            base.Dispose(disposing);
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            await _inner.DisposeAsync();
+            GC.SuppressFinalize(this);
+        }
+
+        private int Report(int bytesRead)
+        {
+            if (bytesRead > 0)
+                _onBytesRead(bytesRead);
+            return bytesRead;
+        }
     }
 
     private static string FormatBytes(long bytes)

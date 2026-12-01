@@ -36,7 +36,7 @@
     <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">
             <MudTextField @bind-Value="searchText" Immediate="true" Label="Search"
-                          Placeholder="Name or principal" Variant="Variant.Outlined"
+                          Placeholder="Name, principal, certificate, or thumbprint" Variant="Variant.Outlined"
                           Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "signing-permission-search" }' />
             <MudSelect T="string" @bind-Value="principalFilter" Label="Principal" Variant="Variant.Outlined" Class="sf-filter-field--sm">
@@ -220,18 +220,25 @@ else
         {
             <MudTable Items="@FilteredAssignments" Hover="true" Striped="true">
                 <HeaderContent>
-                    <MudTh>Name / assignment ID</MudTh>
-                    <MudTh>Assigned To</MudTh>
-                    <MudTh>Type</MudTh>
-                    <MudTh>Certificate Thumbprint</MudTh>
+                    <MudTh>Principal / assignment ID</MudTh>
+                    <MudTh>Certificate / thumbprint</MudTh>
                     <MudTh>Enabled</MudTh>
                     <MudTh Class="sf-table-actions-cell">Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="assignment">
-                    <MudTd DataLabel="Name">@assignment.Name<MudText Typo="Typo.caption" Class="font-monospace sf-permission-id">@assignment.Id</MudText></MudTd>
-                    <MudTd DataLabel="Assigned To">@PrincipalDisplayName(assignment)</MudTd>
-                    <MudTd DataLabel="Type">@(assignment.ApiClientId.HasValue ? "Client" : (assignment.UserId.HasValue ? "User" : "—"))</MudTd>
-                    <MudTd DataLabel="Certificate Thumbprint"><code class="sf-permission-thumbprint">@assignment.TokenCertificate.Thumbprint</code></MudTd>
+                    <MudTd DataLabel="Principal / assignment ID">
+                        <MudText Typo="Typo.body2">@PrincipalDisplayName(assignment)</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                            @(assignment.ApiClientId.HasValue ? "API client" : (assignment.UserId.HasValue ? "User" : "—"))
+                            · <span class="font-monospace sf-permission-id">@assignment.Id</span>
+                        </MudText>
+                    </MudTd>
+                    <MudTd DataLabel="Certificate / thumbprint">
+                        <MudText Typo="Typo.body2">@assignment.TokenCertificate.Label</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary font-monospace sf-permission-thumbprint">
+                            @assignment.TokenCertificate.Thumbprint
+                        </MudText>
+                    </MudTd>
                     <MudTd DataLabel="Enabled">@(assignment.Enabled ? "Yes" : "No")</MudTd>
                     <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
@@ -260,6 +267,7 @@ else
     private List<SigningAssignment>? assignments;
     private List<User> availableUsers = new();
     private Dictionary<Guid, string> userUsernames = new();
+    private Dictionary<Guid, string> assignmentUserDisplayNames = new();
     private List<ApiClient> availableApiClients = new();
     private List<PrincipalOption> principalOptions = new();
     private List<RegisteredToken> availableTokens = new();
@@ -337,6 +345,16 @@ else
             .Include(a => a.TokenCertificate).ThenInclude(c => c.RegisteredToken)
             .OrderBy(a => a.Name)
             .ToListAsync();
+        var assignedUserIds = assignments
+            .Where(assignment => assignment.UserId.HasValue)
+            .Select(assignment => assignment.UserId!.Value)
+            .Distinct()
+            .ToList();
+        assignmentUserDisplayNames = assignedUserIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await Db.Users.AsNoTracking()
+                .Where(user => assignedUserIds.Contains(user.Id))
+                .ToDictionaryAsync(user => user.Id, user => user.DisplayName);
 
         availableCertificates = await Db.TokenCertificates.Include(c => c.RegisteredToken).OrderBy(c => c.Label).ToListAsync();
         availableTokens = await Db.RegisteredTokens
@@ -462,7 +480,9 @@ else
                 var search = searchText.Trim();
                 filtered = filtered.Where(assignment =>
                     assignment.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                    PrincipalDisplayName(assignment).Contains(search, StringComparison.OrdinalIgnoreCase));
+                    PrincipalDisplayName(assignment).Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                    assignment.TokenCertificate.Label.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                    assignment.TokenCertificate.Thumbprint.Contains(search, StringComparison.OrdinalIgnoreCase));
             }
 
             if (string.Equals(principalFilter, PrincipalFilterUser, StringComparison.Ordinal))
@@ -504,7 +524,7 @@ else
             return assignment.ApiClient.Name;
 
         if (assignment.UserId.HasValue)
-            return availableUsers.FirstOrDefault(user => user.Id == assignment.UserId.Value)?.DisplayName
+            return assignmentUserDisplayNames.GetValueOrDefault(assignment.UserId.Value)
                 ?? assignment.UserId.Value.ToString();
 
         return "—";

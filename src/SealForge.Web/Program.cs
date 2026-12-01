@@ -135,6 +135,7 @@ builder.Services.AddScoped<IApiClientAccessPolicy, ApiClientAccessPolicy>();
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<MfaReVerificationTicketStore>();
+builder.Services.AddSingleton<JobDownloadTicketStore>();
 builder.Services.AddSingleton<ISessionActivityStore, SessionActivityStore>();
 builder.Services.AddSingleton<IApiClientRateLimiter>(_ =>
     new InMemoryApiClientRateLimiter(maxRequests: 100, windowSeconds: 60));
@@ -1142,15 +1143,14 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}/download", async (
 .RequireApiScope(ApiScope.Download)
 .WithName("DownloadSignedArtifact");
 
-// GET /jobs/{jobId}/download — owner download for interactive signing jobs
-app.MapGet("/jobs/{jobId:guid}/download", async (
+// POST /jobs/{jobId}/download-ticket — mint a short-lived owner-bound browser download ticket
+app.MapPost("/jobs/{jobId:guid}/download-ticket", async (
     Guid jobId,
     HttpContext httpContext,
     IAuditService auditService,
     SealForgeDbContext db,
     DownloadGate downloadGate,
-    IArtifactStorage storage,
-    IRuntimeConfigurationService runtimeConfiguration,
+    JobDownloadTicketStore ticketStore,
     CancellationToken ct) =>
 {
     if (!Guid.TryParse(httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId))
@@ -1164,6 +1164,97 @@ app.MapGet("/jobs/{jobId:guid}/download", async (
             metadata: new Dictionary<string, object?> { ["reason"] = "Signing job not found" },
             cancellationToken: ct);
         return Results.NotFound(new { error = "Signing job not found." });
+    }
+
+    var gateResult = downloadGate.CanDownload(job.Status);
+    if (!gateResult.IsAllowed)
+    {
+        await RecordInteractiveAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload,
+            AuditOutcomes.Denied, 403, ownerId, job.Id,
+            clientCorrelationId: job.ClientCorrelationId,
+            metadata: new Dictionary<string, object?>
+            {
+                ["status"] = job.Status.ToString(),
+                ["reason"] = "Download gate denied"
+            }, cancellationToken: ct);
+        return Results.Forbid();
+    }
+
+    if (string.IsNullOrEmpty(job.OutputArtifactReference))
+    {
+        await RecordInteractiveAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload,
+            AuditOutcomes.NotFound, 404, ownerId, job.Id,
+            clientCorrelationId: job.ClientCorrelationId,
+            metadata: new Dictionary<string, object?>
+            {
+                ["status"] = job.Status.ToString(),
+                ["reason"] = "Output artifact not available"
+            }, cancellationToken: ct);
+        return Results.NotFound(new { error = "Artifact not available." });
+    }
+
+    var ticket = ticketStore.Issue(ownerId, job.Id);
+    httpContext.Response.Cookies.Append("SealForge.JobDownloadTicket", ticket, new CookieOptions
+    {
+        HttpOnly = true,
+        Secure = true,
+        SameSite = SameSiteMode.Strict,
+        Path = $"/jobs/{job.Id:D}/download",
+        MaxAge = TimeSpan.FromMinutes(2),
+        IsEssential = true
+    });
+    return Results.NoContent();
+})
+.RequireAuthorization(AuthConstants.InteractiveUserPolicy)
+.WithName("IssueOwnArtifactDownloadTicket");
+
+// GET /jobs/{jobId}/download — ticketed owner download for interactive signing jobs
+app.MapGet("/jobs/{jobId:guid}/download", async (
+    Guid jobId,
+    HttpContext httpContext,
+    IAuditService auditService,
+    SealForgeDbContext db,
+    DownloadGate downloadGate,
+    IArtifactStorage storage,
+    IRuntimeConfigurationService runtimeConfiguration,
+    JobDownloadTicketStore ticketStore,
+    CancellationToken ct) =>
+{
+    if (!Guid.TryParse(httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId))
+        return Results.Forbid();
+
+    var job = await db.SigningJobs.FindAsync(new object[] { jobId }, ct);
+    if (job is null || job.UserId != ownerId || job.ApiClientId is not null)
+    {
+        await RecordInteractiveAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload,
+            AuditOutcomes.NotFound, 404, ownerId, jobId,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Signing job not found" },
+            cancellationToken: ct);
+        return Results.NotFound(new { error = "Signing job not found." });
+    }
+
+    var downloadPath = $"/jobs/{job.Id:D}/download";
+    var ticketConsumed = ticketStore.TryConsume(
+        ownerId,
+        job.Id,
+        httpContext.Request.Cookies["SealForge.JobDownloadTicket"]);
+    httpContext.Response.Cookies.Delete("SealForge.JobDownloadTicket", new CookieOptions
+    {
+        HttpOnly = true,
+        Secure = true,
+        SameSite = SameSiteMode.Strict,
+        Path = downloadPath
+    });
+    if (!ticketConsumed)
+    {
+        await RecordInteractiveAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload,
+            AuditOutcomes.Denied, 403, ownerId, job.Id,
+            clientCorrelationId: job.ClientCorrelationId,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Download ticket invalid or expired" },
+            cancellationToken: ct);
+        return Results.Json(
+            new { error = "Download link is invalid or expired. Request a new download." },
+            statusCode: StatusCodes.Status403Forbidden);
     }
 
     var gateResult = downloadGate.CanDownload(job.Status);

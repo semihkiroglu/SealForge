@@ -50,6 +50,12 @@ public sealed class ModalLayoutTests
                 new DialogOptions { CloseButton = true }));
 
         Assert.NotEmpty(provider.FindAll(".sf-modal"));
+        if (!health)
+        {
+            Assert.Equal(
+                new[] { "Summary", "Diagnostics", "Events", "Audit" },
+                provider.FindAll(".mud-tab").Select(tab => tab.TextContent.Trim()));
+        }
         await provider.Find(".sf-modal__primary-actions button").ClickAsync(new MouseEventArgs());
         Assert.Empty(provider.FindAll(".sf-modal"));
     }
