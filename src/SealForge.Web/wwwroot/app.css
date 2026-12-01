@@ -1917,6 +1917,27 @@ html[data-theme-mode="dark"] .sf-brand-logo img.sf-brand-logo__dark {
     border-radius: 50%;
     background: var(--mud-palette-error);
 }
+.sf-notification-history__message {
+    display: flex;
+    align-items: center;
+    gap: .625rem;
+    min-width: 0;
+}
+.sf-notification-history__unread-dot {
+    margin-top: 0;
+}
+.sf-notification-history__link {
+    min-width: 0;
+    white-space: normal;
+    text-align: start;
+}
+.sf-notification-history__link .mud-button-label {
+    white-space: normal;
+    text-align: start;
+}
+.sf-notification-history__link--unread .mud-button-label {
+    font-weight: 700;
+}
 .sf-notification-empty {
     display: flex;
     flex-direction: column;

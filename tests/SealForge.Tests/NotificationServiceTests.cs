@@ -159,6 +159,34 @@ public sealed class NotificationServiceTests
     }
 
     [Fact]
+    public async Task GetHistoryAsync_AppliesSearchReadStateDateBoundsAndFilteredCount()
+    {
+        var userId = Guid.NewGuid();
+        using var fixture = CreateFixture(userId, new StubHealthWarningService(), isAdmin: true);
+        var from = new DateTimeOffset(2026, 4, 2, 0, 0, 0, TimeSpan.Zero);
+        var to = new DateTimeOffset(2026, 4, 3, 0, 0, 0, TimeSpan.Zero);
+        var alpha = NotificationEntry.ForHealth(userId, "alpha", "Signing completed: Alpha.exe", from.AddHours(12));
+        var delta = NotificationEntry.ForHealth(userId, "delta", "Signing completed: Delta.exe", from.AddHours(10));
+        var beta = NotificationEntry.ForHealth(userId, "beta", "Signing failed: Beta.exe", from.AddHours(11));
+        var gamma = NotificationEntry.ForHealth(userId, "gamma", "Other notice", to.AddHours(1));
+        var old = NotificationEntry.ForHealth(userId, "old", "Signing completed: Old.exe", from.AddDays(-1));
+        var otherUser = NotificationEntry.ForHealth(Guid.NewGuid(), "owner", "Signing completed: Owner.exe", from.AddHours(13));
+        beta.SetRead(true, from.AddHours(14));
+        fixture.Database.Notifications.AddRange(alpha, delta, beta, gamma, old, otherUser);
+        await fixture.Database.SaveChangesAsync();
+
+        var unread = await fixture.Service.GetHistoryAsync(
+            0, 1, searchText: "SIGNING", isRead: false, fromUtc: from, toUtc: to);
+        Assert.Equal(2, unread.Total);
+        Assert.Equal("Signing completed: Alpha.exe", Assert.Single(unread.Items).Message);
+
+        var read = await fixture.Service.GetHistoryAsync(
+            0, 20, searchText: "SIGNING", isRead: true, fromUtc: from, toUtc: to);
+        Assert.Equal("Signing failed: Beta.exe", Assert.Single(read.Items).Message);
+        Assert.Equal(1, read.Total);
+    }
+
+    [Fact]
     public async Task RefreshAsync_HidesAdminOnlyHealthWarningsFromNonAdminUsers()
     {
         var health = new StubHealthWarningService

@@ -13,7 +13,14 @@ public interface INotificationService
 
     Task RefreshAsync(CancellationToken cancellationToken = default);
 
-    Task<(IReadOnlyList<NotificationItem> Items, int Total)> GetHistoryAsync(int offset, int limit, CancellationToken cancellationToken = default);
+    Task<(IReadOnlyList<NotificationItem> Items, int Total)> GetHistoryAsync(
+        int offset,
+        int limit,
+        CancellationToken cancellationToken = default,
+        string? searchText = null,
+        bool? isRead = null,
+        DateTimeOffset? fromUtc = null,
+        DateTimeOffset? toUtc = null);
 
     Task<bool> SetReadAsync(Guid notificationId, bool isRead, CancellationToken cancellationToken = default);
 

@@ -65,7 +65,13 @@ public sealed class NotificationService(
     }
 
     public async Task<(IReadOnlyList<NotificationItem> Items, int Total)> GetHistoryAsync(
-        int offset, int limit, CancellationToken cancellationToken = default)
+        int offset,
+        int limit,
+        CancellationToken cancellationToken = default,
+        string? searchText = null,
+        bool? isRead = null,
+        DateTimeOffset? fromUtc = null,
+        DateTimeOffset? toUtc = null)
     {
         var (userId, isAdmin) = await GetIdentityAsync();
         if (userId is null)
@@ -74,8 +80,21 @@ public sealed class NotificationService(
         await using var scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
         var query = VisibleEntries(db, userId.Value, isAdmin).AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(searchText))
+        {
+            var search = searchText.Trim().ToLower();
+            query = query.Where(entry => entry.Message.ToLower().Contains(search));
+        }
+        if (isRead.HasValue)
+            query = query.Where(entry => (entry.ReadAt != null) == isRead.Value);
+        if (fromUtc.HasValue)
+            query = query.Where(entry => entry.Timestamp >= fromUtc.Value);
+        if (toUtc.HasValue)
+            query = query.Where(entry => entry.Timestamp < toUtc.Value);
+
+        var total = await query.CountAsync(cancellationToken);
         var entries = await NewestFirst(query).Skip(offset).Take(limit).ToListAsync(cancellationToken);
-        return (entries.Select(ToItem).ToArray(), await query.CountAsync(cancellationToken));
+        return (entries.Select(ToItem).ToArray(), total);
     }
 
     public Task<bool> SetReadAsync(Guid notificationId, bool isRead, CancellationToken cancellationToken = default) =>
