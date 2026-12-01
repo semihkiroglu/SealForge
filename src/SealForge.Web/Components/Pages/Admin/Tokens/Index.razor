@@ -544,7 +544,17 @@
                             </MudAlert>
                         }
 
-                        <MudText Typo="Typo.h6" GutterBottom="true">Token identity</MudText>
+                        <MudAlert Severity="@GetTokenStatusSeverity()" Dense="true" Class="mb-4">
+                            <div class="sf-token-status-alert">
+                                <span>@GetTokenStatusMessage()</span>
+                                <MudLink Href="/admin/health#hardware-token-status"
+                                         Typo="Typo.subtitle2"
+                                         Class="sf-token-health-link">
+                                    View Token Health
+                                </MudLink>
+                            </div>
+                        </MudAlert>
+
                         <div class="sf-detail-grid">
                             <DetailField Label="Slot" Value="@_selectedTokenRow.SlotId.ToString(CultureInfo.InvariantCulture)" />
                             <DetailField Label="Token label" Value="@DisplayValue(_selectedTokenRow.TokenLabel)" />
@@ -555,19 +565,6 @@
                             <DetailField Label="Certificates" Value="@CertificateCountLabel()" />
                             <DetailField Label="Source library" Value="@_selectedTokenRow.SourceLib" Code="true" Full="true" />
                         </div>
-
-                        <MudDivider Class="my-4" />
-                        <MudText Typo="Typo.h6" GutterBottom="true">Operational status</MudText>
-                        <MudAlert Severity="@GetTokenStatusSeverity()" Dense="true">
-                            <div class="sf-token-status-alert">
-                                <span>@GetTokenStatusMessage()</span>
-                                <MudLink Href="/admin/health#hardware-token-status"
-                                         Typo="Typo.subtitle2"
-                                         Class="sf-token-health-link">
-                                    View Token Health
-                                </MudLink>
-                            </div>
-                        </MudAlert>
                     </div>
                 </MudTabPanel>
 
