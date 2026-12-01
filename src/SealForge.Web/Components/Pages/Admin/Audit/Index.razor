@@ -2,7 +2,6 @@
 <PageTitle>Audit Log — SealForge</PageTitle>
 @using SealForge.Application
 @using System.Globalization
-@using System.Text.Json
 @using Microsoft.EntityFrameworkCore
 @using SealForge.Application.Services
 @using SealForge.Domain.Entities
@@ -218,7 +217,7 @@ else
 
                 <MudTabPanel Text="Data">
                     <MudPaper Outlined="true" Class="pa-3">
-                        <pre class="mb-0" style="white-space: pre-wrap; word-break: break-word;"><code>@PrettifyJson(_selectedEvent.SanitizedData)</code></pre>
+                        <pre class="mb-0" style="white-space: pre-wrap; word-break: break-word;"><code>@AuditDataFormatter.PrettifyJson(_selectedEvent.SanitizedData)</code></pre>
                     </MudPaper>
                 </MudTabPanel>
             </MudTabs>
@@ -445,20 +444,6 @@ else
 
     private static string DisplayOrDash(string? value) =>
         string.IsNullOrWhiteSpace(value) ? "—" : value;
-
-    private static string PrettifyJson(string? json)
-    {
-        if (string.IsNullOrWhiteSpace(json)) return json ?? string.Empty;
-        try
-        {
-            var parsed = JsonDocument.Parse(json);
-            return JsonSerializer.Serialize(parsed.Deserialize<JsonElement>(), new JsonSerializerOptions { WriteIndented = true });
-        }
-        catch
-        {
-            return json;
-        }
-    }
 
     private bool TryGetDateRange(out DateTimeOffset? fromUtc, out DateTimeOffset? toUtc)
     {

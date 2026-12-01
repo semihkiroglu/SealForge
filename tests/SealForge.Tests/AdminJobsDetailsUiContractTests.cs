@@ -42,12 +42,15 @@ public sealed class AdminJobsDetailsUiContractTests
     {
         await using var context = UiRenderTestHelpers.CreateContext();
         var job = CreateFailureJob();
+        var auditEvent = new AuditEvent(
+            "SigningLifecycle", "SigningFailed", "Failure", "Worker",
+            jobId: job.Id, data: "{\"stage\":\"sign\"}");
         var provider = context.Render<MudDialogProvider>();
         var parameters = new DialogParameters<SigningJobDetailsDialog>
         {
             { component => component.Job, job },
             { component => component.JobEvents, job.Events },
-            { component => component.AuditEvents, Array.Empty<AuditEvent>() },
+            { component => component.AuditEvents, new[] { auditEvent } },
             { component => component.ErrorCode, job.ErrorCode }
         };
 
@@ -83,6 +86,11 @@ public sealed class AdminJobsDetailsUiContractTests
         Assert.DoesNotContain("Audit records for this job", provider.Markup);
         Assert.DoesNotContain("Filtered by job ID", provider.Markup);
         Assert.DoesNotContain("Download", provider.Markup);
+
+        await provider.Find(".sf-job-details__audit-trigger")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        provider.WaitForAssertion(() => Assert.Contains("Audit event data", provider.Markup));
+        Assert.Contains("\"stage\": \"sign\"", provider.Markup);
     }
 
     private static SigningJob CreateFailureJob()
