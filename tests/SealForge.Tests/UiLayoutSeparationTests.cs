@@ -454,8 +454,8 @@ public class UiLayoutSeparationTests
         }
 
         var cut = context.Render<RequestsPage>();
-        cut.WaitForAssertion(() => Assert.Contains(job.Id.ToString(), cut.Markup));
-        Assert.Contains("Job ID", cut.Markup);
+        cut.WaitForAssertion(() => Assert.Contains(job.ExternalJobId, cut.Markup));
+        Assert.Contains("File / Job ID", cut.Markup);
     }
 
     [Fact]
