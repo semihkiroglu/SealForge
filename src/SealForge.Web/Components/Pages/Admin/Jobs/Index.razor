@@ -79,7 +79,7 @@ else
                     <MudTh>File / Job ID</MudTh>
                     <MudTh>Owner</MudTh>
                     <MudTh>Status</MudTh>
-                    <MudTh>Created / Leased By</MudTh>
+                    <MudTh>Created</MudTh>
                     <MudTh Class="sf-table-actions-cell">Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="job">
@@ -97,12 +97,8 @@ else
                     <MudTd DataLabel="Status">
                         <MudChip T="string" Color="@SigningJobStatusColor.Of(job.Status)" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip>
                     </MudTd>
-                    <MudTd DataLabel="Created / Leased By">
+                    <MudTd DataLabel="Created">
                         <MudText Typo="Typo.caption" Class="mud-text-secondary">Created · @DisplayTimeZone.Format(job.CreatedAt)</MudText>
-                        @if (!string.IsNullOrWhiteSpace(job.LeasedBy))
-                        {
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Leased by · @job.LeasedBy</MudText>
-                        }
                     </MudTd>
                     <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                         @* Stop the row-click handler from opening a second copy of the dialog. *@
