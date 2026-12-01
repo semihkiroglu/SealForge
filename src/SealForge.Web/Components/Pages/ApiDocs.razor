@@ -37,7 +37,7 @@
                 <a href="@SectionHref("authentication")">Authentication</a>
                 <a href="@SectionHref("submit-signing-job")">Submit a signing job</a>
                 <a href="@SectionHref("get-signing-job")">Get job status</a>
-                <a href="@SectionHref("cancel-signing-job")">Cancel a signing job</a>
+                <a href="@SectionHref("cancel-signing-job")">Cancel job</a>
                 <a href="@SectionHref("download-signed-artifact")">Download artifact</a>
                 <a href="@SectionHref("health")">Health check</a>
                 <a href="@SectionHref("errors")">Errors</a>
@@ -245,23 +245,48 @@
                         <div class="sf-endpoint-title-group">
                             <span class="sf-method sf-method-post">POST</span>
                             <div>
-                                <MudText Typo="Typo.h6">Cancel a signing job</MudText>
+                                <MudText Typo="Typo.h6">Cancel job</MudText>
                                 <code class="sf-endpoint-path">/api/v1/signing-jobs/{jobId}/cancel</code>
                             </div>
                         </div>
                         <span class="sf-status sf-status-success">200 OK</span>
                     </header>
                     <MudText Typo="Typo.body2" Class="sf-endpoint-description">
-                        Requires the <code>submit</code> scope. Only the submitting client can cancel the job.
-                        No request body is needed. The response includes the updated <code>Cancelled</code> status.
+                        Requires the <code>submit</code> scope. Only the submitting API client can cancel a job before a worker lease is acquired.
                     </MudText>
-                    <pre class="sf-code-block"><code>curl --request POST \
-  --url https://your-sealforge-host:your-sealforge-port/api/v1/signing-jobs/JOB_ID/cancel \
+                    <div class="sf-endpoint-grid">
+                        <div>
+                            <MudText Typo="Typo.subtitle1" Class="sf-example-title">Request</MudText>
+                            <table class="sf-param-table">
+                                <thead>
+                                    <tr><th scope="col">Parameter</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Description</th></tr>
+                                </thead>
+                                <tbody>
+                                    <tr><td><code>jobId</code></td><td>UUID</td><td><span class="sf-required">Yes</span></td><td>The signing job to cancel.</td></tr>
+                                </tbody>
+                            </table>
+                            <div class="sf-code-caption"><span>cURL</span><span>no request body</span></div>
+                            <pre class="sf-code-block"><code>curl --request POST \
+  --url https://your-sealforge-host:your-sealforge-port/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890/cancel \
   --header "Authorization: Bearer YOUR_API_KEY"</code></pre>
-                    <MudText Typo="Typo.body2" Class="sf-endpoint-description">
-                        <code>404 Not Found</code> also covers jobs owned by another client.
-                        <code>409 Conflict</code> means the job cannot be cancelled, for example because a worker already took it.
-                    </MudText>
+                        </div>
+                        <div>
+                            <MudText Typo="Typo.subtitle1" Class="sf-example-title">Response</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">200 OK · application/json</MudText>
+                            <pre class="sf-code-block"><code>{
+  "jobId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "status": "Cancelled",
+  "completedAt": "2026-06-15T10:31:00Z"
+}</code></pre>
+                        </div>
+                    </div>
+                    <div class="sf-response-footer">
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Also returns</MudText>
+                        <span class="sf-status sf-status-error">401 Unauthorized</span>
+                        <span class="sf-status sf-status-error">403 Forbidden</span>
+                        <span class="sf-status sf-status-error">404 Not Found</span>
+                        <span class="sf-status sf-status-error">409 Conflict</span>
+                    </div>
                 </article>
             </section>
 
