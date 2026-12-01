@@ -163,11 +163,11 @@ public sealed class AdminManagementUiContractTests
 
         dialog = cut.Find("[role='dialog'][aria-label='Edit Permission']");
         await dialog.QuerySelectorAll("button")
-            .Single(button => button.TextContent.Trim() == "Delete Permission")
+            .Single(button => button.TextContent.Trim() == "Delete")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         Assert.Empty(management.DeletedAssignments);
         await cut.Find("[role='dialog'][aria-label='Edit Permission']").QuerySelectorAll("button")
-            .Single(button => button.TextContent.Trim() == "Confirm delete")
+            .Single(button => button.TextContent.Trim() == "Confirm")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
 
         Assert.Equal(new[] { assignment.Id }, management.DeletedAssignments);

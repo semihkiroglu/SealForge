@@ -165,29 +165,12 @@
                                    Disabled="@_saving">
                             @(formEnabled ? "Disable" : "Enable")
                         </MudButton>
-                        @if (!_deleteArmed)
-                        {
-                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error"
-                                       StartIcon="@Icons.Material.Filled.Delete"
-                                       OnClick="ArmDeleteAssignment"
-                                       Disabled="@_saving">
-                                Delete Permission
-                            </MudButton>
-                        }
-                        else
-                        {
-                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error"
-                                       StartIcon="@Icons.Material.Filled.DeleteForever"
-                                       OnClick="DeleteAssignment"
-                                       Disabled="@_saving">
-                                Confirm delete
-                            </MudButton>
-                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Default"
-                                       OnClick="CancelDeleteAssignment"
-                                       Disabled="@_saving">
-                                Cancel delete
-                            </MudButton>
-                        }
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error"
+                                   StartIcon="@(_deleteArmed ? Icons.Material.Filled.DeleteForever : Icons.Material.Filled.Delete)"
+                                   OnClick="HandleDeleteButtonClick"
+                                   Disabled="@_saving">
+                            @(_deleteArmed ? "Confirm" : "Delete")
+                        </MudButton>
                     </div>
                 }
                 <div class="sf-modal__primary-actions">
@@ -751,12 +734,13 @@ else
         _deleteArmed = true;
     }
 
-    private void CancelDeleteAssignment()
+    private Task HandleDeleteButtonClick()
     {
-        if (_saving)
-            return;
+        if (_deleteArmed)
+            return DeleteAssignment();
 
-        _deleteArmed = false;
+        ArmDeleteAssignment();
+        return Task.CompletedTask;
     }
 
     private Task DeleteAssignment()

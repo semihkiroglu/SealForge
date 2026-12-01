@@ -257,11 +257,20 @@ public sealed class SigningPermissionActionLockTests
         await using var context = fixture.Context;
         var cut = context.Render<AssignmentsPage>();
         await OpenEditDialog(cut, fixture.AssignmentId);
-        await FindDialogButton(cut, "Delete Permission").ClickAsync(new MouseEventArgs());
+        await FindDialogButton(cut, "Delete").ClickAsync(new MouseEventArgs());
         Assert.Equal(0, fixture.Assignments.DeleteCalls);
-        var confirmButton = FindDialogButton(cut, "Confirm delete");
+        Assert.Equal("Confirm", FindDialogButton(cut, "Confirm").TextContent.Trim());
+        Assert.DoesNotContain("Cancel delete", FindEditDialog(cut).TextContent);
+        await FindCancelButton(cut).ClickAsync(new MouseEventArgs());
+        Assert.Empty(cut.FindAll("[role='dialog'][aria-label='Edit Permission']"));
+
+        await OpenEditDialog(cut, fixture.AssignmentId);
+        Assert.Single(FindEditDialog(cut).QuerySelectorAll("button"),
+            button => button.TextContent.Trim() == "Delete");
+        await FindDialogButton(cut, "Delete").ClickAsync(new MouseEventArgs());
+        var confirmButton = FindDialogButton(cut, "Confirm");
         var staleDelete = cut.FindComponents<MudButton>()
-            .Single(button => button.Find("button").TextContent.Trim() == "Confirm delete")
+            .Single(button => button.Find("button").TextContent.Trim() == "Confirm")
             .Instance.OnClick;
 
         var deleteClick = confirmButton.ClickAsync(new MouseEventArgs());
