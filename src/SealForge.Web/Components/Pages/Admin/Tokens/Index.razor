@@ -586,74 +586,72 @@
                             <TokenDetailsAlerts Message="@_detailsMessage"
                                                 IsError="@_detailsMessageIsError" />
                         }
-                        <MudPaper Class="pa-4 mt-4 sf-token-wizard-pin-settings" Outlined="true">
-                            <MudTextField Label="Timestamp authority URL (optional)"
-                                          @bind-Value="_editTimestampUrl"
-                                          Variant="Variant.Outlined"
-                                          FullWidth="true"
-                                          Disabled="@IsTokenDetailsBusy"
-                                          Adornment="Adornment.Start"
-                                          AdornmentIcon="@Icons.Material.Filled.Public"
-                                          HelperText="Absolute HTTP(S) URL; leave blank to block signing." />
-                            <MudGrid Spacing="3" Class="mt-1">
-                                <MudItem xs="12" md="7">
-                                    <MudField Label="Replacement token PIN (optional)"
-                                              Variant="Variant.Outlined"
-                                              FullWidth="true"
-                                              Disabled="@IsTokenDetailsBusy"
-                                              Adornment="Adornment.Start"
-                                              AdornmentIcon="@Icons.Material.Filled.Key">
-                                        @* Keep PIN in the browser DOM; a bound text field sends plaintext through Blazor. *@
-                                        <input id="token-pin-input"
-                                               name="token-pin"
-                                               type="password"
-                                               autocomplete="off"
-                                               class="mud-input-slot sf-token-wizard-pin-input"
-                                               aria-label="Replacement token PIN"
-                                               aria-describedby="token-pin-help"
-                                               disabled="@IsTokenDetailsBusy" />
-                                    </MudField>
-                                    <MudText id="token-pin-help" Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
-                                        Blank keeps current PIN. A new PIN is encrypted in-browser and sent only on Replace PIN; plaintext never reaches PostgreSQL.
-                                    </MudText>
-                                    <MudButton Variant="Variant.Outlined" Size="Size.Small"
-                                               Color="Color.Warning"
-                                               StartIcon="@Icons.Material.Filled.Key"
-                                               OnClick="ReplaceTokenPinAsync"
-                                               Disabled="@IsTokenDetailsBusy"
-                                               Class="mt-3 sf-token-pin-provision">
-                                        @(_pinProvisioning ? "Replacing..." : "Replace PIN")
-                                    </MudButton>
-                                </MudItem>
-                                <MudItem xs="12" md="5">
-                                    <MudSwitch T="bool"
-                                               @bind-Value="_editPinPersist"
-                                               Color="Color.Warning"
-                                               Disabled="@IsTokenDetailsBusy"
-                                               Label="Persist encrypted PIN/key across restarts" />
-                                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
-                                        On: keep encrypted PIN/key in owner-only volume. Off: re-enter PIN after restart.
-                                    </MudText>
-                                </MudItem>
-                            </MudGrid>
-                            <div class="d-flex align-center flex-wrap gap-2 mt-3">
-                                <MudButton Variant="Variant.Filled"
-                                           Color="Color.Primary"
-                                           Size="Size.Small"
-                                           StartIcon="@Icons.Material.Filled.Save"
-                                           OnClick="SaveTokenSettingsAsync"
-                                           Disabled="@(IsTokenDetailsBusy || !HasSettingsDraftChanged)">
-                                    @(_settingsSaving ? "Saving..." : "Save configuration")
-                                </MudButton>
-                                <MudButton Variant="Variant.Text"
-                                           Color="Color.Default"
-                                           Size="Size.Small"
-                                           OnClick="CancelTokenSettingsEdit"
-                                           Disabled="@(IsTokenDetailsBusy || !HasSettingsDraftChanged)">
-                                    Cancel
-                                </MudButton>
-                            </div>
-                        </MudPaper>
+                        <MudText Typo="Typo.h6" GutterBottom="true">Signing configuration</MudText>
+                        <MudTextField Label="Timestamp authority URL (optional)"
+                                      @bind-Value="_editTimestampUrl"
+                                      Variant="Variant.Outlined"
+                                      FullWidth="true"
+                                      Disabled="@IsTokenDetailsBusy"
+                                      Adornment="Adornment.Start"
+                                      AdornmentIcon="@Icons.Material.Filled.Public"
+                                      HelperText="Absolute HTTP(S) URL; leave blank to block signing." />
+                        <div class="mt-3">
+                            <MudSwitch T="bool"
+                                       @bind-Value="_editPinPersist"
+                                       Color="Color.Warning"
+                                       Disabled="@IsTokenDetailsBusy"
+                                       Label="Persist encrypted PIN/key across restarts" />
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                On: keep encrypted PIN/key in owner-only volume. Off: re-enter PIN after restart.
+                            </MudText>
+                        </div>
+                        <div class="d-flex align-center flex-wrap gap-2 mt-3">
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       Size="Size.Small"
+                                       StartIcon="@Icons.Material.Filled.Save"
+                                       OnClick="SaveTokenSettingsAsync"
+                                       Disabled="@(IsTokenDetailsBusy || !HasSettingsDraftChanged)">
+                                @(_settingsSaving ? "Saving..." : "Save configuration")
+                            </MudButton>
+                            <MudButton Variant="Variant.Text"
+                                       Color="Color.Default"
+                                       Size="Size.Small"
+                                       OnClick="CancelTokenSettingsEdit"
+                                       Disabled="@(IsTokenDetailsBusy || !HasSettingsDraftChanged)">
+                                Cancel
+                            </MudButton>
+                        </div>
+
+                        <MudDivider Class="my-4" />
+                        <MudText Typo="Typo.h6" GutterBottom="true">Replace token PIN</MudText>
+                        <MudField Label="Replacement token PIN"
+                                  Variant="Variant.Outlined"
+                                  FullWidth="true"
+                                  Disabled="@IsTokenDetailsBusy"
+                                  Adornment="Adornment.Start"
+                                  AdornmentIcon="@Icons.Material.Filled.Key">
+                            @* Keep PIN in the browser DOM; a bound text field sends plaintext through Blazor. *@
+                            <input id="token-pin-input"
+                                   name="token-pin"
+                                   type="password"
+                                   autocomplete="off"
+                                   class="mud-input-slot sf-token-wizard-pin-input"
+                                   aria-label="Replacement token PIN"
+                                   aria-describedby="token-pin-help"
+                                   disabled="@IsTokenDetailsBusy" />
+                        </MudField>
+                        <MudText id="token-pin-help" Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
+                            Blank keeps current PIN. A new PIN is encrypted in-browser and sent only on Replace PIN; plaintext never reaches PostgreSQL.
+                        </MudText>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                                   Color="Color.Warning"
+                                   StartIcon="@Icons.Material.Filled.Key"
+                                   OnClick="ReplaceTokenPinAsync"
+                                   Disabled="@IsTokenDetailsBusy"
+                                   Class="mt-3 sf-token-pin-provision">
+                            @(_pinProvisioning ? "Replacing..." : "Replace PIN")
+                        </MudButton>
 
                     </div>
                 </MudTabPanel>
@@ -688,7 +686,6 @@
                             <MudTable Items="@_keyStates" Hover="true" Striped="true" Class="sf-token-key-states">
                                 <HeaderContent>
                                     <MudTh>Key Instance</MudTh>
-                                    <MudTh>Display Name</MudTh>
                                     <MudTh>Sanitized Summary</MudTh>
                                     <MudTh>Locked At</MudTh>
                                     <MudTh>Re-enabled By</MudTh>
@@ -698,7 +695,6 @@
                                     <MudTd DataLabel="Key Instance">
                                         <code class="sf-token-code sf-key-instance" title="@context.KeyInstanceId">@context.KeyInstanceId</code>
                                     </MudTd>
-                                    <MudTd DataLabel="Display Name">@SelectedTokenDisplayName</MudTd>
                                     <MudTd DataLabel="Sanitized Summary">@(context.SanitizedSummary ?? "—")</MudTd>
                                     <MudTd DataLabel="Locked At">@DisplayTimeZone.Format(context.LockedAt)</MudTd>
                                     <MudTd DataLabel="Re-enabled By">@(context.ReEnabledBy ?? "—")</MudTd>
@@ -734,7 +730,7 @@
                                           aria-modal="true"
                                           aria-label="Re-enable Token">
                                     <div class="sf-modal__header">
-                                        <MudText Typo="Typo.h5">Re-enable Token: @SelectedTokenDisplayName</MudText>
+                                        <MudText Typo="Typo.h5">Re-enable Token</MudText>
                                         <MudIconButton Icon="@Icons.Material.Filled.Close"
                                                        Color="Color.Default"
                                                        OnClick="CloseReEnableTokenDialog"

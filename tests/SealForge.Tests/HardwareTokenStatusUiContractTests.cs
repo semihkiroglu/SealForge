@@ -367,11 +367,11 @@ public sealed class HardwareTokenStatusUiContractTests
         // Key access tab content — states table renders
         Assert.Single(cut.FindAll(".sf-token-key-states"));
         var keyStateCells = cut.Find(".sf-token-key-states tbody tr").QuerySelectorAll("td");
-        Assert.Equal(6, keyStateCells.Length);
-        Assert.Contains("TestToken", keyStateCells[1].TextContent);
+        Assert.Equal(5, keyStateCells.Length);
         Assert.Equal(
-            new[] { "Key Instance", "Display Name", "Sanitized Summary", "Locked At", "Re-enabled By", "Action" },
+            new[] { "Key Instance", "Sanitized Summary", "Locked At", "Re-enabled By", "Action" },
             cut.FindAll(".sf-token-key-states thead th").Select(header => header.TextContent.Trim()));
+        Assert.DoesNotContain("TestToken", cut.Find(".sf-token-key-states").TextContent);
         Assert.DoesNotContain("Can Sign", cut.Find(".sf-token-key-states").TextContent);
         Assert.DoesNotContain("Available", cut.Find(".sf-token-key-states").TextContent);
         Assert.Equal($"token:{tokenConfig.Registration!.Id:N}",
@@ -380,7 +380,7 @@ public sealed class HardwareTokenStatusUiContractTests
         Assert.DoesNotContain(cut.FindAll(".sf-token-table button"),
             button => button.TextContent.Trim() == "Review");
 
-        // Review opens a dismissible re-enable modal with the registered token label.
+        // Review opens a dismissible re-enable modal without repeating the token label.
         Assert.Single(cut.FindAll(".sf-token-key-states button"),
             b => b.TextContent.Trim() == "Review");
 
@@ -388,7 +388,8 @@ public sealed class HardwareTokenStatusUiContractTests
         await cut.FindAll(".sf-token-key-states button").Single(b => b.TextContent.Trim() == "Review")
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-reenable-card")));
-        Assert.Contains("Re-enable Token: TestToken", cut.Find(".sf-token-reenable-card").TextContent);
+        Assert.Contains("Re-enable Token", cut.Find(".sf-token-reenable-card").TextContent);
+        Assert.DoesNotContain("TestToken", cut.Find(".sf-token-reenable-card").TextContent);
         Assert.DoesNotContain("MFA session is stale", cut.Find(".sf-token-reenable-card").TextContent);
         await cut.Find("button[aria-label='Close re-enable token dialog']").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".sf-token-reenable-card")));
