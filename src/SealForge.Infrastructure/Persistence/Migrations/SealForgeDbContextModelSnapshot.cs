@@ -397,27 +397,59 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.ToTable("mfa_states", (string)null);
                 });
 
-            modelBuilder.Entity("SealForge.Domain.Entities.NotificationAcknowledgement", b =>
+            modelBuilder.Entity("SealForge.Domain.Entities.NotificationEntry", b =>
                 {
-                    b.Property<Guid>("UserId")
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<string>("Source")
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.Property<string>("Key")
+                    b.Property<string>("HealthCode")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
-                    b.Property<DateTimeOffset>("AcknowledgedAtUtc")
+                    b.Property<Guid?>("JobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("JobStatus")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("ReadAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.HasKey("UserId", "Source", "Key");
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone");
 
-                    b.HasIndex("UserId");
+                    b.Property<DateTimeOffset>("Timestamp")
+                        .HasColumnType("timestamp with time zone");
 
-                    b.ToTable("notification_acknowledgements", (string)null);
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "HealthCode")
+                        .IsUnique()
+                        .HasFilter("\"HealthCode\" IS NOT NULL AND \"ResolvedAt\" IS NULL");
+
+                    b.HasIndex("UserId", "JobId", "JobStatus")
+                        .IsUnique()
+                        .HasFilter("\"JobId\" IS NOT NULL");
+
+                    b.HasIndex("UserId", "Timestamp", "Id");
+
+                    b.ToTable("notifications", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_notifications_source",
+                                """
+                                ("JobId" IS NOT NULL AND "JobStatus" IS NOT NULL AND "HealthCode" IS NULL AND "ResolvedAt" IS NULL)
+                                OR ("JobId" IS NULL AND "JobStatus" IS NULL AND "HealthCode" IS NOT NULL)
+                                """);
+                        });
                 });
 
             modelBuilder.Entity("SealForge.Domain.Entities.PasswordResetCode", b =>
@@ -594,6 +626,11 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
+                    b.Property<bool>("RequiresAdminApproval")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<Guid>("Revision")
                         .HasColumnType("uuid");
 
@@ -629,6 +666,9 @@ namespace SealForge.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid?>("ApiClientId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset?>("ArtifactExpiresAt")
                         .HasColumnType("timestamp with time zone");
@@ -691,12 +731,14 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(2048)");
 
                     b.Property<DateTimeOffset?>("LeaseExpiresAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset?>("LeasedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("LeasedBy")
+                        .IsConcurrencyToken()
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
@@ -715,10 +757,16 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("RegisteredTokenId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("RequiresAdminApproval")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<Guid?>("SigningAssignmentId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Status")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
@@ -916,7 +964,7 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.Navigation("OwnerUser");
                 });
 
-            modelBuilder.Entity("SealForge.Domain.Entities.NotificationAcknowledgement", b =>
+            modelBuilder.Entity("SealForge.Domain.Entities.NotificationEntry", b =>
                 {
                     b.HasOne("SealForge.Domain.Entities.User", null)
                         .WithMany()

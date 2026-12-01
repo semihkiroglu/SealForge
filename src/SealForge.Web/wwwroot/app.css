@@ -1545,7 +1545,7 @@ html[data-theme-mode="light"] {
 
 /* Admin signing job details dialog — keep L1/L2 and long audit payloads readable. */
 .sf-job-details-dialog {
-    width: min(96vw, 1100px);
+    width: min(96vw, 1200px);
 }
 .sf-job-details-dialog .mud-dialog-content {
     padding: 0;

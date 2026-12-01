@@ -49,6 +49,31 @@ public sealed class AdminJobsFilterTests
     }
 
     [Fact]
+    public async Task PendingApprovalsFilter_FindsJobsOlderThanTheRecentList()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        using (var db = new SealForgeDbContext(options))
+        {
+            var job = new SigningJob("job-awaiting-old", "held.exe", ArtifactType.Exe);
+            db.SigningJobs.Add(job);
+            db.Entry(job).Property(item => item.Status).CurrentValue = SigningJobStatus.PendingApproval;
+            db.Entry(job).Property(item => item.CreatedAt).CurrentValue = DateTimeOffset.UtcNow.AddDays(-10);
+            for (var index = 0; index < 105; index++)
+                SeedJob(db, $"job-recent-{index:D3}", null, null, DateTimeOffset.UtcNow.AddMinutes(-index));
+            db.SaveChanges();
+        }
+
+        var cut = context.Render<JobsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("job-recent-000", cut.Markup));
+        Assert.DoesNotContain("job-awaiting-old", cut.Markup);
+        await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Pending approvals").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("job-awaiting-old", cut.Markup));
+        Assert.DoesNotContain("job-recent-000", cut.Markup);
+    }
+
+    [Fact]
     public async Task ApiClientFilter_IsolatesClientJobs_AndClearRestoresTheUnfilteredList()
     {
         await using var context = UiRenderTestHelpers.CreateContext();

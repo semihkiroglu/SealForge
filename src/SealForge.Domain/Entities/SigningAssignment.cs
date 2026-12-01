@@ -13,6 +13,7 @@ public class SigningAssignment
     public TokenCertificate TokenCertificate { get; private set; } = null!;
     public Guid Revision { get; private set; } = Guid.NewGuid();
     public bool Enabled { get; private set; } = true;
+    public bool RequiresAdminApproval { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
     public ApiClient? ApiClient { get; private set; }
@@ -31,7 +32,8 @@ public class SigningAssignment
         Guid? userId,
         Guid? apiClientId,
         Guid tokenCertificateId,
-        bool enabled)
+        bool enabled,
+        bool requiresAdminApproval = false)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new ArgumentException("Assignment name is required.", nameof(name));
@@ -48,6 +50,7 @@ public class SigningAssignment
         ApiClientId = hasApiClient ? apiClientId : null;
         TokenCertificateId = tokenCertificateId;
         Enabled = enabled;
+        RequiresAdminApproval = requiresAdminApproval;
         Revision = Guid.NewGuid();
     }
 }

@@ -14,8 +14,8 @@ namespace SealForge.Infrastructure.Services;
 /// <summary>
 /// Background service that periodically enforces artifact retention policy.
 /// Default behavior (debug retention disabled):
-///   - Failed / Cancelled / BlockedByTokenState: output artifacts deleted immediately.
-///   - Failed / Cancelled: input artifacts deleted after 24h TTL.
+///   - Failed / Cancelled / Rejected / BlockedByTokenState: output artifacts deleted immediately.
+///   - Failed / Cancelled / Rejected: input artifacts deleted after 24h TTL.
 ///   - Expired: output artifacts deleted.
 ///   - ReadyForDownload past ArtifactExpiresAt: marked Expired, artifacts deleted.
 /// When debug retention is enabled (RuntimeConfiguration key "artifacts.debug_retention"
@@ -113,11 +113,12 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
             "System"),
             cancellationToken);
 
-        // 1. Failed / Cancelled / BlockedByTokenState — delete output artifacts
+        // 1. Failed / Cancelled / Rejected / BlockedByTokenState — delete output artifacts
         var terminalStatuses = new[]
         {
             SigningJobStatus.Failed,
             SigningJobStatus.Cancelled,
+            SigningJobStatus.Rejected,
             SigningJobStatus.BlockedByTokenState,
             SigningJobStatus.Expired
         };
@@ -138,7 +139,7 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
         if (dbContext.ChangeTracker.HasChanges())
             await dbContext.SaveChangesAsync(cancellationToken);
 
-        // 1b. Failed / Cancelled input cleanup — delete input artifacts after TTL
+        // 1b. Failed / Cancelled / Rejected input cleanup — delete input artifacts after TTL
         await auditService.RecordAuditAsync(new AuditRecord(
             "ArtifactRetention",
             AuditEventTypes.InputCleanupStarted,
@@ -149,7 +150,8 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
         var failedInputStatuses = new[]
         {
             SigningJobStatus.Failed,
-            SigningJobStatus.Cancelled
+            SigningJobStatus.Cancelled,
+            SigningJobStatus.Rejected
         };
 
         foreach (var status in failedInputStatuses)

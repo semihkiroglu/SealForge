@@ -38,6 +38,8 @@ public class SigningJob
     public Guid? ApiClientId { get; private set; }
     public Guid? SigningAssignmentId { get; private set; }
     public Guid? PermissionRevision { get; private set; }
+    public bool RequiresAdminApproval { get; private set; }
+    public DateTimeOffset? ApprovedAt { get; private set; }
     public Guid? RegisteredTokenId { get; private set; }
     public Guid? TokenCertificateId { get; private set; }
     /// <summary>
@@ -115,6 +117,7 @@ public class SigningJob
             throw new InvalidOperationException("A signing permission cannot replace the job owner.");
         SigningAssignmentId = permission.Id;
         PermissionRevision = permission.Revision;
+        RequiresAdminApproval = permission.RequiresAdminApproval;
         TokenCertificateId = certificate.Id;
         RegisteredTokenId = token.Id;
         CertificateThumbprint = certificate.Thumbprint;
@@ -143,14 +146,32 @@ public class SigningJob
     }
 
     /// <summary>
-    /// Transitions the job from Created to Queued, making it eligible for worker pickup.
+    /// Submits a newly created job to the worker queue or holds it for administrator approval.
     /// </summary>
     public void Enqueue()
     {
         if (Status != SigningJobStatus.Created)
             throw new InvalidOperationException($"Cannot enqueue job in status {Status}.");
+        Status = RequiresAdminApproval ? SigningJobStatus.PendingApproval : SigningJobStatus.Queued;
+        _events.Add(new ValueObjects.JobEvent(Id, RequiresAdminApproval ? "PendingApproval" : "Enqueued"));
+    }
+
+    public void Approve()
+    {
+        if (Status != SigningJobStatus.PendingApproval)
+            throw new InvalidOperationException($"Cannot approve job in status {Status}.");
+        ApprovedAt = DateTimeOffset.UtcNow;
         Status = SigningJobStatus.Queued;
-        _events.Add(new ValueObjects.JobEvent(Id, "Enqueued"));
+        _events.Add(new ValueObjects.JobEvent(Id, "Approved"));
+    }
+
+    public void Reject()
+    {
+        if (Status != SigningJobStatus.PendingApproval)
+            throw new InvalidOperationException($"Cannot reject job in status {Status}.");
+        Status = SigningJobStatus.Rejected;
+        CompletedAt = DateTimeOffset.UtcNow;
+        _events.Add(new ValueObjects.JobEvent(Id, "Rejected"));
     }
 
     /// <summary>
@@ -252,38 +273,40 @@ public class SigningJob
     /// Holds a job until an administrator provisions a usable PIN. The worker
     /// must not retry the signing pipeline while the PIN is unavailable.
     /// </summary>
-    public void AwaitAdminApproval(string reason)
+    public void AwaitPin(string reason)
     {
         if (Status != SigningJobStatus.Queued && Status != SigningJobStatus.Processing)
-            throw new InvalidOperationException($"Cannot await admin approval in status {Status}.");
+            throw new InvalidOperationException($"Cannot await a PIN in status {Status}.");
 
-        Status = SigningJobStatus.AwaitingAdminApproval;
+        Status = SigningJobStatus.AwaitingPin;
         FailureReason = SensitiveDataSanitizer.Sanitize(reason);
         ReleaseLease();
-        _events.Add(new ValueObjects.JobEvent(Id, "AwaitingAdminApproval", FailureReason));
+        _events.Add(new ValueObjects.JobEvent(Id, "AwaitingPin", FailureReason));
     }
 
     /// <summary>
     /// Re-queues a job after a usable PIN becomes available.
     /// </summary>
-    public void RequeueAfterAdminApproval()
+    public void RequeueAfterPin()
     {
-        if (Status != SigningJobStatus.AwaitingAdminApproval)
+        if (Status != SigningJobStatus.AwaitingPin)
             throw new InvalidOperationException($"Cannot requeue job in status {Status}.");
 
         Status = SigningJobStatus.Queued;
         FailureReason = null;
-        _events.Add(new ValueObjects.JobEvent(Id, "RequeuedAfterAdminApproval"));
+        _events.Add(new ValueObjects.JobEvent(Id, "RequeuedAfterPin"));
     }
+
+    public bool CanCancel => LeasedBy is null && Status is (
+        SigningJobStatus.Created or SigningJobStatus.Queued or SigningJobStatus.PendingApproval or
+        SigningJobStatus.AwaitingPin or SigningJobStatus.BlockedByTokenState);
 
     public void Cancel()
     {
-        if (Status == SigningJobStatus.ReadyForDownload ||
-            Status == SigningJobStatus.Failed ||
-            Status == SigningJobStatus.Cancelled ||
-            Status == SigningJobStatus.Expired)
+        if (!CanCancel)
             throw new InvalidOperationException($"Cannot cancel job in status {Status}.");
         Status = SigningJobStatus.Cancelled;
+        FailureReason = null;
         CompletedAt = DateTimeOffset.UtcNow;
         _events.Add(new ValueObjects.JobEvent(Id, "Cancelled"));
     }

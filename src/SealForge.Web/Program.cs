@@ -112,6 +112,7 @@ builder.Services.AddScoped<ILoginRateLimitAuditPublisher, LoginRateLimitAuditPub
 builder.Services.AddScoped<DownloadGate>();
 builder.Services.AddScoped<ISigningPermissionAuthorizationService, SigningPermissionAuthorizationService>();
 builder.Services.AddScoped<SigningJobQueueService>();
+builder.Services.AddScoped<SigningJobActions>();
 builder.Services.AddScoped<IHealthWarningService, HealthWarningService>();
 builder.Services.AddScoped<IHealthWarningDataProvider, HealthWarningDataProvider>();
 builder.Services.AddScoped<ITokenHealthProvider, TokenHealthProvider>();
@@ -848,7 +849,7 @@ v1Api.MapGet("/signing-permissions", async (HttpContext context, SealForgeDbCont
     foreach (var id in ids)
     {
         var decision = await permissions.AuthorizeAsync(id, null, clientId, ct);
-        if (decision.IsAuthorized) allowed.Add(new { assignmentId = id, name = decision.Assignment!.Name,
+        if (decision.IsAuthorized) allowed.Add(new { assignmentId = id, name = decision.Assignment!.Name, decision.Assignment.RequiresAdminApproval,
             certificateLabel = decision.Certificate!.Label, certificateThumbprint = decision.Certificate.Thumbprint });
     }
     return Results.Ok(allowed);
@@ -1025,16 +1026,7 @@ v1Api.MapPost("/signing-jobs", async (
     db.SigningJobs.Add(job);
     await db.SaveChangesAsync(ct);
 
-    var response = new SigningJobStatusResponse(
-        job.Id,
-        job.Status.ToString(),
-        job.FileName,
-        job.ArtifactType.ToString(),
-        job.ClientCorrelationId,
-        job.CreatedAt,
-        null,
-        null,
-        null);
+    var response = SigningJobStatusResponse.FromJob(job);
 
     await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Success, 201,
         jobId: job.Id,
@@ -1070,16 +1062,7 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}", async (
         return Results.NotFound(new { error = "Signing job not found." });
     }
 
-    var response = new SigningJobStatusResponse(
-        job.Id,
-        job.Status.ToString(),
-        job.FileName,
-        job.ArtifactType.ToString(),
-        job.ClientCorrelationId,
-        job.CreatedAt,
-        job.CompletedAt,
-        job.FailureReason,
-        job.ErrorCode);
+    var response = SigningJobStatusResponse.FromJob(job);
 
     await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobStatus, AuditOutcomes.Success, 200,
         jobId: job.Id,
@@ -1090,6 +1073,32 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}", async (
 })
 .RequireApiScope(ApiScope.Status)
 .WithName("GetSigningJobStatus");
+
+v1Api.MapPost("/signing-jobs/{jobId:guid}/cancel", async (
+    Guid jobId,
+    HttpContext httpContext,
+    SigningJobActions actions,
+    IAuditService auditService,
+    CancellationToken ct) =>
+{
+    var result = await actions.CancelApiAsync(jobId, httpContext.User, ct);
+    var (statusCode, auditOutcome) = result.Outcome switch
+    {
+        SigningJobActionOutcome.Success => (200, AuditOutcomes.Success),
+        SigningJobActionOutcome.NotFound => (404, AuditOutcomes.NotFound),
+        SigningJobActionOutcome.Forbidden => (403, AuditOutcomes.Denied),
+        _ => (409, AuditOutcomes.Denied)
+    };
+    await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobCancelled, auditOutcome, statusCode,
+        jobId: jobId, clientCorrelationId: result.Job?.ClientCorrelationId, cancellationToken: ct);
+
+    return result.Job is { } job
+        ? Results.Ok(SigningJobStatusResponse.FromJob(job))
+        : Results.Json(new { error = result.Error ?? "Job cancellation is not authorized." }, statusCode: statusCode);
+})
+.RequireApiScope(ApiScope.Submit)
+.Produces<SigningJobStatusResponse>()
+.WithName("CancelSigningJob");
 
 // GET /api/v1/signing-jobs/{jobId}/download — download signed artifact
 v1Api.MapGet("/signing-jobs/{jobId:guid}/download", async (

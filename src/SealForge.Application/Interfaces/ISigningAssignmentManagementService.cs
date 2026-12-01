@@ -5,7 +5,8 @@ public sealed record SigningAssignmentChange(
     Guid? UserId,
     Guid? ApiClientId,
     Guid TokenCertificateId,
-    bool Enabled);
+    bool Enabled,
+    bool RequiresAdminApproval = false);
 
 public sealed record SigningAssignmentManagementResult(
     bool Succeeded,

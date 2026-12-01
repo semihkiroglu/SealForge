@@ -14,7 +14,8 @@ public class SigningJobConfiguration : IEntityTypeConfiguration<SigningJob>
         builder.Property(e => e.ExternalJobId).HasMaxLength(255).IsRequired();
         builder.Property(e => e.FileName).HasMaxLength(1024).IsRequired();
         builder.Property(e => e.ArtifactType).HasConversion<string>().HasMaxLength(50);
-        builder.Property(e => e.Status).HasConversion<string>().HasMaxLength(50).IsRequired();
+        // A lease and a competing cancellation or approval must not both commit.
+        builder.Property(e => e.Status).HasConversion<string>().HasMaxLength(50).IsRequired().IsConcurrencyToken();
         builder.Property(e => e.FailureReason).HasMaxLength(2000);
         builder.Property(e => e.ErrorCode).HasMaxLength(100);
         builder.Property(e => e.NupkgInnerArtifactTypes).HasConversion<int>().HasDefaultValue((ArtifactType)0);
@@ -27,13 +28,16 @@ public class SigningJobConfiguration : IEntityTypeConfiguration<SigningJob>
         builder.Property(e => e.CertificateFingerprint).HasMaxLength(64);
         builder.HasIndex(e => e.ApiClientId);
         builder.HasIndex(e => e.SigningAssignmentId);
-        builder.Property(e => e.LeasedBy).HasMaxLength(255);
+        builder.Property(e => e.LeasedBy).HasMaxLength(255).IsConcurrencyToken();
+        builder.Property(e => e.LeaseExpiresAt).IsConcurrencyToken();
+        builder.Property(e => e.RequiresAdminApproval).HasDefaultValue(false);
         builder.Property(e => e.AttemptCount).HasDefaultValue(0);
         builder.Property(e => e.DownloadedAt);
         builder.Property(e => e.ArtifactExpiresAt);
 
         builder.Ignore(e => e.IsDownloadable);
         builder.Ignore(e => e.IsLeaseExpired);
+        builder.Ignore(e => e.CanCancel);
 
         builder.HasMany(e => e.Events)
             .WithOne()
@@ -60,19 +64,28 @@ public class JobEventConfiguration : IEntityTypeConfiguration<Domain.ValueObject
     }
 }
 
-public class NotificationAcknowledgementConfiguration : IEntityTypeConfiguration<NotificationAcknowledgement>
+public class NotificationEntryConfiguration : IEntityTypeConfiguration<NotificationEntry>
 {
-    public void Configure(EntityTypeBuilder<NotificationAcknowledgement> builder)
+    public void Configure(EntityTypeBuilder<NotificationEntry> builder)
     {
-        builder.ToTable("notification_acknowledgements");
-        builder.HasKey(e => new { e.UserId, e.Source, e.Key });
-        builder.Property(e => e.Source).HasMaxLength(32).IsRequired();
-        builder.Property(e => e.Key).HasMaxLength(200).IsRequired();
+        builder.ToTable("notifications", table => table.HasCheckConstraint("CK_notifications_source",
+            """
+            ("JobId" IS NOT NULL AND "JobStatus" IS NOT NULL AND "HealthCode" IS NULL AND "ResolvedAt" IS NULL)
+            OR ("JobId" IS NULL AND "JobStatus" IS NULL AND "HealthCode" IS NOT NULL)
+            """));
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.JobStatus).HasConversion<string>().HasMaxLength(50);
+        builder.Property(e => e.HealthCode).HasMaxLength(200);
+        builder.Property(e => e.Message).IsRequired();
         builder.HasOne<User>()
             .WithMany()
             .HasForeignKey(e => e.UserId)
             .OnDelete(DeleteBehavior.Cascade);
-        builder.HasIndex(e => e.UserId);
+        builder.HasIndex(e => new { e.UserId, e.Timestamp, e.Id });
+        builder.HasIndex(e => new { e.UserId, e.JobId, e.JobStatus }).IsUnique()
+            .HasFilter("\"JobId\" IS NOT NULL");
+        builder.HasIndex(e => new { e.UserId, e.HealthCode }).IsUnique()
+            .HasFilter("\"HealthCode\" IS NOT NULL AND \"ResolvedAt\" IS NULL");
     }
 }
 
@@ -193,6 +206,7 @@ public class SigningAssignmentConfiguration : IEntityTypeConfiguration<SigningAs
             "CK_signing_permissions_principal", "(\"UserId\" IS NOT NULL) <> (\"ApiClientId\" IS NOT NULL)"));
         builder.HasKey(e => e.Id);
         builder.Property(e => e.Name).HasMaxLength(255).IsRequired();
+        builder.Property(e => e.RequiresAdminApproval).HasDefaultValue(false);
         builder.HasOne(e => e.TokenCertificate).WithMany().HasForeignKey(e => e.TokenCertificateId)
             .OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);

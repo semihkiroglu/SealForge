@@ -37,6 +37,7 @@
                 <a href="@SectionHref("authentication")">Authentication</a>
                 <a href="@SectionHref("submit-signing-job")">Submit a signing job</a>
                 <a href="@SectionHref("get-signing-job")">Get job status</a>
+                <a href="@SectionHref("cancel-signing-job")">Cancel a signing job</a>
                 <a href="@SectionHref("download-signed-artifact")">Download artifact</a>
                 <a href="@SectionHref("health")">Health check</a>
                 <a href="@SectionHref("errors")">Errors</a>
@@ -106,7 +107,7 @@
                             <MudText Typo="Typo.subtitle1">Scopes</MudText>
                             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">Grant only the permissions a client needs.</MudText>
                             <div class="sf-scope-list">
-                                <span class="sf-scope"><code>submit</code><small>Create signing jobs</small></span>
+                                <span class="sf-scope"><code>submit</code><small>Submit and cancel signing jobs</small></span>
                                 <span class="sf-scope"><code>status</code><small>Read job status</small></span>
                                 <span class="sf-scope"><code>download</code><small>Download signed output</small></span>
                             </div>
@@ -132,7 +133,8 @@
                         <span class="sf-status sf-status-success">201 Created</span>
                     </header>
                     <MudText Typo="Typo.body2" Class="sf-endpoint-description">
-                        Upload a supported artifact and place it in the signing queue. Artifact type is detected server-side from the file extension and content structure.
+                        Upload a supported artifact. The server detects its type and gives it status <code>Queued</code>
+                        or <code>PendingApproval</code>, depending on the chosen permission.
                     </MudText>
                     <div class="sf-endpoint-grid">
                         <div>
@@ -144,6 +146,7 @@
                                 </thead>
                                 <tbody>
                                     <tr><td><code>artifact</code></td><td>file</td><td><span class="sf-required">Yes</span></td><td>Executable, DLL, MSI, or NuGet package to sign.</td></tr>
+                                    <tr><td><code>assignmentId</code></td><td>UUID</td><td><span class="sf-required">Yes</span></td><td>An active permission ID from <code>GET /api/v1/signing-permissions</code>.</td></tr>
                                     <tr><td><code>clientCorrelationId</code></td><td>string</td><td><span class="sf-optional">No</span></td><td>Caller-supplied identifier for CI/CD tracking.</td></tr>
                                 </tbody>
                             </table>
@@ -152,6 +155,7 @@
   --url https://your-sealforge-host:your-sealforge-port/api/v1/signing-jobs \
   --header "Authorization: Bearer YOUR_API_KEY" \
   --form "artifact=&#64;my-app.exe" \
+  --form "assignmentId=YOUR_ASSIGNMENT_ID" \
   --form "clientCorrelationId=build-123"</code></pre>
                         </div>
                         <div>
@@ -159,7 +163,7 @@
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">201 Created · application/json</MudText>
                             <pre class="sf-code-block"><code>{
   "jobId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-  "status": "Created",
+  "status": "Queued",
   "fileName": "my-app.exe",
   "clientCorrelationId": "build-123",
   "createdAt": "2026-06-15T10:30:00Z",
@@ -193,6 +197,8 @@
                     </header>
                     <MudText Typo="Typo.body2" Class="sf-endpoint-description">
                         Retrieve the current state and metadata for a signing job. Poll this endpoint until a terminal status is reached.
+                        <code>PendingApproval</code> means the job needs an administrator's decision. <code>AwaitingPin</code>
+                        means it needs token PIN setup. <code>Cancelled</code> and <code>Rejected</code> are terminal.
                     </MudText>
                     <div class="sf-endpoint-grid">
                         <div>
@@ -230,6 +236,32 @@
                         <span class="sf-status sf-status-error">403 Forbidden</span>
                         <span class="sf-status sf-status-error">404 Not Found</span>
                     </div>
+                </article>
+            </section>
+
+            <section id="cancel-signing-job" class="sf-api-section">
+                <article class="sf-endpoint-card">
+                    <header class="sf-endpoint-header">
+                        <div class="sf-endpoint-title-group">
+                            <span class="sf-method sf-method-post">POST</span>
+                            <div>
+                                <MudText Typo="Typo.h6">Cancel a signing job</MudText>
+                                <code class="sf-endpoint-path">/api/v1/signing-jobs/{jobId}/cancel</code>
+                            </div>
+                        </div>
+                        <span class="sf-status sf-status-success">200 OK</span>
+                    </header>
+                    <MudText Typo="Typo.body2" Class="sf-endpoint-description">
+                        Requires the <code>submit</code> scope. Only the submitting client can cancel the job.
+                        No request body is needed. The response includes the updated <code>Cancelled</code> status.
+                    </MudText>
+                    <pre class="sf-code-block"><code>curl --request POST \
+  --url https://your-sealforge-host:your-sealforge-port/api/v1/signing-jobs/JOB_ID/cancel \
+  --header "Authorization: Bearer YOUR_API_KEY"</code></pre>
+                    <MudText Typo="Typo.body2" Class="sf-endpoint-description">
+                        <code>404 Not Found</code> also covers jobs owned by another client.
+                        <code>409 Conflict</code> means the job cannot be cancelled, for example because a worker already took it.
+                    </MudText>
                 </article>
             </section>
 

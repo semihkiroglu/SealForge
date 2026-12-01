@@ -1035,6 +1035,43 @@ public class ApiIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task CancelSigningJob_RequiresSubmitScopeAndOwnership_AndWorksBeforeApproval()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        var permission = await db.SigningAssignments.SingleAsync(item => item.Id == _primaryPermissionId);
+        permission.Configure(permission.Name, null, permission.ApiClientId, _primaryCertificateId, true, requiresAdminApproval: true);
+        await db.SaveChangesAsync();
+
+        using var owner = _factory.CreateClient();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _plaintextKey);
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
+        form.Add(new ByteArrayContent([0x4D, 0x5A]), "artifact", "approval-required.exe");
+        using var submission = await owner.PostAsync("/api/v1/signing-jobs", form);
+        Assert.Equal(HttpStatusCode.Created, submission.StatusCode);
+        var submitted = (await submission.Content.ReadFromJsonAsync<SigningJobStatusResponse>())!;
+        Assert.Equal(nameof(SigningJobStatus.PendingApproval), submitted.Status);
+
+        var path = $"/api/v1/signing-jobs/{submitted.JobId}/cancel";
+        using var foreign = _factory.CreateClient();
+        foreign.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _otherClientPlaintextKey);
+        Assert.Equal(HttpStatusCode.NotFound, (await foreign.PostAsync(path, null)).StatusCode);
+        using var statusOnly = _factory.CreateClient();
+        statusOnly.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _statusOnlyPlaintextKey);
+        Assert.Equal(HttpStatusCode.Forbidden, (await statusOnly.PostAsync(path, null)).StatusCode);
+
+        using var cancelled = await owner.PostAsync(path, null);
+        Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+        var result = (await cancelled.Content.ReadFromJsonAsync<SigningJobStatusResponse>())!;
+        Assert.Equal(nameof(SigningJobStatus.Cancelled), result.Status);
+        Assert.NotNull(result.CompletedAt);
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsync(path, null)).StatusCode);
+        var audit = await db.AuditEvents.SingleAsync(item => item.JobId == submitted.JobId && item.EventType == AuditEventTypes.JobCancelled);
+        Assert.Equal(permission.ApiClientId, audit.ActorApiClientId);
+    }
+
+    [Fact]
     public async Task SigningPermissions_RequireSubmitScopeAndListOnlyOwnUsablePermissions()
     {
         var statusOnly = _factory.CreateClient();

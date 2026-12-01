@@ -7,11 +7,17 @@
 @using SealForge.Web.Auth
 @using SealForge.Web.Ui
 @using SealForge.Web.Services
+@using SealForge.Web.Components.Pages.Admin
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
 @inject IDialogService DialogService
 @inject DisplayTimeZoneFormatter DisplayTimeZone
+@inject IServiceScopeFactory ScopeFactory
+@inject AuthenticationStateProvider AuthState
+@inject IAdminActionAuthorizationService AdminAuth
+@inject SigningJobActions JobActions
+@inject ILogger<Index> Logger
 
 <MudText Typo="Typo.h4" GutterBottom="true">Signing Jobs</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
@@ -19,6 +25,13 @@
         Review recent signing jobs and their current processing status. Click a row to inspect its failure story, lifecycle events, and job-linked audit records.
     </MudText>
     <div class="d-flex flex-wrap align-center gap-2">
+        <MudButton Variant="Variant.Outlined"
+                   Color="@(statusFilter == SigningJobStatus.PendingApproval ? Color.Primary : Color.Default)"
+                   aria-pressed="@(statusFilter == SigningJobStatus.PendingApproval ? "true" : "false")"
+                   OnClick="TogglePendingApprovalsAsync">
+            Pending approvals
+        </MudButton>
+        <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadJobsAsync">Refresh</MudButton>
         <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
                    StartIcon="@Icons.Material.Filled.FilterAlt"
                    aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
@@ -27,6 +40,11 @@
         </MudButton>
     </div>
 </div>
+
+@if (_actionMessage is not null)
+{
+    <MudAlert Severity="@(_actionFailed ? Severity.Error : Severity.Success)" Class="mb-4">@_actionMessage</MudAlert>
+}
 
 @if (_showFilters)
 {
@@ -42,7 +60,7 @@
                              Label="Owner" Variant="Variant.Outlined" Class="sf-filter-field"
                              SearchFunc="SearchOwners" ToStringFunc="@(owner => owner?.DisplayLabel ?? string.Empty)"
                              Clearable="true" CoerceValue="false" ResetValueOnEmptyText="true" />
-            <MudSelect T="SigningJobStatus?" @bind-Value="statusFilter" Label="Status"
+            <MudSelect T="SigningJobStatus?" @bind-Value="statusFilter" @bind-Value:after="LoadJobsAsync" Label="Status"
                        Variant="Variant.Outlined" Class="sf-filter-field--sm">
                 <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)null)">All statuses</MudSelectItem>
                 @foreach (var status in Enum.GetValues<SigningJobStatus>())
@@ -59,7 +77,11 @@
     </MudPaper>
 }
 
-@if (jobs is null)
+@if (_loadFailed)
+{
+    <MudAlert Severity="Severity.Error">Could not load signing jobs. Refresh to try again.</MudAlert>
+}
+else if (jobs is null)
 {
     <MudProgressLinear Indeterminate="true" Class="my-4" />
 }
@@ -119,6 +141,11 @@ else
     </MudPaper>
 }
 
+<MfaReVerificationModal @bind-Visible="_showMfa"
+                         ActionDescription="this signing job action"
+                         OnVerified="ApplyVerifiedActionAsync"
+                         OnCancelled="CancelPendingAction" />
+
 @code {
     private List<SigningJob>? jobs;
     private List<JobOwnerOption> _ownerOptions = new();
@@ -128,6 +155,14 @@ else
     private SigningJobStatus? statusFilter;
     private JobOwnerOption? _ownerFilter;
     private bool anyJobsExist;
+    private bool _loadFailed;
+    private int _loadVersion;
+    private string? _actionMessage;
+    private bool _actionFailed;
+    private bool _openingDetails;
+    private bool _actionBusy;
+    private bool _showMfa;
+    private (Guid JobId, SigningJobAction Action)? _pendingAction;
 
     private int ActiveFilterCount =>
         (string.IsNullOrWhiteSpace(searchText) ? 0 : 1) +
@@ -152,11 +187,14 @@ else
                     job.FileName.Contains(search, StringComparison.OrdinalIgnoreCase));
             }
 
-            if (statusFilter.HasValue)
-                filtered = filtered.Where(job => job.Status == statusFilter.Value);
-
             return filtered;
         }
+    }
+
+    private Task TogglePendingApprovalsAsync()
+    {
+        statusFilter = statusFilter == SigningJobStatus.PendingApproval ? null : SigningJobStatus.PendingApproval;
+        return LoadJobsAsync();
     }
 
     private async Task ClearFilters()
@@ -215,19 +253,39 @@ else
 
     private async Task LoadJobsAsync()
     {
+        var version = ++_loadVersion;
         jobs = null;
+        _loadFailed = false;
 
-        var query = Db.SigningJobs.AsNoTracking();
+        using var scope = ScopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        var query = db.SigningJobs.AsNoTracking();
         if (_ownerFilter is { } owner)
             query = owner.IsApiClient
                 ? query.Where(job => job.ApiClientId == owner.Id)
                 : query.Where(job => job.UserId == owner.Id);
+        if (statusFilter is { } status)
+            query = query.Where(job => job.Status == status);
 
-        jobs = await query
-            .OrderByDescending(job => job.CreatedAt)
-            .Take(100)
-            .ToListAsync();
-        anyJobsExist = jobs.Count > 0 || await Db.SigningJobs.AnyAsync();
+        try
+        {
+            var ordered = statusFilter == SigningJobStatus.PendingApproval
+                ? query.OrderBy(job => job.CreatedAt)
+                : query.OrderByDescending(job => job.CreatedAt);
+            var loaded = await ordered.ThenBy(job => job.Id).Take(100).ToListAsync();
+            var any = loaded.Count > 0 || await db.SigningJobs.AnyAsync();
+            if (version == _loadVersion)
+            {
+                jobs = loaded;
+                anyJobsExist = any;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not load administrator signing jobs.");
+            if (version == _loadVersion)
+                _loadFailed = true;
+        }
     }
 
     private string JobOwner(SigningJob job)
@@ -268,21 +326,43 @@ else
 
     private async Task ShowJobDetailsAsync(SigningJob clickedJob)
     {
-        var job = await Db.SigningJobs
+        if (_openingDetails || _actionBusy)
+            return;
+        _openingDetails = true;
+        try
+        {
+            await ShowDetailsCoreAsync(clickedJob.Id);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not load signing job details.");
+            SetActionMessage("Could not load the job details. Refresh to try again.", failed: true);
+        }
+        finally
+        {
+            _openingDetails = false;
+        }
+    }
+
+    private async Task ShowDetailsCoreAsync(Guid jobId)
+    {
+        using var scope = ScopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        var job = await db.SigningJobs
             .AsNoTracking()
-            .SingleOrDefaultAsync(item => item.Id == clickedJob.Id);
+            .SingleOrDefaultAsync(item => item.Id == jobId);
 
         if (job is null)
             return;
 
-        var jobEvents = await Db.JobEvents
+        var jobEvents = await db.JobEvents
             .AsNoTracking()
             .Where(item => item.SigningJobId == job.Id)
             .OrderBy(item => item.OccurredAt)
             .ThenBy(item => item.Id)
             .ToListAsync();
 
-        var auditEvents = await Db.AuditEvents
+        var auditEvents = await db.AuditEvents
             .AsNoTracking()
             .Where(item => item.JobId == job.Id)
             .OrderByDescending(item => item.OccurredAt)
@@ -294,7 +374,10 @@ else
             { dialog => dialog.Job, job },
             { dialog => dialog.JobEvents, jobEvents },
             { dialog => dialog.AuditEvents, auditEvents },
-            { dialog => dialog.ErrorCode, job.ErrorCode }
+            { dialog => dialog.ErrorCode, job.ErrorCode },
+            { dialog => dialog.Owner, JobOwner(job) },
+            { dialog => dialog.OnAction, EventCallback.Factory.Create<SigningJobAction>(this,
+                action => RequestJobActionAsync(job.Id, action)) }
         };
         var options = new DialogOptions
         {
@@ -309,5 +392,92 @@ else
             $"Signing job {job.ExternalJobId}",
             parameters,
             options);
+    }
+
+    private async Task RequestJobActionAsync(Guid jobId, SigningJobAction action)
+    {
+        if (_actionBusy)
+            return;
+        _actionBusy = true;
+        _actionMessage = null;
+        try
+        {
+            var authorization = await AdminAuth.GetCurrentAsync();
+            if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+            {
+                SetActionMessage("A current administrator session is required.", failed: true);
+                return;
+            }
+            if (!authorization.IsMfaFresh)
+            {
+                _pendingAction = (jobId, action);
+                _showMfa = true;
+                return;
+            }
+
+            await ApplyJobActionAsync(jobId, action);
+        }
+        catch (Exception ex)
+        {
+            ReportActionError(ex);
+        }
+        finally
+        {
+            if (_pendingAction is null)
+                _actionBusy = false;
+        }
+    }
+
+    private async Task ApplyVerifiedActionAsync()
+    {
+        if (_pendingAction is not { } pending)
+            return;
+        _pendingAction = null;
+        try
+        {
+            await ApplyJobActionAsync(pending.JobId, pending.Action);
+        }
+        catch (Exception ex)
+        {
+            ReportActionError(ex);
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private void CancelPendingAction()
+    {
+        if (_pendingAction is null)
+            return;
+        _pendingAction = null;
+        _actionBusy = false;
+    }
+
+    private async Task ApplyJobActionAsync(Guid jobId, SigningJobAction action)
+    {
+        var principal = (await AuthState.GetAuthenticationStateAsync()).User;
+        var result = await JobActions.ApplyInteractiveAsync(jobId, principal, action, asAdmin: true);
+        var message = action switch
+        {
+            SigningJobAction.Approve => "Job approved and queued.",
+            SigningJobAction.Reject => "Job rejected.",
+            _ => "Job cancelled."
+        };
+        SetActionMessage(result.Error ?? message, failed: result.Outcome != SigningJobActionOutcome.Success);
+        await LoadJobsAsync();
+    }
+
+    private void ReportActionError(Exception ex)
+    {
+        Logger.LogWarning(ex, "Could not update the signing job.");
+        SetActionMessage("Could not confirm the job status. Refresh before trying again.", failed: true);
+    }
+
+    private void SetActionMessage(string message, bool failed)
+    {
+        _actionMessage = message;
+        _actionFailed = failed;
     }
 }

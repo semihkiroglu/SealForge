@@ -78,15 +78,14 @@ public class Worker : BackgroundService
         var processor = services.GetRequiredService<SigningJobProcessor>();
         var pinProvider = services.GetService<ISecretFileLeaseProvider>();
 
-        // A PIN provisioned by the administrator resumes jobs held in
-        // AwaitingAdminApproval. Keep them held while the PIN is unavailable.
+        // A usable PIN resumes PIN-held jobs, never jobs awaiting a human decision.
         if (pinProvider is not null)
         {
             try
             {
                 var pinStatus = await pinProvider.GetStatusAsync("token_pin", stoppingToken);
                 if (pinStatus.Available)
-                    await queueService.RequeueAwaitingAdminApprovalJobsAsync(stoppingToken);
+                    await queueService.RequeueAwaitingPinJobsAsync(stoppingToken);
             }
             catch (OperationCanceledException)
             {
@@ -94,7 +93,9 @@ public class Worker : BackgroundService
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "PIN preflight failed; awaiting-admin jobs remain held.");
+                _logger.LogWarning(ex, "PIN preflight failed; PIN-held jobs remain held.");
+                // Discard any staged requeues before attempting to lease a job.
+                dbContext.ChangeTracker.Clear();
             }
         }
 

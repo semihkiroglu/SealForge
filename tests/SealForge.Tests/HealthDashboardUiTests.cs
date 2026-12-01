@@ -1449,7 +1449,7 @@ public sealed class HealthDashboardUiTests
             Job("awaiting", CurrentUserId, job =>
             {
                 job.Enqueue();
-                job.AwaitAdminApproval("PIN required.");
+                job.AwaitPin("PIN required.");
             }),
             ReadyJob("ready", CurrentUserId),
             Job("failed", CurrentUserId, job =>

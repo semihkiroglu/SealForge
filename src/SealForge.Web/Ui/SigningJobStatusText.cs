@@ -13,11 +13,13 @@ public static class SigningJobStatusText
     {
         SigningJobStatus.Created => "Created",
         SigningJobStatus.Queued => "Queued",
-        SigningJobStatus.AwaitingAdminApproval => "Awaiting approval",
+        SigningJobStatus.AwaitingPin => "Awaiting PIN",
+        SigningJobStatus.PendingApproval => "Awaiting approval",
         SigningJobStatus.Processing => "Processing",
         SigningJobStatus.ReadyForDownload => "Ready for download",
         SigningJobStatus.Failed => "Failed",
         SigningJobStatus.Cancelled => "Cancelled",
+        SigningJobStatus.Rejected => "Rejected",
         SigningJobStatus.Expired => "Expired",
         SigningJobStatus.BlockedByTokenState => "Blocked by token state",
         _ => status.ToString()

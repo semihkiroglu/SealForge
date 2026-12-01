@@ -37,8 +37,7 @@ public class SigningJobQueueService
         if (!job.TryAcquireLease(workerId, leaseDuration))
             return false;
 
-        await _context.SaveChangesAsync(cancellationToken);
-        return true;
+        return await SaveLeaseAsync(job, cancellationToken);
     }
 
     /// <summary>
@@ -65,26 +64,25 @@ public class SigningJobQueueService
         if (!job.TryAcquireLease(workerId, leaseDuration))
             return null;
 
-        await _context.SaveChangesAsync(cancellationToken);
-        return job;
+        return await SaveLeaseAsync(job, cancellationToken) ? job : null;
     }
 
     /// <summary>
-    /// Re-queues jobs held for admin approval after the worker confirms that a
+    /// Re-queues jobs held for PIN setup after the worker confirms that a
     /// usable PIN is available. No job is re-queued while the caller's PIN
     /// preflight is unavailable, preventing a hot retry loop.
     /// </summary>
-    public async Task<int> RequeueAwaitingAdminApprovalJobsAsync(
+    public async Task<int> RequeueAwaitingPinJobsAsync(
         CancellationToken cancellationToken = default)
     {
         var jobs = await _context.SigningJobs
-            .Where(j => j.Status == SigningJobStatus.AwaitingAdminApproval)
+            .Where(j => j.Status == SigningJobStatus.AwaitingPin)
             .OrderBy(j => j.CreatedAt)
             .Take(100)
             .ToListAsync(cancellationToken);
 
         foreach (var job in jobs)
-            job.RequeueAfterAdminApproval();
+            job.RequeueAfterPin();
 
         if (jobs.Count > 0)
             await _context.SaveChangesAsync(cancellationToken);
@@ -108,8 +106,7 @@ public class SigningJobQueueService
         if (!job.TryRenewLease(workerId, extension))
             return false;
 
-        await _context.SaveChangesAsync(cancellationToken);
-        return true;
+        return await SaveLeaseAsync(job, cancellationToken);
     }
 
     /// <summary>
@@ -128,7 +125,20 @@ public class SigningJobQueueService
             return false;
 
         job.ReleaseLease();
-        await _context.SaveChangesAsync(cancellationToken);
-        return true;
+        return await SaveLeaseAsync(job, cancellationToken);
+    }
+
+    private async Task<bool> SaveLeaseAsync(SigningJob job, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Count == 1 && ex.Entries[0].Entity == job)
+        {
+            _context.Entry(job).State = EntityState.Detached;
+            return false;
+        }
     }
 }

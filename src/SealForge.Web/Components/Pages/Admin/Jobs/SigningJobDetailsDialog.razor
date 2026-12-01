@@ -1,6 +1,8 @@
 @using SealForge.Domain.Entities
+@using SealForge.Domain.Enums
 @using SealForge.Domain.ValueObjects
 @using SealForge.Web.Services
+@using SealForge.Web.Ui
 @inject DisplayTimeZoneFormatter DisplayTimeZone
 
 <MudDialog Class="sf-modal sf-job-details-dialog">
@@ -11,6 +13,17 @@
         </div>
     </TitleContent>
     <DialogContent>
+        <div class="sf-detail-grid mb-3">
+            <DetailField Label="File" Value="@Job.FileName" Full="true" />
+            <DetailField Label="Owner" Value="@Owner" />
+            <DetailField Label="Artifact type" Value="@Job.ArtifactType.ToString()" />
+            <DetailField Label="Signing permission ID" Value="@(Job.SigningAssignmentId?.ToString() ?? "—")" Code="true" Full="true" />
+            <DetailField Label="Certificate thumbprint" Value="@(Job.CertificateThumbprint ?? "—")" Code="true" Full="true" />
+        </div>
+        @if (_confirmation is not null)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">The job will not be signed. Confirm to continue.</MudAlert>
+        }
         <MudTabs>
             <MudTabPanel Text="Summary">
                 <MudPaper Class="pa-4 mt-4" Outlined="true">
@@ -22,7 +35,7 @@
                         </MudItem>
                         <MudItem xs="12" sm="6">
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">Status</MudText>
-                            <MudText Typo="Typo.body2">@Job.Status</MudText>
+                            <MudText Typo="Typo.body2">@SigningJobStatusText.Of(Job.Status)</MudText>
                         </MudItem>
                         <MudItem xs="12">
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">Failure reason</MudText>
@@ -120,6 +133,22 @@
     <DialogActions>
         <div class="sf-modal__primary-actions">
             <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => MudDialog.Close())">Close</MudButton>
+            @if (OnAction.HasDelegate && Job.Status == SigningJobStatus.PendingApproval)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_submitted"
+                           OnClick="@(() => SubmitActionAsync(SigningJobAction.Approve))">Approve</MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="@_submitted"
+                           OnClick="@(() => SubmitActionAsync(SigningJobAction.Reject))">
+                    @(_confirmation == SigningJobAction.Reject ? "Confirm rejection" : "Reject")
+                </MudButton>
+            }
+            @if (OnAction.HasDelegate && Job.CanCancel)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="@_submitted"
+                           OnClick="@(() => SubmitActionAsync(SigningJobAction.Cancel))">
+                    @(_confirmation == SigningJobAction.Cancel ? "Confirm cancellation" : "Cancel job")
+                </MudButton>
+            }
         </div>
     </DialogActions>
 </MudDialog>
@@ -139,6 +168,30 @@
 
     [Parameter]
     public string? ErrorCode { get; set; }
+
+    [Parameter]
+    public string Owner { get; set; } = "—";
+
+    [Parameter]
+    public EventCallback<SigningJobAction> OnAction { get; set; }
+
+    private SigningJobAction? _confirmation;
+    private bool _submitted;
+
+    private async Task SubmitActionAsync(SigningJobAction action)
+    {
+        if (_submitted)
+            return;
+        if (action != SigningJobAction.Approve && _confirmation != action)
+        {
+            _confirmation = action;
+            return;
+        }
+
+        _submitted = true;
+        MudDialog.Close();
+        await OnAction.InvokeAsync(action);
+    }
 
     private static string DisplayValue(string? value)
         => string.IsNullOrWhiteSpace(value) ? "Not recorded" : value;

@@ -129,11 +129,11 @@ public class SigningJobProcessor
                     ? "PIN zeroized — administrator PIN re-entry is required."
                     : pinStatus.Exists && pinStatus.HasContent
                         ? "PIN required — administrator PIN re-entry is required."
-                        : "PIN required — administrator approval is required.";
-                job.AwaitAdminApproval(reason);
+                        : "PIN required — an administrator must configure the PIN.";
+                job.AwaitPin(reason);
                 await RecordSigningAuditAsync(
                     job,
-                    AuditEventTypes.JobAwaitingAdminApproval,
+                    AuditEventTypes.JobAwaitingPin,
                     AuditOutcomes.Blocked,
                     "PinPreflight",
                     reason,
@@ -382,12 +382,12 @@ public class SigningJobProcessor
             var message = keyResult.Message ?? "Key access error";
             keyAccessState.SoftLock(message);
             await ZeroizePinAfterTokenFailureAsync(job);
-            job.AwaitAdminApproval("PIN zeroized after token access failure; administrator PIN re-entry is required.");
+            job.AwaitPin("PIN zeroized after token access failure; administrator PIN re-entry is required.");
             await RecordTokenAuditAsync(
                 job, keyAccessState, AuditEventTypes.TokenSoftLock, AuditOutcomes.Failure,
                 "KeyAccess", message, cancellationToken);
             await RecordTokenAuditAsync(
-                job, keyAccessState, AuditEventTypes.JobAwaitingAdminApproval, AuditOutcomes.Blocked,
+                job, keyAccessState, AuditEventTypes.JobAwaitingPin, AuditOutcomes.Blocked,
                 "KeyAccessPinZeroized", keyAccessState.SanitizedSummary, cancellationToken);
             return new KeyAccessOutcome(null, job.Status);
         }
@@ -419,12 +419,12 @@ public class SigningJobProcessor
             var tokenMessage = signResult.Message ?? "Jsign reported a PKCS#11 key access failure.";
             keyAccessState.SoftLock(tokenMessage);
             await ZeroizePinAfterTokenFailureAsync(job);
-            job.AwaitAdminApproval("PIN zeroized after token access failure; administrator PIN re-entry is required.");
+            job.AwaitPin("PIN zeroized after token access failure; administrator PIN re-entry is required.");
             await RecordTokenAuditAsync(
                 job, keyAccessState, AuditEventTypes.TokenSoftLock, AuditOutcomes.Failure,
                 "JsignTokenAccess", tokenMessage, cancellationToken);
             await RecordTokenAuditAsync(
-                job, keyAccessState, AuditEventTypes.JobAwaitingAdminApproval, AuditOutcomes.Blocked,
+                job, keyAccessState, AuditEventTypes.JobAwaitingPin, AuditOutcomes.Blocked,
                 "JsignTokenAccessPinZeroized", keyAccessState.SanitizedSummary, cancellationToken);
             await CleanupFailedArtifacts(job, cancellationToken);
             return job.Status;
@@ -440,12 +440,12 @@ public class SigningJobProcessor
             var tokenMessage = postSigningKeyResult.Message ?? "Key access error after signing failure";
             keyAccessState.SoftLock(tokenMessage);
             await ZeroizePinAfterTokenFailureAsync(job);
-            job.AwaitAdminApproval("PIN zeroized after token access failure; administrator PIN re-entry is required.");
+            job.AwaitPin("PIN zeroized after token access failure; administrator PIN re-entry is required.");
             await RecordTokenAuditAsync(
                 job, keyAccessState, AuditEventTypes.TokenSoftLock, AuditOutcomes.Failure,
                 "PostSigningKeyAccess", tokenMessage, cancellationToken);
             await RecordTokenAuditAsync(
-                job, keyAccessState, AuditEventTypes.JobAwaitingAdminApproval, AuditOutcomes.Blocked,
+                job, keyAccessState, AuditEventTypes.JobAwaitingPin, AuditOutcomes.Blocked,
                 "PostSigningKeyAccessPinZeroized", keyAccessState.SanitizedSummary, cancellationToken);
             await CleanupFailedArtifacts(job, cancellationToken);
             return job.Status;

@@ -9,6 +9,8 @@
 @inject INotificationService NotificationService
 @inject ILogger<MainLayout> Logger
 @inject DisplayTimeZoneFormatter DisplayTimeZone
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
 
 <MudThemeProvider @bind-IsDarkMode="_isDarkMode" Theme="_theme" ObserveSystemDarkModeChange="false" />
 <MudDialogProvider />
@@ -39,7 +41,7 @@
                        Color="Color.Inherit"
                        OnClick="ToggleThemeAsync"
                        title="@(_isDarkMode ? "Switch to light mode" : "Switch to dark mode")" />
-        <AuthorizeView>
+        <AuthorizeView Policy="@AuthConstants.InteractiveUserPolicy">
             <Authorized>
                 <MudMenu Class="sf-notification-menu">
                     <ActivatorContent Context="menuCtx">
@@ -63,7 +65,7 @@
                                 <MudButton Variant="Variant.Text"
                                            Color="Color.Primary"
                                            Size="Size.Small"
-                                           Disabled="@(NotificationService.UnreadCount == 0)"
+                                           Disabled="@(_notificationActionBusy || NotificationService.UnreadCount == 0)"
                                            OnClick="MarkAllNotificationsAsRead">
                                     Mark all as read
                                 </MudButton>
@@ -73,11 +75,15 @@
                             {
                                 <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
                             }
+                            else if (_notificationsLoadFailed)
+                            {
+                                <MudAlert Severity="Severity.Error" Dense="true">Could not refresh notifications.</MudAlert>
+                            }
                             else if (NotificationService.Notifications.Count == 0)
                             {
                                 <div class="sf-notification-empty">
                                     <MudIcon Icon="@Icons.Material.Outlined.NotificationsNone" Size="Size.Medium" />
-                                    <MudText Typo="Typo.body2" Class="mud-text-secondary">No notifications</MudText>
+                                    <MudText Typo="Typo.body2" Class="mud-text-secondary">No unread notifications</MudText>
                                 </div>
                             }
                             else
@@ -85,9 +91,9 @@
                                 <div class="sf-notification-list">
                                     @foreach (var notification in NotificationService.Notifications)
                                     {
-                                        <MudMenuItem Href="@notification.TargetUrl"
-                                                     OnClick="@(() => MarkNotificationAsRead(notification.Id))"
-                                                     Class="@(notification.IsRead ? "sf-notification-menu-item" : "sf-notification-menu-item sf-notification-menu-item--unread")">
+                                        <MudMenuItem Disabled="@_notificationActionBusy"
+                                                     OnClick="@(() => OpenNotificationAsync(notification))"
+                                                     Class="sf-notification-menu-item sf-notification-menu-item--unread">
                                             <div class="sf-notification-item">
                                                 <MudIcon Icon="@GetNotificationIcon(notification.Kind)"
                                                          Color="@GetNotificationColor(notification.Kind)"
@@ -99,15 +105,14 @@
                                                         @GetRelativeTime(notification.Timestamp)
                                                     </MudText>
                                                 </div>
-                                                @if (!notification.IsRead)
-                                                {
-                                                    <span class="sf-notification-unread-dot" aria-label="Unread"></span>
-                                                }
+                                                <span class="sf-notification-unread-dot" aria-label="Unread"></span>
                                             </div>
                                         </MudMenuItem>
                                     }
                                 </div>
                             }
+                            <MudDivider />
+                            <MudMenuItem Href="/notifications">All notifications</MudMenuItem>
                         </div>
                     </ChildContent>
                 </MudMenu>
@@ -169,6 +174,8 @@
     private bool _drawerOpen = true;
     private bool _isDarkMode;
     private bool _notificationsLoaded;
+    private bool _notificationsLoadFailed;
+    private bool _notificationActionBusy;
     private readonly CancellationTokenSource _notificationPollingCts = new();
     private Task? _notificationPollingTask;
     private readonly MudTheme _theme = SealForge.Web.Theme.AppTheme.Instance;
@@ -183,6 +190,7 @@
             HttpContextAccessor.HttpContext?.Request.Cookies[ThemeCookieName],
             "dark",
             StringComparison.OrdinalIgnoreCase);
+        NotificationService.ReadStateChanged += OnNotificationReadStateChanged;
     }
 
     private async Task ToggleThemeAsync()
@@ -226,6 +234,7 @@
         {
             await NotificationService.RefreshAsync(cancellationToken);
             _notificationsLoaded = true;
+            _notificationsLoadFailed = false;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -234,6 +243,7 @@
         catch (Exception ex)
         {
             _notificationsLoaded = true;
+            _notificationsLoadFailed = true;
             Logger.LogWarning(ex, "Could not refresh interactive notifications.");
         }
 
@@ -254,16 +264,38 @@
         }
     }
 
-    private async Task MarkNotificationAsRead(Guid notificationId)
-    {
-        await NotificationService.MarkAsReadAsync(notificationId);
-        await InvokeAsync(StateHasChanged);
-    }
+    private void OnNotificationReadStateChanged() => _ = InvokeAsync(StateHasChanged);
 
-    private async Task MarkAllNotificationsAsRead()
+    private Task OpenNotificationAsync(NotificationItem notification) => RunNotificationActionAsync(async ct =>
     {
-        await NotificationService.MarkAllAsReadAsync();
-        await InvokeAsync(StateHasChanged);
+        if (await NotificationService.SetReadAsync(notification.Id, isRead: true, ct))
+            Navigation.NavigateTo(notification.TargetUrl);
+    });
+
+    private Task MarkAllNotificationsAsRead() => RunNotificationActionAsync(NotificationService.MarkAllAsReadAsync);
+
+    private async Task RunNotificationActionAsync(Func<CancellationToken, Task> action)
+    {
+        if (_notificationActionBusy)
+            return;
+        _notificationActionBusy = true;
+        try
+        {
+            await action(_notificationPollingCts.Token);
+        }
+        catch (OperationCanceledException) when (_notificationPollingCts.IsCancellationRequested)
+        {
+            // The circuit closed during the action.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not update notification read state.");
+            Snackbar.Add("Could not update the notification. Try again.", Severity.Error);
+        }
+        finally
+        {
+            _notificationActionBusy = false;
+        }
     }
 
     private static string GetNotificationIcon(NotificationKind kind) => kind switch
@@ -304,6 +336,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        NotificationService.ReadStateChanged -= OnNotificationReadStateChanged;
         _notificationPollingCts.Cancel();
         if (_notificationPollingTask is not null)
         {

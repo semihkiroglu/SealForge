@@ -7,11 +7,13 @@ public enum SigningJobStatus
 {
     Created,
     Queued,
-    AwaitingAdminApproval,
+    AwaitingPin,
     Processing,
     ReadyForDownload,
     Failed,
     Cancelled,
     Expired,
-    BlockedByTokenState
+    BlockedByTokenState,
+    PendingApproval,
+    Rejected
 }

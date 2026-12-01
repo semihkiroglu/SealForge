@@ -44,11 +44,7 @@ public sealed class SigningPermissionAuthorizationService(SealForgeDbContext db)
         if (!job.SigningAssignmentId.HasValue)
             return SigningPermissionDecision.Denied();
         var decision = await AuthorizeAsync(job.SigningAssignmentId.Value, job.UserId, job.ApiClientId, cancellationToken);
-        if (!decision.IsAuthorized || decision.Assignment!.Revision != job.PermissionRevision ||
-            decision.Certificate!.Id != job.TokenCertificateId ||
-            decision.Certificate.RegisteredTokenId != job.RegisteredTokenId ||
-            decision.Certificate.Fingerprint != job.CertificateFingerprint ||
-            decision.Certificate.Thumbprint != job.CertificateThumbprint)
+        if (!decision.MatchesJob(job) || (job.RequiresAdminApproval && job.ApprovedAt is null))
             return SigningPermissionDecision.Denied();
         return decision;
     }

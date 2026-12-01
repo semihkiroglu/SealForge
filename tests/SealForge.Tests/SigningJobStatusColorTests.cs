@@ -9,13 +9,15 @@ public sealed class SigningJobStatusColorTests
     [Theory]
     [InlineData(SigningJobStatus.Created, Color.Info)]
     [InlineData(SigningJobStatus.Queued, Color.Info)]
-    [InlineData(SigningJobStatus.AwaitingAdminApproval, Color.Warning)]
-    [InlineData(SigningJobStatus.Processing, Color.Info)]
+    [InlineData(SigningJobStatus.AwaitingPin, Color.Warning)]
+    [InlineData(SigningJobStatus.PendingApproval, Color.Warning)]
+    [InlineData(SigningJobStatus.Processing, Color.Primary)]
     [InlineData(SigningJobStatus.ReadyForDownload, Color.Success)]
     [InlineData(SigningJobStatus.Failed, Color.Error)]
     [InlineData(SigningJobStatus.Cancelled, Color.Secondary)]
-    [InlineData(SigningJobStatus.Expired, Color.Warning)]
+    [InlineData(SigningJobStatus.Expired, Color.Secondary)]
     [InlineData(SigningJobStatus.BlockedByTokenState, Color.Error)]
+    [InlineData(SigningJobStatus.Rejected, Color.Error)]
     public void Of_UsesSameColorForEachStatus(SigningJobStatus status, Color expected)
     {
         Assert.Equal(expected, SigningJobStatusColor.Of(status));

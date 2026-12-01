@@ -84,7 +84,8 @@ public sealed class AdminSigningAssignmentManagementService(
                 assignment.UserId,
                 assignment.ApiClientId,
                 assignment.TokenCertificateId,
-                enabledOverride.Value);
+                enabledOverride.Value,
+                assignment.RequiresAdminApproval);
         }
         if (change is null)
             return SigningAssignmentManagementResult.Failure("Permission update is invalid.");
@@ -120,7 +121,8 @@ public sealed class AdminSigningAssignmentManagementService(
             p.ApiClientId == change.ApiClientId && p.TokenCertificateId == certificate.Id, ct))
             return SigningAssignmentManagementResult.Failure("This principal already has a permission for this certificate. Edit the existing permission.");
         if (assignment is not null && assignment.Name == change.Name.Trim() && assignment.UserId == change.UserId &&
-            assignment.ApiClientId == change.ApiClientId && assignment.TokenCertificateId == certificate.Id && assignment.Enabled == change.Enabled)
+            assignment.ApiClientId == change.ApiClientId && assignment.TokenCertificateId == certificate.Id &&
+            assignment.Enabled == change.Enabled && assignment.RequiresAdminApproval == change.RequiresAdminApproval)
             return SigningAssignmentManagementResult.Success(assignment.Id, false);
         var currentGuard = await sessionGuard.AuthorizeAsync("SigningPermission", requireAdmin: true, requireMfaFresh: true, ct);
         var currentAuth = await authorizationService.GetCurrentAsync();
@@ -128,18 +130,26 @@ public sealed class AdminSigningAssignmentManagementService(
             currentAuth.AdminUserId != auth.AdminUserId || !await db.Users.AsNoTracking().AnyAsync(u => u.Id == adminId && u.Enabled && u.IsAdmin, ct))
             return SigningAssignmentManagementResult.Failure("Administrator authorization changed during certificate validation.");
         assignment ??= new SigningAssignment(change.Name);
-        assignment.Configure(change.Name, change.UserId, change.ApiClientId, certificate.Id, change.Enabled);
+        assignment.Configure(change.Name, change.UserId, change.ApiClientId, certificate.Id, change.Enabled, change.RequiresAdminApproval);
         if (!id.HasValue) db.SigningAssignments.Add(assignment);
-        try { await db.SaveChangesAsync(ct); }
+        try
+        {
+            await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null;
+            await db.SaveChangesAsync(ct);
+            await auditService.RecordAuditAsync(new AuditRecord("SigningPermission",
+                id.HasValue ? AuditEventTypes.SigningAssignmentUpdated : AuditEventTypes.SigningAssignmentCreated,
+                AuditOutcomes.Success, AuditActorTypes.AdminUser, ActorUserId: adminId,
+                Metadata: new Dictionary<string, object?> { ["assignmentId"] = assignment.Id, ["certificateId"] = certificate.Id,
+                    ["userId"] = change.UserId, ["apiClientId"] = change.ApiClientId, ["enabled"] = change.Enabled,
+                    ["requiresAdminApproval"] = change.RequiresAdminApproval }), ct);
+            if (transaction is not null)
+                await transaction.CommitAsync(ct);
+        }
         catch (DbUpdateException)
         {
+            db.ChangeTracker.Clear();
             return SigningAssignmentManagementResult.Failure("Permission update conflicted with another operation. Reload and retry.");
         }
-        await auditService.RecordAuditAsync(new AuditRecord("SigningPermission",
-            id.HasValue ? AuditEventTypes.SigningAssignmentUpdated : AuditEventTypes.SigningAssignmentCreated,
-            AuditOutcomes.Success, AuditActorTypes.AdminUser, ActorUserId: adminId,
-            Metadata: new Dictionary<string, object?> { ["assignmentId"] = assignment.Id, ["certificateId"] = certificate.Id,
-                ["userId"] = change.UserId, ["apiClientId"] = change.ApiClientId, ["enabled"] = change.Enabled }), ct);
         return SigningAssignmentManagementResult.Success(assignment.Id, true);
     }
 }

@@ -7,6 +7,15 @@ public sealed record SigningPermissionDecision(SigningAssignment? Assignment, To
 {
     public bool IsAuthorized => Assignment is not null && Certificate is not null && Error is null;
     public SigningTarget? Target => IsAuthorized ? ToTarget(Certificate!) : null;
+    public bool MatchesJob(SigningJob job) =>
+        IsAuthorized && Assignment!.Id == job.SigningAssignmentId &&
+        Assignment.Revision == job.PermissionRevision &&
+        Assignment.RequiresAdminApproval == job.RequiresAdminApproval &&
+        Certificate!.Id == job.TokenCertificateId &&
+        Certificate.RegisteredTokenId == job.RegisteredTokenId &&
+        Certificate.Fingerprint == job.CertificateFingerprint &&
+        Certificate.Thumbprint == job.CertificateThumbprint;
+
     public static SigningPermissionDecision Denied() => new(null, null, "The signing permission is unavailable or unauthorized.");
     public static SigningTarget ToTarget(TokenCertificate certificate)
     {

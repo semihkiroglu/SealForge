@@ -26,6 +26,9 @@ internal static class UiRenderTestHelpers
         context.Services.AddSingleton<IPagePollingTimerFactory>(pollingTimers);
         context.Services.AddSingleton(pollingTimers);
         context.Services.AddSingleton<ILdapDirectoryService>(new UiLdapDirectoryService());
+        context.Services.AddScoped<SigningJobActions>();
+        context.Services.AddSingleton<ISessionAuthorizationGuard, StubSessionAuthorizationGuard>();
+        context.Services.AddSingleton<IAdminActionAuthorizationService, UiAdminAuthorizationService>();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         return context;
     }
@@ -111,6 +114,7 @@ internal static class UiRenderTestHelpers
         var claims = new List<Claim>
         {
             new(ClaimTypes.NameIdentifier, (userId ?? Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")).ToString()),
+            new(AuthConstants.AdminUserIdClaim, (userId ?? Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")).ToString()),
             new(ClaimTypes.Name, isAdmin ? "Admin User" : "Interactive User")
         };
         if (isAdmin)

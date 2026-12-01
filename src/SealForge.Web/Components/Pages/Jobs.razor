@@ -29,6 +29,8 @@
 @inject ILogger<Jobs> Logger
 @inject IJSRuntime JS
 @inject IPagePollingTimerFactory PagePollingTimerFactory
+@inject SigningJobActions JobActions
+@inject NavigationManager Navigation
 
 <PageTitle>Jobs — SealForge</PageTitle>
 
@@ -83,13 +85,14 @@ else
 {
     <MudTable T="SigningJob" Items="@FilteredJobs" Hover="true" Striped="true" Breakpoint="Breakpoint.Sm" Class="mb-6">
         <HeaderContent>
-            <MudTh>Job ID</MudTh><MudTh>File Name</MudTh><MudTh>Type</MudTh>
+            <MudTh>File / Job ID</MudTh>
             <MudTh>Status</MudTh><MudTh>Created</MudTh><MudTh Class="sf-table-actions-cell">Actions</MudTh>
         </HeaderContent>
         <RowTemplate Context="job">
-            <MudTd DataLabel="Job ID"><span class="font-monospace sf-job-id">@job.Id</span></MudTd>
-            <MudTd DataLabel="File Name"><span class="sf-job-file">@job.FileName</span></MudTd>
-            <MudTd DataLabel="Type">@job.ArtifactType</MudTd>
+            <MudTd DataLabel="File / Job ID">
+                <MudText Typo="Typo.body2">@job.FileName</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary font-monospace">@job.ExternalJobId</MudText>
+            </MudTd>
             <MudTd DataLabel="Status"><MudChip T="string" Color="@SigningJobStatusColor.Of(job.Status)" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip></MudTd>
             <MudTd DataLabel="Created">@DisplayTimeZone.Format(job.CreatedAt, "dd.MM.yyyy HH:mm")</MudTd>
             <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
@@ -142,6 +145,12 @@ else
                                 </MudSelectItem>
                             }
                         </MudSelect>
+                        @if (_permissions.Any(permission => permission.Id == _assignmentId && permission.RequiresAdminApproval))
+                        {
+                            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">
+                                An administrator must approve these jobs before signing can begin.
+                            </MudAlert>
+                        }
                     }
                     <div role="group" aria-labelledby="job-artifact-label">
                         <MudText id="job-artifact-label" Typo="Typo.subtitle2" Class="mb-2">Artifact *</MudText>
@@ -203,6 +212,12 @@ else
                                         {
                                             <MudText Typo="Typo.caption" Color="Color.Success">
                                                 Signing job queued · @upload.JobId
+                                            </MudText>
+                                        }
+                                        else if (upload.State == UploadState.AwaitingApproval)
+                                        {
+                                            <MudText Typo="Typo.caption" Color="Color.Warning">
+                                                Awaiting administrator approval · @upload.JobId
                                             </MudText>
                                         }
                                         else if (upload.State == UploadState.Failed)
@@ -281,6 +296,7 @@ else
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">Job Details</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               Disabled="@_isCancelling"
                                OnClick="CloseResultDialog"
                                aria-label="Close signing result dialog" />
             </div>
@@ -311,10 +327,24 @@ else
                         @_downloadError
                     </MudAlert>
                 }
+                @if (!string.IsNullOrWhiteSpace(_jobActionError))
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">@_jobActionError</MudAlert>
+                }
+                @if (_confirmingCancel && _canCancelJob)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">Cancel this job? It will not be signed.</MudAlert>
+                }
             </div>
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
-                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseResultDialog">Close</MudButton>
+                    <MudButton Variant="Variant.Text" Color="Color.Default" Disabled="@_isCancelling" OnClick="CloseResultDialog">Close</MudButton>
+                    @if (_canCancelJob)
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="@_isCancelling" OnClick="CancelJobAsync">
+                            @(_confirmingCancel ? "Confirm cancellation" : "Cancel job")
+                        </MudButton>
+                    }
                     @if (string.Equals(_jobStatus.Status, nameof(SigningJobStatus.ReadyForDownload), StringComparison.Ordinal))
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
@@ -361,11 +391,22 @@ else
     private bool _showRequestDialog;
     private bool _showResultDialog;
     private bool _isDownloading;
+    private bool _canCancelJob;
+    private bool _confirmingCancel;
+    private bool _isCancelling;
+    private string? _jobActionError;
+    private int _jobsLoadVersion;
+    private int _detailsLoadVersion;
     private List<SigningJob>? _jobs;
     private string _searchText = string.Empty;
     private SigningJobStatus? _statusFilter;
     private bool _showFilters;
     private Task? _refreshTask;
+
+    [SupplyParameterFromQuery(Name = "jobId")]
+    public string? JobLink { get; set; }
+
+    private Guid? _openedLinkJobId;
 
     private IEnumerable<SigningJob> FilteredJobs => (_jobs ?? [])
         .Where(job => string.IsNullOrWhiteSpace(_searchText) ||
@@ -421,6 +462,16 @@ else
         return Task.CompletedTask;
     }
 
+    protected override async Task OnParametersSetAsync()
+    {
+        var linkedJobId = Guid.TryParse(JobLink, out var parsed) ? parsed : (Guid?)null;
+        if (linkedJobId == _openedLinkJobId)
+            return;
+        _openedLinkJobId = linkedJobId;
+        if (linkedJobId is { } jobId)
+            await OpenJobDetailsAsync(jobId);
+    }
+
     private void OpenRequestDialog()
     {
         _assignmentId = null;
@@ -446,17 +497,70 @@ else
 
     private async Task OpenJobDetailsAsync(Guid jobId)
     {
+        if (_isCancelling)
+            return;
+        _showResultDialog = false;
+        _confirmingCancel = false;
+        _jobActionError = null;
         _downloadError = null;
-        _jobStatus = await LoadStatusAsync(jobId, _lifetimeCts.Token);
-        _showResultDialog = _jobStatus is not null;
-        if (_jobStatus is null)
+        if (await LoadJobDetailsAsync(jobId, _lifetimeCts.Token) && _jobStatus is null)
         {
             SetError("This job is no longer available to your account.");
             await LoadJobsAsync(_lifetimeCts.Token);
         }
     }
 
-    private void CloseResultDialog() => _showResultDialog = false;
+    private void CloseResultDialog()
+    {
+        if (_isCancelling)
+            return;
+        _detailsLoadVersion++;
+        _showResultDialog = false;
+        if (_openedLinkJobId.HasValue)
+            Navigation.NavigateTo("/jobs", replace: true);
+    }
+
+    private async Task CancelJobAsync()
+    {
+        if (_isCancelling || !_canCancelJob || _jobStatus is not { } status)
+            return;
+        if (!_confirmingCancel)
+        {
+            _confirmingCancel = true;
+            return;
+        }
+
+        _isCancelling = true;
+        _jobActionError = null;
+        try
+        {
+            var principal = (await AuthState.GetAuthenticationStateAsync()).User;
+            var result = await JobActions.ApplyInteractiveAsync(status.JobId, principal,
+                SigningJobAction.Cancel, asAdmin: false, _lifetimeCts.Token);
+            if (result.Job is { } job)
+            {
+                _detailsLoadVersion++;
+                _canCancelJob = false;
+                _jobStatus = SigningJobStatusResponse.FromJob(job);
+            }
+            _jobActionError = result.Error;
+            await LoadJobsAsync(_lifetimeCts.Token);
+        }
+        catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested)
+        {
+            // Navigation cancels the page-scoped action.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not update the signing job after a cancellation request.");
+            _jobActionError = "Could not confirm the job status. Reload before trying again.";
+        }
+        finally
+        {
+            _confirmingCancel = false;
+            _isCancelling = false;
+        }
+    }
 
     private async Task DownloadArtifactAsync()
     {
@@ -523,6 +627,7 @@ else
         await RefreshAsync();
 
         var queuedCount = 0;
+        var approvalCount = 0;
         var failedCount = 0;
 
         try
@@ -548,7 +653,12 @@ else
                 await RefreshAsync();
 
                 if (await SubmitFileAsync(upload, assignmentId))
-                    queuedCount++;
+                {
+                    if (upload.State == UploadState.AwaitingApproval)
+                        approvalCount++;
+                    else
+                        queuedCount++;
+                }
                 else
                     failedCount++;
 
@@ -567,23 +677,26 @@ else
                 return;
             }
 
-            if (queuedCount == 0 && failedCount == 0)
+            if (queuedCount == 0 && approvalCount == 0 && failedCount == 0)
             {
                 _message = "No pending files were left to upload.";
                 _messageSeverity = Severity.Warning;
             }
             else
             {
-                var queuedLabel = $"{queuedCount} {GetFileCountLabel(queuedCount)} queued";
-                var failedLabel = $"{failedCount} {GetFileCountLabel(failedCount)} failed";
-                _message = failedCount == 0
-                    ? $"{queuedLabel} for signing."
-                    : queuedCount == 0
-                        ? $"{failedLabel}. Select failed files again to resubmit."
-                        : $"{queuedLabel}; {failedLabel}. Select failed files again to resubmit.";
+                var results = new List<string>();
+                if (queuedCount > 0)
+                    results.Add($"{queuedCount} {GetFileCountLabel(queuedCount)} queued");
+                if (approvalCount > 0)
+                    results.Add($"{approvalCount} {GetFileCountLabel(approvalCount)} awaiting administrator approval");
+                if (failedCount > 0)
+                    results.Add($"{failedCount} {GetFileCountLabel(failedCount)} failed");
+                _message = string.Join("; ", results) +
+                    (failedCount > 0 ? ". Select failed files again to resubmit."
+                        : approvalCount > 0 ? "." : " for signing.");
                 _messageSeverity = failedCount == 0
                     ? Severity.Success
-                    : queuedCount == 0
+                    : queuedCount + approvalCount == 0
                         ? Severity.Error
                         : Severity.Warning;
             }
@@ -751,7 +864,7 @@ else
             inputArtifactReference = null;
             pendingJob = null;
             upload.JobId = job.Id;
-            upload.State = UploadState.Queued;
+            upload.State = job.Status == SigningJobStatus.PendingApproval ? UploadState.AwaitingApproval : UploadState.Queued;
             await RecordAccessSafeAsync(
                 AuditOutcomes.Success,
                 StatusCodes.Status201Created,
@@ -815,27 +928,31 @@ else
 
     private async Task LoadJobsAsync(CancellationToken cancellationToken)
     {
+        var version = ++_jobsLoadVersion;
         var userId = await GetCurrentUserIdAsync();
+        if (version != _jobsLoadVersion)
+            return;
         if (!userId.HasValue)
         {
             _jobs = [];
+            _detailsLoadVersion++;
             _jobStatus = null;
             _showResultDialog = false;
             return;
         }
         using var scope = ScopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-        _jobs = await db.SigningJobs.AsNoTracking()
+        var jobs = await db.SigningJobs.AsNoTracking()
             .Where(job => job.UserId == userId.Value && job.ApiClientId == null)
             .OrderByDescending(job => job.CreatedAt)
             .ThenByDescending(job => job.Id)
             .Take(100)
             .ToListAsync(cancellationToken);
+        if (version != _jobsLoadVersion)
+            return;
+        _jobs = jobs;
         if (_showResultDialog && _jobStatus is not null)
-        {
-            _jobStatus = await LoadStatusAsync(_jobStatus.JobId, cancellationToken);
-            _showResultDialog = _jobStatus is not null;
-        }
+            await LoadJobDetailsAsync(_jobStatus.JobId, cancellationToken);
     }
 
     private async Task RefreshJobsAsync(CancellationToken cancellationToken)
@@ -865,17 +982,21 @@ else
         }
     }
 
-    private async Task<SigningJobStatusResponse?> LoadStatusAsync(Guid jobId, CancellationToken cancellationToken)
+    private async Task<bool> LoadJobDetailsAsync(Guid jobId, CancellationToken cancellationToken)
     {
+        var version = ++_detailsLoadVersion;
         using var scope = ScopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
         var currentUserId = await GetCurrentUserIdAsync();
-        if (!currentUserId.HasValue)
-            return null;
-        var job = await db.SigningJobs
+        var job = currentUserId is null ? null : await db.SigningJobs
             .AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == jobId && item.UserId == currentUserId && item.ApiClientId == null, cancellationToken);
-        return job is null ? null : ToStatusResponse(job);
+        if (version != _detailsLoadVersion)
+            return false;
+        _jobStatus = job is null ? null : SigningJobStatusResponse.FromJob(job);
+        _showResultDialog = job is not null;
+        _canCancelJob = job?.CanCancel == true;
+        return true;
     }
 
     private async Task RecordAccessSafeAsync(
@@ -970,22 +1091,11 @@ else
         _messageSeverity = Severity.Error;
     }
 
-    private static SigningJobStatusResponse ToStatusResponse(SigningJob job) => new(
-        job.Id,
-        job.Status.ToString(),
-        job.FileName,
-        job.ArtifactType.ToString(),
-        job.ClientCorrelationId,
-        job.CreatedAt,
-        job.CompletedAt,
-        job.FailureReason,
-        job.ErrorCode);
-
     private static string GetStatusValueClass(string status) => status switch
     {
         nameof(SigningJobStatus.ReadyForDownload) => "sf-health-detail-value--success",
-        nameof(SigningJobStatus.Failed) or nameof(SigningJobStatus.BlockedByTokenState) => "sf-health-detail-value--error",
-        nameof(SigningJobStatus.Expired) or nameof(SigningJobStatus.AwaitingAdminApproval) => "sf-health-detail-value--warning",
+        nameof(SigningJobStatus.Failed) or nameof(SigningJobStatus.Rejected) or nameof(SigningJobStatus.BlockedByTokenState) => "sf-health-detail-value--error",
+        nameof(SigningJobStatus.Expired) or nameof(SigningJobStatus.AwaitingPin) or nameof(SigningJobStatus.PendingApproval) => "sf-health-detail-value--warning",
         _ => string.Empty
     };
 
@@ -1000,6 +1110,7 @@ else
         Pending,
         Uploading,
         Queued,
+        AwaitingApproval,
         Failed
     }
 

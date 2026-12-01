@@ -205,6 +205,29 @@ public sealed class UserJobsUiTests
     }
 
     [Fact]
+    public async Task JobsPage_OwnerCanCancelQueuedJobFromDetails()
+    {
+        await using var context = CreateContext(false, out var options);
+        var job = CreateJob("owner-cancel", "cancel.exe", CurrentUserId);
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.SigningJobs.Add(job);
+            db.SaveChanges();
+        }
+
+        var cut = context.Render<JobsPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button"), button => button.TextContent.Trim() == "Details"));
+        await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Details").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Cancel job").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Confirm cancellation").ClickAsync(new MouseEventArgs());
+
+        using var check = new SealForgeDbContext(options);
+        Assert.Equal(SigningJobStatus.Cancelled, check.SigningJobs.Single().Status);
+        Assert.Contains("Cancelled", cut.Markup);
+        Assert.DoesNotContain("Confirm cancellation", cut.Markup);
+    }
+
+    [Fact]
     public async Task JobsPage_SubmitsQueuedFilesIndependently_AndKeepsResultsUntilClosed()
     {
         await using var context = CreateContext(false, out var options);

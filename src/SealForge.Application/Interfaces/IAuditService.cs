@@ -43,6 +43,9 @@ public static class AuditEventTypes
     public const string ApiAccess = "ApiAccess";
     public const string JobSubmit = "JobSubmit";
     public const string JobStatus = "JobStatus";
+    public const string JobCancelled = "JobCancelled";
+    public const string JobApproved = "JobApproved";
+    public const string JobRejected = "JobRejected";
     public const string ArtifactDownload = "ArtifactDownload";
     public const string SigningAttempt = "SigningAttempt";
     public const string SigningSucceeded = "SigningSucceeded";
@@ -54,7 +57,7 @@ public static class AuditEventTypes
     public const string SigningPipelineCompleted = "SigningPipelineCompleted";
     public const string TokenSoftLock = "TokenSoftLock";
     public const string JobBlockedByTokenState = "JobBlockedByTokenState";
-    public const string JobAwaitingAdminApproval = "JobAwaitingAdminApproval";
+    public const string JobAwaitingPin = "JobAwaitingPin";
     public const string PinProvisioned = "PinProvisioned";
     public const string PinProvisioningFailed = "PinProvisioningFailed";
     public const string PinZeroized = "PinZeroized";

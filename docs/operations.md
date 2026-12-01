@@ -42,13 +42,23 @@ Hotplug restarts only the pcscd sidecar; restarting the Worker loses its ephemer
 
 Open **Jobs** (`/jobs`) to submit and track your own signing work. **New Job**
 opens the upload modal; choose an explicit Signing Permission and artifact. The
-modal closes after the job is queued, and the list refreshes its processing
-status automatically. Use **Filter** to search by job ID/file name or status,
-and the row-end **Details** button to inspect that job.
+list refreshes its processing status automatically. Use **Filter** to search by
+job ID/file name or status, and **Details** to inspect the job or cancel it
+before a worker picks it up.
 
 The personal list does not include other users' or API Clients' jobs. Admin →
 Jobs remains the separate, administrator-only system-wide view; administrative
 diagnostics and audit details are not exposed by the personal screen.
+
+To require human review for each submission, enable **Require administrator
+approval before signing** on its Signing Permission. In **Admin → Jobs**,
+use **Pending approvals** and open a job to approve, reject, or cancel it.
+Approval queues the job only while its bound permission remains valid.
+Admin job actions require fresh MFA. PIN provisioning never approves jobs.
+
+The notification menu lists unread notices. **All notifications** opens the
+read and unread history; opening a notice marks it as read before navigating.
+Resolved health warnings stay in the history and do not return to the menu.
 
 ## Logging and audit
 
@@ -74,6 +84,12 @@ or the keys that protect stored credentials. `down -v` is not a backup or
 maintenance operation.
 
 Manage retention/session thresholds in Admin → Settings. "Disable automatic artifact deletion" (runtime key `artifacts.debug_retention`) stops automatic artifact cleanup. Worker source builds are for development only; production updates require the protected release register, exact image digests, and [image preflight](release-signing.md).
+
+Update Web and Worker together for the approval/cancellation migration. Stop
+both old services before starting the updated Web and letting it migrate the
+schema. Then start the updated Worker. The migration preserves PIN-held jobs and prior health
+acknowledgements. Downgrading the schema cancels unapproved jobs rather than
+releasing them; it cannot retain the full notification history.
 
 ### Admin recovery
 
@@ -115,7 +131,8 @@ Data volumes are kept by default. See the [TUI guide](tui-installer.md#uninstall
 |---|---|
 | Job stays Queued | Worker, PostgreSQL, and lease state |
 | Permission denied | Explicit assignmentId, principal ownership/active state, permission revision, token registration |
-| Soft-lock / AwaitingAdminApproval | Admin → Tokens; PIN re-entry, fresh MFA, re-enable confirmation phrase |
+| PendingApproval | Admin → Jobs → Pending approvals; approve, reject, or cancel |
+| Soft-lock / AwaitingPin | Admin → Tokens; PIN re-entry, fresh MFA, re-enable confirmation phrase |
 | PIN unavailable | Restart/persistence, wrong PIN, or zeroization; never automatically retry native login |
 | Module/token missing | Architecture, read-only `.so` mount, UI pkcs11.modules, USB sidecar/socket |
 | Foreign job returns 404 | Owner boundary; a UUID is not authorization |

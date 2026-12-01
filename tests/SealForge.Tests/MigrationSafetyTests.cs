@@ -64,6 +64,7 @@ public sealed class MigrationSafetyTests
         "key_access_states",
         "registered_tokens",
         "token_certificates",
+        "notifications",
     ];
 
     // Prohibited column/field name patterns that must NOT appear in the migration schema.
@@ -78,7 +79,7 @@ public sealed class MigrationSafetyTests
         ("TOTPSecret",  @"\bTOTPSecret\b"),
     ];
 
-    // V1.0.0 status set plus the administrator-approval hold status.
+    // The current persisted job status set.
     private static readonly string[] V1JobStatusValues =
     [
         "Created",
@@ -89,7 +90,9 @@ public sealed class MigrationSafetyTests
         "Cancelled",
         "Expired",
         "BlockedByTokenState",
-        "AwaitingAdminApproval",
+        "AwaitingPin",
+        "PendingApproval",
+        "Rejected",
     ];
 
     // All entity and value-object types that must be tracked in the model snapshot
@@ -993,6 +996,56 @@ public sealed class MigrationSafetyTestsPostgreSql : IAsyncLifetime
     // ───────────────────────────────────────────────────────────────────
     // Relational constraints on the new schema
     // ───────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task ApprovalAndNotificationMigration_PreservesPinHoldsAndHealthReads_AndRollsBackSafely()
+    {
+        const string previous = "20261130211911_TOKEN001_TokenOwnedSettings";
+        var heldId = Guid.NewGuid();
+        var pendingId = Guid.NewGuid();
+        var admin = new User("Notification migration", true);
+        await MigrateToAsync(previous);
+        await using (var db = CreateDbContext())
+        {
+            db.Users.Add(admin);
+            await db.SaveChangesAsync();
+        }
+        await ExecuteSqlAsync($"""
+            INSERT INTO signing_jobs ("Id", "ExternalJobId", "FileName", "ArtifactType", "Status", "CreatedAt")
+            VALUES ({heldId}, 'held', 'held.exe', 'Exe', 'AwaitingAdminApproval', now());
+            INSERT INTO notification_acknowledgements ("UserId", "Source", "Key", "AcknowledgedAtUtc")
+            VALUES ({admin.Id}, 'Health', 'CRITICAL_MIGRATED', now());
+            """);
+
+        await MigrateToAsync(null);
+        await using (var db = CreateDbContext())
+        {
+            var held = await db.SigningJobs.SingleAsync();
+            Assert.Equal(SigningJobStatus.AwaitingPin, held.Status);
+            Assert.False(held.RequiresAdminApproval);
+            var notice = await db.Notifications.SingleAsync();
+            Assert.Equal("CRITICAL_MIGRATED", notice.HealthCode);
+            Assert.NotNull(notice.ReadAt);
+            Assert.Null(notice.ResolvedAt);
+        }
+        await ExecuteSqlAsync($"""
+            INSERT INTO signing_jobs ("Id", "ExternalJobId", "FileName", "ArtifactType", "Status", "CreatedAt", "RequiresAdminApproval")
+            VALUES ({pendingId}, 'pending', 'pending.exe', 'Exe', 'PendingApproval', now(), true);
+            """);
+        await MigrateToAsync(previous);
+
+        Assert.Equal(1, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM signing_jobs WHERE "Id" = {pendingId}
+            AND "Status" = 'Cancelled' AND "CompletedAt" IS NOT NULL
+            """));
+        Assert.Equal(1, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM signing_jobs WHERE "Id" = {heldId} AND "Status" = 'AwaitingAdminApproval'
+            """));
+        Assert.Equal(1, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM notification_acknowledgements WHERE "UserId" = {admin.Id}
+            AND "Key" = 'CRITICAL_MIGRATED'
+            """));
+    }
 
     [Fact]
     public async Task NewSchema_AllowsTwoCertificatesPerTokenAndTwoPrincipalsPerCertificate()

@@ -1,7 +1,7 @@
 namespace SealForge.Web.Services;
 
 /// <summary>
-/// Reads current health and signing state and exposes circuit-local notifications.
+/// Reads active notifications and the current user's persistent history.
 /// </summary>
 public interface INotificationService
 {
@@ -9,9 +9,13 @@ public interface INotificationService
 
     int UnreadCount { get; }
 
+    event Action? ReadStateChanged;
+
     Task RefreshAsync(CancellationToken cancellationToken = default);
 
-    Task MarkAsReadAsync(Guid notificationId);
+    Task<(IReadOnlyList<NotificationItem> Items, int Total)> GetHistoryAsync(int offset, int limit, CancellationToken cancellationToken = default);
 
-    Task MarkAllAsReadAsync();
+    Task<bool> SetReadAsync(Guid notificationId, bool isRead, CancellationToken cancellationToken = default);
+
+    Task MarkAllAsReadAsync(CancellationToken cancellationToken = default);
 }

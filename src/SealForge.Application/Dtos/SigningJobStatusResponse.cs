@@ -1,4 +1,4 @@
-using SealForge.Domain.Enums;
+using SealForge.Domain.Entities;
 
 namespace SealForge.Application.Dtos;
 
@@ -17,4 +17,9 @@ public record SigningJobStatusResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset? CompletedAt,
     string? FailureReason,
-    string? ErrorCode);
+    string? ErrorCode)
+{
+    public static SigningJobStatusResponse FromJob(SigningJob job) => new(
+        job.Id, job.Status.ToString(), job.FileName, job.ArtifactType.ToString(),
+        job.ClientCorrelationId, job.CreatedAt, job.CompletedAt, job.FailureReason, job.ErrorCode);
+}

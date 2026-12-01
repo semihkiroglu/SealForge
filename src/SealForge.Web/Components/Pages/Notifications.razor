@@ -1,0 +1,104 @@
+@page "/notifications"
+@using Microsoft.AspNetCore.Authorization
+@using SealForge.Web.Auth
+@using SealForge.Web.Services
+@attribute [Authorize(Policy = AuthConstants.InteractiveUserPolicy)]
+@inject INotificationService NotificationService
+@inject DisplayTimeZoneFormatter DisplayTimeZone
+@inject NavigationManager Navigation
+@inject ILogger<Notifications> Logger
+
+<PageTitle>Notifications — SealForge</PageTitle>
+<MudText Typo="Typo.h4" GutterBottom="true">Notifications</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">Read and unread notifications, newest first.</MudText>
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+}
+
+<MudTable T="NotificationItem" @ref="_table" ServerData="LoadHistoryAsync" Hover="true" Striped="true"
+          Breakpoint="Breakpoint.Sm">
+    <HeaderContent>
+        <MudTh>Notification</MudTh>
+        <MudTh>Time</MudTh>
+        <MudTh>Status</MudTh>
+        <MudTh Class="sf-table-actions-cell">Actions</MudTh>
+    </HeaderContent>
+    <RowTemplate Context="notification">
+        <MudTd DataLabel="Notification">
+            <MudButton Variant="Variant.Text" Color="Color.Primary" Disabled="@_busy"
+                       OnClick="@(() => OpenAsync(notification))">@notification.Message</MudButton>
+        </MudTd>
+        <MudTd DataLabel="Time">@DisplayTimeZone.Format(notification.Timestamp)</MudTd>
+        <MudTd DataLabel="Status">
+            @(notification.IsRead ? "Read" : "Unread")@(notification.IsResolved ? " · Resolved" : "")
+        </MudTd>
+        <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="@_busy"
+                       OnClick="@(() => SetReadAsync(notification, !notification.IsRead))">
+                @(notification.IsRead ? "Mark as unread" : "Mark as read")
+            </MudButton>
+        </MudTd>
+    </RowTemplate>
+    <LoadingContent><MudText Class="pa-4 mud-text-secondary">Loading notifications…</MudText></LoadingContent>
+    <NoRecordsContent>
+        @if (_error is null)
+        {
+            <MudText Class="pa-4 mud-text-secondary">No notifications yet.</MudText>
+        }
+    </NoRecordsContent>
+    <PagerContent><MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" /></PagerContent>
+</MudTable>
+
+@code {
+    private MudTable<NotificationItem>? _table;
+    private bool _busy;
+    private string? _error;
+
+    private async Task<TableData<NotificationItem>> LoadHistoryAsync(TableState state, CancellationToken ct)
+    {
+        try
+        {
+            var (items, total) = await NotificationService.GetHistoryAsync(state.Page * state.PageSize, state.PageSize, ct);
+            _error = null;
+            return new TableData<NotificationItem> { Items = items, TotalItems = total };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(ex, "Could not load notification history.");
+            _error = "Could not load notifications. Reload the page to try again.";
+            return new TableData<NotificationItem> { Items = [] };
+        }
+    }
+
+    private Task OpenAsync(NotificationItem notification) => SetReadAsync(notification, isRead: true, open: true);
+
+    private async Task SetReadAsync(NotificationItem notification, bool isRead, bool open = false)
+    {
+        if (_busy)
+            return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var found = await NotificationService.SetReadAsync(notification.Id, isRead);
+            if (found && open)
+            {
+                Navigation.NavigateTo(notification.TargetUrl);
+                return;
+            }
+            if (_table is not null)
+                await _table.ReloadServerData();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not update notification read state.");
+            _error = "Could not update the notification. Try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

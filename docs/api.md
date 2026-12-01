@@ -2,8 +2,8 @@
 
 ## Overview
 
-SealForge exposes a REST API for submitting signing jobs, checking job status,
-downloading signed artifacts, and administering the system.
+SealForge exposes a REST API for submitting and cancelling signing jobs,
+checking job status, downloading signed artifacts, and administering the system.
 
 **Base URL**: `https://your-sealforge-host:your-sealforge-port/api/v1`
 **Swagger UI**: Available at `/swagger` when running in development mode.
@@ -39,6 +39,7 @@ MFA and the `Admin` role.
 GET  /api/v1/signing-permissions    → List your own available permissions
 POST /api/v1/signing-jobs           → Submit the artifact for signing
 GET  /api/v1/signing-jobs/{jobId}   → Check the job status
+POST /api/v1/signing-jobs/{jobId}/cancel → Cancel a job the worker is not handling
 GET  /api/v1/signing-jobs/{jobId}/download → Download the signed artifact
 ```
 
@@ -50,13 +51,18 @@ There is **no synchronous endpoint**. Clients must poll status after submission.
 |--------|-------------|
 | `Created` | Job received, not yet queued |
 | `Queued` | Job added to the processing queue |
-| `AwaitingAdminApproval` | Worker is holding the job: the PIN is not available (re-entry/setup required), or token access failed and the PIN was reset. Admin intervention is required |
+| `PendingApproval` | The permission requires an administrator to approve the job before it enters the processing queue |
+| `AwaitingPin` | The job is on hold until an administrator provisions a usable PIN. This is not a job approval request |
 | `Processing` | Worker has claimed the job |
 | `ReadyForDownload` | Signing, timestamping, and verification succeeded |
 | `Failed` | Signing, timestamping, or verification failed |
-| `Cancelled` | Job cancelled by admin |
+| `Cancelled` | The owner or an administrator cancelled the job |
+| `Rejected` | An administrator rejected the job before processing |
 | `Expired` | Output TTL expired before download |
 | `BlockedByTokenState` | Token soft-locked; admin review required |
+
+`AwaitingPin` replaces the old `AwaitingAdminApproval` status used for missing
+PINs. Update any clients that match the old value.
 
 ## List Signing Permissions
 
@@ -84,6 +90,7 @@ curl -s https://sealforge.example.com/api/v1/signing-permissions \
   {
     "assignmentId": "b7c1e0f2-9a34-4c1d-8e56-1f0a2b3c4d5e",
     "name": "release-signing",
+    "requiresAdminApproval": true,
     "certificateLabel": "Example EV Code Signing Token",
     "certificateThumbprint": "0123456789ABCDEF0123456789ABCDEF01234567"
   }
@@ -93,6 +100,8 @@ curl -s https://sealforge.example.com/api/v1/signing-permissions \
 `assignmentId` is the permission ID that must be explicitly selected alongside
 `artifact` when submitting a signing job. If no suitable permission exists, an
 empty array (`[]`) is returned.
+`requiresAdminApproval` indicates whether submissions using that permission
+will wait for administrator approval.
 
 ## Submit Signing Job
 
@@ -165,10 +174,14 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs" `
 
 **Response** `201 Created`:
 
+The initial status is `Queued` or `PendingApproval`, depending on the selected
+permission. Poll both statuses with the same job ID. A client cannot approve or
+reject a job; an administrator makes that decision in Admin → Jobs.
+
 ```json
 {
   "jobId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-  "status": "Created",
+  "status": "Queued",
   "fileName": "my-app.exe",
   "artifactType": "Exe",
   "clientCorrelationId": "build-123",
@@ -321,6 +334,32 @@ visible only on the admin side and is not included in the public response.
   "error": "Signing job not found."
 }
 ```
+
+## Cancel Signing Job
+
+```http
+POST /api/v1/signing-jobs/{jobId}/cancel
+Authorization: Bearer ***
+```
+
+Requires the `submit` scope and the submitting API client's key. No request
+body is needed. Cancellation is available for jobs awaiting approval, queued
+jobs, and PIN/token-held jobs without a worker lease. A job already leased or
+processing cannot be cancelled. Owners can still cancel jobs if the signing
+permission is revoked, provided their API client key remains valid.
+
+```bash
+curl --request POST \
+  "https://sealforge.example.com/api/v1/signing-jobs/${JOB_ID}/cancel" \
+  -H "Authorization: Bearer ${SEALFORGE_API_KEY}"
+```
+
+| Response | Meaning |
+| --- | --- |
+| `200 OK` | Status response with `status: "Cancelled"` and `completedAt` |
+| `401 Unauthorized` / `403 Forbidden` | Missing or invalid authentication / missing `submit` scope |
+| `404 Not Found` | The job is absent or is not owned by this API client |
+| `409 Conflict` | The job is leased, processing, terminal, or lost a state-change race. Poll its status before retrying |
 
 ## Download Signed Artifact
 
@@ -713,14 +752,15 @@ steps:
 
   - name: Wait for signing
     run: |
-      # Poll until ReadyForDownload or Failed
+      # Poll until the job finishes or needs operator action.
       while true; do
         STATUS=$(curl -s "${SEALFORGE_URL}/api/v1/signing-jobs/${JOB_ID}" \
           -H "Authorization: Bearer ${SEALFORGE_API_KEY}" | jq -r '.status')
         case "$STATUS" in
           ReadyForDownload) break ;;
-          Failed) exit 1 ;;
-          AwaitingAdminApproval) echo "Admin intervention required (PIN)"; exit 1 ;;
+          Failed|Cancelled|Rejected|Expired) exit 1 ;;
+          PendingApproval) sleep 20 ;;
+          AwaitingPin) echo "Admin intervention required (PIN)"; exit 1 ;;
           BlockedByTokenState) echo "Token soft-locked; admin review required"; exit 1 ;;
           *) sleep 5 ;;
         esac
@@ -772,8 +812,9 @@ at submission for all subsequent polls.
 ### Timeout
 
 If a job has not reached a terminal status (`ReadyForDownload`, `Failed`,
-`Cancelled`, `Expired`, `BlockedByTokenState`) within **30 minutes**, consider
-it stalled and contact operations.
+`Cancelled`, `Rejected`, `Expired`, `BlockedByTokenState`) within **30
+minutes**, consider it stalled and contact operations. `PendingApproval` can
+legitimately take longer: allow for your team's approval window.
 
 ### Terminal Statuses to Stop Polling
 
@@ -782,7 +823,10 @@ Stop polling when the status is any of:
 - `ReadyForDownload` — proceed to download
 - `Failed` — inspect `failureReason` and `errorCode`; retry by submitting a new
   job
-- `Cancelled` — job was cancelled by an admin
+- `Cancelled` — the owner or an administrator cancelled the job
+- `Rejected` — an administrator rejected the job
 - `Expired` — output TTL expired before download
 - `BlockedByTokenState` — token soft-locked; contact an admin
-- `AwaitingAdminApproval` — PIN setup/re-entry is required; contact an admin
+
+`AwaitingPin` is a hold, not a terminal status. Contact an administrator for
+PIN setup or re-entry, then resume polling.

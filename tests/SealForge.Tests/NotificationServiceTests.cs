@@ -80,6 +80,9 @@ public sealed class NotificationServiceTests
 
         Assert.Empty(fixture.Service.Notifications);
         Assert.Equal(0, fixture.Service.UnreadCount);
+        var historyItem = Assert.Single((await fixture.Service.GetHistoryAsync(0, 20)).Items);
+        Assert.True(historyItem.IsRead);
+        Assert.True(historyItem.IsResolved);
     }
 
     [Fact]
@@ -109,11 +112,11 @@ public sealed class NotificationServiceTests
 
         Assert.Empty(reloaded.Notifications);
         Assert.Equal(0, reloaded.UnreadCount);
-        Assert.Single(fixture.Database.NotificationAcknowledgements);
+        Assert.NotNull((await fixture.Database.Notifications.SingleAsync()).ReadAt);
     }
 
     [Fact]
-    public async Task HealthAcknowledgement_IsRemovedWhenWarningResolves_AndRecurrenceNotifiesAgain()
+    public async Task ResolvedHealthNotice_StaysInHistory_AndRecurrenceNotifiesAgain()
     {
         var health = new StubHealthWarningService
         {
@@ -134,7 +137,7 @@ public sealed class NotificationServiceTests
         health.Warnings = [];
         var resolved = fixture.CreateService();
         await resolved.RefreshAsync();
-        Assert.Empty(fixture.Database.NotificationAcknowledgements);
+        Assert.NotNull((await fixture.Database.Notifications.AsNoTracking().SingleAsync()).ResolvedAt);
 
         health.Warnings =
         [
@@ -150,6 +153,9 @@ public sealed class NotificationServiceTests
 
         var notification = Assert.Single(recurring.Notifications);
         Assert.Equal("CRITICAL_ACTIVE", notification.Key);
+        var history = await recurring.GetHistoryAsync(0, 20);
+        Assert.Equal(2, history.Total);
+        Assert.Contains(history.Items, item => item.IsRead && item.IsResolved && item.Id != notification.Id);
     }
 
     [Fact]
@@ -203,7 +209,7 @@ public sealed class NotificationServiceTests
         Assert.Contains(notifications, notification => notification.Message == "Blocked by token state: blocked.nupkg");
         Assert.Contains(notifications, notification => notification.Message == "Signing expired: expired.exe");
         Assert.DoesNotContain(notifications, notification => notification.Message.Contains("other-user.exe", StringComparison.Ordinal));
-        Assert.All(notifications, notification => Assert.Equal("/jobs", notification.TargetUrl));
+        Assert.All(notifications, notification => Assert.StartsWith("/jobs?jobId=", notification.TargetUrl));
     }
 
     [Fact]
@@ -244,6 +250,39 @@ public sealed class NotificationServiceTests
         await fixture.Service.RefreshAsync();
 
         Assert.Equal(NotificationService.MaxNotificationCount, fixture.Service.Notifications.Count);
+        Assert.Equal(25, fixture.Service.UnreadCount);
+        var history = await fixture.Service.GetHistoryAsync(20, 20);
+        Assert.Equal(25, history.Total);
+        Assert.Equal(5, history.Items.Count);
+    }
+
+    [Fact]
+    public async Task ExpiredNotice_StaysReadAfterReload_AndCanBeOpenedOrMarkedUnreadFromHistory()
+    {
+        await using var container = PostgreSqlFixture.CreateContainer();
+        await container.StartAsync();
+        var user = new User("Notification owner");
+        using var fixture = CreateFixture(user.Id, new StubHealthWarningService(), connectionString: container.GetConnectionString());
+        await fixture.Database.Database.EnsureCreatedAsync();
+        fixture.Database.Users.Add(user);
+        var job = CreateExpiredJob(user.Id, "sample.exe");
+        fixture.Database.SigningJobs.Add(job);
+        await fixture.Database.SaveChangesAsync();
+
+        await fixture.Service.RefreshAsync();
+        var expired = Assert.Single(fixture.Service.Notifications);
+        Assert.Equal($"/jobs?jobId={job.Id}", expired.TargetUrl);
+        Assert.True(await fixture.Service.SetReadAsync(expired.Id, isRead: true));
+        Assert.Empty(fixture.Service.Notifications);
+
+        using var reloaded = fixture.CreateService();
+        await reloaded.RefreshAsync();
+        Assert.Empty(reloaded.Notifications);
+        var historyItem = Assert.Single((await reloaded.GetHistoryAsync(0, 20)).Items);
+        Assert.Equal(expired.Id, historyItem.Id);
+        Assert.True(historyItem.IsRead);
+        Assert.True(await reloaded.SetReadAsync(expired.Id, isRead: false));
+        Assert.False(Assert.Single(reloaded.Notifications).IsRead);
     }
 
     private static SigningJob CreateReadyJob(Guid userId, string fileName)
@@ -297,17 +336,20 @@ public sealed class NotificationServiceTests
     private static NotificationFixture CreateFixture(
         Guid userId,
         StubHealthWarningService health,
-        bool isAdmin = false)
+        bool isAdmin = false,
+        string? connectionString = null)
     {
         var databaseName = $"NotificationService-{Guid.NewGuid()}";
         var services = new ServiceCollection();
         services.AddSingleton<IHealthWarningService>(health);
-        services.AddDbContext<SealForgeDbContext>(options => options.UseInMemoryDatabase(databaseName));
+        var options = new DbContextOptionsBuilder<SealForgeDbContext>();
+        if (connectionString is null)
+            options.UseInMemoryDatabase(databaseName);
+        else
+            options.UseNpgsql(connectionString);
+        services.AddScoped(_ => new SealForgeDbContext(options.Options));
         var provider = services.BuildServiceProvider();
-        var database = new SealForgeDbContext(
-            new DbContextOptionsBuilder<SealForgeDbContext>()
-                .UseInMemoryDatabase(databaseName)
-                .Options);
+        var database = new SealForgeDbContext(options.Options);
         var authentication = new FixedAuthenticationStateProvider(userId, isAdmin);
         var service = new NotificationService(authentication, provider.GetRequiredService<IServiceScopeFactory>());
         return new NotificationFixture(provider, database, service, authentication);
@@ -339,6 +381,7 @@ public sealed class NotificationServiceTests
 
         public void Dispose()
         {
+            Service.Dispose();
             Database.Dispose();
             Provider.Dispose();
         }
@@ -350,7 +393,13 @@ public sealed class NotificationServiceTests
 
         public FixedAuthenticationStateProvider(Guid userId, bool isAdmin)
         {
-            List<Claim> claims = [new Claim(ClaimTypes.NameIdentifier, userId.ToString())];
+            List<Claim> claims =
+            [
+                new(ClaimTypes.NameIdentifier, userId.ToString()),
+                new(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
+                new(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue),
+                new(ClaimTypes.Role, "InteractiveUser")
+            ];
             if (isAdmin)
                 claims.Add(new Claim(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue));
 

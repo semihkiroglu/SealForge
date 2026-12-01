@@ -6,18 +6,18 @@ namespace SealForge.Tests;
 public sealed class AdminPinJobFlowTests
 {
     [Fact]
-    public void MissingPin_HoldsJobAndRequeuesAfterAdminApproval()
+    public void MissingPin_HoldsJobAndRequeuesAfterPinRecovery()
     {
         var job = new SigningJob("job-1", "artifact.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
-        job.AwaitAdminApproval("PIN required — administrator PIN re-entry is required.");
+        job.AwaitPin("PIN required — administrator PIN re-entry is required.");
 
-        Assert.Equal(SigningJobStatus.AwaitingAdminApproval, job.Status);
+        Assert.Equal(SigningJobStatus.AwaitingPin, job.Status);
         Assert.Null(job.LeasedBy);
         Assert.Contains("PIN required", job.FailureReason, StringComparison.OrdinalIgnoreCase);
 
-        job.RequeueAfterAdminApproval();
+        job.RequeueAfterPin();
 
         Assert.Equal(SigningJobStatus.Queued, job.Status);
         Assert.Null(job.FailureReason);
@@ -25,14 +25,14 @@ public sealed class AdminPinJobFlowTests
     }
 
     [Fact]
-    public void TokenFailureZeroize_UsesAdminApprovalStatusWithoutAutoRetry()
+    public void TokenFailureZeroize_UsesPinHoldWithoutAutoRetry()
     {
         var job = new SigningJob("job-2", "artifact.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
-        job.AwaitAdminApproval("PIN zeroized after token access failure; administrator PIN re-entry is required.");
+        job.AwaitPin("PIN zeroized after token access failure; administrator PIN re-entry is required.");
 
-        Assert.Equal(SigningJobStatus.AwaitingAdminApproval, job.Status);
+        Assert.Equal(SigningJobStatus.AwaitingPin, job.Status);
         Assert.False(job.TryAcquireLease("worker-1", TimeSpan.FromMinutes(1)));
     }
 }

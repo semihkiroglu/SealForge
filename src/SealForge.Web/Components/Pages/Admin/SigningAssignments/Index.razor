@@ -144,6 +144,10 @@
                         }
                     </MudSelect>
                 </MudItem>
+                <MudItem xs="12">
+                    <MudCheckBox T="bool" @bind-Value="formRequiresAdminApproval" Disabled="@_saving"
+                                 Label="Require administrator approval before signing" />
+                </MudItem>
                 @if (!HasUsableTokenAndCertificate)
                 {
                     <MudItem xs="12">
@@ -208,6 +212,7 @@ else
                     <MudTh>Principal / assignment ID</MudTh>
                     <MudTh>Certificate / thumbprint</MudTh>
                     <MudTh>Enabled</MudTh>
+                    <MudTh>Approval</MudTh>
                     <MudTh Class="sf-table-actions-cell">Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="assignment">
@@ -227,6 +232,7 @@ else
                         </MudText>
                     </MudTd>
                     <MudTd DataLabel="Enabled">@(assignment.Enabled ? "Yes" : "No")</MudTd>
+                    <MudTd DataLabel="Approval">@(assignment.RequiresAdminApproval ? "Required" : "Not required")</MudTd>
                     <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
@@ -269,6 +275,7 @@ else
     private Guid? formCertificateId;
     private List<TokenCertificate> availableCertificates = new();
     private bool formEnabled = true;
+    private bool formRequiresAdminApproval;
     private Guid? editingAssignmentId;
     private bool _showMfaReVerification;
     private string _mfaActionDescription = "this action";
@@ -566,6 +573,7 @@ else
         formTokenId = activeToken?.Id;
         formCertificateId = assignment.TokenCertificateId;
         formEnabled = assignment.Enabled;
+        formRequiresAdminApproval = assignment.RequiresAdminApproval;
         _deleteArmed = false;
         _showPermissionDialog = true;
     }
@@ -590,6 +598,7 @@ else
         formTokenId = activeToken?.Id;
         formCertificateId = null;
         formEnabled = true;
+        formRequiresAdminApproval = false;
         _deleteArmed = false;
     }
 
@@ -645,7 +654,8 @@ else
                 userId,
                 apiClientId,
                 selectedCertificate.Id,
-                formEnabled);
+                formEnabled,
+                formRequiresAdminApproval);
 
             if (editingAssignmentId.HasValue)
             {

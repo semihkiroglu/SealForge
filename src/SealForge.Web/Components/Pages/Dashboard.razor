@@ -339,9 +339,11 @@ else
                     job.Status == SigningJobStatus.Created ||
                     job.Status == SigningJobStatus.Queued ||
                     job.Status == SigningJobStatus.Processing ||
-                    job.Status == SigningJobStatus.AwaitingAdminApproval),
+                    job.Status == SigningJobStatus.AwaitingPin ||
+                    job.Status == SigningJobStatus.PendingApproval),
                 Failed = group.Count(job =>
                     job.Status == SigningJobStatus.Failed ||
+                    job.Status == SigningJobStatus.Rejected ||
                     job.Status == SigningJobStatus.BlockedByTokenState),
                 Expired = group.Count(job =>
                     job.Status == SigningJobStatus.Cancelled ||
