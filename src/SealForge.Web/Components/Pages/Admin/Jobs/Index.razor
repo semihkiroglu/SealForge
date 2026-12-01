@@ -116,7 +116,7 @@ else
                         <MudChip T="string" Color="@SigningJobStatusColor.Of(job.Status)" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip>
                     </MudTd>
                     <MudTd DataLabel="Created">
-                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Created · @DisplayTimeZone.Format(job.CreatedAt)</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">@DisplayTimeZone.Format(job.CreatedAt)</MudText>
                     </MudTd>
                     <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                         @* Stop the row-click handler from opening a second copy of the dialog. *@
