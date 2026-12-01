@@ -70,7 +70,7 @@ public sealed class AdminJobsDetailsUiContractTests
             .Single(tab => tab.TextContent.Trim() == "Diagnostics")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         provider.WaitForAssertion(() => Assert.Contains("sanitized diagnostic detail", provider.Markup));
-        Assert.Contains("Diagnostic detail (L2)", provider.Markup);
+        Assert.DoesNotContain("Diagnostic detail (L2)", provider.Markup);
 
         await provider.FindAll(".mud-tab")
             .Single(tab => tab.TextContent.Trim() == "Events")

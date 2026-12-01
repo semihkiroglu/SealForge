@@ -1562,14 +1562,30 @@ html[data-theme-mode="light"] {
     padding: 1.5rem;
 }
 .sf-job-details__preformatted,
-.sf-job-details__audit-data {
+.sf-job-details__audit-data,
+.sf-job-details__audit-preview {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     word-break: break-word;
 }
+.sf-job-details__audit-details {
+    max-width: 28rem;
+}
+.sf-job-details__audit-details summary {
+    cursor: pointer;
+}
+.sf-job-details__audit-preview {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
 .sf-job-details__audit-data {
     display: block;
     max-width: 100%;
+    max-height: 14rem;
+    margin: 0.5rem 0 0;
+    overflow: auto;
 }
 .sf-job-event-timeline {
     list-style: none;

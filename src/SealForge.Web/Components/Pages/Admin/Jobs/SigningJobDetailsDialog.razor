@@ -32,17 +32,14 @@
             </MudTabPanel>
 
             <MudTabPanel Text="Diagnostics">
-                <MudPaper Class="pa-4 mt-4" Outlined="true">
-                    <MudText Typo="Typo.subtitle1" GutterBottom="true">Diagnostic detail (L2)</MudText>
-                    @if (string.IsNullOrWhiteSpace(Job.FailureDetail))
-                    {
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary">No diagnostic detail was recorded for this job.</MudText>
-                    }
-                    else
-                    {
-                        <MudText Typo="Typo.body2" Class="sf-job-details__preformatted">@Job.FailureDetail</MudText>
-                    }
-                </MudPaper>
+                @if (string.IsNullOrWhiteSpace(Job.FailureDetail))
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary mt-4">No diagnostic detail was recorded for this job.</MudText>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="sf-job-details__preformatted mt-4">@Job.FailureDetail</MudText>
+                }
             </MudTabPanel>
 
             <MudTabPanel Text="Events">
@@ -94,7 +91,14 @@
                             <MudTd DataLabel="Event type">@(audit.EventType ?? audit.Category)</MudTd>
                             <MudTd DataLabel="Outcome">@DisplayValue(audit.Outcome)</MudTd>
                             <MudTd DataLabel="Actor">@DisplayValue(audit.ActorType)</MudTd>
-                            <MudTd DataLabel="Sanitized data"><code class="sf-job-details__audit-data">@audit.SanitizedData</code></MudTd>
+                            <MudTd DataLabel="Sanitized data">
+                                <details class="sf-job-details__audit-details">
+                                    <summary>
+                                        <code class="sf-job-details__audit-preview">@audit.SanitizedData</code>
+                                    </summary>
+                                    <pre class="sf-job-details__audit-data">@audit.SanitizedData</pre>
+                                </details>
+                            </MudTd>
                         </RowTemplate>
                     </MudTable>
                 }
