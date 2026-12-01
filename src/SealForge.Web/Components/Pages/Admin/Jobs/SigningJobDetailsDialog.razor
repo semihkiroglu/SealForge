@@ -23,9 +23,9 @@
                     <DetailField Label="File" Value="@Job.FileName" Full="true" />
                     <DetailField Label="Owner" Value="@Owner" />
                     <DetailField Label="Artifact type" Value="@Job.ArtifactType.ToString()" />
+                    <DetailField Label="Signing permission ID" Value="@(Job.SigningAssignmentId?.ToString() ?? "—")" Code="true" />
+                    <DetailField Label="Certificate thumbprint" Value="@(Job.CertificateThumbprint ?? "—")" Code="true" />
                     <DetailField Label="Status" Value="@SigningJobStatusText.Of(Job.Status)" ValueClass="@GetStatusValueClass()" />
-                    <DetailField Label="Signing permission ID" Value="@(Job.SigningAssignmentId?.ToString() ?? "—")" Code="true" Full="true" />
-                    <DetailField Label="Certificate thumbprint" Value="@(Job.CertificateThumbprint ?? "—")" Code="true" Full="true" />
                     <DetailField Label="Error code" Value="@DisplayValue(ErrorCode)" Code="true" />
                     <DetailField Label="Failure reason" Value="@DisplayValue(Job.FailureReason)" Full="true" ValueClass="@GetFailureReasonValueClass()" />
                 </div>
