@@ -158,12 +158,14 @@ public sealed class AuditLogUiTests
 
         await cut.InvokeAsync(() => actor.Instance.ValueChanged.InvokeAsync("Alice"));
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("tbody tr")));
-        Assert.Contains("Alice Admin (user)", cut.Find("tbody tr").TextContent);
+        Assert.Contains("Alice Admin", cut.Find("tbody tr").TextContent);
+        Assert.Contains("User ·", cut.Find("tbody tr").TextContent);
         Assert.Contains("Filter (1)", cut.Markup);
 
         await cut.InvokeAsync(() => actor.Instance.ValueChanged.InvokeAsync("Runner"));
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("tbody tr")));
-        Assert.Contains("CI Runner (client)", cut.Find("tbody tr").TextContent);
+        Assert.Contains("CI Runner", cut.Find("tbody tr").TextContent);
+        Assert.Contains("Client", cut.Find("tbody tr").TextContent);
 
         await cut.InvokeAsync(() => actor.Instance.ValueChanged.InvokeAsync("system"));
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("tbody tr")));

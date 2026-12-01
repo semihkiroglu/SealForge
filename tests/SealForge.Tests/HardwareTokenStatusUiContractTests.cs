@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using MudBlazor;
+using MudBlazor.Extensions;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;

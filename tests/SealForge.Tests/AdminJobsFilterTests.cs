@@ -39,7 +39,8 @@ public sealed class AdminJobsFilterTests
         cut.WaitForAssertion(() => Assert.Contains("job-alice-old", cut.Markup));
         Assert.DoesNotContain("job-recent-000", cut.Markup);
         var ownerRow = cut.FindAll("tbody tr").Single(row => row.TextContent.Contains("job-alice-old", StringComparison.Ordinal));
-        Assert.Contains("Alice Admin (user)", ownerRow.TextContent);
+        Assert.Contains("Alice Admin", ownerRow.TextContent);
+        Assert.Contains("User ·", ownerRow.TextContent);
 
         await SelectOwnerAsync(cut, Guid.Empty, string.Empty, isApiClient: false);
 
@@ -74,7 +75,8 @@ public sealed class AdminJobsFilterTests
         cut.WaitForAssertion(() => Assert.Contains("job-ci-old", cut.Markup));
         Assert.DoesNotContain("job-recent-000", cut.Markup);
         var ownerRow = cut.FindAll("tbody tr").Single(row => row.TextContent.Contains("job-ci-old", StringComparison.Ordinal));
-        Assert.Contains("CI Pipeline (client)", ownerRow.TextContent);
+        Assert.Contains("CI Pipeline", ownerRow.TextContent);
+        Assert.Contains("Client", ownerRow.TextContent);
 
         await ClearButton(cut).ClickAsync(new MouseEventArgs());
 

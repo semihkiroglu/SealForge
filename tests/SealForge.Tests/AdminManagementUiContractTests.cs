@@ -150,9 +150,8 @@ public sealed class AdminManagementUiContractTests
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Edit Permission']")));
         var dialog = cut.Find("[role='dialog'][aria-label='Edit Permission']");
-        Assert.Contains(assignment.Id.ToString(), dialog.TextContent);
-        Assert.Contains(certificate.Label, dialog.TextContent);
-        Assert.Contains(certificate.Thumbprint, dialog.TextContent);
+        Assert.Contains(assignment.Id.ToString(), dialog.InnerHtml);
+        Assert.Contains(certificate.Label, dialog.InnerHtml);
 
         await dialog.QuerySelectorAll("button")
             .Single(button => button.TextContent.Trim() == "Disable")

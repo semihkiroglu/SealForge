@@ -114,7 +114,7 @@
                         <MudChip T="string" Color="@context.PinColor" Size="Size.Small" Class="sf-token-pin-state"
                                  OnClick="@(() => ShowTokenDetails(context, 1))"
                                  Disabled="@IsTokenDetailsBusy"
-                                 aria-label="Open Signing details: @context.PinState">
+                                 aria-label="@($"Open Signing details: {context.PinState}")">
                             @context.PinState
                         </MudChip>
                     </MudTd>
@@ -122,7 +122,7 @@
                         <MudChip T="string" Color="@context.KeyAccessColor" Size="Size.Small" Class="sf-token-key-access-state"
                                  OnClick="@(() => ShowTokenDetails(context, 2))"
                                  Disabled="@IsTokenDetailsBusy"
-                                 aria-label="Open Security details: @context.KeyAccessState">
+                                 aria-label="@($"Open Security details: {context.KeyAccessState}")">
                             @context.KeyAccessState
                         </MudChip>
                     </MudTd>
