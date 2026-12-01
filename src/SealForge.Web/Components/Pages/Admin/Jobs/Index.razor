@@ -97,7 +97,7 @@ else
                         }
                     </MudTd>
                     <MudTd DataLabel="Status">
-                        <MudChip T="string" Color="@(job.Status switch { SigningJobStatus.ReadyForDownload => Color.Success, SigningJobStatus.Failed => Color.Error, SigningJobStatus.Cancelled => Color.Secondary, SigningJobStatus.Expired => Color.Warning, SigningJobStatus.BlockedByTokenState => Color.Error, SigningJobStatus.AwaitingAdminApproval => Color.Warning, _ => Color.Info })" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip>
+                        <MudChip T="string" Color="@SigningJobStatusColor.Of(job.Status)" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip>
                     </MudTd>
                     <MudTd DataLabel="Created">@DisplayTimeZone.Format(job.CreatedAt)</MudTd>
                     <MudTd DataLabel="Leased By">@(job.LeasedBy ?? "—")</MudTd>

@@ -90,7 +90,7 @@ else
             <MudTd DataLabel="Job ID"><span class="font-monospace sf-job-id">@job.Id</span></MudTd>
             <MudTd DataLabel="File Name"><span class="sf-job-file">@job.FileName</span></MudTd>
             <MudTd DataLabel="Type">@job.ArtifactType</MudTd>
-            <MudTd DataLabel="Status"><MudChip T="string" Color="@GetStatusColor(job.Status.ToString())" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip></MudTd>
+            <MudTd DataLabel="Status"><MudChip T="string" Color="@SigningJobStatusColor.Of(job.Status)" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip></MudTd>
             <MudTd DataLabel="Created">@DisplayTimeZone.Format(job.CreatedAt, "dd.MM.yyyy HH:mm")</MudTd>
             <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Visibility"
@@ -980,16 +980,6 @@ else
         job.CompletedAt,
         job.FailureReason,
         job.ErrorCode);
-
-    private static Color GetStatusColor(string status) => status switch
-    {
-        nameof(SigningJobStatus.ReadyForDownload) => Color.Success,
-        nameof(SigningJobStatus.Failed) => Color.Error,
-        nameof(SigningJobStatus.BlockedByTokenState) => Color.Error,
-        nameof(SigningJobStatus.Cancelled) => Color.Secondary,
-        nameof(SigningJobStatus.Expired) => Color.Warning,
-        _ => Color.Info
-    };
 
     private static string GetStatusValueClass(string status) => status switch
     {
