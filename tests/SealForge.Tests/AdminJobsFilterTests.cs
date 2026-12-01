@@ -115,6 +115,48 @@ public sealed class AdminJobsFilterTests
     }
 
     [Fact]
+    public async Task OwnerFilter_HidesDeletedOwnersUntilRequested_WithoutHidingTheirJobs()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        var deletedUser = new User("Archived User");
+        var deletedClient = new ApiClient("Archived Client", "sf_old", "hash-old");
+        var disabledUser = new User("Disabled User");
+        deletedUser.Delete();
+        deletedClient.Delete();
+        disabledUser.Disable();
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.AddRange(deletedUser, deletedClient, disabledUser);
+            SeedJob(db, "job-archived-user", deletedUser.Id, null, DateTimeOffset.UtcNow);
+            SeedJob(db, "job-archived-client", null, deletedClient.Id, DateTimeOffset.UtcNow);
+            db.SaveChanges();
+        }
+
+        var cut = context.Render<JobsPage>();
+        await FilterToggle(cut).ClickAsync(new MouseEventArgs());
+        var owner = OwnerAutocomplete(cut).Instance;
+        var toggle = cut.FindComponent<MudCheckBox<bool>>().Instance;
+        Assert.Equal("Show deleted", toggle.Label);
+        Assert.Equal(disabledUser.Id, Assert.Single(await owner.SearchFunc!(string.Empty, CancellationToken.None)).Id);
+        Assert.Contains(deletedUser.DisplayName, cut.Markup);
+        Assert.Contains(deletedClient.Name, cut.Markup);
+
+        await cut.InvokeAsync(() => toggle.ValueChanged.InvokeAsync(true));
+        var choices = (await owner.SearchFunc!(string.Empty, CancellationToken.None)).ToList();
+        var archivedUser = choices.Single(option => option.Id == deletedUser.Id);
+        Assert.Equal("Archived User (user, deleted)", archivedUser.DisplayLabel);
+        Assert.Contains(choices, option => option.DisplayLabel == "Archived Client (client, deleted)");
+        await cut.InvokeAsync(() => owner.ValueChanged.InvokeAsync(archivedUser));
+        Assert.DoesNotContain("job-archived-client", cut.Markup);
+
+        await cut.InvokeAsync(() => toggle.ValueChanged.InvokeAsync(false));
+        Assert.Contains("job-archived-client", cut.Markup);
+        Assert.Equal(disabledUser.Id, Assert.Single(await owner.SearchFunc!(string.Empty, CancellationToken.None)).Id);
+    }
+
+    [Fact]
     public async Task NoJobsAtAll_StillReadsAsNoJobsFound_WhenAPrincipalFilterIsSelected()
     {
         await using var context = UiRenderTestHelpers.CreateContext();

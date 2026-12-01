@@ -56,6 +56,8 @@
                              Label="Owner" Variant="Variant.Outlined" Class="sf-filter-field"
                              SearchFunc="SearchOwners" ToStringFunc="@(owner => owner?.DisplayLabel ?? string.Empty)"
                              Clearable="true" CoerceValue="false" ResetValueOnEmptyText="true" />
+            <MudCheckBox T="bool" Value="@_showDeletedOwners" ValueChanged="SetShowDeletedOwnersAsync"
+                         Label="Show deleted" Dense="true" />
             <MudSelect T="SigningJobStatus?" @bind-Value="statusFilter" @bind-Value:after="LoadJobsAsync" Label="Status"
                        Variant="Variant.Outlined" Class="sf-filter-field--sm">
                 <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)null)">All statuses</MudSelectItem>
@@ -147,6 +149,7 @@ else
     private List<JobOwnerOption> _ownerOptions = new();
     private Dictionary<Guid, string> _ownerUsernames = new();
     private bool _showFilters;
+    private bool _showDeletedOwners;
     private string searchText = string.Empty;
     private SigningJobStatus? statusFilter;
     private JobOwnerOption? _ownerFilter;
@@ -192,17 +195,29 @@ else
         searchText = string.Empty;
         statusFilter = null;
         _ownerFilter = null;
+        _showDeletedOwners = false;
         await LoadJobsAsync();
+    }
+
+    private async Task SetShowDeletedOwnersAsync(bool showDeleted)
+    {
+        _showDeletedOwners = showDeleted;
+        if (!showDeleted && _ownerFilter?.IsDeleted == true)
+        {
+            _ownerFilter = null;
+            await LoadJobsAsync();
+        }
     }
 
     private Task<IEnumerable<JobOwnerOption>> SearchOwners(string value, CancellationToken cancellationToken)
     {
         var term = value?.Trim() ?? string.Empty;
-        IEnumerable<JobOwnerOption> matches = _ownerOptions.Where(option =>
-            option.Label.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-            (!option.IsApiClient &&
-             _ownerUsernames.TryGetValue(option.Id, out var username) &&
-             username.Contains(term, StringComparison.OrdinalIgnoreCase)));
+        var matches = _ownerOptions
+            .Where(option => _showDeletedOwners || !option.IsDeleted)
+            .Where(option => option.Label.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                (!option.IsApiClient &&
+                 _ownerUsernames.TryGetValue(option.Id, out var username) &&
+                 username.Contains(term, StringComparison.OrdinalIgnoreCase)));
         return Task.FromResult(matches.Take(50));
     }
 
@@ -211,7 +226,7 @@ else
         var users = await Db.Users
             .AsNoTracking()
             .OrderBy(user => user.DisplayName)
-            .Select(user => new { user.Id, user.DisplayName })
+            .Select(user => new { user.Id, user.DisplayName, user.DeletedAt })
             .ToListAsync();
         var apiClients = await Db.ApiClients
             .AsNoTracking()
@@ -232,7 +247,7 @@ else
             .ToDictionary(group => group.Key, group => group.First().Username);
 
         _ownerOptions = users
-            .Select(user => new JobOwnerOption(user.Id, user.DisplayName, IsApiClient: false))
+            .Select(user => new JobOwnerOption(user.Id, user.DisplayName, IsApiClient: false, IsDeleted: user.DeletedAt != null))
             .Concat(apiClients.Select(client => new JobOwnerOption(
                 client.Id, client.Name, IsApiClient: true, IsDeleted: client.DeletedAt != null)))
             .OrderBy(option => option.Label, StringComparer.OrdinalIgnoreCase)

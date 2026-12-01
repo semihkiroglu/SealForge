@@ -8,7 +8,6 @@ namespace SealForge.Web.Ui;
 public sealed record JobOwnerOption(Guid Id, string Label, bool IsApiClient, bool IsDeleted = false)
 {
     /// <summary>Label shown wherever owners of both kinds appear together.</summary>
-    public string DisplayLabel => IsApiClient
-        ? $"{Label} (client{(IsDeleted ? ", deleted" : string.Empty)})"
-        : $"{Label} (user)";
+    public string DisplayLabel =>
+        $"{Label} ({(IsApiClient ? "client" : "user")}{(IsDeleted ? ", deleted" : string.Empty)})";
 }
