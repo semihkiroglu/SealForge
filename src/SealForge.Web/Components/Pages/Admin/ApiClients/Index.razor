@@ -227,7 +227,7 @@ else
                             <DetailField Label="Owner" Value="@OwnerDisplayName(_selectedClient)" />
                             <DetailField Label="Key Prefix" Value="@(_selectedClient.KeyPrefix + "...")" Code="true" />
                             <DetailField Label="Account" Value="@(_selectedClient.Enabled ? "Enabled" : "Disabled")" />
-                            <DetailField Label="Created" Value="@DisplayTimeZone.Format(_selectedClient.CreatedAt, "dd.MM.yyyy HH:mm")" />
+                            <DetailField Label="Created" Value="@DisplayTimeZone.Format(_selectedClient.CreatedAt)" />
                             <DetailField Label="Expires" Value="@DisplayTimeZone.Format(_selectedClient.ExpiresAt, missingValue: "No expiry")" />
                             <DetailField Label="Scopes" Value="@(_selectedClient.Scopes ?? "No scopes — the key cannot access any API endpoints.")" />
                             <DetailField Label="IP Allowlist" Value="@(_selectedClient.IpAllowlist ?? "All IP addresses allowed")" />

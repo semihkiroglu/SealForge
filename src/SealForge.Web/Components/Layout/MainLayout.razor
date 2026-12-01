@@ -331,7 +331,7 @@
         if (elapsed.TotalDays < 7)
             return $"{(int)elapsed.TotalDays} days ago";
 
-        return DisplayTimeZone.Format(timestamp, "dd.MM.yyyy HH:mm");
+        return DisplayTimeZone.Format(timestamp);
     }
 
     public async ValueTask DisposeAsync()

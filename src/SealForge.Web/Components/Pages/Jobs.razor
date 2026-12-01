@@ -94,7 +94,7 @@ else
                 <MudText Typo="Typo.caption" Class="mud-text-secondary font-monospace">@job.ExternalJobId</MudText>
             </MudTd>
             <MudTd DataLabel="Status"><MudChip T="string" Color="@SigningJobStatusColor.Of(job.Status)" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip></MudTd>
-            <MudTd DataLabel="Created">@DisplayTimeZone.Format(job.CreatedAt, "dd.MM.yyyy HH:mm")</MudTd>
+            <MudTd DataLabel="Created">@DisplayTimeZone.Format(job.CreatedAt)</MudTd>
             <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Visibility"
                            OnClick="@(() => OpenJobDetailsAsync(job.Id))">Details</MudButton>

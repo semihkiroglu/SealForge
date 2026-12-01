@@ -14,11 +14,11 @@ public sealed class DisplayTimeZoneFormatter(
 
     public string Format(
         DateTimeOffset? timestamp,
-        string format = "g",
+        string format = "dd/MM/yyyy HH:mm:ss",
         string missingValue = "—")
         => timestamp.HasValue
             ? TimeZoneInfo.ConvertTime(timestamp.Value, CurrentTimeZone)
-                .ToString(format, CultureInfo.CurrentCulture)
+                .ToString(format, CultureInfo.InvariantCulture)
             : missingValue;
 
     public DateTime ToLocalDate(DateTimeOffset timestamp)

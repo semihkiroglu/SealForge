@@ -64,7 +64,7 @@
                                     <div class="d-flex align-center justify-space-between flex-wrap gap-2">
                                         <MudText Typo="Typo.body2" Class="font-weight-bold">@jobEvent.EventType</MudText>
                                         <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                            @DisplayTimeZone.Format(jobEvent.OccurredAt, "yyyy-MM-dd HH:mm:ss.fff")
+                                            @DisplayTimeZone.Format(jobEvent.OccurredAt)
                                         </MudText>
                                     </div>
                                     @if (!string.IsNullOrWhiteSpace(jobEvent.Details))
@@ -103,7 +103,7 @@
                             </HeaderContent>
                             <RowTemplate Context="audit">
                                 <MudTd DataLabel="Time">
-                                    @DisplayTimeZone.Format(audit.OccurredAt, "yyyy-MM-dd HH:mm:ss.fff")
+                                    @DisplayTimeZone.Format(audit.OccurredAt)
                                 </MudTd>
                                 <MudTd DataLabel="Event type">@(audit.EventType ?? audit.Category)</MudTd>
                                 <MudTd DataLabel="Outcome">@DisplayValue(audit.Outcome)</MudTd>

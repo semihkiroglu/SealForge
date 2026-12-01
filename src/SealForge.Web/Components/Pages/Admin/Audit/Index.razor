@@ -95,7 +95,7 @@ else
             <MudTh Class="sf-table-actions-cell">Actions</MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Time">@DisplayTimeZone.Format(context.OccurredAt, "yyyy-MM-dd HH:mm:ss.fff")</MudTd>
+            <MudTd DataLabel="Time">@DisplayTimeZone.Format(context.OccurredAt)</MudTd>
             <MudTd DataLabel="Event type">@(context.EventType ?? context.Category)</MudTd>
             <MudTd DataLabel="Outcome">@context.Outcome</MudTd>
             <MudTd DataLabel="Actor">
@@ -188,7 +188,7 @@ else
                         <DetailField Label="Event type" Value="@(_selectedEvent.EventType ?? _selectedEvent.Category)" />
                         <DetailField Label="Category" Value="@_selectedEvent.Category" />
                         <DetailField Label="Outcome" Value="@DisplayOrDash(_selectedEvent.Outcome)" />
-                        <DetailField Label="Time" Value="@DisplayTimeZone.Format(_selectedEvent.OccurredAt, "yyyy-MM-dd HH:mm:ss.fff")" />
+                        <DetailField Label="Time" Value="@DisplayTimeZone.Format(_selectedEvent.OccurredAt)" />
                         <DetailField Label="Actor" Value="@ActorLabel(_selectedEvent)" />
                         <DetailField Label="Actor type" Value="@DisplayActorType(_selectedEvent.ActorType)" />
                         @if (_selectedEvent.ActorUserId is { } actorUserId)

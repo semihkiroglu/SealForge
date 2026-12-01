@@ -319,7 +319,7 @@ else
                         <DetailField Label="Display Name" Value="@_selectedUser.DisplayName" />
                         <DetailField Label="Username" Value="@_selectedUsername" />
                         <DetailField Label="Authentication Realm" Value="@_selectedRealm" />
-                        <DetailField Label="Created" Value="@DisplayTimeZone.Format(_selectedUser.CreatedAt, "dd.MM.yyyy HH:mm")" />
+                        <DetailField Label="Created" Value="@DisplayTimeZone.Format(_selectedUser.CreatedAt)" />
                         <DetailField Label="Account" Value="@(_selectedUser.Enabled ? "Enabled" : "Disabled")" />
                         <DetailField Label="Role" Value="@(_selectedUser.IsAdmin ? "Administrator" : "User")" />
                         <DetailField Label="Last activity / updated" Value="@GetLastActivityDisplay()" />
