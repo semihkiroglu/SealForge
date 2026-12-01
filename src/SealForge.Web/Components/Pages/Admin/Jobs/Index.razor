@@ -76,19 +76,17 @@ else
         {
             <MudTable T="SigningJob" Items="@FilteredJobs" Hover="true" Striped="true" OnRowClick="@OpenJobDetailsAsync" Class="sf-admin-jobs-table">
                 <HeaderContent>
-                    <MudTh>External Job ID</MudTh>
-                    <MudTh>File Name</MudTh>
-                    <MudTh>Type</MudTh>
+                    <MudTh>File / Job ID</MudTh>
                     <MudTh>Owner</MudTh>
                     <MudTh>Status</MudTh>
-                    <MudTh>Created</MudTh>
-                    <MudTh>Leased By</MudTh>
+                    <MudTh>Created / Leased By</MudTh>
                     <MudTh Class="sf-table-actions-cell">Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="job">
-                    <MudTd DataLabel="External Job ID"><MudText Typo="Typo.caption" Class="font-monospace">@job.ExternalJobId</MudText></MudTd>
-                    <MudTd DataLabel="File Name">@job.FileName</MudTd>
-                    <MudTd DataLabel="Type">@job.ArtifactType</MudTd>
+                    <MudTd DataLabel="File / Job ID">
+                        <MudText Typo="Typo.body2">@job.FileName</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary font-monospace">@job.ExternalJobId</MudText>
+                    </MudTd>
                     <MudTd DataLabel="Owner">
                         <MudText Typo="Typo.body2">@JobOwner(job)</MudText>
                         @if (JobOwnerIdentity(job) is { } ownerIdentity)
@@ -99,8 +97,10 @@ else
                     <MudTd DataLabel="Status">
                         <MudChip T="string" Color="@SigningJobStatusColor.Of(job.Status)" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip>
                     </MudTd>
-                    <MudTd DataLabel="Created">@DisplayTimeZone.Format(job.CreatedAt)</MudTd>
-                    <MudTd DataLabel="Leased By">@(job.LeasedBy ?? "—")</MudTd>
+                    <MudTd DataLabel="Created / Leased By">
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Created · @DisplayTimeZone.Format(job.CreatedAt)</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Leased by · @(job.LeasedBy ?? "—")</MudText>
+                    </MudTd>
                     <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                         @* Stop the row-click handler from opening a second copy of the dialog. *@
                         <span @onclick:stopPropagation="true">

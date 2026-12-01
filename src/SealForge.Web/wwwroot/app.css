@@ -1547,6 +1547,13 @@ html[data-theme-mode="light"] {
 .sf-job-details-dialog {
     width: min(96vw, 1100px);
 }
+.sf-user-job-details .sf-modal__body,
+.sf-job-details-dialog .mud-dialog-content {
+    padding: 0;
+}
+.sf-job-details-dialog .mud-tabs-panels {
+    padding: 1.5rem;
+}
 .sf-job-details__preformatted,
 .sf-job-details__audit-data {
     white-space: pre-wrap;
@@ -1588,6 +1595,9 @@ html[data-theme-mode="light"] {
 @media (max-width: 600px) {
     .sf-job-details-dialog {
         width: 100%;
+    }
+    .sf-job-details-dialog .mud-tabs-panels {
+        padding: 1rem;
     }
 }
 
