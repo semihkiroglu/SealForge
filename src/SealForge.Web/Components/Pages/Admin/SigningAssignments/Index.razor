@@ -99,7 +99,9 @@
                 @if (editingAssignmentId.HasValue)
                 {
                     <MudItem xs="12">
-                        <DetailField Label="Permission ID" Value="@editingAssignmentId.Value.ToString()" Code="true" Full="true" />
+                        <MudTextField T="string" Value="@editingAssignmentId.Value.ToString()" Label="Permission ID"
+                                      Variant="Variant.Outlined" FullWidth="true" ReadOnly="true"
+                                      Class="font-monospace" />
                     </MudItem>
                 }
                 <MudItem xs="12">
