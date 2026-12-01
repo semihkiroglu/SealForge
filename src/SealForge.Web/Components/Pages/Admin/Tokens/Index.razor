@@ -111,22 +111,20 @@
                         <code class="sf-token-code">@context.SourceLib</code>
                     </MudTd>
                     <MudTd DataLabel="PIN">
-                        <MudChip T="string" Color="@context.PinColor" Size="Size.Small" Class="sf-token-pin-state">
+                        <MudChip T="string" Color="@context.PinColor" Size="Size.Small" Class="sf-token-pin-state"
+                                 OnClick="@(() => ShowTokenDetails(context, 1))"
+                                 Disabled="@IsTokenDetailsBusy"
+                                 aria-label="Open Signing details: @context.PinState">
                             @context.PinState
                         </MudChip>
                     </MudTd>
                     <MudTd DataLabel="Key access">
-                        <MudChip T="string" Color="@context.KeyAccessColor" Size="Size.Small" Class="sf-token-key-access-state">
+                        <MudChip T="string" Color="@context.KeyAccessColor" Size="Size.Small" Class="sf-token-key-access-state"
+                                 OnClick="@(() => ShowTokenDetails(context, 2))"
+                                 Disabled="@IsTokenDetailsBusy"
+                                 aria-label="Open Security details: @context.KeyAccessState">
                             @context.KeyAccessState
                         </MudChip>
-                        @if (context.KeyAccessState == "Soft-locked")
-                        {
-                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Warning"
-                                       OnClick="@(() => ShowTokenDetails(context))"
-                                       Disabled="@IsTokenDetailsBusy">
-                                Review
-                            </MudButton>
-                        }
                     </MudTd>
                     <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                         <MudButton Size="Size.Small"
@@ -495,16 +493,6 @@
                     0%, 100% { opacity: 1; transform: scale(1); }
                     50% { opacity: 0.4; transform: scale(0.8); }
                 }
-                .sf-token-certificate {
-                    padding: 0.35rem 0;
-                }
-                .sf-token-certificate + .sf-token-certificate {
-                    border-top: 1px solid var(--mud-palette-lines-default);
-                }
-                .sf-token-certificate__thumbprint {
-                    overflow-wrap: anywhere;
-                    word-break: break-all;
-                }
             </style>
         </MudOverlay>
     }
@@ -562,9 +550,32 @@
                             <DetailField Label="Manufacturer" Value="@DisplayValue(_selectedTokenRow.TokenManufacturer)" />
                             <DetailField Label="PIN state" Value="@_selectedTokenRow.PinState" ValueClass="@GetDetailValueClass(_selectedTokenRow.PinColor)" />
                             <DetailField Label="Last status" Value="@GetLastStatusLabel()" />
-                            <DetailField Label="Certificates" Value="@CertificateCountLabel()" />
                             <DetailField Label="Source library" Value="@_selectedTokenRow.SourceLib" Code="true" Full="true" />
                         </div>
+
+                        @if (_persistedSelection?.Certificates is { Count: > 0 } certificates)
+                        {
+                            <div class="sf-token-inventory mt-4">
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Certificates (@certificates.Count)</MudText>
+                                <div class="mt-1">
+                                    @foreach (var certificate in certificates)
+                                    {
+                                        <div class="sf-token-certificate">
+                                            <MudText Typo="Typo.body2">@DisplayValue(certificate.Label)</MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary sf-token-certificate__thumbprint">
+                                                <code>@certificate.Thumbprint</code>
+                                            </MudText>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary sf-empty-state mt-4">
+                                No certificates inventoried.
+                            </MudText>
+                        }
                     </div>
                 </MudTabPanel>
 
@@ -647,51 +658,19 @@
                     </div>
                 </MudTabPanel>
 
-                <MudTabPanel Text="Certificates">
-                    <div class="sf-token-details-certificates">
-                        <MudText Typo="Typo.h6" GutterBottom="true">Available certificates</MudText>
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                            All inventoried certificates can be assigned in Signing Permissions. No certificate is selected by default.
-                        </MudText>
-
-                        @if (_persistedSelection?.Certificates is { Count: > 0 } certificates)
-                        {
-                            <MudTable Items="@certificates" Dense="true" Hover="true" Class="sf-token-inventory mt-4">
-                                <HeaderContent>
-                                    <MudTh>Certificate</MudTh>
-                                    <MudTh>SHA-1 thumbprint</MudTh>
-                                </HeaderContent>
-                                <RowTemplate>
-                                    <MudTd DataLabel="Certificate">@DisplayValue(context.Label)</MudTd>
-                                    <MudTd DataLabel="SHA-1 thumbprint"><code>@context.Thumbprint</code></MudTd>
-                                </RowTemplate>
-                            </MudTable>
-                        }
-                        else
-                        {
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary sf-empty-state mt-4">
-                                No certificates are inventoried for this token.
-                            </MudText>
-                        }
-                    </div>
-                </MudTabPanel>
-
                 <MudTabPanel Text="Security">
                     <div class="sf-token-details-key-access">
-                        @if (_detailsMessageTabIndex == 3)
+                        @if (_detailsMessageTabIndex == 2)
                         {
                             <TokenDetailsAlerts Message="@_detailsMessage"
                                                 IsError="@_detailsMessageIsError" />
                         }
                         <div class="d-flex align-center justify-space-between gap-3 mb-3">
-                            <div>
-                                <MudText Typo="Typo.h6">Key access</MudText>
-                                <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                                    Shows each key instance the worker can use and whether it is soft-locked.
-                                    Re-enable a locked key with fresh MFA and the exact confirmation phrase.
-                                </MudText>
-                            </div>
-                            <span class="@GetDetailValueClass(GetKeyAccessSummaryColor())">@GetKeyAccessSummary()</span>
+                            <MudText Typo="Typo.h6">Key access</MudText>
+                            <MudChip T="string" Color="@GetKeyAccessSummaryColor()" Size="Size.Small"
+                                     Class="sf-token-key-summary">
+                                @GetKeyAccessSummary()
+                            </MudChip>
                         </div>
 
                         @if (_keyStates is null)
@@ -710,22 +689,16 @@
                                 <HeaderContent>
                                     <MudTh>Key Instance</MudTh>
                                     <MudTh>Display Name</MudTh>
-                                    <MudTh>State</MudTh>
-                                    <MudTh>Can Sign</MudTh>
                                     <MudTh>Sanitized Summary</MudTh>
                                     <MudTh>Locked At</MudTh>
                                     <MudTh>Re-enabled By</MudTh>
                                     <MudTh>Action</MudTh>
                                 </HeaderContent>
                                 <RowTemplate>
-                                    <MudTd DataLabel="Key Instance"><code class="sf-token-code sf-key-instance">@context.KeyInstanceId</code></MudTd>
-                                    <MudTd DataLabel="Display Name">@context.DisplayName</MudTd>
-                                    <MudTd DataLabel="State">
-                                        <span class="@GetDetailValueClass(context.IsLocked ? Color.Error : Color.Success)">
-                                            @(context.IsLocked ? "Locked" : "Available")
-                                        </span>
+                                    <MudTd DataLabel="Key Instance">
+                                        <code class="sf-token-code sf-key-instance" title="@context.KeyInstanceId">@context.KeyInstanceId</code>
                                     </MudTd>
-                                    <MudTd DataLabel="Can Sign">@(context.CanSign ? "Yes" : "No")</MudTd>
+                                    <MudTd DataLabel="Display Name">@SelectedTokenDisplayName</MudTd>
                                     <MudTd DataLabel="Sanitized Summary">@(context.SanitizedSummary ?? "—")</MudTd>
                                     <MudTd DataLabel="Locked At">@DisplayTimeZone.Format(context.LockedAt)</MudTd>
                                     <MudTd DataLabel="Re-enabled By">@(context.ReEnabledBy ?? "—")</MudTd>
@@ -755,28 +728,26 @@
 
                         @if (_selectedKeyState is not null && _selectedKeyState.IsLocked)
                         {
-                            <MudCard Class="mt-4 sf-token-reenable-card">
-                                <MudCardHeader>
-                                    <CardHeaderContent>
-                                        <MudText Typo="Typo.h5">Re-enable Token: @_selectedKeyState.DisplayName</MudText>
-                                    </CardHeaderContent>
-                                </MudCardHeader>
-                                <MudCardContent>
+                            <MudOverlay Visible="true" Class="sf-token-reenable-overlay sf-modal-overlay--top">
+                                <MudPaper Class="sf-modal sf-dialog-card sf-token-reenable-card"
+                                          role="dialog"
+                                          aria-modal="true"
+                                          aria-label="Re-enable Token">
+                                    <div class="sf-modal__header">
+                                        <MudText Typo="Typo.h5">Re-enable Token: @SelectedTokenDisplayName</MudText>
+                                        <MudIconButton Icon="@Icons.Material.Filled.Close"
+                                                       Color="Color.Default"
+                                                       OnClick="CloseReEnableTokenDialog"
+                                                       Disabled="@IsTokenDetailsBusy"
+                                                       aria-label="Close re-enable token dialog" />
+                                    </div>
+                                    <div class="sf-modal__body">
                                     @if (!_keyAdminAuthorization.IsMfaAuthenticated)
                                     {
                                         <MudAlert Severity="Severity.Warning" Class="mb-4">
                                             <strong>Authentication required.</strong>
                                             Token re-enable requires a current MFA-authenticated admin session.
                                             The re-enable action is unavailable until an authenticated admin session is established.
-                                        </MudAlert>
-                                    }
-                                    else if (!_isKeyMfaFresh)
-                                    {
-                                        <MudAlert Severity="Severity.Warning" Class="mb-4">
-                                            <strong>MFA session is stale.</strong>
-                                            Token re-enable requires fresh MFA verification (within
-                                            @RuntimeConfiguration.Current.MfaFreshnessWindow.TotalMinutes minutes).
-                                            Click "Re-enable Token" to verify your TOTP code before continuing.
                                         </MudAlert>
                                     }
 
@@ -796,12 +767,27 @@
                                             @_keyMessage
                                         </MudAlert>
                                     }
-
-                                    <MudButton Variant="Variant.Filled" Color="Color.Warning" @onclick="ReEnableTokenAsync" Disabled="@(!CanReEnableToken() || IsTokenDetailsBusy)">
-                                        Re-enable Token
-                                    </MudButton>
-                                </MudCardContent>
-                            </MudCard>
+                                    </div>
+                                    <div class="sf-modal__footer">
+                                        <div class="sf-modal__primary-actions">
+                                            <MudButton Variant="Variant.Text"
+                                                       Color="Color.Default"
+                                                       OnClick="CloseReEnableTokenDialog"
+                                                       Disabled="@IsTokenDetailsBusy"
+                                                       Class="sf-token-reenable-cancel">
+                                                Cancel
+                                            </MudButton>
+                                            <MudButton Variant="Variant.Filled"
+                                                       Color="Color.Warning"
+                                                       OnClick="ReEnableTokenAsync"
+                                                       Disabled="@(!CanReEnableToken() || IsTokenDetailsBusy)"
+                                                       Class="sf-token-reenable-submit">
+                                                Re-enable Token
+                                            </MudButton>
+                                        </div>
+                                    </div>
+                                </MudPaper>
+                            </MudOverlay>
                         }
 
                         <MudDivider Class="my-6" />
@@ -939,12 +925,6 @@
         => string.IsNullOrWhiteSpace(timestampUrl)
             ? "Not configured — signing blocked"
             : timestampUrl;
-
-    private string CertificateCountLabel()
-    {
-        var count = _persistedSelection?.Certificates?.Count ?? 0;
-        return count > 0 ? $"{count} available" : "None";
-    }
 
     private static string GetDetailValueClass(Color color) => color switch
     {
@@ -1146,19 +1126,31 @@
             return;
 
         _selectedKeyState = state;
-        _detailsTabIndex = 3;
+        _detailsTabIndex = 2;
         ConfirmationPhrase = string.Empty;
         _keyMessage = null;
+        _keyMessageIsError = false;
     }
 
-    private void ShowTokenDetails(TokenRow row)
+    private void CloseReEnableTokenDialog()
+    {
+        if (IsTokenDetailsBusy)
+            return;
+
+        _selectedKeyState = null;
+        ConfirmationPhrase = string.Empty;
+        _keyMessage = null;
+        _keyMessageIsError = false;
+    }
+
+    private void ShowTokenDetails(TokenRow row, int? tabIndex = null)
     {
         if (IsTokenDetailsBusy)
             return;
 
         _selectedTokenRow = _tokenRows.FirstOrDefault(candidate => candidate.RowKey == row.RowKey) ?? row;
         _showTokenDetails = true;
-        _detailsTabIndex = row.KeyAccessState == "Soft-locked" ? 3 : 0;
+        _detailsTabIndex = tabIndex ?? (row.KeyAccessState == "Soft-locked" ? 2 : 0);
         _detailsMessage = null;
         _detailsMessageTabIndex = 0;
         _detailsMessageIsError = false;
@@ -1579,7 +1571,7 @@
         if (_persistedSelection is null || _selectedTokenRow is null || IsTokenDetailsBusy)
             return;
 
-        _detailsMessageTabIndex = 3;
+        _detailsMessageTabIndex = 2;
         if (!_removeArmed)
         {
             _removeArmed = true;
@@ -1595,7 +1587,7 @@
 
     private async Task RemoveTokenCoreAsync(Guid? expectedRegistrationId = null)
     {
-        _detailsMessageTabIndex = 3;
+        _detailsMessageTabIndex = 2;
         expectedRegistrationId ??= _persistedSelection?.Id;
         if (expectedRegistrationId is null)
         {

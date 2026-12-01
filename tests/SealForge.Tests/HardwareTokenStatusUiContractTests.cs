@@ -194,18 +194,30 @@ public sealed class HardwareTokenStatusUiContractTests
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-row")));
 
+        await cut.Find(".sf-token-pin-state").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Token Details']")));
+        Assert.Equal(1, cut.FindComponent<MudTabs>().Instance.GetState(state => state.ActivePanelIndex));
+        await cut.Find("button[aria-label='Close token details']").ClickAsync(new MouseEventArgs());
+
+        await cut.Find(".sf-token-key-access-state").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Token Details']")));
+        Assert.Equal(2, cut.FindComponent<MudTabs>().Instance.GetState(state => state.ActivePanelIndex));
+        await cut.Find("button[aria-label='Close token details']").ClickAsync(new MouseEventArgs());
+
         // Row content — two-line cell: token label + available certificate count
         Assert.Contains("TestToken", cut.Markup);
         Assert.Contains("1 certificate(s) available", cut.Markup);
         Assert.Contains("/usr/lib/pkcs11/libtoken.so", cut.Markup);
 
-        // PIN chip — provisioned
+        // PIN chip — provisioned, opens Signing.
         var pinChip = cut.Find(".sf-token-pin-state");
         Assert.Contains("Provisioned", pinChip.TextContent);
+        Assert.Equal("Open Signing details: Provisioned", pinChip.GetAttribute("aria-label"));
 
-        // Key access chip — healthy (no locked states in DB)
+        // Key access chip — healthy (no locked states in DB), opens Security.
         var keyAccessChip = cut.Find(".sf-token-key-access-state");
         Assert.Contains("Healthy", keyAccessChip.TextContent);
+        Assert.Equal("Open Security details: Healthy", keyAccessChip.GetAttribute("aria-label"));
 
         // Details button present
         Assert.Single(cut.FindAll(".sf-token-table button"), b => b.TextContent.Trim() == "Details");
@@ -280,12 +292,13 @@ public sealed class HardwareTokenStatusUiContractTests
         Assert.Contains("Provisioned", cut.Find(".sf-token-details-general").TextContent);
         Assert.Empty(cut.FindAll(".sf-token-details-general .mud-chip"));
 
-        // Certificates move to their own read-only tab.
-        await cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Certificates"))
-            .ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-inventory")));
-        Assert.Contains("TestCert", cut.Markup);
-        Assert.Contains(RegistrationThumbprintSha1, cut.Markup);
+        // The compact certificate inventory is part of General; no separate tab or default-selection copy remains.
+        var inventory = cut.Find(".sf-token-details-general .sf-token-inventory");
+        Assert.Contains("Certificates (1)", inventory.TextContent);
+        Assert.Contains("TestCert", inventory.TextContent);
+        Assert.Contains(RegistrationThumbprintSha1, inventory.TextContent);
+        Assert.DoesNotContain(cut.FindAll(".mud-tab"), tab => tab.TextContent.Contains("Certificates"));
+        Assert.DoesNotContain("No certificate is selected by default", cut.Markup);
 
         // Security tab carries key access and token removal.
         Assert.Contains("Security", cut.Markup);
@@ -300,12 +313,21 @@ public sealed class HardwareTokenStatusUiContractTests
     }
 
     [Fact]
-    public async Task TokensPage_KeyAccessTabShowsLockedStateAndReEnableCard()
+    public async Task TokensPage_KeyAccessTabShowsCompactStateAndDismissibleReEnableModal()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
         var dbOptions = UiRenderTestHelpers.AddDatabase(context);
-        var adminAuth = new UiAdminAuthorizationService();
+        var adminAuth = new UiAdminAuthorizationService
+        {
+            Current = new AdminActionAuthorization
+            {
+                IsAdmin = true,
+                IsMfaAuthenticated = true,
+                IsMfaFresh = false,
+                AdminUserId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+            }
+        };
         context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
 
@@ -344,21 +366,44 @@ public sealed class HardwareTokenStatusUiContractTests
         // Key access tab content — states table renders
         Assert.Single(cut.FindAll(".sf-token-key-states"));
         var keyStateCells = cut.Find(".sf-token-key-states tbody tr").QuerySelectorAll("td");
-        Assert.Equal(8, keyStateCells.Length);
-        Assert.Contains("Default key", keyStateCells[1].TextContent);
-        Assert.Contains("Locked", keyStateCells[2].TextContent);
+        Assert.Equal(6, keyStateCells.Length);
+        Assert.Contains("TestToken", keyStateCells[1].TextContent);
+        Assert.Equal(
+            new[] { "Key Instance", "Display Name", "Sanitized Summary", "Locked At", "Re-enabled By", "Action" },
+            cut.FindAll(".sf-token-key-states thead th").Select(header => header.TextContent.Trim()));
+        Assert.DoesNotContain("Can Sign", cut.Find(".sf-token-key-states").TextContent);
+        Assert.DoesNotContain("Available", cut.Find(".sf-token-key-states").TextContent);
+        Assert.Equal($"token:{tokenConfig.Registration!.Id:N}",
+            cut.Find(".sf-key-instance").GetAttribute("title"));
+        Assert.Contains("1 locked", cut.Find(".sf-token-key-summary").TextContent);
+        Assert.DoesNotContain(cut.FindAll(".sf-token-table button"),
+            button => button.TextContent.Trim() == "Review");
 
-        // Review button for locked key
+        // Review opens a dismissible re-enable modal with the registered token label.
         Assert.Single(cut.FindAll(".sf-token-key-states button"),
             b => b.TextContent.Trim() == "Review");
 
-        // Click Review → re-enable card appears
+        // Closing review without action leaves the key locked and creates no audit event.
+        await cut.FindAll(".sf-token-key-states button").Single(b => b.TextContent.Trim() == "Review")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-reenable-card")));
+        Assert.Contains("Re-enable Token: TestToken", cut.Find(".sf-token-reenable-card").TextContent);
+        Assert.DoesNotContain("MFA session is stale", cut.Find(".sf-token-reenable-card").TextContent);
+        await cut.Find("button[aria-label='Close re-enable token dialog']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".sf-token-reenable-card")));
+        using (var db = new SealForgeDbContext(dbOptions))
+            Assert.Empty(db.AuditEvents.Where(entry => entry.Category == "TokenReEnable"));
+
         await cut.FindAll(".sf-token-key-states button").Single(b => b.TextContent.Trim() == "Review")
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-reenable-card")));
 
-        // Confirmation phrase hint visible
+        // Cancel also closes without mutating the key.
         Assert.Contains(KeyAccessState.ReEnableConfirmationPhrase, cut.Markup);
+        await cut.Find(".sf-token-reenable-cancel").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".sf-token-reenable-card")));
+        using (var db = new SealForgeDbContext(dbOptions))
+            Assert.Empty(db.AuditEvents.Where(entry => entry.Category == "TokenReEnable"));
     }
 
     [Fact]

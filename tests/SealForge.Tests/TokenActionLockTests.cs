@@ -726,7 +726,7 @@ public sealed class TokenActionLockTests
     }
 
     private static AngleSharp.Dom.IElement ReEnableButton(IRenderedComponent<TokensPage> cut)
-        => cut.Find(".sf-token-reenable-card button");
+        => cut.Find(".sf-token-reenable-submit");
 
     private static async Task OpenRemoveActionsAsync(IRenderedComponent<TokensPage> cut)
     {
@@ -740,7 +740,7 @@ public sealed class TokenActionLockTests
         var tabs = cut.FindComponent<MudBlazor.MudTabs>();
         var securityTab = cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Security"));
         await securityTab.ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Equal(3, tabs.Instance.GetState(state => state.ActivePanelIndex)));
+        cut.WaitForAssertion(() => Assert.Equal(2, tabs.Instance.GetState(state => state.ActivePanelIndex)));
     }
 
     private static async Task OpenSigningTabAsync(IRenderedComponent<TokensPage> cut)

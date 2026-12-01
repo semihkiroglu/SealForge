@@ -1319,7 +1319,8 @@ html[data-theme-mode="light"] {
 
 /* Admin Tokens details modal — keep the key-access table readable without
    exposing the former page-level recovery surface. */
-.sf-token-details-overlay {
+.sf-token-details-overlay,
+.sf-token-reenable-overlay {
     background-color: rgba(33, 33, 33, 0.5);
 }
 .sf-token-details-dialog {
@@ -1348,11 +1349,20 @@ html[data-theme-mode="light"] {
 .sf-token-details-dialog .mud-table-container {
     overflow-x: auto;
 }
-/* Certificate inventories (details + wizard) keep their own scroll region so a
-   long enrollment list stays readable inside the dialog. */
-.sf-token-inventory .mud-table-container {
+/* Token Details certificate list stays scrollable without expanding the modal. */
+.sf-token-details-general .sf-token-inventory {
     max-height: 18rem;
     overflow-y: auto;
+}
+.sf-token-certificate {
+    padding: 0.35rem 0;
+}
+.sf-token-certificate + .sf-token-certificate {
+    border-top: 1px solid var(--mud-palette-lines-default);
+}
+.sf-token-certificate__thumbprint {
+    overflow-wrap: anywhere;
+    word-break: break-all;
 }
 /* Admin Runtime Settings: category navigation inside the page content.
    Desktop uses a vertical sidebar; narrow layouts turn it into a horizontally
@@ -1465,11 +1475,14 @@ html[data-theme-mode="light"] {
     overflow-wrap: anywhere;
     word-break: break-all;
 }
-/* Key access table: wrap the token:<id> instance at hyphens instead of
-   collapsing the column to one character per line. */
+/* Keep technical token IDs compact while retaining their full value in the title. */
 .sf-key-instance {
-    overflow-wrap: break-word;
-    word-break: normal;
+    display: inline-block;
+    max-width: 9rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
 }
 @media (max-width: 600px) {
     .sf-token-details-dialog {

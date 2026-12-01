@@ -358,21 +358,24 @@ public sealed class CoreSigningUiConsistencyTests
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Token Details']")));
 
-        // A registered token lock opens the modal on the key-access tab; the
-        // Certificates tab hosts the read-only certificate inventory.
-        await cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Certificates"))
+        // A registered token lock opens Security first; General also shows the
+        // read-only certificate inventory.
+        await cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("General"))
             .ClickAsync(new MouseEventArgs());
         var inventory = cut.Find(".sf-token-inventory");
-        Assert.NotNull(inventory.QuerySelector(".mud-table-container"));
+        Assert.Contains("Certificates (2)", inventory.TextContent);
+        Assert.Equal(2, inventory.QuerySelectorAll(".sf-token-certificate").Length);
         Assert.Contains("Signing certificate", inventory.TextContent);
         Assert.Contains("Backup certificate", inventory.TextContent);
+        Assert.DoesNotContain(cut.FindAll(".mud-tab"), tab => tab.TextContent.Contains("Certificates"));
 
         // Key access shows the registered token's own lock only — never retired/historical locks.
         await cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Security"))
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-key-states")));
         Assert.NotEmpty(cut.FindAll("table .sf-key-instance"));
-        Assert.Contains($"token:{registeredTokenId:N}", cut.Markup);
+        Assert.Equal($"token:{registeredTokenId:N}",
+            cut.Find(".sf-key-instance").GetAttribute("title"));
         Assert.DoesNotContain($"token:{retiredTokenId:N}", cut.Markup);
 
         await cut.Find("button[aria-label='Close token details']").ClickAsync(new MouseEventArgs());
