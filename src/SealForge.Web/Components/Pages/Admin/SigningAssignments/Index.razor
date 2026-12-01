@@ -222,7 +222,7 @@ else
                             @PrincipalIdentity(assignment)
                         </MudText>
                         <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                            Permission · <span class="font-monospace sf-permission-id">@assignment.Id</span>
+                            <span class="font-monospace sf-permission-id">@assignment.Id</span>
                         </MudText>
                     </MudTd>
                     <MudTd DataLabel="Certificate / thumbprint">
@@ -335,7 +335,7 @@ else
     private async Task LoadData()
     {
         assignments = await Db.SigningAssignments
-            .Include(a => a.ApiClient)
+            .Include(a => a.ApiClient).ThenInclude(client => client!.OwnerUser)
             .Include(a => a.TokenCertificate).ThenInclude(c => c.RegisteredToken)
             .OrderBy(a => a.Name)
             .ToListAsync();
@@ -531,6 +531,16 @@ else
 
     private string PrincipalIdentity(SigningAssignment assignment)
     {
+        if (assignment.ApiClient is { } client)
+        {
+            if (client.OwnerUser is not { } owner)
+                return "Client · Owner not assigned";
+
+            var ownerName = owner.Enabled ? owner.DisplayName : $"{owner.DisplayName} (disabled)";
+            var username = userUsernames.GetValueOrDefault(owner.Id) ?? "—";
+            return $"Owner · {ownerName} · User · {username}";
+        }
+
         if (assignment.ApiClientId.HasValue)
             return "Client";
 

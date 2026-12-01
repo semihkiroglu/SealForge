@@ -452,7 +452,13 @@ public sealed class HardwareTokenStatusUiContractTests
         // PIN replacement lives with the signing configuration.
         await cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Signing"))
             .ClickAsync(new MouseEventArgs());
-        Assert.Single(cut.FindAll(".sf-token-details-signing button"),
+        var signingContent = cut.Find(".sf-token-details-signing");
+        Assert.DoesNotContain("Signing configuration", signingContent.TextContent);
+        Assert.DoesNotContain("(optional)", signingContent.TextContent);
+        Assert.DoesNotContain("Replace token PIN", signingContent.TextContent);
+        Assert.True(signingContent.InnerHtml.IndexOf("token-pin-input", StringComparison.Ordinal) <
+                    signingContent.InnerHtml.IndexOf("Persist encrypted PIN/key", StringComparison.Ordinal));
+        Assert.Single(signingContent.QuerySelectorAll("button"),
             b => b.TextContent.Trim() == "Replace PIN");
 
         // Click Remove → arms (two-step confirm)
