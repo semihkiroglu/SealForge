@@ -113,7 +113,10 @@ The script:
      --etccertsdir /etc/ssl/certs
    ```
 
-6. Exits. Compose starts the worker only after `service_completed_successfully`.
+6. Reconciles only `debian:sealforge-*` aliases in Java `cacerts` from the
+   current `sealforge-*.pem` links. The distribution Java hook does not scan
+   SealForge's nonstandard shared-volume directory. Import failure stops startup.
+7. Exits. Compose starts the worker only after `service_completed_successfully`.
 
 Keeping custom anchors in the shared volume is important: symlinks must resolve
 inside the separate worker container, not into the init container's ephemeral
@@ -159,6 +162,14 @@ docker compose exec sealforge-worker-jsign \
   openssl verify \
   -CAfile /etc/ssl/certs/ca-certificates.crt \
   /etc/ssl/certs/sealforge-local/sealforge-organization-root-ca.crt
+```
+
+Verify that Java clients also trust the managed anchor:
+
+```bash
+docker compose exec sealforge-worker-jsign \
+  keytool -list -cacerts -storepass changeit \
+  -alias debian:sealforge-organization-root-ca.pem
 ```
 
 For an issuing/intermediate CA, mount its root as a separate `.crt` file and

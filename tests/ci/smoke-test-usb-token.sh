@@ -92,7 +92,7 @@ pass "host USB character-device tree is present ($usb_node)"
 
 if command -v lsusb >/dev/null 2>&1; then
     printf '%s\n' "Host USB inventory:"
-    lsusb
+    lsusb || true
 fi
 
 pcscd_id="$("${compose[@]}" ps -q sealforge-pcscd)"

@@ -197,4 +197,29 @@ if ! update-ca-certificates \
     exit 1
 fi
 chmod 0644 "$ETC_CA_DIR/ca-certificates.crt"
+
+# The Java hook ignores our nonstandard shared-volume localcertsdir.
+if ! command -v keytool >/dev/null 2>&1 || [ ! -f "$ETC_CA_DIR/java/cacerts" ]; then
+    echo "ERROR: Java cacerts store is unavailable." >&2
+    exit 1
+fi
+
+JAVA_ALIAS_LIST="$STAGING_DIR/java-aliases"
+if ! keytool -list -cacerts -storepass changeit > "$JAVA_ALIAS_LIST" 2>/dev/null; then
+    echo "ERROR: Java cacerts store could not be read." >&2
+    exit 1
+fi
+sed -n 's/^\(debian:sealforge-[^,]*\),.*$/\1/p' "$JAVA_ALIAS_LIST" |
+while IFS= read -r alias; do
+    [ -n "$alias" ] || continue
+    keytool -delete -cacerts -storepass changeit -alias "$alias" >/dev/null
+done
+
+for cert_link in "$ETC_CA_DIR"/sealforge-*.pem; do
+    [ -L "$cert_link" ] || continue
+    keytool -importcert -trustcacerts -noprompt -cacerts -storepass changeit \
+        -alias "debian:$(basename "$cert_link")" \
+        -file "$(readlink -f "$cert_link")" >/dev/null
+done
+
 echo "CA store updated successfully."

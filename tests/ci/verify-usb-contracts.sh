@@ -95,16 +95,23 @@ exit 1
 DOCKER
 chmod 0755 "$fake_bin/docker"
 
+cat > "$fake_bin/lsusb" <<'LSUSB'
+#!/usr/bin/env bash
+printf '%s\n' 'fixture lsusb failure' >&2
+exit 1
+LSUSB
+chmod 0755 "$fake_bin/lsusb"
+
 run_expect_rc() {
     local expected="$1"
     shift
     set +e
-    PATH="$fake_bin:$PATH" "$@" >/tmp/sealforge-usb-contract-output 2>&1
+    PATH="$fake_bin:$PATH" "$@" >"$work/output" 2>&1
     local actual=$?
     set -e
     [[ "$actual" == "$expected" ]] || {
         printf 'Expected rc=%s, got rc=%s\n' "$expected" "$actual" >&2
-        cat /tmp/sealforge-usb-contract-output >&2
+        cat "$work/output" >&2
         return 1
     }
 }

@@ -169,9 +169,10 @@ if [[ -f "$UNIT_FILE" ]]; then
             'is not executable: No such file or directory'
             'Permission denied'
             'marked executable'
-            # Ubuntu 26.04 systemd-analyze emits this from unrelated XFS units.
-            # Match the exact files and warning; do not suppress our own unit errors.
+            # Ubuntu 26.04 systemd-analyze emits these from unrelated host units.
+            # Match exact files and warnings; do not suppress our own unit errors.
             '^/(usr/lib|lib)/systemd/system/(xfs_scrub_all\.service|system-xfs_scrub\.slice):[0-9]+: Support for option CPUAccounting= has been removed and it is ignored$'
+            '^/usr/lib/systemd/system/walinuxagent\.service:[0-9]+: Support for option CPUAccounting= has been removed and it is ignored$'
         )
         filtered="$(printf '%s\n' "$verify_output" | grep -vE "$(
             IFS='|'

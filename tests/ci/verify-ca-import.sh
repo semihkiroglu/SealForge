@@ -105,6 +105,57 @@ docker run --rm \
         openssl verify -CAfile /etc/ssl/certs/ca-certificates.crt /test-input/smoke-ca.crt
         keytool -list -cacerts -storepass changeit \
             -alias debian:sealforge-smoke-ca.pem >/dev/null
+        keytool -list -cacerts -storepass changeit \
+            -alias debian:ISRG_Root_X1.pem >/dev/null
     '
 
+EMPTY_TRUST_DIR="$TRUST_DIR/empty"
+mkdir -p "$EMPTY_TRUST_DIR"
+docker run --rm \
+    --user 0:0 \
+    --network none \
+    --cap-drop ALL \
+    --security-opt no-new-privileges:true \
+    --entrypoint /bin/sh \
+    --mount "type=volume,src=$VOLUME,dst=/etc/ssl/certs" \
+    --mount "type=bind,src=$TRUST_DIR,dst=/test-input,readonly" \
+    "$IMAGE" \
+    -eu -c '
+        keytool -importcert -trustcacerts -noprompt -cacerts -storepass changeit \
+            -alias debian:sealforge-orphan.pem -file /test-input/smoke-ca.crt >/dev/null
+    '
+
+docker run --rm \
+    --user 0:0 \
+    --network none \
+    --cap-drop ALL \
+    --security-opt no-new-privileges:true \
+    --entrypoint /usr/local/bin/sealforge-import-trust.sh \
+    --mount "type=volume,src=$VOLUME,dst=/etc/ssl/certs" \
+    --mount "type=bind,src=$EMPTY_TRUST_DIR,dst=/etc/ssl/certs/sealforge,readonly" \
+    "$IMAGE"
+
+if docker run --rm \
+    --user 1654:1654 \
+    --read-only \
+    --mount "type=volume,src=$VOLUME,dst=/etc/ssl/certs,readonly" \
+    --entrypoint /bin/sh \
+    "$IMAGE" \
+    -eu -c 'keytool -list -cacerts -storepass changeit -alias debian:sealforge-smoke-ca.pem >/dev/null 2>&1'; then
+    printf '%s\n' "ERROR: stale SealForge CA remains in the Java keystore." >&2
+    exit 1
+fi
+
+if docker run --rm \
+    --user 1654:1654 \
+    --read-only \
+    --mount "type=volume,src=$VOLUME,dst=/etc/ssl/certs,readonly" \
+    --entrypoint /bin/sh \
+    "$IMAGE" \
+    -eu -c 'keytool -list -cacerts -storepass changeit -alias debian:sealforge-orphan.pem >/dev/null 2>&1'; then
+    printf '%s\n' "ERROR: orphaned SealForge Java alias remains in the keystore." >&2
+    exit 1
+fi
+
+printf '%s\n' "Stale and orphaned SealForge Java trust aliases removed; Debian alias preserved."
 printf '%s\n' "CA import runtime contract passed for $IMAGE."
