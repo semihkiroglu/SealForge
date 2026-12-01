@@ -23,11 +23,11 @@
                     <DetailField Label="File" Value="@Job.FileName" Full="true" />
                     <DetailField Label="Owner" Value="@Owner" />
                     <DetailField Label="Artifact type" Value="@Job.ArtifactType.ToString()" />
-                    <DetailField Label="Status" Value="@SigningJobStatusText.Of(Job.Status)" />
-                    <DetailField Label="Error code" Value="@DisplayValue(ErrorCode)" Code="true" />
-                    <DetailField Label="Failure reason" Value="@DisplayValue(Job.FailureReason)" Full="true" ValueClass="sf-detail-value--wrap" />
+                    <DetailField Label="Status" Value="@SigningJobStatusText.Of(Job.Status)" ValueClass="@GetStatusValueClass()" />
                     <DetailField Label="Signing permission ID" Value="@(Job.SigningAssignmentId?.ToString() ?? "—")" Code="true" Full="true" />
                     <DetailField Label="Certificate thumbprint" Value="@(Job.CertificateThumbprint ?? "—")" Code="true" Full="true" />
+                    <DetailField Label="Error code" Value="@DisplayValue(ErrorCode)" Code="true" />
+                    <DetailField Label="Failure reason" Value="@DisplayValue(Job.FailureReason)" Full="true" ValueClass="@GetFailureReasonValueClass()" />
                 </div>
             </MudTabPanel>
 
@@ -177,6 +177,20 @@
         _submitted = true;
         MudDialog.Close();
         await OnAction.InvokeAsync(action);
+    }
+
+    private string GetStatusValueClass() => Job.Status switch
+    {
+        SigningJobStatus.ReadyForDownload => "sf-health-detail-value--success",
+        SigningJobStatus.Failed or SigningJobStatus.Rejected or SigningJobStatus.BlockedByTokenState => "sf-health-detail-value--error",
+        SigningJobStatus.Expired or SigningJobStatus.AwaitingPin or SigningJobStatus.PendingApproval => "sf-health-detail-value--warning",
+        _ => string.Empty
+    };
+
+    private string GetFailureReasonValueClass()
+    {
+        var statusClass = string.IsNullOrWhiteSpace(Job.FailureReason) ? string.Empty : GetStatusValueClass();
+        return string.IsNullOrEmpty(statusClass) ? "sf-detail-value--wrap" : $"{statusClass} sf-detail-value--wrap";
     }
 
     private static string DisplayValue(string? value)

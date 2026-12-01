@@ -60,6 +60,10 @@ public sealed class AdminJobsDetailsUiContractTests
         Assert.Contains("Failure reason", provider.Markup);
         Assert.Contains("Signing permission ID", provider.Markup);
         Assert.Contains("Certificate thumbprint", provider.Markup);
+        Assert.True(provider.Markup.IndexOf("Certificate thumbprint", StringComparison.Ordinal) <
+                    provider.Markup.IndexOf("Error code", StringComparison.Ordinal));
+        Assert.Contains(provider.FindAll(".sf-health-detail-value--error"),
+            field => field.TextContent.Contains("Signing failed", StringComparison.Ordinal));
         Assert.DoesNotContain("sanitized diagnostic detail", provider.Markup);
 
         await provider.FindAll(".mud-tab")
