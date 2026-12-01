@@ -575,17 +575,6 @@
                             <TokenDetailsAlerts Message="@_detailsMessage"
                                                 IsError="@_detailsMessageIsError" />
                         }
-                        <MudText Typo="Typo.h6" GutterBottom="true">Signing configuration</MudText>
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                            Timestamp authority and PIN persistence belong to this token. Saving this policy does not change the PIN.
-                        </MudText>
-
-                        <div class="sf-detail-grid mt-4">
-                            <DetailField Label="Timestamp authority" Value="@TimestampAuthorityLabel(_persistedSelection?.TimestampUrl)" />
-                            <DetailField Label="PIN persistence" Value="@(_persistedSelection?.PinPersist == true ? "Enabled" : "Disabled")" />
-                            <DetailField Label="Worker state" Value="@GetWorkerPolicyLabel()" ValueClass="@GetDetailValueClass(GetWorkerPolicyColor())" />
-                        </div>
-
                         <MudPaper Class="pa-4 mt-4 sf-token-wizard-pin-settings" Outlined="true">
                             <MudTextField Label="Timestamp authority URL (optional)"
                                           @bind-Value="_editTimestampUrl"
@@ -594,16 +583,48 @@
                                           Disabled="@IsTokenDetailsBusy"
                                           Adornment="Adornment.Start"
                                           AdornmentIcon="@Icons.Material.Filled.Public"
-                                          HelperText="Use an absolute HTTP or HTTPS URL. Leave empty to block signing until configured." />
-                            <MudSwitch T="bool"
-                                       @bind-Value="_editPinPersist"
-                                       Color="Color.Warning"
-                                       Disabled="@IsTokenDetailsBusy"
-                                       Label="Persist encrypted PIN/key across worker restart" />
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
-                                Off: the worker creates a new key after every restart and the PIN must be entered again.
-                                On: the encrypted PIN and RSA key remain in the owner-only secret volume.
-                            </MudText>
+                                          HelperText="Absolute HTTP(S) URL; leave blank to block signing." />
+                            <MudGrid Spacing="3" Class="mt-1">
+                                <MudItem xs="12" md="7">
+                                    <MudField Label="Replacement token PIN (optional)"
+                                              Variant="Variant.Outlined"
+                                              FullWidth="true"
+                                              Disabled="@IsTokenDetailsBusy"
+                                              Adornment="Adornment.Start"
+                                              AdornmentIcon="@Icons.Material.Filled.Key">
+                                        @* Keep PIN in the browser DOM; a bound text field sends plaintext through Blazor. *@
+                                        <input id="token-pin-input"
+                                               name="token-pin"
+                                               type="password"
+                                               autocomplete="off"
+                                               class="mud-input-slot sf-token-wizard-pin-input"
+                                               aria-label="Replacement token PIN"
+                                               aria-describedby="token-pin-help"
+                                               disabled="@IsTokenDetailsBusy" />
+                                    </MudField>
+                                    <MudText id="token-pin-help" Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
+                                        Blank keeps current PIN. A new PIN is encrypted in-browser and sent only on Replace PIN; plaintext never reaches PostgreSQL.
+                                    </MudText>
+                                    <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                                               Color="Color.Warning"
+                                               StartIcon="@Icons.Material.Filled.Key"
+                                               OnClick="ReplaceTokenPinAsync"
+                                               Disabled="@IsTokenDetailsBusy"
+                                               Class="mt-3 sf-token-pin-provision">
+                                        @(_pinProvisioning ? "Replacing..." : "Replace PIN")
+                                    </MudButton>
+                                </MudItem>
+                                <MudItem xs="12" md="5">
+                                    <MudSwitch T="bool"
+                                               @bind-Value="_editPinPersist"
+                                               Color="Color.Warning"
+                                               Disabled="@IsTokenDetailsBusy"
+                                               Label="Persist encrypted PIN/key across restarts" />
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                        On: keep encrypted PIN/key in owner-only volume. Off: re-enter PIN after restart.
+                                    </MudText>
+                                </MudItem>
+                            </MudGrid>
                             <div class="d-flex align-center flex-wrap gap-2 mt-3">
                                 <MudButton Variant="Variant.Filled"
                                            Color="Color.Primary"
@@ -623,41 +644,6 @@
                             </div>
                         </MudPaper>
 
-                        <MudDivider Class="my-6" />
-                        <MudText Typo="Typo.h6" GutterBottom="true">PIN replacement</MudText>
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                            Replace the worker-encrypted PIN independently from the saved persistence policy.
-                            The plaintext PIN never reaches PostgreSQL.
-                        </MudText>
-                        <MudPaper Class="pa-4 mt-4 sf-token-wizard-pin-settings" Outlined="true">
-                            <MudField Label="Replacement token PIN (optional)"
-                                      Variant="Variant.Outlined"
-                                      FullWidth="true"
-                                      Disabled="@IsTokenDetailsBusy"
-                                      Adornment="Adornment.Start"
-                                      AdornmentIcon="@Icons.Material.Filled.Key">
-                                @* Keep PIN in the browser DOM; a bound text field sends plaintext through Blazor. *@
-                                <input id="token-pin-input"
-                                       name="token-pin"
-                                       type="password"
-                                       autocomplete="off"
-                                       class="mud-input-slot sf-token-wizard-pin-input"
-                                       aria-label="Replacement token PIN"
-                                       aria-describedby="token-pin-help"
-                                       disabled="@IsTokenDetailsBusy" />
-                            </MudField>
-                            <MudText id="token-pin-help" Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
-                                Leave blank to keep the current PIN. A filled field is encrypted in the browser and sent only when you choose Replace PIN.
-                            </MudText>
-                            <MudButton Variant="Variant.Outlined" Size="Size.Small"
-                                       Color="Color.Warning"
-                                       StartIcon="@Icons.Material.Filled.Key"
-                                       OnClick="ReplaceTokenPinAsync"
-                                       Disabled="@IsTokenDetailsBusy"
-                                       Class="mt-3 sf-token-pin-provision">
-                                @(_pinProvisioning ? "Replacing..." : "Replace PIN")
-                            </MudButton>
-                        </MudPaper>
                     </div>
                 </MudTabPanel>
 
@@ -2190,39 +2176,6 @@
             return "Worker reports the configured token is available.";
 
         return _tokenStatus.Message ?? $"Worker token status: {_tokenStatus.Status}.";
-    }
-
-    private string GetWorkerPolicyLabel()
-    {
-        if (_persistedSelection is null ||
-            _tokenStatus is null ||
-            _tokenStatus.IsTransportFailure)
-        {
-            return "Worker policy: unavailable";
-        }
-
-        if (_tokenStatus.RegisteredTokenId != _persistedSelection.Id)
-            return "Worker policy: pending for this token";
-
-        var applied = _tokenStatus.PinPersistenceEnabled ? "enabled" : "disabled";
-        return _tokenStatus.PinPersistenceEnabled == _persistedSelection.PinPersist
-            ? $"Worker applied: {applied}"
-            : $"Worker reports: {applied} — pending";
-    }
-
-    private Color GetWorkerPolicyColor()
-    {
-        if (_persistedSelection is null ||
-            _tokenStatus is null ||
-            _tokenStatus.IsTransportFailure ||
-            _tokenStatus.RegisteredTokenId != _persistedSelection.Id)
-        {
-            return Color.Default;
-        }
-
-        return _tokenStatus.PinPersistenceEnabled == _persistedSelection.PinPersist
-            ? Color.Success
-            : Color.Warning;
     }
 
     private string GetLastStatusLabel()
