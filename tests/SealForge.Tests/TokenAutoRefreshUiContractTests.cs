@@ -59,7 +59,6 @@ public sealed class TokenAutoRefreshUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
         var registration = new UiTokenConfigurationService();
-        context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(registration));
         context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenSlotsService(
             CreateSlotsClient(SlotsWithOperableToken))));
@@ -69,16 +68,19 @@ public sealed class TokenAutoRefreshUiContractTests
         context.JSInterop.Setup<EncryptedPinBlob>("SealForge.encryptPinFromInput", _ => true)
             .SetResult(new EncryptedPinBlob("test-key", "wrapped-key", "nonce", "ciphertext"));
         var pinRequests = new List<HttpMethod>();
-        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(
-            CreateClient(new UiHttpMessageHandler(request =>
-            {
-                pinRequests.Add(request.Method);
-                return request.Method == HttpMethod.Get
-                    ? new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(
-                        new PinPublicKeyResponse("test-key", "RSA-OAEP-256", 2048, "public-test-key")) }
-                    : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(
-                        new PinStoreOperationResponse(true)) };
-            })), adminAuth)));
+        var pinHandler = new UiHttpMessageHandler(request =>
+        {
+            pinRequests.Add(request.Method);
+            return request.Method == HttpMethod.Get
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(
+                    new PinPublicKeyResponse("test-key", "RSA-OAEP-256", 2048, "public-test-key")) }
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(
+                    new PinStoreOperationResponse(true)) };
+        });
+        var pinSecretService = new WorkerPinSecretService(CreateClient(pinHandler), adminAuth);
+        context.Services.Add(ServiceDescriptor.Singleton(pinSecretService));
+        context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(
+            new ProvisioningTokenConfigurationService(registration, pinSecretService)));
 
         var cut = context.Render<TokensPage>();
         await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Add").ClickAsync(new MouseEventArgs());
@@ -104,6 +106,45 @@ public sealed class TokenAutoRefreshUiContractTests
 
         Assert.Equal(new[] { HttpMethod.Get, HttpMethod.Put }, pinRequests);
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-row")));
+    }
+
+    private sealed class ProvisioningTokenConfigurationService(
+        UiTokenConfigurationService registration,
+        WorkerPinSecretService pinSecretService) : ITokenConfigurationService
+    {
+        public Task<TokenRegistration?> GetRegistrationAsync(CancellationToken cancellationToken = default)
+            => registration.GetRegistrationAsync(cancellationToken);
+
+        public async Task<TokenConfigurationResult> RegisterAsync(
+            TokenSlotInfo token,
+            TokenOperationalSettings settings,
+            EncryptedPinBlob encryptedPin,
+            CancellationToken cancellationToken = default)
+        {
+            var pinResult = await pinSecretService.StoreEncryptedBlobAsync(encryptedPin, cancellationToken);
+            if (!pinResult.Success)
+                return TokenConfigurationResult.Failure(pinResult.Message ?? "Encrypted PIN provisioning failed.");
+
+            return await registration.RegisterAsync(token, settings, encryptedPin, cancellationToken);
+        }
+
+        public Task<TokenConfigurationResult> UpdateSettingsAsync(
+            Guid expectedRegistrationId,
+            TokenOperationalSettings originalSettings,
+            TokenOperationalSettings settings,
+            CancellationToken cancellationToken = default)
+            => registration.UpdateSettingsAsync(expectedRegistrationId, originalSettings, settings, cancellationToken);
+
+        public Task<TokenConfigurationResult> ReplacePinAsync(
+            Guid expectedRegistrationId,
+            EncryptedPinBlob encryptedPin,
+            CancellationToken cancellationToken = default)
+            => registration.ReplacePinAsync(expectedRegistrationId, encryptedPin, cancellationToken);
+
+        public Task<TokenConfigurationResult> RemoveAsync(
+            Guid expectedRegistrationId,
+            CancellationToken cancellationToken = default)
+            => registration.RemoveAsync(expectedRegistrationId, cancellationToken);
     }
 
     private static TokenSlotsResponse EmptySlots() => new(

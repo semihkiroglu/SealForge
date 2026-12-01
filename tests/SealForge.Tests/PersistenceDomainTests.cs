@@ -440,7 +440,7 @@ public class AuditEventSanitizationTests
 public class EfModelNoPinPropertyTests
 {
     [Fact]
-    public void DomainEntities_MustNotHavePinProperties()
+    public void DomainEntities_MustNotHavePinSecretProperties()
     {
         var domainAssembly = typeof(SigningJob).Assembly;
         var entityTypes = domainAssembly.GetTypes()
@@ -450,16 +450,19 @@ public class EfModelNoPinPropertyTests
 
         foreach (var entity in entityTypes)
         {
-            var pinProps = entity.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                .Where(p => p.Name.Contains("Pin", StringComparison.OrdinalIgnoreCase))
+            var pinSecretProps = entity.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Where(p => IsPinSecretProperty(p.Name, entity))
                 .ToList();
 
-            Assert.Empty(pinProps);
+            Assert.Empty(pinSecretProps);
         }
+
+        Assert.Equal(typeof(bool),
+            typeof(RegisteredToken).GetProperty(nameof(RegisteredToken.PinPersist))?.PropertyType);
     }
 
     [Fact]
-    public async Task DbContext_Model_DoesNotContainPinColumn()
+    public async Task DbContext_Model_PersistsPolicyBooleanButNoPinSecretColumn()
     {
         var options = new DbContextOptionsBuilder<SealForgeDbContext>()
             .UseInMemoryDatabase("test-no-pin")
@@ -467,15 +470,26 @@ public class EfModelNoPinPropertyTests
 
         await using var context = new SealForgeDbContext(options);
         var model = context.Model;
+        var registeredToken = model.FindEntityType(typeof(RegisteredToken));
+        Assert.NotNull(registeredToken);
+        Assert.Equal(typeof(bool),
+            registeredToken.FindProperty(nameof(RegisteredToken.PinPersist))?.ClrType);
 
         foreach (var entityType in model.GetEntityTypes())
         {
             foreach (var property in entityType.GetProperties())
             {
-                Assert.DoesNotContain("Pin", property.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.False(
+                    IsPinSecretProperty(property.Name, entityType.ClrType),
+                    $"{entityType.ClrType.Name}.{property.Name} must not persist PIN secret material.");
             }
         }
     }
+
+    private static bool IsPinSecretProperty(string name, Type entityType) =>
+        name.Contains("Pin", StringComparison.OrdinalIgnoreCase) &&
+        !(entityType == typeof(RegisteredToken) &&
+          name == nameof(RegisteredToken.PinPersist));
 }
 
 // ──────────────────────────────────────────────────────────────

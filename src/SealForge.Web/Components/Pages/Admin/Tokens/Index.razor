@@ -575,8 +575,8 @@
                     <div class="sf-token-details-signing">
                         @if (_detailsMessageTabIndex == 1)
                         {
-                            <TokenDetailsAlerts Message="_detailsMessage"
-                                                IsError="_detailsMessageIsError" />
+                            <TokenDetailsAlerts Message="@_detailsMessage"
+                                                IsError="@_detailsMessageIsError" />
                         }
                         <MudText Typo="Typo.h6" GutterBottom="true">Signing configuration</MudText>
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">
@@ -697,8 +697,8 @@
                     <div class="sf-token-details-key-access">
                         @if (_detailsMessageTabIndex == 3)
                         {
-                            <TokenDetailsAlerts Message="_detailsMessage"
-                                                IsError="_detailsMessageIsError" />
+                            <TokenDetailsAlerts Message="@_detailsMessage"
+                                                IsError="@_detailsMessageIsError" />
                         }
                         <div class="d-flex align-center justify-space-between gap-3 mb-3">
                             <div>

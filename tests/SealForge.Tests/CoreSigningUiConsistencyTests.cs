@@ -89,7 +89,7 @@ public sealed class CoreSigningUiConsistencyTests
         // permission — including its own certificate, even when ineligible.
         var sampleRow = cut.FindAll("tbody tr").Single(row => row.TextContent.Contains("Alice Example"));
         Assert.Contains("Backup certificate", sampleRow.TextContent);
-        Assert.Contains("ccdd02", sampleRow.TextContent);
+        Assert.Contains(seed.InvalidCertificateThumbprint, sampleRow.TextContent);
         Assert.DoesNotContain("Sample permission", sampleRow.TextContent);
         await sampleRow.QuerySelectorAll("button")
             .Single(button => button.TextContent.Trim() == "Details")
@@ -185,7 +185,7 @@ public sealed class CoreSigningUiConsistencyTests
         await cut.Find("button[aria-label='Close signing permission dialog']")
             .ClickAsync(new MouseEventArgs());
         var row = cut.FindAll("tbody tr")
-            .Single(item => item.TextContent.Contains("Legacy permission", StringComparison.Ordinal));
+            .Single(item => item.TextContent.Contains("Legacy User", StringComparison.Ordinal));
         await row.QuerySelectorAll("button")
             .Single(button => button.TextContent.Trim() == "Details")
             .ClickAsync(new MouseEventArgs());
@@ -208,7 +208,7 @@ public sealed class CoreSigningUiConsistencyTests
     {
         await using var context = CreateAdminContext();
         var options = UiRenderTestHelpers.AddDatabase(context);
-        SeedPermissionData(options);
+        var seed = SeedPermissionData(options);
         AddPermissionFakes(context);
 
         var cut = context.Render<PermissionsPage>();
@@ -239,7 +239,7 @@ public sealed class CoreSigningUiConsistencyTests
 
         await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("Backup certificate"));
         cut.WaitForAssertion(() => Assert.Contains("Alice Example", cut.Find("tbody").TextContent));
-        await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("ccdd02"));
+        await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync(seed.InvalidCertificateThumbprint));
         cut.WaitForAssertion(() => Assert.Contains("Alice Example", cut.Find("tbody").TextContent));
         await cut.FindAll("button")
             .Single(button => button.TextContent.Trim() == "Clear")
@@ -483,7 +483,7 @@ public sealed class CoreSigningUiConsistencyTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task TokensWizard_ProvisionsEncryptedPinBeforeAuthenticatedEnrollment(bool pinStorageSucceeds)
+    public async Task TokensWizard_PassesEncryptedPinToEnrollmentService(bool registrationSucceeds)
     {
         await using var context = CreateAdminContext();
         UiRenderTestHelpers.AddDatabase(context);
@@ -499,13 +499,9 @@ public sealed class CoreSigningUiConsistencyTests
             if (request.RequestUri?.AbsolutePath == "/api/v1/pin/public-key")
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(
                     new PinPublicKeyResponse("test-key", "RSA-OAEP-256", 2048, "public-test-key")) };
-            Assert.Equal(HttpMethod.Put, request.Method);
-            Assert.Equal("/api/v1/pin/blob", request.RequestUri?.AbsolutePath);
-            events.Add("pin-store");
-            registration.PinProvisioned = pinStorageSucceeds;
-            return new(HttpStatusCode.OK) { Content = JsonContent.Create(
-                new PinStoreOperationResponse(pinStorageSucceeds, pinStorageSucceeds ? null : "PIN provisioning rejected.")) };
+            throw new Xunit.Sdk.XunitException("The wizard must pass the encrypted PIN to token enrollment.");
         }));
+        registration.RegistrationSucceeds = registrationSucceeds;
         AddWizardServices(context, candidate, registration, pinClient);
         var cut = context.Render<TokensPage>();
         await cut.FindAll("button")
@@ -517,11 +513,12 @@ public sealed class CoreSigningUiConsistencyTests
         await cut.Find(".sf-token-wizard-pin-next").ClickAsync(new MouseEventArgs());
         Assert.Empty(events);
         await cut.Find(".sf-token-wizard-save").ClickAsync(new MouseEventArgs());
-        Assert.Equal(pinStorageSucceeds ? new[] { "pin-store", "enroll" } : new[] { "pin-store" }, events);
-        if (!pinStorageSucceeds)
+        Assert.Equal(new[] { "enroll" }, events);
+        Assert.Equal(encrypted, registration.SubmittedPin);
+        if (!registrationSucceeds)
         {
             Assert.Contains(cut.FindAll(".mud-alert"),
-                alert => alert.TextContent.Contains("PIN provisioning rejected."));
+                alert => alert.TextContent.Contains("The encrypted PIN could not be delivered to the worker."));
         }
     }
 
@@ -540,15 +537,17 @@ public sealed class CoreSigningUiConsistencyTests
 
     private sealed class WizardRegistrationService(List<string> events) : ITokenConfigurationService
     {
-        public bool PinProvisioned { get; set; }
+        public bool RegistrationSucceeds { get; set; }
+        public EncryptedPinBlob? SubmittedPin { get; private set; }
         public Task<TokenRegistration?> GetRegistrationAsync(CancellationToken cancellationToken = default)
             => Task.FromResult<TokenRegistration?>(null);
         public Task<TokenConfigurationResult> RegisterAsync(TokenSlotInfo token, TokenOperationalSettings settings,
             EncryptedPinBlob encryptedPin, CancellationToken cancellationToken = default)
         {
             events.Add("enroll");
-            return Task.FromResult(PinProvisioned ? TokenConfigurationResult.Success()
-                : TokenConfigurationResult.Failure("Authenticated inventory requires the encrypted PIN."));
+            SubmittedPin = encryptedPin;
+            return Task.FromResult(RegistrationSucceeds ? TokenConfigurationResult.Success()
+                : TokenConfigurationResult.Failure("The encrypted PIN could not be delivered to the worker."));
         }
         public Task<TokenConfigurationResult> UpdateSettingsAsync(Guid expectedRegistrationId,
             TokenOperationalSettings originalSettings, TokenOperationalSettings settings,
@@ -635,7 +634,12 @@ public sealed class CoreSigningUiConsistencyTests
         db.SigningAssignments.AddRange(userPermission, apiPermission);
         db.SaveChanges();
 
-        return new PermissionSeed(validCertificate.Id, invalidCertificate.Id, token.Id, user.Id);
+        return new PermissionSeed(
+            validCertificate.Id,
+            invalidCertificate.Id,
+            token.Id,
+            user.Id,
+            invalidCertificate.Thumbprint);
     }
 
     private static PermissionSeedWithoutUsableCertificateSeed SeedPermissionWithoutUsableCertificate(
@@ -722,7 +726,8 @@ public sealed class CoreSigningUiConsistencyTests
         Guid ValidCertificateId,
         Guid InvalidCertificateId,
         Guid TokenId,
-        Guid UserId);
+        Guid UserId,
+        string InvalidCertificateThumbprint);
     private sealed record PermissionSeedWithoutUsableCertificateSeed(Guid CertificateId, Guid AssignmentId);
 
     // ── fixtures ────────────────────────────────────────────

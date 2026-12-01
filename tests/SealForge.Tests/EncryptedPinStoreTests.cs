@@ -147,11 +147,12 @@ public sealed class EncryptedPinStoreTests
                 Encrypt(store.PublicKey, Convert.ToHexString(RandomNumberGenerator.GetBytes(16))));
             await store.ZeroizeAsync("token_pin");
 
+            const string timestampUrl = "https://tsa.invalid/";
             var options = new JsignOptions
             {
                 ExecutablePath = "/bin/true",
                 Pkcs11ModulePath = "/bin/true",
-                TimestampUrl = "https://tsa.invalid/"
+                TimestampUrl = timestampUrl
             };
             var target = new SealForge.Application.Dtos.SigningTarget(
                 RegisteredTokenId: Guid.NewGuid(),
@@ -163,7 +164,8 @@ public sealed class EncryptedPinStoreTests
                 CertificateThumbprint: new string('A', 40),
                 CertificateFingerprint: new string('B', 64),
                 CertificateLabel: "token-label",
-                KeyId: "A1B2");
+                KeyId: "A1B2",
+                TimestampUrl: timestampUrl);
             var tool = new JsignSigningTool(
                 options,
                 new JsignCommandBuilder(),
@@ -290,9 +292,10 @@ public sealed class EncryptedPinStoreTests
         var root = Directory.CreateTempSubdirectory("sealforge-pin-toggle-");
         try
         {
+            var databaseName = $"pin-policy-{Guid.NewGuid():N}";
             var services = new ServiceCollection();
             services.AddDbContext<SealForgeDbContext>(options =>
-                options.UseInMemoryDatabase($"pin-policy-{Guid.NewGuid():N}"));
+                options.UseInMemoryDatabase(databaseName));
             await using var provider = services.BuildServiceProvider();
             await using (var scope = provider.CreateAsyncScope())
             {

@@ -457,7 +457,9 @@ public class JsignSigningToolExecutionTests
 {
     private const string ValidatedAlias = "sf-token-certificate-label";
 
-    private static SigningTarget Target(string modulePath = "/usr/lib/pkcs11/libpkcs11.so") => new(
+    private static SigningTarget Target(
+        string modulePath = "/usr/lib/pkcs11/libpkcs11.so",
+        string timestampUrl = "http://timestamp.example.test") => new(
         RegisteredTokenId: Guid.NewGuid(),
         TokenCertificateId: Guid.NewGuid(),
         ModulePath: modulePath,
@@ -467,7 +469,8 @@ public class JsignSigningToolExecutionTests
         CertificateThumbprint: new string('A', 40),
         CertificateFingerprint: new string('B', 64),
         CertificateLabel: "database-copy-label",
-        KeyId: "A1B2");
+        KeyId: "A1B2",
+        TimestampUrl: timestampUrl);
 
     private static async Task<JsignSigningTool> CreateToolAsync(
         JsignOptions options,
@@ -797,7 +800,7 @@ public class JsignSigningToolExecutionTests
             TimestampUrl = null
         });
 
-        var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, Target());
+        var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, Target(timestampUrl: ""));
 
         Assert.False(result.Success);
         Assert.Equal("SIGNING_CONFIGURATION_INVALID", result.ErrorCode?.ToString());

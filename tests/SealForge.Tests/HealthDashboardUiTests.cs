@@ -434,10 +434,12 @@ public sealed class HealthDashboardUiTests
         cut.WaitForAssertion(() =>
             Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Token']")));
 
-        // The degraded worker fallback omits its inventory, so unknown states
-        // remain neutral instead of inventing a configured-but-broken state.
-        Assert.Equal("Not reported", CardBadge(cut, "Token"));
-        AssertCardBadgeColor(cut, "Token", "default");
+        // Worker unavailability is degraded; missing module inventory stays neutral.
+        Assert.Equal("Unavailable", CardValue(cut, "Token"));
+        Assert.Equal("Warning", CardBadge(cut, "Token"));
+        AssertCardBadgeColor(cut, "Token", "warning");
+        Assert.Equal("Not reported", CardBadge(cut, "PKCS#11 modules"));
+        AssertCardBadgeColor(cut, "PKCS#11 modules", "default");
         Assert.Contains(
             "Module discovery was not reported",
             cut.Find("[role='region'][aria-label='PKCS#11 modules']").TextContent);

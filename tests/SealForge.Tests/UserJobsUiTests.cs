@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
+using MudBlazor.Extensions;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
@@ -207,7 +208,7 @@ public sealed class UserJobsUiTests
     public async Task JobsPage_SubmitsQueuedFilesIndependently_AndKeepsResultsUntilClosed()
     {
         await using var context = CreateContext(false, out var options);
-        var permissionId = SeedSigningPermission(context, options, 42);
+        var seed = SeedSigningPermission(context, options, 42);
         var storage = (UiArtifactStorage)context.Services.GetRequiredService<IArtifactStorage>();
         var detector = (UiArtifactTypeDetector)context.Services.GetRequiredService<IArtifactTypeDetector>();
         detector.DetectOverride = (fileName, _, _) => Task.FromResult(
@@ -221,8 +222,11 @@ public sealed class UserJobsUiTests
             .ClickAsync(new MouseEventArgs());
         var permissionSelect = cut.FindComponents<MudSelect<Guid?>>()
             .Single(select => select.Instance.Label == "Signing Permission");
-        await cut.InvokeAsync(() => permissionSelect.Instance.ValueChanged.InvokeAsync((Guid?)permissionId));
-        Assert.Contains("UI certificate (aabb)", cut.Find("[role='dialog'][aria-label='New Job']").TextContent);
+        await cut.InvokeAsync(() => permissionSelect.Instance.SelectOption((Guid?)seed.PermissionId));
+        Assert.Equal((Guid?)seed.PermissionId, permissionSelect.Instance.GetState(x => x.Value));
+        Assert.Contains(
+            $"UI certificate ({seed.CertificateThumbprint})",
+            permissionSelect.Find("input").GetAttribute("value"));
         Assert.DoesNotContain("UI permission", cut.Find("[role='dialog'][aria-label='New Job']").TextContent);
         var upload = cut.FindComponent<MudFileUpload<IReadOnlyList<IBrowserFile>>>();
         await cut.InvokeAsync(() => upload.Instance.FilesChanged.InvokeAsync(
@@ -242,7 +246,7 @@ public sealed class UserJobsUiTests
             .ClickAsync(new MouseEventArgs()));
         permissionSelect = cut.FindComponents<MudSelect<Guid?>>()
             .Single(select => select.Instance.Label == "Signing Permission");
-        await cut.InvokeAsync(() => permissionSelect.Instance.ValueChanged.InvokeAsync((Guid?)permissionId));
+        await cut.InvokeAsync(() => permissionSelect.Instance.SelectOption((Guid?)seed.PermissionId));
         upload = cut.FindComponent<MudFileUpload<IReadOnlyList<IBrowserFile>>>();
         var progressStream = new PausedProgressStream();
         await cut.InvokeAsync(() => upload.Instance.FilesChanged.InvokeAsync(new IBrowserFile[]
@@ -309,7 +313,7 @@ public sealed class UserJobsUiTests
     public async Task JobsPage_CancellationAfterStorageDeletesUnqueuedInput()
     {
         var context = CreateContext(false, out var options);
-        var permissionId = SeedSigningPermission(context, options, 43);
+        var permissionId = SeedSigningPermission(context, options, 43).PermissionId;
         var storage = (UiArtifactStorage)context.Services.GetRequiredService<IArtifactStorage>();
         var detector = (UiArtifactTypeDetector)context.Services.GetRequiredService<IArtifactTypeDetector>();
         var detectorStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -454,7 +458,9 @@ public sealed class UserJobsUiTests
             => ContentStream ?? new MemoryStream([0x4d, 0x5a]);
     }
 
-    private static Guid SeedSigningPermission(
+    private sealed record SigningPermissionSeed(Guid PermissionId, string CertificateThumbprint);
+
+    private static SigningPermissionSeed SeedSigningPermission(
         BunitContext context,
         DbContextOptions<SealForgeDbContext> options,
         ulong slotId)
@@ -496,7 +502,7 @@ public sealed class UserJobsUiTests
             {
                 Decision = new SigningPermissionDecision(permission, certificate)
             });
-        return permission.Id;
+        return new SigningPermissionSeed(permission.Id, certificate.Thumbprint);
     }
 
     private sealed class PausedProgressStream : Stream

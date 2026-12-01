@@ -2,6 +2,7 @@ using Bunit;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using MudBlazor.Extensions;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
@@ -48,7 +49,7 @@ public sealed class TokenActionLockTests
         Assert.Empty(page.Cut.FindAll(".sf-token-reenable-card"));
 
         // The refreshed details view remains usable after the source card closes.
-        await OpenActionsTabAsync(page.Cut);
+        await OpenSecurityTabAsync(page.Cut);
         Assert.False(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
     }
 
@@ -168,7 +169,7 @@ public sealed class TokenActionLockTests
         page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']")));
         Assert.Equal(1, page.TokenConfig.RemoveCalls);
         Assert.Equal(1, page.PinHandler.ZeroizeCalls);
-        Assert.Contains("worker PIN was zeroized", page.Cut.Markup);
+        Assert.Contains("Token configuration removed.", page.Cut.Markup);
         Assert.Empty(page.Cut.FindAll(".sf-token-row"));
     }
 
@@ -303,7 +304,7 @@ public sealed class TokenActionLockTests
             await staleDetails();
             await staleRemove();
             Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']"));
-            Assert.Single(page.Cut.FindAll(".sf-token-details-actions"));
+            Assert.Single(page.Cut.FindAll(".sf-detail-actions"));
             Assert.Equal(expectedCalls, page.Auth.Calls);
             Assert.Equal(0, page.TokenConfig.RemoveCalls);
         }
@@ -380,7 +381,7 @@ public sealed class TokenActionLockTests
             .Single(button => button.Instance.ChildContent is not null &&
                 button.Markup.Contains("Re-enable Token", StringComparison.Ordinal)).Instance.OnClick;
         Assert.True(reEnable.HasDelegate);
-        await OpenActionsTabAsync(page.Cut);
+        await OpenSecurityTabAsync(page.Cut);
         var staleRemove = CaptureButtonClick(page.Cut, "sf-token-remove");
         var expectedCalls = page.Auth.Calls + 1;
         var gate = page.Auth.HoldNext();
@@ -412,20 +413,19 @@ public sealed class TokenActionLockTests
     public async Task ProvisionPin_PendingOtherMfaAction_CannotReplaceContinuationOrCallAuth(bool removeToken)
     {
         await using var page = await CreatePageAsync(Authorization(isMfaFresh: false));
-        await OpenRemoveActionsAsync(page.Cut);
+        await OpenSigningTabAsync(page.Cut);
         var provision = CaptureButtonClick(page.Cut, "sf-token-pin-provision");
 
         if (removeToken)
         {
+            await OpenSecurityTabAsync(page.Cut);
             await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
             page.Cut.WaitForAssertion(() => Assert.Contains("Confirm remove", page.Cut.Markup));
             await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
         }
         else
         {
-            var keyAccessTab = page.Cut.FindAll(".mud-tab")
-                .First(tab => tab.TextContent.Contains("Key access"));
-            await keyAccessTab.ClickAsync(new MouseEventArgs());
+            await OpenSecurityTabAsync(page.Cut);
             await page.Cut.Find(".sf-token-key-review").ClickAsync(new MouseEventArgs());
             EnterConfirmationPhrase(page.Cut);
             await ReEnableButton(page.Cut).ClickAsync(new MouseEventArgs());
@@ -466,12 +466,13 @@ public sealed class TokenActionLockTests
         var reEnable = page.Cut.FindComponents<MudBlazor.MudButton>()
             .Single(button => button.Instance.ChildContent is not null &&
                 button.Markup.Contains("Re-enable Token", StringComparison.Ordinal)).Instance.OnClick;
-        await OpenActionsTabAsync(page.Cut);
+        await OpenSecurityTabAsync(page.Cut);
 
-        var provision = CaptureButtonClick(page.Cut, "sf-token-pin-provision");
         var staleDetails = CaptureDetailsClick(page.Cut);
         var staleRemove = CaptureButtonClick(page.Cut, "sf-token-remove");
         var staleClose = CaptureCloseClick(page.Cut);
+        await OpenSigningTabAsync(page.Cut);
+        var provision = CaptureButtonClick(page.Cut, "sf-token-pin-provision");
         var expectedCalls = page.Auth.Calls + 1;
         var gate = page.Auth.HoldNext();
         var firstClick = page.Cut.InvokeAsync(() => provision());
@@ -483,8 +484,10 @@ public sealed class TokenActionLockTests
                 Assert.True(page.Cut.Find("button[aria-label='Close token details']").HasAttribute("disabled"));
                 Assert.True(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
                 Assert.True(page.Cut.Find("#token-pin-input").HasAttribute("disabled"));
-                Assert.True(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
             });
+
+            await OpenSecurityTabAsync(page.Cut);
+            Assert.True(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
 
             // Direct source callbacks bypass the rendered disabled state.
             await provision();
@@ -496,6 +499,7 @@ public sealed class TokenActionLockTests
             Assert.DoesNotContain("Confirm remove", page.Cut.Markup);
             Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']"));
             Assert.Contains("TestToken", page.Cut.Find("[role='dialog'][aria-label='Token Details']").TextContent);
+            await OpenSigningTabAsync(page.Cut);
         }
         finally
         {
@@ -507,7 +511,9 @@ public sealed class TokenActionLockTests
         Assert.False(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
         Assert.False(page.Cut.Find("#token-pin-input").HasAttribute("disabled"));
         Assert.False(page.Cut.Find("button[aria-label='Close token details']").HasAttribute("disabled"));
+        await OpenSecurityTabAsync(page.Cut);
         Assert.False(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
+        await OpenSigningTabAsync(page.Cut);
         Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']"));
 
         // The released lock accepts a retry through the same captured source.
@@ -522,7 +528,7 @@ public sealed class TokenActionLockTests
     public async Task ProvisionPin_MfaCancel_ReleasesLockAndStaleCallbacksCannotReleaseRetry()
     {
         await using var page = await CreatePageAsync(Authorization(isMfaFresh: false));
-        await OpenRemoveActionsAsync(page.Cut);
+        await OpenSigningTabAsync(page.Cut);
         var provision = CaptureButtonClick(page.Cut, "sf-token-pin-provision");
 
         await provision();
@@ -531,13 +537,13 @@ public sealed class TokenActionLockTests
         {
             Assert.True(page.Cut.Find("button[aria-label='Close token details']").HasAttribute("disabled"));
             Assert.True(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
-            Assert.True(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
         });
-
         var staleCancel = page.Cut.FindComponent<MfaModal>().Instance.OnCancelled;
         await ClickModalCancelAsync(page.Cut);
         page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
-        Assert.Contains("Fresh MFA verification is required before provisioning the token PIN.", page.Cut.Markup);
+        Assert.Contains(
+            "Fresh MFA verification is required before replacing the token PIN.",
+            string.Join("\n", page.Cut.FindAll(".mud-alert").Select(alert => alert.TextContent.Trim())));
         Assert.False(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
         Assert.False(page.Cut.Find("button[aria-label='Close token details']").HasAttribute("disabled"));
 
@@ -574,7 +580,7 @@ public sealed class TokenActionLockTests
     public async Task ProvisionPin_VerifiedContinuation_HoldsLockAndDoesNotSelfBlock()
     {
         await using var page = await CreatePageAsync(Authorization(isMfaFresh: false));
-        await OpenRemoveActionsAsync(page.Cut);
+        await OpenSigningTabAsync(page.Cut);
         var provision = CaptureButtonClick(page.Cut, "sf-token-pin-provision");
         var staleClose = CaptureCloseClick(page.Cut);
 
@@ -592,9 +598,10 @@ public sealed class TokenActionLockTests
             {
                 Assert.True(page.Cut.Find("button[aria-label='Close token details']").HasAttribute("disabled"));
                 Assert.True(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
-                Assert.True(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
             });
 
+            await OpenSecurityTabAsync(page.Cut);
+            Assert.True(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
             await ReplayVerifiedCallbackAsync(page.Cut);
             await staleClose();
             await provision();
@@ -607,6 +614,7 @@ public sealed class TokenActionLockTests
             await verified;
         }
 
+        await OpenSigningTabAsync(page.Cut);
         page.Cut.WaitForAssertion(() => Assert.Contains("Enter a PIN before provisioning", page.Cut.Markup));
         Assert.Equal(expectedCalls, page.Auth.Calls);
         Assert.False(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
@@ -674,6 +682,8 @@ public sealed class TokenActionLockTests
                 ])
         };
         var pinHandler = new CountingPinZeroizeHandler();
+        var pinSecretService = new WorkerPinSecretService(CreateClient(pinHandler), auth);
+        tokenConfig.PinSecretService = pinSecretService;
 
         using (var db = new SealForgeDbContext(dbOptions))
         {
@@ -690,8 +700,7 @@ public sealed class TokenActionLockTests
         context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(
             CreateClient(UiHttpMessageHandler.ForStatus(UiTestData.DetectedToken())))));
-        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(
-            CreateClient(pinHandler), auth)));
+        context.Services.Add(ServiceDescriptor.Singleton(pinSecretService));
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenSlotsService(CreateClient())));
 
         var cut = context.Render<TokensPage>();
@@ -723,14 +732,30 @@ public sealed class TokenActionLockTests
     {
         await ButtonWithText(cut, "Details").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Token Details']")));
-        await OpenActionsTabAsync(cut);
+        await OpenSecurityTabAsync(cut);
     }
 
-    private static async Task OpenActionsTabAsync(IRenderedComponent<TokensPage> cut)
+    private static async Task OpenSecurityTabAsync(IRenderedComponent<TokensPage> cut)
     {
-        var actionsTab = cut.FindAll(".mud-tab").First(tab => tab.TextContent.Contains("Actions"));
-        await actionsTab.ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-details-actions")));
+        var tabs = cut.FindComponent<MudBlazor.MudTabs>();
+        var securityTab = cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Security"));
+        await securityTab.ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Equal(3, tabs.Instance.GetState(state => state.ActivePanelIndex)));
+    }
+
+    private static async Task OpenSigningTabAsync(IRenderedComponent<TokensPage> cut)
+    {
+        if (!cut.FindAll("[role='dialog'][aria-label='Token Details']").Any())
+        {
+            await ButtonWithText(cut, "Details").ClickAsync(new MouseEventArgs());
+            cut.WaitForAssertion(() => Assert.Single(
+                cut.FindAll("[role='dialog'][aria-label='Token Details']")));
+        }
+
+        var tabs = cut.FindComponent<MudBlazor.MudTabs>();
+        var signingTab = cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Signing"));
+        await signingTab.ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Equal(1, tabs.Instance.GetState(state => state.ActivePanelIndex)));
     }
 
     private static async Task ClickModalCancelAsync(IRenderedComponent<TokensPage> cut)
@@ -822,6 +847,7 @@ public sealed class TokenActionLockTests
     private sealed class CountingTokenConfigurationService : ITokenConfigurationService
     {
         public TokenRegistration? Registration { get; set; }
+        public WorkerPinSecretService PinSecretService { get; set; } = null!;
         public TokenConfigurationResult RemoveResult { get; set; } = TokenConfigurationResult.Success();
         public int RemoveCalls { get; private set; }
 
@@ -840,10 +866,14 @@ public sealed class TokenActionLockTests
             CancellationToken cancellationToken = default) => Task.FromResult(TokenConfigurationResult.Success());
         public Task<TokenConfigurationResult> ReplacePinAsync(Guid expectedRegistrationId, EncryptedPinBlob encryptedPin,
             CancellationToken cancellationToken = default) => Task.FromResult(TokenConfigurationResult.Success());
-        public Task<TokenConfigurationResult> RemoveAsync(Guid expectedRegistrationId, CancellationToken cancellationToken = default)
+        public async Task<TokenConfigurationResult> RemoveAsync(Guid expectedRegistrationId, CancellationToken cancellationToken = default)
         {
             RemoveCalls++;
-            return Task.FromResult(RemoveResult);
+            if (!RemoveResult.Succeeded)
+                return RemoveResult;
+
+            await PinSecretService.ZeroizeAsync(cancellationToken);
+            return RemoveResult;
         }
     }
 

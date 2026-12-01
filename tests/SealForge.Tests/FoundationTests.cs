@@ -170,7 +170,8 @@ public class JsignSigningToolTests
         CertificateThumbprint: new string('A', 40),
         CertificateFingerprint: new string('B', 64),
         CertificateLabel: "token-label",
-        KeyId: "A1B2");
+        KeyId: "A1B2",
+        TimestampUrl: "http://timestamp.digicert.com");
 
     private sealed class AllowingKeyAccessProviderForSpy : SealForge.Application.Interfaces.IKeyAccessProvider
     {

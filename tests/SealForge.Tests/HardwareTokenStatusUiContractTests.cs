@@ -194,9 +194,9 @@ public sealed class HardwareTokenStatusUiContractTests
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-row")));
 
-        // Row content — two-line cell: token label + registered certificate count
+        // Row content — two-line cell: token label + available certificate count
         Assert.Contains("TestToken", cut.Markup);
-        Assert.Contains("1 registered certificate(s)", cut.Markup);
+        Assert.Contains("1 certificate(s) available", cut.Markup);
         Assert.Contains("/usr/lib/pkcs11/libtoken.so", cut.Markup);
 
         // PIN chip — provisioned

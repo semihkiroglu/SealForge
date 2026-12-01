@@ -35,13 +35,18 @@ public sealed class DashboardPerUserStatisticsTests
 
         // The interactive job gets its owner from the authenticated principal through the
         // explicit permission binding; there is no anonymous or default owner path.
-        Assert.Contains("var userId = await GetCurrentUserIdAsync();", content, StringComparison.Ordinal);
-        Assert.Contains("job.BindPermission(", content, StringComparison.Ordinal);
-        Assert.Contains(
-            "currentPermission.Assignment!, currentPermission.Certificate!, currentPermission.Certificate!.RegisteredToken",
-            content,
-            StringComparison.Ordinal);
-        Assert.Contains("The authenticated user identity could not be resolved.", content, StringComparison.Ordinal);
+        var submitFileStart = content.IndexOf("private async Task<bool> SubmitFileAsync(", StringComparison.Ordinal);
+        Assert.True(submitFileStart >= 0);
+        var submitFileEnd = content.IndexOf("private void ReportUploadProgress(", submitFileStart, StringComparison.Ordinal);
+        Assert.True(submitFileEnd > submitFileStart);
+        var submitFile = content[submitFileStart..submitFileEnd];
+
+        Assert.Contains("userId = await GetCurrentUserIdAsync();", submitFile, StringComparison.Ordinal);
+        Assert.Contains("if (!userId.HasValue)", submitFile, StringComparison.Ordinal);
+        Assert.Contains("The authenticated user identity could not be resolved.", submitFile, StringComparison.Ordinal);
+        Assert.Contains("job.BindPermission(", submitFile, StringComparison.Ordinal);
+        Assert.Contains("currentPermission.Assignment!", submitFile, StringComparison.Ordinal);
+        Assert.Contains("currentPermission.Certificate!.RegisteredToken", submitFile, StringComparison.Ordinal);
     }
 
     [Fact]

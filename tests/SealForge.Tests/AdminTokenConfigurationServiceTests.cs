@@ -23,12 +23,14 @@ public sealed class AdminTokenConfigurationServiceTests
         // is allowed while label and key id agree, and is collapsed to one record.
         var token = TokenSlot(release, backup, release);
         var audit = new StubAuditService();
-        var service = CreateService(db, FreshAdmin(admin.Id), audit, SlotResponse(token));
+        var events = new List<string>();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit, SlotResponse(token), events);
 
         var settings = new TokenOperationalSettings("https://tsa.example.test/timestamp", true);
         var result = await service.RegisterAsync(token, settings, Pin());
 
         Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(new[] { "pin-store", "enroll" }, events);
 
         var registration = await service.GetRegistrationAsync();
         Assert.NotNull(registration);
@@ -296,7 +298,8 @@ public sealed class AdminTokenConfigurationServiceTests
         SealForgeDbContext db,
         AdminActionAuthorization authorization,
         IAuditService auditService,
-        TokenSlotsResponse? workerResponse = null)
+        TokenSlotsResponse? workerResponse = null,
+        List<string>? events = null)
     {
         var authorizationService = new StubAdminActionAuthorizationService(authorization);
         var inventory = new WorkerTokenSlotsService(new HttpClient(new UiHttpMessageHandler(request =>
@@ -306,6 +309,7 @@ public sealed class AdminTokenConfigurationServiceTests
             var selected = System.Text.Json.JsonSerializer.Deserialize<TokenSlotInfo>(
                 request.Content!.ReadAsStringAsync().GetAwaiter().GetResult(),
                 new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+            events?.Add("enroll");
             var matches = (workerResponse ?? SlotResponse()).Tokens.Where(item =>
                 item.SlotId == selected.SlotId && item.SourceLib == selected.SourceLib &&
                 item.Serial == selected.Serial && item.Manufacturer == selected.Manufacturer).ToArray();
@@ -317,12 +321,19 @@ public sealed class AdminTokenConfigurationServiceTests
             BaseAddress = new Uri("http://localhost/")
         });
         var pinSecrets = new WorkerPinSecretService(
-            new HttpClient(new UiHttpMessageHandler(request => request.Method == HttpMethod.Put
-                ? new HttpResponseMessage(HttpStatusCode.OK)
+            new HttpClient(new UiHttpMessageHandler(request =>
+            {
+                if (request.Method == HttpMethod.Put)
+                {
+                    events?.Add("pin-store");
+                    return new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = JsonContent.Create(new PinStoreOperationResponse(true))
+                    };
                 }
-                : new HttpResponseMessage(HttpStatusCode.OK)))
+
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            }))
             {
                 BaseAddress = new Uri("http://localhost/")
             },
