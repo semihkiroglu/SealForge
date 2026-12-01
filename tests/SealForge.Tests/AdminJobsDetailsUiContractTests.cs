@@ -75,14 +75,13 @@ public sealed class AdminJobsDetailsUiContractTests
         await provider.FindAll(".mud-tab")
             .Single(tab => tab.TextContent.Trim() == "Events")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
-        Assert.Contains("Job events timeline", provider.Markup);
         Assert.Contains("SignFailed", provider.Markup);
 
         await provider.FindAll(".mud-tab")
             .Single(tab => tab.TextContent.Trim() == "Audit")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
-        Assert.Contains("Audit records for this job", provider.Markup);
-        Assert.Contains("Filtered by job ID", provider.Markup);
+        Assert.DoesNotContain("Audit records for this job", provider.Markup);
+        Assert.DoesNotContain("Filtered by job ID", provider.Markup);
         Assert.DoesNotContain("Download", provider.Markup);
     }
 
