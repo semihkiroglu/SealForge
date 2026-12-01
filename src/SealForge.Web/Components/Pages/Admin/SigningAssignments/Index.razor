@@ -229,8 +229,10 @@ else
                     <MudTd DataLabel="Principal / assignment ID">
                         <MudText Typo="Typo.body2">@PrincipalDisplayName(assignment)</MudText>
                         <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                            @(assignment.ApiClientId.HasValue ? "API client" : (assignment.UserId.HasValue ? "User" : "—"))
-                            · <span class="font-monospace sf-permission-id">@assignment.Id</span>
+                            @PrincipalIdentity(assignment)
+                        </MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                            Permission · <span class="font-monospace sf-permission-id">@assignment.Id</span>
                         </MudText>
                     </MudTd>
                     <MudTd DataLabel="Certificate / thumbprint">
@@ -480,7 +482,7 @@ else
                 var search = searchText.Trim();
                 filtered = filtered.Where(assignment =>
                     assignment.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                    PrincipalDisplayName(assignment).Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                    PrincipalSearchText(assignment).Contains(search, StringComparison.OrdinalIgnoreCase) ||
                     assignment.TokenCertificate.Label.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                     assignment.TokenCertificate.Thumbprint.Contains(search, StringComparison.OrdinalIgnoreCase));
             }
@@ -528,6 +530,26 @@ else
                 ?? assignment.UserId.Value.ToString();
 
         return "—";
+    }
+
+    private string PrincipalIdentity(SigningAssignment assignment)
+    {
+        if (assignment.ApiClientId.HasValue)
+            return "Client";
+
+        if (assignment.UserId is { } userId)
+            return $"User · {userUsernames.GetValueOrDefault(userId) ?? "—"}";
+
+        return "—";
+    }
+
+    private string PrincipalSearchText(SigningAssignment assignment)
+    {
+        var displayName = PrincipalDisplayName(assignment);
+        return assignment.UserId is { } userId &&
+               userUsernames.TryGetValue(userId, out var username)
+            ? $"{displayName} {username}"
+            : displayName;
     }
 
     private void OpenCreateDialog()

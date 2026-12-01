@@ -259,8 +259,7 @@ else
         {
             <MudTable Items="@FilteredUsers" Hover="true" Striped="true">
                 <HeaderContent>
-                    <MudTh>Display Name</MudTh>
-                    <MudTh>Username</MudTh>
+                    <MudTh>User</MudTh>
                     <MudTh>Realm</MudTh>
                     <MudTh>Enabled</MudTh>
                     <MudTh>Admin</MudTh>
@@ -269,8 +268,10 @@ else
                     <MudTh Class="sf-table-actions-cell">Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate>
-                    <MudTd DataLabel="Display Name">@context.DisplayName</MudTd>
-                    <MudTd DataLabel="Username">@context.Username</MudTd>
+                    <MudTd DataLabel="User">
+                        <MudText Typo="Typo.body2">@context.DisplayName</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">User · @context.Username</MudText>
+                    </MudTd>
                     <MudTd DataLabel="Realm">@context.Realm</MudTd>
                     <MudTd DataLabel="Enabled">@(context.Enabled ? "Yes" : "No")</MudTd>
                     <MudTd DataLabel="Admin">@(context.IsAdmin ? "Yes" : "No")</MudTd>

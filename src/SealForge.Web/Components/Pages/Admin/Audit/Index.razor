@@ -44,7 +44,7 @@
     <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">
             <MudTextField @bind-Value="actorFilter" @bind-Value:after="LoadEventsAsync" Immediate="true"
-                          Label="Actor" Placeholder="Display name or actor type"
+                          Label="Actor" Placeholder="Display name, username or actor type"
                           Variant="Variant.Outlined" Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "audit-actor-search" }' />
             <MudDatePicker @bind-Date="fromDate" @bind-Date:after="LoadEventsAsync" Variant="Variant.Outlined" Label="From" Class="sf-filter-field--sm" />
@@ -98,7 +98,26 @@ else
             <MudTd DataLabel="Time">@DisplayTimeZone.Format(context.OccurredAt, "yyyy-MM-dd HH:mm:ss.fff")</MudTd>
             <MudTd DataLabel="Event type">@(context.EventType ?? context.Category)</MudTd>
             <MudTd DataLabel="Outcome">@context.Outcome</MudTd>
-            <MudTd DataLabel="Actor">@ActorLabel(context)</MudTd>
+            <MudTd DataLabel="Actor">
+                @if (context.ActorUserId is { } actorUserId &&
+                     _userNames.TryGetValue(actorUserId, out var actorUserName))
+                {
+                    <MudText Typo="Typo.body2">@actorUserName</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        User · @(_userUsernames.GetValueOrDefault(actorUserId) ?? "—")
+                    </MudText>
+                }
+                else if (context.ActorApiClientId is { } actorClientId &&
+                         _apiClientNames.TryGetValue(actorClientId, out var actorClientName))
+                {
+                    <MudText Typo="Typo.body2">@actorClientName</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Client</MudText>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2">@DisplayActorType(context.ActorType)</MudText>
+                }
+            </MudTd>
             <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                            StartIcon="@Icons.Material.Filled.Visibility"
@@ -262,6 +281,18 @@ else
             .AsNoTracking()
             .Select(user => new { user.Id, user.DisplayName })
             .ToDictionaryAsync(user => user.Id, user => user.DisplayName);
+        var userIdentityRows = await Db.UserIdentities
+            .AsNoTracking()
+            .Where(identity => identity.Enabled && identity.DeletedAt == null &&
+                identity.AuthRealm != null && identity.AuthRealm.Enabled && identity.AuthRealm.DeletedAt == null)
+            .OrderBy(identity => identity.AuthRealm!.ProviderType)
+            .ThenBy(identity => identity.AuthRealm!.Name)
+            .ThenBy(identity => identity.Username)
+            .Select(identity => new { identity.UserId, identity.Username })
+            .ToListAsync();
+        _userUsernames = userIdentityRows
+            .GroupBy(identity => identity.UserId)
+            .ToDictionary(group => group.Key, group => group.First().Username);
         _apiClientNames = await Db.ApiClients
             .AsNoTracking()
             .Select(client => new { client.Id, client.Name })
@@ -298,6 +329,12 @@ else
                     .Where(user => user.DisplayName.ToLower().Contains(actorNeedle))
                     .Select(user => user.Id)
                     .ToListAsync();
+                var actorUsernameUserIds = await Db.UserIdentities.AsNoTracking()
+                    .Where(identity => identity.Username.ToLower().Contains(actorNeedle))
+                    .Select(identity => identity.UserId)
+                    .Distinct()
+                    .ToListAsync();
+                actorUserIds.AddRange(actorUsernameUserIds);
                 var actorApiClientIds = await Db.ApiClients.AsNoTracking()
                     .Where(client => client.Name.ToLower().Contains(actorNeedle))
                     .Select(client => client.Id)
@@ -356,6 +393,7 @@ else
 
     // Test seam: a subclass can hold a query open to prove the latest-wins guard.
     private Dictionary<Guid, string> _userNames = new();
+    private Dictionary<Guid, string> _userUsernames = new();
     private Dictionary<Guid, string> _apiClientNames = new();
 
     /// <summary>

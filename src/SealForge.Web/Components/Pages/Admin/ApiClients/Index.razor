@@ -110,7 +110,7 @@ else
                         @if (context.OwnerUser is not null)
                         {
                             <MudText Typo="Typo.body2">@OwnerDisplayName(context)</MudText>
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@OwnerUsername(context)</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">User · @OwnerUsername(context)</MudText>
                         }
                         else
                         {

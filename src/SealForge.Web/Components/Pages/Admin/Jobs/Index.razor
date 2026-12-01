@@ -89,7 +89,13 @@ else
                     <MudTd DataLabel="External Job ID"><MudText Typo="Typo.caption" Class="font-monospace">@job.ExternalJobId</MudText></MudTd>
                     <MudTd DataLabel="File Name">@job.FileName</MudTd>
                     <MudTd DataLabel="Type">@job.ArtifactType</MudTd>
-                    <MudTd DataLabel="Owner">@JobOwner(job)</MudTd>
+                    <MudTd DataLabel="Owner">
+                        <MudText Typo="Typo.body2">@JobOwner(job)</MudText>
+                        @if (JobOwnerIdentity(job) is { } ownerIdentity)
+                        {
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@ownerIdentity</MudText>
+                        }
+                    </MudTd>
                     <MudTd DataLabel="Status">
                         <MudChip T="string" Color="@(job.Status switch { SigningJobStatus.ReadyForDownload => Color.Success, SigningJobStatus.Failed => Color.Error, SigningJobStatus.Cancelled => Color.Secondary, SigningJobStatus.Expired => Color.Warning, SigningJobStatus.BlockedByTokenState => Color.Error, SigningJobStatus.AwaitingAdminApproval => Color.Warning, _ => Color.Info })" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip>
                     </MudTd>
@@ -117,6 +123,7 @@ else
 @code {
     private List<SigningJob>? jobs;
     private List<JobOwnerOption> _ownerOptions = new();
+    private Dictionary<Guid, string> _ownerUsernames = new();
     private bool _showFilters;
     private string searchText = string.Empty;
     private SigningJobStatus? statusFilter;
@@ -165,7 +172,10 @@ else
     {
         var term = value?.Trim() ?? string.Empty;
         IEnumerable<JobOwnerOption> matches = _ownerOptions.Where(option =>
-            option.Label.Contains(term, StringComparison.OrdinalIgnoreCase));
+            option.Label.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+            (!option.IsApiClient &&
+             _ownerUsernames.TryGetValue(option.Id, out var username) &&
+             username.Contains(term, StringComparison.OrdinalIgnoreCase)));
         return Task.FromResult(matches.Take(50));
     }
 
@@ -181,6 +191,18 @@ else
             .OrderBy(client => client.Name)
             .Select(client => new { client.Id, client.Name, client.DeletedAt })
             .ToListAsync();
+        var ownerIdentityRows = await Db.UserIdentities
+            .AsNoTracking()
+            .Where(identity => identity.Enabled && identity.DeletedAt == null &&
+                identity.AuthRealm != null && identity.AuthRealm.Enabled && identity.AuthRealm.DeletedAt == null)
+            .OrderBy(identity => identity.AuthRealm!.ProviderType)
+            .ThenBy(identity => identity.AuthRealm!.Name)
+            .ThenBy(identity => identity.Username)
+            .Select(identity => new { identity.UserId, identity.Username })
+            .ToListAsync();
+        _ownerUsernames = ownerIdentityRows
+            .GroupBy(identity => identity.UserId)
+            .ToDictionary(group => group.Key, group => group.First().Username);
 
         _ownerOptions = users
             .Select(user => new JobOwnerOption(user.Id, user.DisplayName, IsApiClient: false))
@@ -213,17 +235,28 @@ else
     {
         if (job.ApiClientId is { } apiClientId)
         {
-            return _ownerOptions.FirstOrDefault(option => option.IsApiClient && option.Id == apiClientId)?.DisplayLabel
+            return _ownerOptions.FirstOrDefault(option => option.IsApiClient && option.Id == apiClientId)?.Label
                 ?? $"{apiClientId} (client)";
         }
 
         if (job.UserId is { } userId)
         {
-            return _ownerOptions.FirstOrDefault(option => !option.IsApiClient && option.Id == userId)?.DisplayLabel
+            return _ownerOptions.FirstOrDefault(option => !option.IsApiClient && option.Id == userId)?.Label
                 ?? $"{userId} (user)";
         }
 
         return "—";
+    }
+
+    private string? JobOwnerIdentity(SigningJob job)
+    {
+        if (job.ApiClientId.HasValue)
+            return "Client";
+
+        if (job.UserId is { } userId)
+            return $"User · {_ownerUsernames.GetValueOrDefault(userId) ?? "—"}";
+
+        return null;
     }
 
     private async Task OpenJobDetailsAsync(TableRowClickEventArgs<SigningJob> args)

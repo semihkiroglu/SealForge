@@ -780,10 +780,16 @@ app.MapGet("/admin/audit/export", async (
     if (validatedQuery.Actor is { } actor)
     {
         var actorNeedle = actor.ToLower();
-        actorUserIds = await db.Users.AsNoTracking()
+        var actorUserIdsByDisplayName = await db.Users.AsNoTracking()
             .Where(user => user.DisplayName.ToLower().Contains(actorNeedle))
             .Select(user => user.Id)
             .ToListAsync(ct);
+        var actorUserIdsByUsername = await db.UserIdentities.AsNoTracking()
+            .Where(identity => identity.Username.ToLower().Contains(actorNeedle))
+            .Select(identity => identity.UserId)
+            .Distinct()
+            .ToListAsync(ct);
+        actorUserIds = actorUserIdsByDisplayName.Concat(actorUserIdsByUsername).Distinct().ToList();
         actorApiClientIds = await db.ApiClients.AsNoTracking()
             .Where(client => client.Name.ToLower().Contains(actorNeedle))
             .Select(client => client.Id)
