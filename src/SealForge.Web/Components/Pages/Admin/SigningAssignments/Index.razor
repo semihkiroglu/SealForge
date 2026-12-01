@@ -128,7 +128,7 @@
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="12" md="6">
-                    <MudSelect T="Guid?" @bind-Value="formCertificateId" Label="Certificate" Required="true" Variant="Variant.Outlined" FullWidth="true">
+                    <MudSelect T="Guid?" @bind-Value="formCertificateId" ToStringFunc="CertificateLabelForId" Label="Certificate" Required="true" Variant="Variant.Outlined" FullWidth="true">
                         @foreach (var certificate in FormCertificates)
                         {
                             <MudSelectItem T="Guid?" Value="@((Guid?)certificate.Id)" Disabled="@(!IsEligible(certificate) && certificate.Id != formCertificateId)">
@@ -410,6 +410,11 @@ else
             .OrderBy(certificate => certificate.Label);
 
     private static string TokenLabel(RegisteredToken token) => $"{token.Label} — {token.Serial}";
+
+    private string CertificateLabelForId(Guid? certificateId) =>
+        certificateId is Guid id
+            ? availableCertificates.FirstOrDefault(certificate => certificate.Id == id)?.Label ?? string.Empty
+            : string.Empty;
 
     private bool IsStaleCertificate(TokenCertificate certificate) =>
         editingAssignmentId.HasValue && certificate.RegisteredTokenId != formTokenId;
