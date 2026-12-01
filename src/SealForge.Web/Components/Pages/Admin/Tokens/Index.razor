@@ -119,11 +119,13 @@
                         <MudChip T="string" Color="@context.KeyAccessColor" Size="Size.Small" Class="sf-token-key-access-state">
                             @context.KeyAccessState
                         </MudChip>
-                        @if (context.LockedCount > 0)
+                        @if (context.KeyAccessState == "Soft-locked")
                         {
-                            <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">
-                                @context.LockedCount locked
-                            </MudText>
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Warning"
+                                       OnClick="@(() => ShowTokenDetails(context))"
+                                       Disabled="@IsTokenDetailsBusy">
+                                Review
+                            </MudButton>
                         }
                     </MudTd>
                     <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
@@ -733,36 +735,34 @@
                                     <MudTh>Action</MudTh>
                                 </HeaderContent>
                                 <RowTemplate>
-                                    <MudTr Class="@(context.IsLocked ? "locked-row" : "")">
-                                        <MudTd DataLabel="Key Instance"><code class="sf-token-code sf-key-instance">@context.KeyInstanceId</code></MudTd>
-                                        <MudTd DataLabel="Display Name">@context.DisplayName</MudTd>
-                                        <MudTd DataLabel="State">
-                                            <span class="@GetDetailValueClass(context.IsLocked ? Color.Error : Color.Success)">
-                                                @(context.IsLocked ? "Locked" : "Available")
-                                            </span>
-                                        </MudTd>
-                                        <MudTd DataLabel="Can Sign">@(context.CanSign ? "Yes" : "No")</MudTd>
-                                        <MudTd DataLabel="Sanitized Summary">@(context.SanitizedSummary ?? "—")</MudTd>
-                                        <MudTd DataLabel="Locked At">@DisplayTimeZone.Format(context.LockedAt)</MudTd>
-                                        <MudTd DataLabel="Re-enabled By">@(context.ReEnabledBy ?? "—")</MudTd>
-                                        <MudTd DataLabel="Action">
-                                            @if (context.IsLocked)
-                                            {
-                                                <MudButton Size="Size.Small"
-                                                           Variant="Variant.Outlined"
-                                                           Color="Color.Warning"
-                                                           OnClick="@(() => SelectLockedToken(context))"
-                                                           Disabled="@IsTokenDetailsBusy"
-                                                           Class="sf-token-key-review">
-                                                    Review
-                                                </MudButton>
-                                            }
-                                            else
-                                            {
-                                                <MudText Typo="Typo.caption" Class="mud-text-secondary">—</MudText>
-                                            }
-                                        </MudTd>
-                                    </MudTr>
+                                    <MudTd DataLabel="Key Instance"><code class="sf-token-code sf-key-instance">@context.KeyInstanceId</code></MudTd>
+                                    <MudTd DataLabel="Display Name">@context.DisplayName</MudTd>
+                                    <MudTd DataLabel="State">
+                                        <span class="@GetDetailValueClass(context.IsLocked ? Color.Error : Color.Success)">
+                                            @(context.IsLocked ? "Locked" : "Available")
+                                        </span>
+                                    </MudTd>
+                                    <MudTd DataLabel="Can Sign">@(context.CanSign ? "Yes" : "No")</MudTd>
+                                    <MudTd DataLabel="Sanitized Summary">@(context.SanitizedSummary ?? "—")</MudTd>
+                                    <MudTd DataLabel="Locked At">@DisplayTimeZone.Format(context.LockedAt)</MudTd>
+                                    <MudTd DataLabel="Re-enabled By">@(context.ReEnabledBy ?? "—")</MudTd>
+                                    <MudTd DataLabel="Action">
+                                        @if (context.IsLocked)
+                                        {
+                                            <MudButton Size="Size.Small"
+                                                       Variant="Variant.Outlined"
+                                                       Color="Color.Warning"
+                                                       OnClick="@(() => SelectLockedToken(context))"
+                                                       Disabled="@IsTokenDetailsBusy"
+                                                       Class="sf-token-key-review">
+                                                Review
+                                            </MudButton>
+                                        }
+                                        else
+                                        {
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">—</MudText>
+                                        }
+                                    </MudTd>
                                 </RowTemplate>
                                 <PagerContent>
                                     <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
@@ -1107,7 +1107,7 @@
         }
 
         var selection = _persistedSelection;
-        var (keyAccessState, keyAccessColor, lockedCount) = GetKeyAccessState();
+        var (keyAccessState, keyAccessColor, _) = GetKeyAccessState();
         var primaryLabel = DisplayValue(selection.TokenLabel);
         var certificateCount = selection.Certificates?.Count ?? 0;
         var secondaryLabel = certificateCount > 0
@@ -1126,8 +1126,7 @@
             PinState: GetPinState(_tokenStatus),
             PinColor: GetPinColor(_tokenStatus),
             KeyAccessState: keyAccessState,
-            KeyAccessColor: keyAccessColor,
-            LockedCount: lockedCount);
+            KeyAccessColor: keyAccessColor);
 
         _tokenRows = new[] { row };
         if (_selectedTokenRow is not null)
@@ -2255,8 +2254,7 @@
         string PinState,
         Color PinColor,
         string KeyAccessState,
-        Color KeyAccessColor,
-        int LockedCount);
+        Color KeyAccessColor);
 
     private async Task ReplaceTokenPinAsync()
     {

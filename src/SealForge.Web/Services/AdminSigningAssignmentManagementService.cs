@@ -14,12 +14,59 @@ public sealed class AdminSigningAssignmentManagementService(
     ICertificateKeyVerifier keyVerifier) : ISigningAssignmentManagementService
 {
     public Task<SigningAssignmentManagementResult> CreateAsync(SigningAssignmentChange change, CancellationToken cancellationToken = default)
-        => SaveAsync(null, change, cancellationToken);
+        => SaveAsync(null, change, null, cancellationToken);
 
     public Task<SigningAssignmentManagementResult> UpdateAsync(Guid assignmentId, SigningAssignmentChange change, CancellationToken cancellationToken = default)
-        => SaveAsync(assignmentId, change, cancellationToken);
+        => SaveAsync(assignmentId, change, null, cancellationToken);
 
-    private async Task<SigningAssignmentManagementResult> SaveAsync(Guid? id, SigningAssignmentChange change, CancellationToken ct)
+    public Task<SigningAssignmentManagementResult> SetEnabledAsync(Guid assignmentId, bool enabled, CancellationToken cancellationToken = default)
+        => SaveAsync(assignmentId, null, enabled, cancellationToken);
+
+    public async Task<SigningAssignmentManagementResult> DeleteAsync(Guid assignmentId, CancellationToken cancellationToken = default)
+    {
+        var guard = await sessionGuard.AuthorizeAsync("SigningPermission", requireAdmin: true, requireMfaFresh: true, cancellationToken);
+        var auth = await authorizationService.GetCurrentAsync();
+        if (!guard.IsAuthorized || !auth.IsAdmin || !auth.IsMfaAuthenticated || !auth.IsMfaFresh ||
+            !Guid.TryParse(auth.AdminUserId, out var adminId) ||
+            !await db.Users.AsNoTracking().AnyAsync(user => user.Id == adminId && user.IsAdmin && user.Enabled, cancellationToken))
+            return SigningAssignmentManagementResult.Failure("A fresh MFA-authenticated administrator session is required.");
+
+        var assignment = await db.SigningAssignments.SingleOrDefaultAsync(permission => permission.Id == assignmentId, cancellationToken);
+        if (assignment is null)
+            return SigningAssignmentManagementResult.Failure("Signing permission was not found.");
+
+        db.SigningAssignments.Remove(assignment);
+        try
+        {
+            await auditService.RecordAuditAsync(new AuditRecord(
+                "SigningPermission",
+                AuditEventTypes.SigningAssignmentDeleted,
+                AuditOutcomes.Success,
+                AuditActorTypes.AdminUser,
+                ActorUserId: adminId,
+                Metadata: new Dictionary<string, object?>
+                {
+                    ["assignmentId"] = assignment.Id,
+                    ["name"] = assignment.Name,
+                    ["userId"] = assignment.UserId,
+                    ["apiClientId"] = assignment.ApiClientId,
+                    ["certificateId"] = assignment.TokenCertificateId
+                }), cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            return SigningAssignmentManagementResult.Failure("Permission could not be deleted. Reload and retry.");
+        }
+
+        return SigningAssignmentManagementResult.Success(assignmentId, true);
+    }
+
+    private async Task<SigningAssignmentManagementResult> SaveAsync(
+        Guid? id,
+        SigningAssignmentChange? change,
+        bool? enabledOverride,
+        CancellationToken ct)
     {
         var guard = await sessionGuard.AuthorizeAsync("SigningPermission", requireAdmin: true, requireMfaFresh: true, ct);
         var auth = await authorizationService.GetCurrentAsync();
@@ -30,6 +77,17 @@ public sealed class AdminSigningAssignmentManagementService(
         var assignment = id.HasValue ? await db.SigningAssignments.SingleOrDefaultAsync(p => p.Id == id, ct) : null;
         if (id.HasValue && assignment is null)
             return SigningAssignmentManagementResult.Failure("Signing permission was not found.");
+        if (enabledOverride.HasValue && assignment is not null)
+        {
+            change = new SigningAssignmentChange(
+                assignment.Name,
+                assignment.UserId,
+                assignment.ApiClientId,
+                assignment.TokenCertificateId,
+                enabledOverride.Value);
+        }
+        if (change is null)
+            return SigningAssignmentManagementResult.Failure("Permission update is invalid.");
         if (string.IsNullOrWhiteSpace(change.Name) || change.Name.Trim().Length > 255)
             return SigningAssignmentManagementResult.Failure("Permission name is required and must not exceed 255 characters.");
         if (change.UserId.HasValue == change.ApiClientId.HasValue || change.UserId == Guid.Empty || change.ApiClientId == Guid.Empty)

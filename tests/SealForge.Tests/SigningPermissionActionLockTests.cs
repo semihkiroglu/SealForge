@@ -213,8 +213,77 @@ public sealed class SigningPermissionActionLockTests
         Assert.DoesNotContain("Permission name is already used.", cut.Markup);
     }
 
+    [Fact]
+    public async Task SetAssignmentEnabled_HoldsEditActionsAndRejectsQueuedCallback()
+    {
+        var fixture = CreateFixture();
+        fixture.Assignments.Gate = new TaskCompletionSource();
+
+        await using var context = fixture.Context;
+        var cut = context.Render<AssignmentsPage>();
+        await OpenEditDialog(cut, fixture.AssignmentId);
+        var disableButton = FindDialogButton(cut, "Disable");
+        var staleToggle = cut.FindComponents<MudButton>()
+            .Single(button => button.Find("button").TextContent.Trim() == "Disable")
+            .Instance.OnClick;
+
+        var disableClick = disableButton.ClickAsync(new MouseEventArgs());
+        await fixture.Assignments.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() =>
+        {
+            Assert.True(FindDialogButton(cut, "Disable").HasAttribute("disabled"));
+            Assert.True(FindSaveButton(cut).HasAttribute("disabled"));
+            Assert.True(FindCancelButton(cut).HasAttribute("disabled"));
+            Assert.True(FindCloseButton(cut).HasAttribute("disabled"));
+        });
+
+        await cut.InvokeAsync(() => staleToggle.InvokeAsync(new MouseEventArgs()));
+        Assert.Equal(1, fixture.Assignments.SetEnabledCalls);
+        Assert.False(fixture.Assignments.LastEnabled);
+
+        fixture.Assignments.Gate.SetResult();
+        await disableClick;
+
+        cut.WaitForAssertion(() => Assert.Contains("Enable", FindEditDialog(cut).TextContent));
+        Assert.Equal(1, fixture.Assignments.SetEnabledCalls);
+    }
+
+    [Fact]
+    public async Task DeleteAssignment_RequiresConfirmationAndHoldsEditActionsUntilComplete()
+    {
+        var fixture = CreateFixture();
+        fixture.Assignments.Gate = new TaskCompletionSource();
+
+        await using var context = fixture.Context;
+        var cut = context.Render<AssignmentsPage>();
+        await OpenEditDialog(cut, fixture.AssignmentId);
+        await FindDialogButton(cut, "Delete Permission").ClickAsync(new MouseEventArgs());
+        Assert.Equal(0, fixture.Assignments.DeleteCalls);
+        var confirmButton = FindDialogButton(cut, "Confirm delete");
+        var staleDelete = cut.FindComponents<MudButton>()
+            .Single(button => button.Find("button").TextContent.Trim() == "Confirm delete")
+            .Instance.OnClick;
+
+        var deleteClick = confirmButton.ClickAsync(new MouseEventArgs());
+        await fixture.Assignments.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() =>
+        {
+            Assert.True(FindCancelButton(cut).HasAttribute("disabled"));
+            Assert.True(FindCloseButton(cut).HasAttribute("disabled"));
+        });
+
+        await cut.InvokeAsync(() => staleDelete.InvokeAsync(new MouseEventArgs()));
+        Assert.Equal(1, fixture.Assignments.DeleteCalls);
+
+        fixture.Assignments.Gate.SetResult();
+        await deleteClick;
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
+        Assert.Equal(1, fixture.Assignments.DeleteCalls);
+    }
+
     private static (BunitContext Context, GatedAdminAuthorizationService Authorization,
-        GatedAssignmentService Assignments, Guid UserId, Guid CertificateId) CreateFixture()
+        GatedAssignmentService Assignments, Guid UserId, Guid CertificateId, Guid AssignmentId) CreateFixture()
     {
         var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
@@ -222,16 +291,18 @@ public sealed class SigningPermissionActionLockTests
         var token = SigningTestInventory.Token();
         var certificate = SigningTestInventory.Certificate(token);
         var user = new User("Action Lock User");
+        var assignment = new SigningAssignment("Existing permission");
+        assignment.Configure("Existing permission", user.Id, null, certificate.Id, enabled: true);
         using (var db = new SealForgeDbContext(options))
         {
-            db.AddRange(token, certificate, user);
+            db.AddRange(token, certificate, user, assignment);
             db.SaveChanges();
         }
         var authorization = new GatedAdminAuthorizationService();
         var assignments = new GatedAssignmentService();
         context.Services.AddSingleton<IAdminActionAuthorizationService>(authorization);
         context.Services.AddSingleton<ISigningAssignmentManagementService>(assignments);
-        return (context, authorization, assignments, user.Id, certificate.Id);
+        return (context, authorization, assignments, user.Id, certificate.Id, assignment.Id);
     }
 
     private static async Task OpenDialog(
@@ -260,6 +331,29 @@ public sealed class SigningPermissionActionLockTests
             .Single(component => component.Instance.Label == "Certificate");
         await cut.InvokeAsync(() => certificateSelect.Instance.ValueChanged.InvokeAsync(certificateId));
     }
+
+    private static async Task OpenEditDialog(
+        IRenderedComponent<AssignmentsPage> cut,
+        Guid assignmentId)
+    {
+        cut.WaitForAssertion(() => Assert.Contains(assignmentId.ToString(), cut.Markup));
+        var row = cut.FindAll("tbody tr")
+            .Single(item => item.TextContent.Contains(assignmentId.ToString(), StringComparison.Ordinal));
+        await row.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Edit Permission']")));
+    }
+
+    private static AngleSharp.Dom.IElement FindDialogButton(
+        IRenderedComponent<AssignmentsPage> cut,
+        string text)
+        => cut.Find("[role='dialog'][aria-label='Edit Permission']")
+            .QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == text);
+
+    private static AngleSharp.Dom.IElement FindEditDialog(IRenderedComponent<AssignmentsPage> cut)
+        => cut.Find("[role='dialog'][aria-label='Edit Permission']");
 
     private static AngleSharp.Dom.IElement FindSaveButton(IRenderedComponent<AssignmentsPage> cut)
         => cut.Find("[role='dialog'][aria-label$='Permission']")
@@ -321,6 +415,12 @@ public sealed class SigningPermissionActionLockTests
 
         public int UpdateCalls { get; private set; }
 
+        public int SetEnabledCalls { get; private set; }
+
+        public bool LastEnabled { get; private set; }
+
+        public int DeleteCalls { get; private set; }
+
         public Task<SigningAssignmentManagementResult> CreateAsync(
             SigningAssignmentChange change,
             CancellationToken cancellationToken = default)
@@ -335,6 +435,24 @@ public sealed class SigningPermissionActionLockTests
             CancellationToken cancellationToken = default)
         {
             UpdateCalls++;
+            return RunAsync();
+        }
+
+        public Task<SigningAssignmentManagementResult> SetEnabledAsync(
+            Guid assignmentId,
+            bool enabled,
+            CancellationToken cancellationToken = default)
+        {
+            SetEnabledCalls++;
+            LastEnabled = enabled;
+            return RunAsync();
+        }
+
+        public Task<SigningAssignmentManagementResult> DeleteAsync(
+            Guid assignmentId,
+            CancellationToken cancellationToken = default)
+        {
+            DeleteCalls++;
             return RunAsync();
         }
 

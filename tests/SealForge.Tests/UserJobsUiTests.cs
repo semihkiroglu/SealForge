@@ -98,6 +98,46 @@ public sealed class UserJobsUiTests
         Assert.Contains("failed-library.dll", dialog);
         Assert.Contains("Safe failure reason", dialog);
         Assert.DoesNotContain("Admin-only diagnostic detail", cut.Markup);
+        var footer = cut.Find("[role='dialog'][aria-label='Job Details'] .sf-modal__footer");
+        Assert.Single(footer.QuerySelectorAll(".sf-modal__primary-actions button"),
+            button => button.TextContent.Trim() == "Close");
+        Assert.Empty(footer.QuerySelectorAll(".sf-modal__secondary-actions"));
+    }
+
+    [Fact]
+    public async Task JobsPage_ReadyDetailsPlacesCloseBesideDownloadOnTheRightWithoutIcon()
+    {
+        await using var context = CreateContext(false, out var options);
+        var job = new SigningJob("ready-job", "ready-installer.exe", ArtifactType.Exe);
+        job.AssignToUser(CurrentUserId);
+        job.Enqueue();
+        job.StartProcessing();
+        job.RecordSignSuccess();
+        job.RecordTimestampSuccess();
+        job.RecordVerifySuccess();
+        job.MarkReadyForDownload("ready-output");
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.SigningJobs.Add(job);
+            db.SaveChanges();
+        }
+
+        var cut = context.Render<JobsPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button"),
+            button => button.TextContent.Trim() == "Details"));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Job Details']")));
+        var footer = cut.Find("[role='dialog'][aria-label='Job Details'] .sf-modal__footer");
+        var actions = footer.QuerySelector(".sf-modal__primary-actions");
+        Assert.NotNull(actions);
+        var buttons = actions!.QuerySelectorAll("button, a");
+        Assert.Equal(2, buttons.Length);
+        Assert.Equal("Close", buttons[0].TextContent.Trim());
+        Assert.Equal("Download", buttons[1].TextContent.Trim());
+        Assert.Null(buttons[1].QuerySelector("svg"));
     }
 
     [Fact]

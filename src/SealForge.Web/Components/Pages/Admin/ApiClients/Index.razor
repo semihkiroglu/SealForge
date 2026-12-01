@@ -47,7 +47,7 @@
     <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">
             <MudTextField @bind-Value="clientSearch" Immediate="true" Label="Search"
-                          Placeholder="Client name" Variant="Variant.Outlined"
+                          Placeholder="Client name, owner name, or username" Variant="Variant.Outlined"
                           Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "api-client-search" }' />
             <MudAutocomplete T="OwnerFilterOption" @bind-Value="ownerFilter" Label="Owner"
@@ -106,7 +106,17 @@ else
                 </HeaderContent>
                 <RowTemplate>
                     <MudTd DataLabel="Name">@context.Name</MudTd>
-                    <MudTd DataLabel="Owner">@OwnerDisplayName(context)</MudTd>
+                    <MudTd DataLabel="Owner">
+                        @if (context.OwnerUser is not null)
+                        {
+                            <MudText Typo="Typo.body2">@OwnerDisplayName(context)</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@OwnerUsername(context)</MudText>
+                        }
+                        else
+                        {
+                            <span>Not assigned</span>
+                        }
+                    </MudTd>
                     <MudTd DataLabel="Key Prefix"><code>@context.KeyPrefix...</code></MudTd>
                     <MudTd DataLabel="Enabled">@(context.Enabled ? "Yes" : "No")</MudTd>
                     <MudTd DataLabel="Scopes">@(context.Scopes ?? "—")</MudTd>
@@ -504,6 +514,11 @@ else
             : $"{user.DisplayName} ({username})";
     }
 
+    private string OwnerUsername(ApiClient client) =>
+        client.OwnerUserId is Guid ownerId && ownerUsernames.TryGetValue(ownerId, out var username)
+            ? username
+            : "No active username";
+
     private void LoadEditState(ApiClient client)
     {
         _editScopes = ParseScopes(client.Scopes);
@@ -571,7 +586,11 @@ else
             {
                 var search = clientSearch.Trim();
                 filtered = filtered.Where(client =>
-                    client.Name.Contains(search, StringComparison.OrdinalIgnoreCase));
+                    client.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                    client.OwnerUser?.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) == true ||
+                    (client.OwnerUserId is Guid ownerId &&
+                     ownerUsernames.TryGetValue(ownerId, out var username) &&
+                     username.Contains(search, StringComparison.OrdinalIgnoreCase)));
             }
 
             if (ownerFilter is not null)

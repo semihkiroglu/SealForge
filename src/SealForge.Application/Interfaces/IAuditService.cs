@@ -92,6 +92,7 @@ public static class AuditEventTypes
     public const string UserAdminRoleRevoked = "UserAdminRoleRevoked";
     public const string SigningAssignmentCreated = "SigningAssignmentCreated";
     public const string SigningAssignmentUpdated = "SigningAssignmentUpdated";
+    public const string SigningAssignmentDeleted = "SigningAssignmentDeleted";
     public const string ApiClientCreated = "ApiClientCreated";
     public const string ApiClientEnabled = "ApiClientEnabled";
     public const string ApiClientDisabled = "ApiClientDisabled";

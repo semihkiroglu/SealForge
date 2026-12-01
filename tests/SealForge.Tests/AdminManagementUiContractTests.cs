@@ -116,6 +116,62 @@ public sealed class AdminManagementUiContractTests
     }
 
     [Fact]
+    public async Task SigningAssignmentsPage_EditShowsIdentityAndSupportsDisableAndConfirmedDelete()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        var token = SigningTestInventory.Token();
+        var certificate = SigningTestInventory.Certificate(token);
+        var user = new User("Release Manager");
+        var assignment = new SigningAssignment("Windows signing");
+        assignment.Configure("Windows signing", user.Id, null, certificate.Id, enabled: true);
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.AddRange(user, token, certificate, assignment);
+            db.SaveChanges();
+        }
+
+        var management = new UiSigningAssignmentManagementService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(
+            new UiAdminAuthorizationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ISigningAssignmentManagementService>(management));
+
+        var cut = context.Render<AssignmentsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("Windows signing", cut.Markup));
+        var row = cut.FindAll("tbody tr")
+            .Single(item => item.TextContent.Contains("Windows signing", StringComparison.Ordinal));
+        await row.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Edit Permission']")));
+        var dialog = cut.Find("[role='dialog'][aria-label='Edit Permission']");
+        Assert.Contains(assignment.Id.ToString(), dialog.TextContent);
+        Assert.Contains(certificate.Label, dialog.TextContent);
+        Assert.Contains(certificate.Thumbprint, dialog.TextContent);
+
+        await dialog.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Disable")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        Assert.Contains((assignment.Id, false), management.EnabledChanges);
+        cut.WaitForAssertion(() =>
+            Assert.Contains("Enable", cut.Find("[role='dialog'][aria-label='Edit Permission']").TextContent));
+
+        dialog = cut.Find("[role='dialog'][aria-label='Edit Permission']");
+        await dialog.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Delete Permission")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        Assert.Empty(management.DeletedAssignments);
+        await cut.Find("[role='dialog'][aria-label='Edit Permission']").QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Confirm delete")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        Assert.Equal(new[] { assignment.Id }, management.DeletedAssignments);
+        Assert.Empty(cut.FindAll("[role='dialog'][aria-label='Edit Permission']"));
+    }
+
+    [Fact]
     public async Task ApiClientsPage_ShowsOwnerAndSigningPermissions_AndLinksToGrantFlow()
     {
         await using var context = UiRenderTestHelpers.CreateContext();

@@ -79,6 +79,83 @@ public sealed class AdminSigningAssignmentManagementServiceTests
     }
 
     [Fact]
+    public async Task SetEnabledAsync_DisablesPermissionWithoutChangingItsBinding()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
+        var (certificate, _) = AddEnrolledCertificate(db);
+        var assignment = new SigningAssignment("Windows signing");
+        assignment.Configure("Windows signing", target.Id, null, certificate.Id, enabled: true);
+        var originalRevision = assignment.Revision;
+        db.AddRange(admin, target, assignment);
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit);
+
+        var result = await service.SetEnabledAsync(assignment.Id, enabled: false);
+
+        Assert.True(result.Succeeded);
+        Assert.True(result.Changed);
+        Assert.False(assignment.Enabled);
+        Assert.Equal("Windows signing", assignment.Name);
+        Assert.Equal(target.Id, assignment.UserId);
+        Assert.Equal(certificate.Id, assignment.TokenCertificateId);
+        Assert.NotEqual(originalRevision, assignment.Revision);
+        Assert.Contains(audit.Records, record =>
+            record.EventType == AuditEventTypes.SigningAssignmentUpdated &&
+            record.ActorUserId == admin.Id);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_RemovesPermissionAndAuditsTheAssignment()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
+        var (certificate, _) = AddEnrolledCertificate(db);
+        var assignment = new SigningAssignment("Windows signing");
+        assignment.Configure("Windows signing", target.Id, null, certificate.Id, enabled: true);
+        db.AddRange(admin, target, assignment);
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit);
+
+        var result = await service.DeleteAsync(assignment.Id);
+
+        Assert.True(result.Succeeded);
+        Assert.True(result.Changed);
+        Assert.Equal(assignment.Id, result.AssignmentId);
+        Assert.Empty(await db.SigningAssignments.ToListAsync());
+        Assert.Contains(audit.Records, record =>
+            record.EventType == AuditEventTypes.SigningAssignmentDeleted &&
+            record.ActorUserId == admin.Id &&
+            record.Metadata!.ContainsKey("assignmentId"));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_StaleMfaIsDeniedWithoutMutation()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
+        var (certificate, _) = AddEnrolledCertificate(db);
+        var assignment = new SigningAssignment("Windows signing");
+        assignment.Configure("Windows signing", target.Id, null, certificate.Id, enabled: true);
+        db.AddRange(admin, target, assignment);
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+        var service = CreateService(db, StaleAdmin(admin.Id), audit);
+
+        var result = await service.DeleteAsync(assignment.Id);
+
+        Assert.False(result.Succeeded);
+        Assert.False(result.Changed);
+        Assert.Single(await db.SigningAssignments.ToListAsync());
+        Assert.Empty(audit.Records);
+    }
+
+    [Fact]
     public async Task CreateAsync_StaleMfaIsDeniedWithoutMutation()
     {
         await using var db = CreateDbContext();

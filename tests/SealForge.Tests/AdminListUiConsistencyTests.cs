@@ -169,6 +169,36 @@ public sealed class AdminListUiConsistencyTests
     }
 
     [Fact]
+    public async Task ApiClientsPage_ShowsOwnerUsernameAndSearchIncludesIt()
+    {
+        await using var context = CreateApiClientsContext(out var options);
+        using (var db = new SealForgeDbContext(options))
+        {
+            var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
+            var owner = new User("Release Manager");
+            owner.AddIdentity(new UserIdentity("release.manager", realm, "password-hash"));
+            var client = new ApiClient("CI Pipeline", "ci-pipe-01", "hash-ci", scopes: "submit");
+            client.AssignOwner(owner.Id);
+            db.AddRange(realm, owner, client);
+            db.SaveChanges();
+        }
+
+        var cut = context.Render<ApiClientsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("release.manager", cut.Find("tbody").TextContent));
+        var ownerCell = cut.Find("tbody tr").QuerySelectorAll("td")[1];
+        Assert.Contains("Release Manager", ownerCell.TextContent);
+        Assert.Contains("release.manager", ownerCell.TextContent);
+        Assert.Contains("mud-text-secondary", ownerCell.InnerHtml);
+
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
+        var search = cut.FindComponents<MudTextField<string>>().Single(field => field.Instance.Label == "Search");
+        await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("release.manager"));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("tbody tr")));
+    }
+
+    [Fact]
     public async Task JobsPage_FilterNarrowsRows_AndDetailsButtonOpensTheJobDialog()
     {
         await using var context = UiRenderTestHelpers.CreateContext();

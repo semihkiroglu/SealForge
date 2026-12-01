@@ -159,6 +159,9 @@ internal sealed class UiLdapDirectoryService : ILdapDirectoryService
 
 internal sealed class UiSigningAssignmentManagementService : ISigningAssignmentManagementService
 {
+    public List<(Guid AssignmentId, bool Enabled)> EnabledChanges { get; } = [];
+    public List<Guid> DeletedAssignments { get; } = [];
+
     public Task<SigningAssignmentManagementResult> CreateAsync(
         SigningAssignmentChange change,
         CancellationToken cancellationToken = default)
@@ -169,6 +172,23 @@ internal sealed class UiSigningAssignmentManagementService : ISigningAssignmentM
         SigningAssignmentChange change,
         CancellationToken cancellationToken = default)
         => Task.FromResult(SigningAssignmentManagementResult.Success(assignmentId, true));
+
+    public Task<SigningAssignmentManagementResult> SetEnabledAsync(
+        Guid assignmentId,
+        bool enabled,
+        CancellationToken cancellationToken = default)
+    {
+        EnabledChanges.Add((assignmentId, enabled));
+        return Task.FromResult(SigningAssignmentManagementResult.Success(assignmentId, true));
+    }
+
+    public Task<SigningAssignmentManagementResult> DeleteAsync(
+        Guid assignmentId,
+        CancellationToken cancellationToken = default)
+    {
+        DeletedAssignments.Add(assignmentId);
+        return Task.FromResult(SigningAssignmentManagementResult.Success(assignmentId, true));
+    }
 }
 
 internal sealed class UiPasswordResetRateLimiter : IPasswordResetRateLimiter

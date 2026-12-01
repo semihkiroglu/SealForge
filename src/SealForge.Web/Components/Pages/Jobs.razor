@@ -254,19 +254,16 @@ else
                 </div>
             </div>
             <div class="sf-modal__footer">
-                <div class="sf-modal__secondary-actions">
+                <div class="sf-modal__primary-actions">
                     <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseResultDialog">Close</MudButton>
-                </div>
-                @if (string.Equals(_jobStatus.Status, nameof(SigningJobStatus.ReadyForDownload), StringComparison.Ordinal))
-                {
-                    <div class="sf-modal__primary-actions">
+                    @if (string.Equals(_jobStatus.Status, nameof(SigningJobStatus.ReadyForDownload), StringComparison.Ordinal))
+                    {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Filled.Download"
                                    Href="@($"/jobs/{_jobStatus.JobId}/download")">
                             Download
                         </MudButton>
-                    </div>
-                }
+                    }
+                </div>
             </div>
         </MudPaper>
     </MudOverlay>

@@ -334,6 +334,7 @@ public sealed class HardwareTokenStatusUiContractTests
         // Key access chip should show Soft-locked (not Healthy) because of locked state in DB
         var keyAccessChip = cut.Find(".sf-token-key-access-state");
         Assert.Contains("Soft-locked", keyAccessChip.TextContent);
+        Assert.DoesNotContain("1 locked", cut.Find(".sf-token-table tbody tr").TextContent);
 
         // Click Details → opens modal (default tab = Key access for soft-locked)
         await cut.FindAll(".sf-token-table button").Single(b => b.TextContent.Trim() == "Details")
@@ -342,6 +343,10 @@ public sealed class HardwareTokenStatusUiContractTests
 
         // Key access tab content — states table renders
         Assert.Single(cut.FindAll(".sf-token-key-states"));
+        var keyStateCells = cut.Find(".sf-token-key-states tbody tr").QuerySelectorAll("td");
+        Assert.Equal(8, keyStateCells.Length);
+        Assert.Contains("Default key", keyStateCells[1].TextContent);
+        Assert.Contains("Locked", keyStateCells[2].TextContent);
 
         // Review button for locked key
         Assert.Single(cut.FindAll(".sf-token-key-states button"),

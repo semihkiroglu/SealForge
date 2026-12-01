@@ -101,7 +101,8 @@ public sealed class CoreSigningUiConsistencyTests
             cut.FindComponents<MudSelectItem<Guid?>>()
                 .Where(option => option.Instance.Value == seed.InvalidCertificateId),
             option => option.Instance.Disabled);
-        Assert.Single(cut.FindComponents<MudSwitch<bool>>());
+        Assert.Single(cut.FindAll(".sf-modal__footer button"),
+            button => button.TextContent.Trim() == "Disable");
     }
 
     [Fact]
@@ -190,15 +191,13 @@ public sealed class CoreSigningUiConsistencyTests
             Assert.Contains("You can still disable this permission.", cut.Markup));
         var certificateSelect = FindCertificateSelect(cut);
         Assert.Equal(seed.CertificateId, certificateSelect.Instance.GetState(x => x.Value));
-        var enabled = cut.FindComponent<MudSwitch<bool>>();
-        await cut.InvokeAsync(() => enabled.Instance.ValueChanged.InvokeAsync(false));
-        await cut.FindAll(".sf-dialog-card button")
-            .Single(button => button.TextContent.Trim() == "Save")
+        await cut.FindAll(".sf-modal__footer button")
+            .Single(button => button.TextContent.Trim() == "Disable")
             .ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Contains("Permission updated successfully.", cut.Markup));
-        Assert.Equal("Legacy permission", service.UpdatedChange?.Name);
-        Assert.False(service.UpdatedChange?.Enabled ?? true);
+        cut.WaitForAssertion(() => Assert.Contains("Permission disabled successfully.", cut.Markup));
+        Assert.Equal((seed.AssignmentId, false), Assert.Single(service.EnabledChanges));
+        Assert.Null(service.UpdatedChange);
     }
 
     [Fact]
@@ -642,7 +641,7 @@ public sealed class CoreSigningUiConsistencyTests
         db.SigningAssignments.Add(assignment);
         db.SaveChanges();
 
-        return new PermissionSeedWithoutUsableCertificateSeed(certificate.Id);
+        return new PermissionSeedWithoutUsableCertificateSeed(certificate.Id, assignment.Id);
     }
 
     private static void SeedSignablePermission(
@@ -709,7 +708,7 @@ public sealed class CoreSigningUiConsistencyTests
         Guid InvalidCertificateId,
         Guid TokenId,
         Guid UserId);
-    private sealed record PermissionSeedWithoutUsableCertificateSeed(Guid CertificateId);
+    private sealed record PermissionSeedWithoutUsableCertificateSeed(Guid CertificateId, Guid AssignmentId);
 
     // ── fixtures ────────────────────────────────────────────
 
@@ -737,6 +736,7 @@ public sealed class CoreSigningUiConsistencyTests
     {
         public SigningAssignmentChange? CreatedChange { get; private set; }
         public SigningAssignmentChange? UpdatedChange { get; private set; }
+        public List<(Guid AssignmentId, bool Enabled)> EnabledChanges { get; } = [];
 
         public Task<SigningAssignmentManagementResult> CreateAsync(
             SigningAssignmentChange change,
@@ -754,6 +754,20 @@ public sealed class CoreSigningUiConsistencyTests
             UpdatedChange = change;
             return Task.FromResult(SigningAssignmentManagementResult.Success(assignmentId, true));
         }
+
+        public Task<SigningAssignmentManagementResult> SetEnabledAsync(
+            Guid assignmentId,
+            bool enabled,
+            CancellationToken cancellationToken = default)
+        {
+            EnabledChanges.Add((assignmentId, enabled));
+            return Task.FromResult(SigningAssignmentManagementResult.Success(assignmentId, true));
+        }
+
+        public Task<SigningAssignmentManagementResult> DeleteAsync(
+            Guid assignmentId,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(SigningAssignmentManagementResult.Success(assignmentId, true));
     }
 
     private sealed class CoreUiTokenConfigurationService : ITokenConfigurationService

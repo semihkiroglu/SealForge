@@ -96,6 +96,12 @@
             }
 
             <MudGrid Spacing="2">
+                @if (editingAssignmentId.HasValue)
+                {
+                    <MudItem xs="12">
+                        <DetailField Label="Permission ID" Value="@editingAssignmentId.Value.ToString()" Code="true" Full="true" />
+                    </MudItem>
+                }
                 <MudItem xs="12">
                     <MudAutocomplete T="PrincipalOption" @bind-Value="formPrincipal" Label="User or client *"
                                      Variant="Variant.Outlined" FullWidth="true"
@@ -126,7 +132,12 @@
                         @foreach (var certificate in FormCertificates)
                         {
                             <MudSelectItem T="Guid?" Value="@((Guid?)certificate.Id)" Disabled="@(!IsEligible(certificate) && certificate.Id != formCertificateId)">
-                                @CertificateLabel(certificate)
+                                <MudStack Spacing="0">
+                                    <MudText Typo="Typo.body2">@certificate.Label</MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary sf-permission-thumbprint">
+                                        @certificate.Thumbprint@(IsStaleCertificate(certificate) ? " (stale)" : string.Empty)
+                                    </MudText>
+                                </MudStack>
                             </MudSelectItem>
                         }
                     </MudSelect>
@@ -141,21 +152,50 @@
                         </MudAlert>
                     </MudItem>
                 }
-                @if (editingAssignmentId.HasValue)
-                {
-                    <MudItem xs="12">
-                        <MudSwitch @bind-Value="formEnabled" Color="Color.Primary" Label="Enabled" />
-                    </MudItem>
-                }
             </MudGrid>
             </div>
             <div class="sf-modal__footer">
+                @if (editingAssignmentId.HasValue)
+                {
+                    <div class="sf-modal__secondary-actions">
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                                   Color="@(formEnabled ? Color.Error : Color.Success)"
+                                   StartIcon="@(formEnabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
+                                   OnClick="@(() => SetAssignmentEnabledAsync(!formEnabled))"
+                                   Disabled="@_saving">
+                            @(formEnabled ? "Disable" : "Enable")
+                        </MudButton>
+                        @if (!_deleteArmed)
+                        {
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error"
+                                       StartIcon="@Icons.Material.Filled.Delete"
+                                       OnClick="ArmDeleteAssignment"
+                                       Disabled="@_saving">
+                                Delete Permission
+                            </MudButton>
+                        }
+                        else
+                        {
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error"
+                                       StartIcon="@Icons.Material.Filled.DeleteForever"
+                                       OnClick="DeleteAssignment"
+                                       Disabled="@_saving">
+                                Confirm delete
+                            </MudButton>
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Default"
+                                       OnClick="CancelDeleteAssignment"
+                                       Disabled="@_saving">
+                                Cancel delete
+                            </MudButton>
+                        }
+                    </div>
+                }
                 <div class="sf-modal__primary-actions">
-                <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseDialog" Disabled="@_saving">Cancel</MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@SaveAssignment"
-                           Disabled="@(_saving || (!editingAssignmentId.HasValue && !HasUsableTokenAndCertificate))">
-                    @(_saving ? "Saving..." : editingAssignmentId.HasValue ? "Save" : "Create")
-                </MudButton>
+                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseDialog" Disabled="@_saving">Cancel</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@SaveAssignment"
+                               Disabled="@(_saving || (!editingAssignmentId.HasValue && !HasUsableTokenAndCertificate))">
+                        @(_saving ? "Saving..." : editingAssignmentId.HasValue ? "Save" : "Create")
+                    </MudButton>
                 </div>
             </div>
         </MudPaper>
@@ -240,6 +280,7 @@ else
     private Func<Task>? _pendingMfaAction;
     private bool _showPermissionDialog;
     private bool _saving;
+    private bool _deleteArmed;
 
     // Filter state
     private bool _showFilters;
@@ -350,11 +391,8 @@ else
 
     private static string TokenLabel(RegisteredToken token) => $"{token.Label} — {token.Serial}";
 
-    private string CertificateLabel(TokenCertificate certificate)
-    {
-        var stale = editingAssignmentId.HasValue && certificate.RegisteredTokenId != formTokenId;
-        return $"{certificate.Label} — {certificate.Thumbprint}{(stale ? " (stale)" : string.Empty)}";
-    }
+    private bool IsStaleCertificate(TokenCertificate certificate) =>
+        editingAssignmentId.HasValue && certificate.RegisteredTokenId != formTokenId;
 
     private static string BuildPermissionName(PrincipalOption principal, TokenCertificate certificate)
     {
@@ -479,6 +517,7 @@ else
 
         StatusMessage = null;
         editingAssignmentId = null;
+        _deleteArmed = false;
         ClearForm();
         _showPermissionDialog = true;
     }
@@ -495,6 +534,7 @@ else
         formTokenId = activeToken?.Id;
         formCertificateId = assignment.TokenCertificateId;
         formEnabled = assignment.Enabled;
+        _deleteArmed = false;
         _showPermissionDialog = true;
     }
 
@@ -507,6 +547,7 @@ else
         _showPermissionDialog = false;
         StatusMessage = null;
         editingAssignmentId = null;
+        _deleteArmed = false;
         ClearForm();
     }
 
@@ -517,34 +558,13 @@ else
         formTokenId = activeToken?.Id;
         formCertificateId = null;
         formEnabled = true;
+        _deleteArmed = false;
     }
 
-    private async Task SaveAssignment()
-    {
-        if (_saving || !_showPermissionDialog)
-            return;
-
-        _saving = true;
-        var keepLocked = false;
-        try
-        {
-            if (!await EnsureFreshMfaAsync(
-                    SaveAssignmentCore,
-                    editingAssignmentId.HasValue ? "updating this signing permission" : "creating this signing permission"))
-            {
-                // The MFA modal now owns the lock; its cancel handler releases it.
-                keepLocked = _showMfaReVerification;
-                return;
-            }
-
-            await SaveAssignmentCore();
-        }
-        finally
-        {
-            if (!keepLocked)
-                _saving = false;
-        }
-    }
+    private Task SaveAssignment() =>
+        RunPermissionMutationAsync(
+            SaveAssignmentCore,
+            editingAssignmentId.HasValue ? "updating this signing permission" : "creating this signing permission");
 
     private async Task SaveAssignmentCore()
     {
@@ -634,6 +654,125 @@ else
         finally
         {
             _saving = false;
+        }
+    }
+
+    private Task SetAssignmentEnabledAsync(bool enabled)
+    {
+        if (editingAssignmentId is not Guid assignmentId)
+            return Task.CompletedTask;
+
+        var actionDescription = enabled ? "enabling this signing permission" : "disabling this signing permission";
+        return RunPermissionMutationAsync(
+            () => SetAssignmentEnabledCore(assignmentId, enabled),
+            actionDescription);
+    }
+
+    private async Task SetAssignmentEnabledCore(Guid assignmentId, bool enabled)
+    {
+        StatusMessage = null;
+        _saving = true;
+        try
+        {
+            var result = await AssignmentManagement.SetEnabledAsync(assignmentId, enabled);
+            if (!result.Succeeded)
+            {
+                StatusMessage = result.Error ?? "Permission state could not be updated.";
+                StatusMessageIsError = true;
+                return;
+            }
+
+            formEnabled = enabled;
+            StatusMessage = result.Changed
+                ? enabled ? "Permission enabled successfully." : "Permission disabled successfully."
+                : "No changes detected.";
+            StatusMessageIsError = false;
+            await LoadData();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void ArmDeleteAssignment()
+    {
+        if (_saving || !_showPermissionDialog || !editingAssignmentId.HasValue)
+            return;
+
+        StatusMessage = null;
+        _deleteArmed = true;
+    }
+
+    private void CancelDeleteAssignment()
+    {
+        if (_saving)
+            return;
+
+        _deleteArmed = false;
+    }
+
+    private Task DeleteAssignment()
+    {
+        if (editingAssignmentId is not Guid assignmentId || !_deleteArmed)
+            return Task.CompletedTask;
+
+        return RunPermissionMutationAsync(
+            () => DeleteAssignmentCore(assignmentId),
+            "deleting this signing permission");
+    }
+
+    private async Task DeleteAssignmentCore(Guid assignmentId)
+    {
+        StatusMessage = null;
+        _saving = true;
+        try
+        {
+            var result = await AssignmentManagement.DeleteAsync(assignmentId);
+            if (!result.Succeeded)
+            {
+                StatusMessage = result.Error ?? "Permission could not be deleted.";
+                StatusMessageIsError = true;
+                return;
+            }
+
+            var assignmentName = assignments?.FirstOrDefault(assignment => assignment.Id == assignmentId)?.Name ?? formName;
+            StatusMessage = $"Permission \"{assignmentName}\" deleted successfully.";
+            StatusMessageIsError = false;
+            editingAssignmentId = null;
+            _deleteArmed = false;
+            ClearForm();
+            _showPermissionDialog = false;
+            await LoadData();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RunPermissionMutationAsync(Func<Task> action, string actionDescription)
+    {
+        if (_saving || !_showPermissionDialog)
+            return;
+
+        _saving = true;
+        var keepLocked = false;
+        try
+        {
+            if (!await EnsureFreshMfaAsync(action, actionDescription))
+            {
+                // The MFA modal now owns the lock; its cancel handler releases it.
+                keepLocked = _showMfaReVerification;
+                return;
+            }
+
+            await action();
+        }
+        finally
+        {
+            if (!keepLocked)
+                _saving = false;
         }
     }
 

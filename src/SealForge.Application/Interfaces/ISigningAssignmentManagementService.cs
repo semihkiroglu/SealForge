@@ -30,4 +30,13 @@ public interface ISigningAssignmentManagementService
         Guid assignmentId,
         SigningAssignmentChange change,
         CancellationToken cancellationToken = default);
+
+    Task<SigningAssignmentManagementResult> SetEnabledAsync(
+        Guid assignmentId,
+        bool enabled,
+        CancellationToken cancellationToken = default);
+
+    Task<SigningAssignmentManagementResult> DeleteAsync(
+        Guid assignmentId,
+        CancellationToken cancellationToken = default);
 }
