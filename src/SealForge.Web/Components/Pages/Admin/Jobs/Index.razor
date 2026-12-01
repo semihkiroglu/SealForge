@@ -50,14 +50,6 @@
                           Placeholder="External job ID or file name" Variant="Variant.Outlined"
                           Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "job-search" }' />
-            @* Users and clients are both job owners; one searchable list keeps
-               either set from growing into an unusable dropdown. *@
-            <MudAutocomplete T="JobOwnerOption" @bind-Value="_ownerFilter" @bind-Value:after="LoadJobsAsync"
-                             Label="Owner" Variant="Variant.Outlined" Class="sf-filter-field"
-                             SearchFunc="SearchOwners" ToStringFunc="@(owner => owner?.DisplayLabel ?? string.Empty)"
-                             Clearable="true" CoerceValue="false" ResetValueOnEmptyText="true" />
-            <MudCheckBox T="bool" Value="@_showDeletedOwners" ValueChanged="SetShowDeletedOwnersAsync"
-                         Label="Show deleted" Dense="true" />
             <MudSelect T="SigningJobStatus?" @bind-Value="statusFilter" @bind-Value:after="LoadJobsAsync" Label="Status"
                        Variant="Variant.Outlined" Class="sf-filter-field--sm">
                 <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)null)">All statuses</MudSelectItem>
@@ -66,6 +58,16 @@
                     <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)status)">@SigningJobStatusText.Of(status)</MudSelectItem>
                 }
             </MudSelect>
+            <div class="d-flex flex-wrap align-center gap-2 sf-admin-jobs-owner-filter">
+                @* Users and clients are both job owners; one searchable list keeps
+                   either set from growing into an unusable dropdown. *@
+                <MudAutocomplete T="JobOwnerOption" @bind-Value="_ownerFilter" @bind-Value:after="LoadJobsAsync"
+                                 Label="Owner" Variant="Variant.Outlined" Class="sf-filter-field"
+                                 SearchFunc="SearchOwners" ToStringFunc="@(owner => owner?.DisplayLabel ?? string.Empty)"
+                                 Clearable="true" CoerceValue="false" ResetValueOnEmptyText="true" />
+                <MudCheckBox T="bool" Value="@_showDeletedOwners" ValueChanged="SetShowDeletedOwnersAsync"
+                             Label="Show deleted" Dense="true" />
+            </div>
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.ClearAll"
                        OnClick="@ClearFilters" Class="sf-filter-bar__clear">

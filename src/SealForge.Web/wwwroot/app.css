@@ -525,6 +525,14 @@ html[data-theme-mode="light"] {
     margin-left: auto;
 }
 
+.sf-admin-jobs-owner-filter {
+    margin-left: auto;
+}
+
+.sf-admin-jobs-owner-filter + .sf-filter-bar__clear {
+    margin-left: 0;
+}
+
 .sf-principal-option__group {
     color: var(--sf-muted);
     font-size: 0.7rem;
