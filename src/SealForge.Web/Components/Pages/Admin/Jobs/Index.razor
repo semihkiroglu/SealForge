@@ -25,19 +25,15 @@
         Review recent signing jobs and their current processing status. Click a row to inspect its failure story, lifecycle events, and job-linked audit records.
     </MudText>
     <div class="d-flex flex-wrap align-center gap-2">
-        <MudButton Variant="Variant.Outlined"
-                   Color="@(statusFilter == SigningJobStatus.PendingApproval ? Color.Primary : Color.Default)"
-                   aria-pressed="@(statusFilter == SigningJobStatus.PendingApproval ? "true" : "false")"
-                   OnClick="TogglePendingApprovalsAsync">
-            Pending approvals
-        </MudButton>
-        <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadJobsAsync">Refresh</MudButton>
         <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
                    StartIcon="@Icons.Material.Filled.FilterAlt"
                    aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
                    OnClick="@(() => _showFilters = !_showFilters)">
             @GetFilterButtonText()
         </MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Default"
+                   StartIcon="@Icons.Material.Filled.Refresh"
+                   OnClick="LoadJobsAsync">Refresh</MudButton>
     </div>
 </div>
 
@@ -189,12 +185,6 @@ else
 
             return filtered;
         }
-    }
-
-    private Task TogglePendingApprovalsAsync()
-    {
-        statusFilter = statusFilter == SigningJobStatus.PendingApproval ? null : SigningJobStatus.PendingApproval;
-        return LoadJobsAsync();
     }
 
     private async Task ClearFilters()

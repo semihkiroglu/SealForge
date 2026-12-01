@@ -49,7 +49,7 @@ public sealed class AdminJobsFilterTests
     }
 
     [Fact]
-    public async Task PendingApprovalsFilter_FindsJobsOlderThanTheRecentList()
+    public async Task PendingApprovalStatusFilter_FindsJobsOlderThanTheRecentList()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
@@ -68,7 +68,11 @@ public sealed class AdminJobsFilterTests
         var cut = context.Render<JobsPage>();
         cut.WaitForAssertion(() => Assert.Contains("job-recent-000", cut.Markup));
         Assert.DoesNotContain("job-awaiting-old", cut.Markup);
-        await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Pending approvals").ClickAsync(new MouseEventArgs());
+        Assert.DoesNotContain("Pending approvals", cut.Markup);
+        await FilterToggle(cut).ClickAsync(new MouseEventArgs());
+        var statusSelect = cut.FindComponents<MudSelect<SigningJobStatus?>>()
+            .Single(select => select.Instance.Label == "Status");
+        await cut.InvokeAsync(() => statusSelect.Instance.ValueChanged.InvokeAsync(SigningJobStatus.PendingApproval));
         cut.WaitForAssertion(() => Assert.Contains("job-awaiting-old", cut.Markup));
         Assert.DoesNotContain("job-recent-000", cut.Markup);
     }
