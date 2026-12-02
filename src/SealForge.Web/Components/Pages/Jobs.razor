@@ -319,6 +319,7 @@ else
                     <DetailField Label="Status"
                                  Value="@SigningJobStatusText.Of(_jobStatus.Status)"
                                  ValueClass="@GetStatusValueClass(_jobStatus.Status)" />
+                    <DetailField Label="Created" Value="@DisplayTimeZone.Format(_jobStatus.CreatedAt)" Full="true" />
                     @if (_jobStatus.CompletedAt is not null)
                     {
                         <DetailField Label="Completed" Value="@DisplayTimeZone.Format(_jobStatus.CompletedAt.Value)" Full="true" />

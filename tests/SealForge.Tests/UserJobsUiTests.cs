@@ -308,6 +308,8 @@ public sealed class UserJobsUiTests
         var dialog = cut.Find("[role='dialog'][aria-label='Job Details']").TextContent;
         Assert.Contains("failed-library.dll", dialog);
         Assert.Contains("Safe failure reason", dialog);
+        Assert.Contains("Created", dialog);
+        Assert.Contains(job.CreatedAt.ToString("dd/MM/yyyy HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), dialog);
         Assert.DoesNotContain("Admin-only diagnostic detail", cut.Markup);
         var footer = cut.Find("[role='dialog'][aria-label='Job Details'] .sf-modal__footer");
         Assert.Single(footer.QuerySelectorAll(".sf-modal__primary-actions button"),
