@@ -3,3 +3,20 @@
     overflow-wrap: anywhere;
     word-break: break-word;
 }
+
+/* Upload rows can grow with the file count; cap the block so the dialog body
+   stays usable and the rows scroll instead of pushing the footer away. */
+.sf-upload-queue__list {
+    max-height: 34vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-top: 1px solid var(--mud-palette-lines-default);
+}
+
+.sf-upload-queue__item {
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+
+.sf-upload-queue__item:last-child {
+    border-bottom: none;
+}

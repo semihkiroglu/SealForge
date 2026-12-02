@@ -180,11 +180,18 @@ public sealed class AdminTokenConfigurationService(
             if (!adminId.HasValue) return TokenConfigurationResult.Failure("A fresh MFA-authenticated administrator session is required.");
             await using var scope = scopeFactory.CreateAsyncScope();
             var commandDb = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-            if (!await commandDb.RegisteredTokens.AsNoTracking().AnyAsync(t => t.Enabled && t.Id == expectedRegistrationId, cancellationToken))
+            var commandAudit = scope.ServiceProvider.GetRequiredService<IAuditService>();
+            var registration = await commandDb.RegisteredTokens.AsNoTracking()
+                .SingleOrDefaultAsync(t => t.Enabled && t.Id == expectedRegistrationId, cancellationToken);
+            if (registration is null)
                 return TokenConfigurationResult.Failure("Token registration is stale. Reload and retry.");
             var result = await pinSecretService.StoreEncryptedBlobAsync(encryptedPin, cancellationToken);
-            return result.Success ? TokenConfigurationResult.Success() :
-                TokenConfigurationResult.Failure(result.Message ?? "The encrypted PIN could not be delivered to the worker.");
+            if (!result.Success)
+                return TokenConfigurationResult.Failure(result.Message ?? "The encrypted PIN could not be delivered to the worker.");
+
+            // The PIN itself is never recorded; the event only names the token.
+            await AuditAsync(commandAudit, AuditEventTypes.PinProvisioned, adminId.Value, registration, cancellationToken);
+            return TokenConfigurationResult.Success();
         }
         finally { MutationGate.Release(); }
     }

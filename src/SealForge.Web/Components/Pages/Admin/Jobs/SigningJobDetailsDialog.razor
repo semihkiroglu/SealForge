@@ -16,7 +16,11 @@
     <DialogContent>
         <MudTabs>
             <MudTabPanel Text="Summary">
-                @if (_confirmation is not null)
+                @if (_confirmation is SigningJobAction.Approve)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">The job will be queued for signing. Confirm to continue.</MudAlert>
+                }
+                else if (_confirmation is SigningJobAction.Reject or SigningJobAction.Cancel)
                 {
                     <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">The job will not be signed. Confirm to continue.</MudAlert>
                 }
@@ -111,13 +115,17 @@
             @if (OnAction.HasDelegate && Job.Status == SigningJobStatus.PendingApproval)
             {
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_submitted"
-                           OnClick="@(() => SubmitActionAsync(SigningJobAction.Approve))">Approve</MudButton>
+                           OnClick="@(() => SubmitActionAsync(SigningJobAction.Approve))">
+                    @(_confirmation == SigningJobAction.Approve ? "Confirm approval" : "Approve")
+                </MudButton>
                 <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="@_submitted"
                            OnClick="@(() => SubmitActionAsync(SigningJobAction.Reject))">
                     @(_confirmation == SigningJobAction.Reject ? "Confirm rejection" : "Reject")
                 </MudButton>
             }
-            @if (OnAction.HasDelegate && Job.CanCancel)
+            @* Reject is the terminal alternative while approval is pending, so a
+               separate cancel action would duplicate the same outcome. *@
+            else if (OnAction.HasDelegate && Job.CanCancel)
             {
                 <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="@_submitted"
                            OnClick="@(() => SubmitActionAsync(SigningJobAction.Cancel))">
@@ -175,7 +183,7 @@
     {
         if (_submitted)
             return;
-        if (action != SigningJobAction.Approve && _confirmation != action)
+        if (_confirmation != action)
         {
             _confirmation = action;
             return;

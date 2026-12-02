@@ -296,9 +296,12 @@ else
 @if (showDetailDialog && _selectedUser is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card-xl sf-user-details-dialog" role="dialog" aria-modal="true" aria-label="@($"User Details — {_selectedUser.DisplayName}")">
+        <MudPaper Class="sf-modal sf-dialog-card-xl sf-user-details-dialog" role="dialog" aria-modal="true" aria-label="User Details">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">User Details — @_selectedUser.DisplayName</MudText>
+                <div>
+                    <MudText Typo="Typo.h5">User Details</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@_selectedUser.DisplayName</MudText>
+                </div>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                Disabled="@_userActionBusy"
                                OnClick="CloseDetail" aria-label="Close user details" />
@@ -353,10 +356,20 @@ else
                 </MudTabPanel>
 
                 <MudTabPanel Text="Clients &amp; Permissions">
-                    <MudText Typo="Typo.h6" Class="mb-2">Owned clients</MudText>
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-3">
-                        Ownership is accountability metadata. It grants no signing authority and does not affect these clients when the user is disabled.
-                    </MudText>
+                    <div class="d-flex flex-wrap align-center justify-space-between mb-2" style="gap: 8px;">
+                        <div>
+                            <MudText Typo="Typo.h6">Owned clients</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                Ownership is accountability metadata. It grants no signing authority and does not affect these clients when the user is disabled.
+                            </MudText>
+                        </div>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Add"
+                                   Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
+                                   OnClick="CreateApiClientForUser">
+                            Create Client
+                        </MudButton>
+                    </div>
                     @if (_selectedOwnedClients.Count == 0)
                     {
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">
@@ -479,15 +492,6 @@ else
                                    Disabled="@(_userActionBusy || _selectedUser is null)"
                                    OnClick="@(() => BeginMfaAction(MfaAction.ResetMfa))">
                             Reset MFA
-                        </MudButton>
-                    }
-                    else if (_userDetailsTabIndex == 2)
-                    {
-                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Filled.Add"
-                                   Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
-                                   OnClick="CreateApiClientForUser">
-                            Create Client
                         </MudButton>
                     }
                 </div>

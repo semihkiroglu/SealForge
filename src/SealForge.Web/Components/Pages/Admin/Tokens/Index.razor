@@ -588,7 +588,7 @@
                         }
                         <div class="sf-input-action-group">
                             <div class="sf-setting-field__control">
-                                <MudTextField Label="Timestamp authority URL *"
+                                <MudTextField Label="Timestamp authority URL"
                                               @bind-Value="_editTimestampUrl"
                                               Variant="Variant.Outlined"
                                               FullWidth="true"
@@ -610,7 +610,7 @@
                         <MudDivider Class="my-4" />
                         <div class="sf-input-action-group">
                             <div class="sf-setting-field__control">
-                                <MudField Label="Replacement token PIN"
+                                <MudField Label="Token PIN"
                                           Variant="Variant.Outlined"
                                           FullWidth="true"
                                           Disabled="@IsTokenDetailsBusy"
@@ -621,24 +621,31 @@
                                            name="token-pin"
                                            type="password"
                                            autocomplete="off"
+                                           autocapitalize="off"
+                                           autocorrect="off"
+                                           spellcheck="false"
+                                           data-lpignore="true"
+                                           data-1p-ignore="true"
                                            class="mud-input-slot sf-token-wizard-pin-input"
-                                           aria-label="Replacement token PIN"
+                                           aria-label="Token PIN"
                                            aria-describedby="token-pin-help"
-                                           disabled="@IsTokenDetailsBusy" />
+                                           disabled="@(!_pinEditing || IsTokenDetailsBusy)" />
                                 </MudField>
                             </div>
-                            <MudTooltip Text="Replace PIN">
-                                <MudButton Variant="Variant.Outlined" Color="Color.Warning"
+                            <MudTooltip Text="@(_pinEditing ? "Save PIN" : "Edit PIN")">
+                                <MudButton Variant="Variant.Outlined"
+                                           Color="@(_pinEditing ? Color.Primary : Color.Warning)"
                                            Class="flex-shrink-0 sf-field-icon-button sf-token-pin-provision"
-                                           OnClick="ReplaceTokenPinAsync"
+                                           OnClick="TogglePinEditAsync"
                                            Disabled="@IsTokenDetailsBusy"
-                                           aria-label="Replace PIN">
-                                    <MudIcon Icon="@Icons.Material.Filled.Key" Size="Size.Small" />
+                                           aria-label="@(_pinEditing ? "Save PIN" : "Edit PIN")">
+                                    <MudIcon Icon="@(_pinEditing ? Icons.Material.Filled.Save : Icons.Material.Filled.Key)" Size="Size.Small" />
                                 </MudButton>
                             </MudTooltip>
                         </div>
                         <MudText id="token-pin-help" Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
-                            Blank keeps current PIN. A new PIN is encrypted in-browser and sent only on Replace PIN; plaintext never reaches PostgreSQL.
+                            PIN field is locked. Unlock it with the key button, enter a new PIN, then save. Leaving it empty when you save keeps the current PIN.
+                            A new PIN is encrypted in-browser and sent only on save; plaintext never reaches PostgreSQL.
                         </MudText>
                         <div class="mt-3">
                             <MudSwitch T="bool"
@@ -702,7 +709,7 @@
                                     </MudTd>
                                     <MudTd DataLabel="Sanitized Summary">@(context.SanitizedSummary ?? "—")</MudTd>
                                     <MudTd DataLabel="Locked At">@DisplayTimeZone.Format(context.LockedAt)</MudTd>
-                                    <MudTd DataLabel="Re-enabled By">@(context.ReEnabledBy ?? "—")</MudTd>
+                                    <MudTd DataLabel="Re-enabled By">@DisplayReEnabledBy(context.ReEnabledBy)</MudTd>
                                     <MudTd DataLabel="Action">
                                         @if (context.IsLocked)
                                         {
@@ -857,6 +864,8 @@
     private bool _wizardMessageIsError;
     private bool _messageHasHardwareTokenLink;
     private bool _pinProvisioning;
+    private bool _pinEditing;
+    private Dictionary<Guid, string> _reEnabledByNames = new();
     private bool _pendingPinProvision;
     private bool _removeArmed;
     private bool _removing;
@@ -977,10 +986,36 @@
             return new List<KeyAccessState>();
 
         var keyInstanceId = $"token:{_persistedSelection.Id:N}";
-        return await Db.KeyAccessStates
+        var states = await Db.KeyAccessStates
             .Where(state => state.KeyInstanceId == keyInstanceId)
             .OrderBy(state => state.DisplayName)
             .ToListAsync(cancellationToken);
+
+        // ReEnabledBy stores the administrator's user id. Resolve it once per
+        // load so the table shows a name instead of a raw GUID.
+        var actorIds = states
+            .Select(state => Guid.TryParse(state.ReEnabledBy, out var id) ? id : (Guid?)null)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+        _reEnabledByNames = actorIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await Db.Users.AsNoTracking()
+                .Where(user => actorIds.Contains(user.Id))
+                .Select(user => new { user.Id, user.DisplayName })
+                .ToDictionaryAsync(user => user.Id, user => user.DisplayName, cancellationToken);
+
+        return states;
+    }
+
+    private string DisplayReEnabledBy(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return "—";
+        return Guid.TryParse(value, out var userId) && _reEnabledByNames.TryGetValue(userId, out var name)
+            ? name
+            : value;
     }
 
     private async Task<bool> LoadTokenStatusAsync(CancellationToken cancellationToken = default)
@@ -1174,6 +1209,7 @@
         _removeArmed = false;
         _pendingSettingsSave = false;
         _settingsSaving = false;
+        _pinEditing = false;
         ResetTokenSettingsDraft();
         await ClearTokenPinInputAsync();
     }
@@ -1422,14 +1458,20 @@
                 confirmationPhrase: ConfirmationPhrase,
                 adminUserId: _keyAdminAuthorization.AdminUserId!);
 
-            // Centralized audit event — no sensitive details in audit data
+            // Centralized audit event — no sensitive details in audit data.
+            // ActorUserId keeps the action attributable and filterable by user.
             var auditEvent = new AuditEvent(
                 "TokenReEnable",
-                $"Token/Key re-enabled by admin {_keyAdminAuthorization.AdminUserId} — " +
-                $"key instance: {selectedKeyState.KeyInstanceId}, " +
-                $"display: {selectedKeyState.DisplayName}, " +
-                $"MFA-authenticated: {_keyAdminAuthorization.IsMfaAuthenticated}, " +
-                $"MFA-fresh: {_isKeyMfaFresh}");
+                eventType: "TokenReEnabled",
+                outcome: AuditOutcomes.Success,
+                actorType: AuditActorTypes.AdminUser,
+                actorUserId: Guid.TryParse(_keyAdminAuthorization.AdminUserId, out var reEnabledById)
+                    ? reEnabledById
+                    : null,
+                data: $"Token/Key re-enabled — key instance: {selectedKeyState.KeyInstanceId}, " +
+                      $"display: {selectedKeyState.DisplayName}, " +
+                      $"MFA-authenticated: {_keyAdminAuthorization.IsMfaAuthenticated}, " +
+                      $"MFA-fresh: {_isKeyMfaFresh}");
             Db.AuditEvents.Add(auditEvent);
 
             await Db.SaveChangesAsync();
@@ -1623,7 +1665,7 @@
         if (!_removeArmed)
         {
             _removeArmed = true;
-            _detailsMessage = "Click \"Confirm remove\" again to remove the token registration.";
+            _detailsMessage = null;
             _detailsMessageIsError = false;
             return;
         }
@@ -2249,6 +2291,51 @@
         string KeyAccessState,
         Color KeyAccessColor);
 
+    /// <summary>
+    /// The PIN field stays locked until this button unlocks it. A save with an
+    /// empty field only relocks; a save with a value runs the encrypted PIN flow.
+    /// </summary>
+    private async Task TogglePinEditAsync()
+    {
+        if (IsTokenDetailsBusy)
+            return;
+
+        if (!_pinEditing)
+        {
+            _pinEditing = true;
+            try
+            {
+                await JSRuntime.InvokeVoidAsync("SealForge.focusPinInput", "token-pin-input");
+            }
+            catch (JSException)
+            {
+                // Focus is cosmetic; the field is already unlocked.
+            }
+            return;
+        }
+
+        bool hasInput;
+        try
+        {
+            hasInput = await JSRuntime.InvokeAsync<bool>("SealForge.tokenPinHasInput", "token-pin-input");
+        }
+        catch (JSException)
+        {
+            _detailsMessage = "The browser PIN input is unavailable.";
+            _detailsMessageIsError = true;
+            return;
+        }
+
+        if (!hasInput)
+        {
+            _pinEditing = false;
+            await ClearTokenPinInputAsync();
+            return;
+        }
+
+        await ReplaceTokenPinAsync();
+    }
+
     private async Task ReplaceTokenPinAsync()
     {
         if (_selectedTokenRow is null || _persistedSelection is null || IsTokenDetailsBusy)
@@ -2399,6 +2486,7 @@
                 finally
                 {
                     _pinProvisioning = false;
+                    _pinEditing = false;
                 }
             }
         }

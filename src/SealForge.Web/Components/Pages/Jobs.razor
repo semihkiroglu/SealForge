@@ -182,12 +182,11 @@ else
 
                     @if (_uploadQueue.Count > 0)
                     {
-                        <MudPaper Class="pa-4 mt-4" Outlined="true">
-                            <MudText Typo="Typo.subtitle1">Upload queue</MudText>
-                            <div class="d-flex flex-column gap-2 mt-3">
+                        <div class="sf-upload-queue__list mt-3">
+                            <div class="d-flex flex-column gap-2">
                                 @foreach (var upload in _uploadQueue)
                                 {
-                                    <div @key="upload.Id" class="d-flex flex-column gap-1 pa-3 sf-upload-queue__item">
+                                    <div @key="upload.Id" class="d-flex flex-column gap-1 pa-2 sf-upload-queue__item">
                                         <div class="d-flex align-start justify-space-between gap-2">
                                             <div class="d-flex flex-column">
                                                 <MudText Typo="Typo.body1">@upload.File.Name</MudText>
@@ -235,7 +234,7 @@ else
                                     </div>
                                 }
                             </div>
-                        </MudPaper>
+                        </div>
                     }
 
                     @if (_isNupkgSelected)
@@ -753,7 +752,21 @@ else
         {
             IsBusy = false;
             await RefreshAsync();
+            CloseRequestDialogAfterSubmit();
         }
+    }
+
+    /// <summary>
+    /// Closes the New Job modal once the queue drained. The result summary stays
+    /// on the page, where the list is visible, instead of leaving an inert modal.
+    /// </summary>
+    private void CloseRequestDialogAfterSubmit()
+    {
+        if (IsBusy || !_showRequestDialog)
+            return;
+
+        _showRequestDialog = false;
+        _uploadQueue.Clear();
     }
 
     private async Task<bool> SubmitFileAsync(QueuedUpload upload, Guid assignmentId)

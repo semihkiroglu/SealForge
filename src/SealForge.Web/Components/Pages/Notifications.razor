@@ -16,22 +16,10 @@
         Read and unread notifications, newest first.
     </MudText>
     <div class="d-flex flex-wrap align-center gap-2">
-        <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
-                   StartIcon="@Icons.Material.Filled.FilterAlt"
-                   aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
-                   OnClick="@(() => _showFilters = !_showFilters)">
-            @GetFilterButtonText()
-        </MudButton>
-        <MudButton Variant="Variant.Outlined" Color="Color.Default"
-                   StartIcon="@Icons.Material.Filled.Refresh"
-                   Disabled="@_busy"
-                   OnClick="RefreshAsync">Refresh</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                   StartIcon="@Icons.Material.Filled.DoneAll"
-                   Disabled="@_busy"
-                   OnClick="MarkAllReadAsync">Mark all as read</MudButton>
         @if (_deleteArmed)
         {
+            @* Delete mode owns the toolbar: only the destructive action and its
+               cancel stay reachable while a confirmation is pending. *@
             <MudButton Variant="Variant.Filled" Color="Color.Error"
                        StartIcon="@Icons.Material.Filled.Delete"
                        Disabled="@(_busy || !CanDelete)"
@@ -42,15 +30,29 @@
         }
         else
         {
+            <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
+                       StartIcon="@Icons.Material.Filled.FilterAlt"
+                       aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
+                       OnClick="@(() => _showFilters = !_showFilters)">
+                @GetFilterButtonText()
+            </MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Default"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       Disabled="@_busy"
+                       OnClick="RefreshAsync">Refresh</MudButton>
             <MudButton Variant="Variant.Outlined" Color="Color.Error"
                        StartIcon="@Icons.Material.Filled.Delete"
                        Disabled="@_busy"
                        OnClick="ArmDelete">Delete</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.DoneAll"
+                       Disabled="@_busy"
+                       OnClick="MarkAllReadAsync">Mark all as read</MudButton>
         }
     </div>
 </div>
 
-@if (_showFilters)
+@if (_showFilters && !_deleteArmed)
 {
     <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">

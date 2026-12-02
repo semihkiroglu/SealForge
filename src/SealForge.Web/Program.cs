@@ -706,6 +706,28 @@ static async Task RecordApiAccessAsync(
         Metadata: metadata), cancellationToken);
 }
 
+static async Task RecordAuditExportAccessAsync(
+    IAuditService auditService,
+    HttpContext httpContext,
+    string outcome,
+    int httpStatus,
+    IReadOnlyDictionary<string, object?>? metadata = null,
+    CancellationToken cancellationToken = default)
+{
+    var adminUserId = GetInteractiveAdminUserId(httpContext.User);
+    await auditService.RecordAccessAsync(new AccessRecord(
+        AuditEventTypes.AuditLogExported,
+        outcome,
+        adminUserId.HasValue ? AuditActorTypes.AdminUser : AuditActorTypes.Anonymous,
+        ActorUserId: adminUserId,
+        SourceIp: ResolveSourceIp(httpContext),
+        Endpoint: httpContext.Request.Path.Value,
+        HttpMethod: httpContext.Request.Method,
+        HttpStatus: httpStatus,
+        RequestId: Activity.Current?.Id ?? httpContext.TraceIdentifier,
+        Metadata: metadata), cancellationToken);
+}
+
 static async Task RecordInteractiveAccessAsync(
     IAuditService auditService,
     HttpContext httpContext,
@@ -739,6 +761,8 @@ static async Task RecordInteractiveAccessAsync(
 app.MapGet("/admin/audit/export", async (
     HttpRequest request,
     HttpResponse response,
+    HttpContext httpContext,
+    IAuditService auditService,
     SealForgeDbContext db,
     IRuntimeConfigurationService runtimeConfiguration,
     CancellationToken ct) =>
@@ -772,6 +796,8 @@ app.MapGet("/admin/audit/export", async (
             out var exportQuery,
             out var validationError))
     {
+        await RecordAuditExportAccessAsync(auditService, httpContext, AuditOutcomes.Failure, 400,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Invalid export query" }, cancellationToken: ct);
         return Results.BadRequest(new { error = validationError });
     }
 
@@ -816,6 +842,14 @@ app.MapGet("/admin/audit/export", async (
     response.Headers["X-Audit-Export-Limit"] = validatedQuery.Limit.ToString(CultureInfo.InvariantCulture);
     response.Headers["X-Audit-Export-Offset"] = validatedQuery.Offset.ToString(CultureInfo.InvariantCulture);
     response.Headers["X-Audit-Export-Returned"] = auditEvents.Count.ToString(CultureInfo.InvariantCulture);
+    await RecordAuditExportAccessAsync(auditService, httpContext, AuditOutcomes.Success, 200,
+        metadata: new Dictionary<string, object?>
+        {
+            ["format"] = validatedQuery.Format,
+            ["returned"] = auditEvents.Count,
+            ["limit"] = validatedQuery.Limit,
+            ["offset"] = validatedQuery.Offset
+        }, cancellationToken: ct);
     return Results.File(
         Encoding.UTF8.GetBytes(content),
         contentType,

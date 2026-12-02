@@ -262,6 +262,14 @@ window.SealForge = {
         if (input && input.tagName === 'INPUT') {
             input.value = '';
         }
+    },
+
+    // Focuses a PIN input after the admin unlocks inline editing.
+    focusPinInput: function (inputId) {
+        const input = document.getElementById(String(inputId ?? ''));
+        if (input && input.tagName === 'INPUT') {
+            input.focus();
+        }
     }
 };
 

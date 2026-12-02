@@ -237,10 +237,20 @@ else
                     </MudTabPanel>
 
                     <MudTabPanel Text="Permissions">
-                        <MudText Typo="Typo.h6">Signing permissions for this client</MudText>
-                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
-                            Granted directly to this client. The accountable owner does not inherit them.
-                        </MudText>
+                        <div class="d-flex flex-wrap align-center justify-space-between mb-2" style="gap: 8px;">
+                            <div>
+                                <MudText Typo="Typo.h6">Signing permissions for this client</MudText>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                    Granted directly to this client. The accountable owner does not inherit them.
+                                </MudText>
+                            </div>
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Add"
+                                       Disabled="@(_manageActionBusy || !IsSelectedClientEligibleForPermission)"
+                                       OnClick="GrantSigningPermission">
+                                Add Permission
+                            </MudButton>
+                        </div>
                         @if (selectedClientPermissions.Count == 0)
                         {
                             <MudText Typo="Typo.body2" Class="mud-text-secondary">
@@ -365,12 +375,6 @@ else
 
             <div class="sf-modal__footer">
                 <div class="sf-modal__secondary-actions sf-detail-actions">
-                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
-                               StartIcon="@Icons.Material.Filled.Add"
-                               Disabled="@(_manageActionBusy || !IsSelectedClientEligibleForPermission)"
-                               OnClick="GrantSigningPermission">
-                        Add Permission
-                    </MudButton>
                     <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                Color="@(_selectedClient.Enabled ? Color.Error : Color.Success)"
                                StartIcon="@(_selectedClient.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"

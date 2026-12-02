@@ -49,7 +49,7 @@ else
                     <span class="sf-stat-card__value">@_statistics.Personal.TotalJobs</span>
                     <div class="sf-stat-card__meta">
                         <MudIcon Icon="@Icons.Material.Filled.AccessTime" Size="Size.Small" />
-                        <span>@_statistics.Personal.Last24HourJobs in the last 24 hours</span>
+                        <span>All time · @_statistics.Personal.Last24HourJobs in the last 24 hours</span>
                     </div>
                 </div>
             </MudPaper>
@@ -102,7 +102,7 @@ else
                         <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Cancel" Size="Size.Small" /></span>
                     </div>
                     <span class="sf-stat-card__value">@_statistics.Personal.ExpiredCancelledJobs</span>
-                    <div class="sf-stat-card__meta">Cancelled jobs or past retention</div>
+                    <div class="sf-stat-card__meta">Cancelled, rejected, or past retention</div>
                 </div>
             </MudPaper>
         </MudItem>
@@ -127,7 +127,7 @@ else
                         <span class="sf-stat-card__value">@_statistics.SystemWide.TotalJobs</span>
                         <div class="sf-stat-card__meta">
                             <MudIcon Icon="@Icons.Material.Filled.AccessTime" Size="Size.Small" />
-                            <span>@_statistics.SystemWide.Last24HourJobs in the last 24 hours</span>
+                            <span>All time · @_statistics.SystemWide.Last24HourJobs in the last 24 hours</span>
                         </div>
                     </div>
                 </MudPaper>
@@ -180,7 +180,7 @@ else
                             <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Cancel" Size="Size.Small" /></span>
                         </div>
                         <span class="sf-stat-card__value">@_statistics.SystemWide.ExpiredCancelledJobs</span>
-                        <div class="sf-stat-card__meta">Cancelled jobs or past retention</div>
+                        <div class="sf-stat-card__meta">Cancelled, rejected, or past retention</div>
                     </div>
                 </MudPaper>
             </MudItem>
@@ -343,11 +343,11 @@ else
                     job.Status == SigningJobStatus.PendingApproval),
                 Failed = group.Count(job =>
                     job.Status == SigningJobStatus.Failed ||
-                    job.Status == SigningJobStatus.Rejected ||
                     job.Status == SigningJobStatus.BlockedByTokenState),
                 Expired = group.Count(job =>
+                    job.Status == SigningJobStatus.Expired ||
                     job.Status == SigningJobStatus.Cancelled ||
-                    job.Status == SigningJobStatus.Expired),
+                    job.Status == SigningJobStatus.Rejected),
                 Last24 = group.Count(job => job.CreatedAt >= cutoff)
             })
             .SingleOrDefaultAsync();
