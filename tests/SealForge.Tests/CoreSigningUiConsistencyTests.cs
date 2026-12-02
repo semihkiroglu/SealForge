@@ -47,7 +47,7 @@ public sealed class CoreSigningUiConsistencyTests
         var cut = context.Render<PermissionsPage>();
         cut.WaitForAssertion(() => Assert.Contains("Alice Example", cut.Markup));
         var clientRow = cut.FindAll("tbody tr").Single(row => row.TextContent.Contains("CI Pipeline"));
-        Assert.Contains("Owner · Client Owner · User · client.owner", clientRow.TextContent);
+        Assert.Contains("Client · Client Owner (client.owner)", clientRow.TextContent);
         Assert.DoesNotContain("Permission ·", cut.Find("tbody").TextContent);
 
         await cut.FindAll("button")

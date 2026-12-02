@@ -49,6 +49,11 @@
                 <MudSelectItem T="string" Value="@StateFilterEnabled">Enabled only</MudSelectItem>
                 <MudSelectItem T="string" Value="@StateFilterDisabled">Disabled only</MudSelectItem>
             </MudSelect>
+            <MudSelect T="string" @bind-Value="approvalFilter" Label="Approval" Variant="Variant.Outlined" Class="sf-filter-field--sm">
+                <MudSelectItem T="string" Value="@ApprovalFilterAll">All approvals</MudSelectItem>
+                <MudSelectItem T="string" Value="@ApprovalFilterRequired">Required</MudSelectItem>
+                <MudSelectItem T="string" Value="@ApprovalFilterNotRequired">Not required</MudSelectItem>
+            </MudSelect>
             <MudSelect T="Guid?" @bind-Value="certificateFilter" Label="Certificate" Variant="Variant.Outlined" Class="sf-filter-field">
                 <MudSelectItem T="Guid?" Value="@((Guid?)null)">All certificates</MudSelectItem>
                 @foreach (var certificate in availableCertificates)
@@ -99,7 +104,7 @@
                 @if (editingAssignmentId.HasValue)
                 {
                     <MudItem xs="12">
-                        <MudTextField T="string" Value="@editingAssignmentId.Value.ToString()" Label="Permission ID"
+                        <MudTextField T="string" Value="@editingAssignmentId.Value.ToString()" Label="Assignment ID"
                                       Variant="Variant.Outlined" FullWidth="true" ReadOnly="true"
                                       Class="font-monospace" />
                     </MudItem>
@@ -209,20 +214,17 @@ else
         {
             <MudTable Items="@FilteredAssignments" Hover="true" Striped="true">
                 <HeaderContent>
-                    <MudTh>Principal / assignment ID</MudTh>
+                    <MudTh>Principal</MudTh>
                     <MudTh>Certificate / thumbprint</MudTh>
                     <MudTh>Enabled</MudTh>
                     <MudTh>Approval</MudTh>
                     <MudTh Class="sf-table-actions-cell">Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="assignment">
-                    <MudTd DataLabel="Principal / assignment ID">
+                    <MudTd DataLabel="Principal">
                         <MudText Typo="Typo.body2">@PrincipalDisplayName(assignment)</MudText>
                         <MudText Typo="Typo.caption" Class="mud-text-secondary">
                             @PrincipalIdentity(assignment)
-                        </MudText>
-                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                            <span class="font-monospace sf-permission-id">@assignment.Id</span>
                         </MudText>
                     </MudTd>
                     <MudTd DataLabel="Certificate / thumbprint">
@@ -289,6 +291,7 @@ else
     private string searchText = string.Empty;
     private string principalFilter = PrincipalFilterAll;
     private string stateFilter = StateFilterAll;
+    private string approvalFilter = ApprovalFilterAll;
     private Guid? certificateFilter;
 
     private const string PrincipalFilterAll = "all";
@@ -297,6 +300,9 @@ else
     private const string StateFilterAll = "all";
     private const string StateFilterEnabled = "enabled";
     private const string StateFilterDisabled = "disabled";
+    private const string ApprovalFilterAll = "all";
+    private const string ApprovalFilterRequired = "required";
+    private const string ApprovalFilterNotRequired = "not-required";
 
     [SupplyParameterFromQuery(Name = "clientId")]
     public string? ClientIdQuery { get; set; }
@@ -462,6 +468,7 @@ else
         (string.IsNullOrWhiteSpace(searchText) ? 0 : 1) +
         (string.Equals(principalFilter, PrincipalFilterAll, StringComparison.Ordinal) ? 0 : 1) +
         (string.Equals(stateFilter, StateFilterAll, StringComparison.Ordinal) ? 0 : 1) +
+        (string.Equals(approvalFilter, ApprovalFilterAll, StringComparison.Ordinal) ? 0 : 1) +
         (certificateFilter.HasValue ? 1 : 0);
 
     private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
@@ -494,6 +501,11 @@ else
             else if (string.Equals(stateFilter, StateFilterDisabled, StringComparison.Ordinal))
                 filtered = filtered.Where(assignment => !assignment.Enabled);
 
+            if (string.Equals(approvalFilter, ApprovalFilterRequired, StringComparison.Ordinal))
+                filtered = filtered.Where(assignment => assignment.RequiresAdminApproval);
+            else if (string.Equals(approvalFilter, ApprovalFilterNotRequired, StringComparison.Ordinal))
+                filtered = filtered.Where(assignment => !assignment.RequiresAdminApproval);
+
             if (certificateFilter.HasValue)
                 filtered = filtered.Where(assignment => assignment.TokenCertificateId == certificateFilter.Value);
 
@@ -506,6 +518,7 @@ else
         searchText = string.Empty;
         principalFilter = PrincipalFilterAll;
         stateFilter = StateFilterAll;
+        approvalFilter = ApprovalFilterAll;
         certificateFilter = null;
     }
 
@@ -536,9 +549,8 @@ else
             if (client.OwnerUser is not { } owner)
                 return "Client · Owner not assigned";
 
-            var ownerName = owner.Enabled ? owner.DisplayName : $"{owner.DisplayName} (disabled)";
             var username = userUsernames.GetValueOrDefault(owner.Id) ?? "—";
-            return $"Owner · {ownerName} · User · {username}";
+            return $"Client · {owner.DisplayName} ({username})";
         }
 
         if (assignment.ApiClientId.HasValue)
