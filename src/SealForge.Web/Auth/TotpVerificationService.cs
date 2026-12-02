@@ -9,14 +9,14 @@ namespace SealForge.Web.Auth;
 
 /// <summary>
 /// Centralizes SealForge's TOTP policy: SHA-1, six digits, 30-second steps,
-/// two previous counters and one future counter. The four accepted counters
-/// span 120 seconds; actual tolerated clock offset is phase-dependent and
-/// asymmetric rather than a uniform 120-second drift allowance.
+/// one previous counter, and no future counter. The accepted current and
+/// previous counters cover at most about 60 seconds, with the exact age of an
+/// accepted code depending on where in the current step it is presented.
 /// </summary>
 public sealed class TotpVerificationService : ITotpVerificationService
 {
     private const string InMemoryProviderName = "Microsoft.EntityFrameworkCore.InMemory";
-    private static readonly VerificationWindow VerificationWindow = new(previous: 2, future: 1);
+    private static readonly VerificationWindow VerificationWindow = new(previous: 1, future: 0);
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> NonRelationalConsumptionLocks = new();
 
     private readonly SealForgeDbContext _db;

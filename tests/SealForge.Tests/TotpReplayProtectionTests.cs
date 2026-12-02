@@ -71,7 +71,7 @@ public sealed class TotpReplayProtectionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task VerifyEnrollmentCode_UsesDeterministicAsymmetricWindowFromInjectedClock()
+    public async Task VerifyEnrollmentCode_AcceptsCurrentAndOnePreviousStepOnly()
     {
         await using var db = CreateDbContext();
         var verifier = CreateVerifier(db);
@@ -84,8 +84,10 @@ public sealed class TotpReplayProtectionTests : IAsyncLifetime
         var tooFarFuture = verifier.VerifyEnrollmentCode(InitialSecret, ComputeCode(InitialSecret, VerificationTime.AddSeconds(60)));
 
         Assert.All(
-            new[] { current, previousOne, previousTwo, futureOne },
+            new[] { current, previousOne },
             result => Assert.Equal(TotpVerificationOutcome.Accepted, result.Outcome));
+        Assert.Equal(TotpVerificationOutcome.InvalidCode, previousTwo.Outcome);
+        Assert.Equal(TotpVerificationOutcome.InvalidCode, futureOne.Outcome);
         Assert.Equal(TotpVerificationOutcome.InvalidCode, expired.Outcome);
         Assert.Equal(TotpVerificationOutcome.InvalidCode, tooFarFuture.Outcome);
     }

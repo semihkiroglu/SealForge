@@ -273,6 +273,11 @@ exists.
   converted to SealForge roles; authorization stays in the local `User`
   record.
 - Normal access in every realm requires a registered and valid TOTP code.
+  Verification accepts the current 30-second step and at most one previous
+  step; older and future steps are rejected. The accepted pair covers at most
+  about 60 seconds and is phase-dependent. A consumed time step is stored and
+  rejected on replay, including concurrent attempts across Web instances.
+  Clock drift is not handled by widening the global window.
   Recovery-code login is available for Local and LDAP users, after verifying
   the password through the selected realm. LDAP recovery never bypasses a
   failed or unavailable directory bind. Recovery grants only an MFA
