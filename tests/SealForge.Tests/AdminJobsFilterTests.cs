@@ -139,12 +139,12 @@ public sealed class AdminJobsFilterTests
         var owner = OwnerAutocomplete(cut).Instance;
         var toggle = cut.FindComponent<MudCheckBox<bool>>().Instance;
         Assert.Equal("Show deleted", toggle.Label);
-        Assert.Equal(disabledUser.Id, Assert.Single(await owner.SearchFunc!(string.Empty, CancellationToken.None)).Id);
+        Assert.Equal(disabledUser.Id, Assert.Single(await SearchOwnersAsync(owner)).Id);
         Assert.Contains(deletedUser.DisplayName, cut.Markup);
         Assert.Contains(deletedClient.Name, cut.Markup);
 
         await cut.InvokeAsync(() => toggle.ValueChanged.InvokeAsync(true));
-        var choices = (await owner.SearchFunc!(string.Empty, CancellationToken.None)).ToList();
+        var choices = (await SearchOwnersAsync(owner)).ToList();
         var archivedUser = choices.Single(option => option.Id == deletedUser.Id);
         Assert.Equal("Archived User (user, deleted)", archivedUser.DisplayLabel);
         Assert.Contains(choices, option => option.DisplayLabel == "Archived Client (client, deleted)");
@@ -153,7 +153,7 @@ public sealed class AdminJobsFilterTests
 
         await cut.InvokeAsync(() => toggle.ValueChanged.InvokeAsync(false));
         Assert.Contains("job-archived-client", cut.Markup);
-        Assert.Equal(disabledUser.Id, Assert.Single(await owner.SearchFunc!(string.Empty, CancellationToken.None)).Id);
+        Assert.Equal(disabledUser.Id, Assert.Single(await SearchOwnersAsync(owner)).Id);
     }
 
     [Fact]
@@ -222,6 +222,16 @@ public sealed class AdminJobsFilterTests
     private static IRenderedComponent<MudAutocomplete<SealForge.Web.Ui.JobOwnerOption>> OwnerAutocomplete(
         IRenderedComponent<JobsPage> cut) =>
         cut.FindComponents<MudAutocomplete<SealForge.Web.Ui.JobOwnerOption>>().Single();
+
+    private static async Task<IEnumerable<SealForge.Web.Ui.JobOwnerOption>> SearchOwnersAsync(
+        MudAutocomplete<SealForge.Web.Ui.JobOwnerOption> owner)
+    {
+        var search = owner.SearchFunc
+            ?? throw new InvalidOperationException("Owner search is not configured.");
+        var searchTask = search(string.Empty, CancellationToken.None)
+            ?? throw new InvalidOperationException("Owner search did not start.");
+        return await searchTask;
+    }
 
     private static void SeedJob(
         SealForgeDbContext db,
