@@ -1036,6 +1036,20 @@ html[data-theme-mode="light"] {
     white-space: nowrap;
 }
 
+.sf-health-locked-list__name {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+}
+
+.sf-health-locked-list__id {
+    color: var(--sf-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    font-size: 0.66rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .sf-health-fingerprint {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
     font-size: 0.68rem !important;

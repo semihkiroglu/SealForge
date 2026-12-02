@@ -18,7 +18,8 @@ public sealed record DetailItem(
 
 public sealed record LockedInstanceDetail(
     string DisplayName,
-    string LockedAt);
+    string LockedAt,
+    string KeyInstanceId = "");
 
 /// <summary>
 /// One PKCS#11 module row for the Health page's modules table — rendered as a

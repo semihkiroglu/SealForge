@@ -33,7 +33,13 @@
                 @foreach (var instance in LockedInstances)
                 {
                     <div class="sf-health-locked-list__item">
-                        <span>@instance.DisplayName</span>
+                        <span class="sf-health-locked-list__name">
+                            @instance.DisplayName
+                            @if (!string.IsNullOrWhiteSpace(instance.KeyInstanceId))
+                            {
+                                <code class="sf-health-locked-list__id">@instance.KeyInstanceId</code>
+                            }
+                        </span>
                         <strong>@instance.LockedAt</strong>
                     </div>
                 }

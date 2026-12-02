@@ -1210,7 +1210,8 @@
 
             var displayName = GetOptionalDataString(data, "displayName") ?? "Locked key access instance";
             var lockedAt = GetOptionalDataString(data, "lockedAt");
-            result.Add(new(displayName, FormatLockedTimestamp(lockedAt)));
+            var keyInstanceId = GetOptionalDataString(data, "keyInstanceId") ?? string.Empty;
+            result.Add(new(displayName, FormatLockedTimestamp(lockedAt), keyInstanceId));
         }
 
         return result;

@@ -197,13 +197,22 @@ public class Worker : BackgroundService
         SealForgeDbContext dbContext, Guid registeredTokenId, CancellationToken cancellationToken)
     {
         var tokenInstanceId = $"token:{registeredTokenId:N}";
-        var tokenDisplayName = "Registered PKCS#11 Token";
 
         var state = await dbContext.KeyAccessStates
             .FirstOrDefaultAsync(s => s.KeyInstanceId == tokenInstanceId, cancellationToken);
 
         if (state != null)
             return state;
+
+        var tokenLabel = await dbContext.RegisteredTokens
+            .AsNoTracking()
+            .Where(t => t.Id == registeredTokenId)
+            .Select(t => t.Label)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var tokenDisplayName = string.IsNullOrWhiteSpace(tokenLabel)
+            ? "Registered PKCS#11 Token"
+            : tokenLabel;
 
         state = new KeyAccessState(tokenInstanceId, tokenDisplayName);
         dbContext.KeyAccessStates.Add(state);

@@ -274,7 +274,20 @@ public sealed class HardwareTokenStatusProbe
                     k.DisplayName,
                     k.LockedAt))
                 .ToListAsync(cancellationToken);
-            return locked;
+
+            // Existing rows created before token labels were stored keep a generic
+            // name; resolve the token label at read time so the health modal is useful.
+            var tokenNames = await db.RegisteredTokens
+                .AsNoTracking()
+                .Select(t => new { t.Id, t.Label })
+                .ToDictionaryAsync(t => $"token:{t.Id:N}", t => t.Label, cancellationToken);
+
+            return locked
+                .Select(k => tokenNames.TryGetValue(k.KeyInstanceId, out var label) &&
+                             !string.IsNullOrWhiteSpace(label)
+                    ? k with { DisplayName = label }
+                    : k)
+                .ToList();
         }
         catch
         {
