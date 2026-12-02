@@ -207,7 +207,7 @@ public sealed class UserActionLockTests
 
         page.EditFieldInput("Display Name").Input("Updated User");
         page.EditFieldInput("Username").Input("updated-user");
-        await page.Button("Save").ClickAsync(new MouseEventArgs());
+        await page.Cut.InvokeAsync(() => page.Button("Save").ClickAsync(new MouseEventArgs()));
 
         page.Cut.WaitForAssertion(() =>
             Assert.Contains("User details updated successfully.", page.Cut.Markup));
