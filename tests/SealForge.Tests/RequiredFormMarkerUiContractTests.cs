@@ -70,6 +70,9 @@ public sealed class RequiredFormMarkerUiContractTests
         Assert.DoesNotContain("Label=\"Signing Permission *\"", jobs);
         Assert.Contains("id=\"job-artifact-label\"", jobs);
         Assert.Contains(">Artifact *</MudText>", jobs);
+        // The upload queue is the single file list; MudFileUpload must not also
+        // render its default chip list with its own remove control.
+        Assert.Contains("<SelectedTemplate>", jobs);
 
         var tokens = ReadPage("Admin", "Tokens", "Index.razor");
         Assert.Contains("Label=\"Confirmation Phrase *\"", tokens);
