@@ -102,6 +102,47 @@ public sealed class JobDownloadEndpointIntegrationTests
             record.JobId == readyJob.Id);
     }
 
+    [Fact]
+    public async Task InteractiveDownload_IsDeniedForClientJob_EvenForClientOwner()
+    {
+        using var factory = CreateFactory(
+            out _,
+            out var storage,
+            out _);
+        var token = SigningTestInventory.Token();
+        var certificate = SigningTestInventory.Certificate(token);
+        var apiClient = new ApiClient("Owned Client", "owned-client", "hash", "submit");
+        apiClient.AssignOwner(OwnerId);
+        var permission = SigningTestInventory.Permission(certificate, apiClientId: apiClient.Id);
+        var clientJob = CreateReadyClientJob(permission, certificate, token, "client.exe", "output/client.exe");
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            db.AuthRealms.Add(new AuthRealm("Local Realm", AuthRealmProviderType.Local));
+            db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", "TRUE"));
+            db.AddRange(token, certificate, apiClient, permission, clientJob);
+            db.SaveChanges();
+        }
+
+        using var client = CreateAuthenticatedClient(factory);
+        using var issueResponse = await client.PostAsync(
+            $"/jobs/{clientJob.Id:D}/download-ticket",
+            content: null);
+        Assert.Equal(HttpStatusCode.NotFound, issueResponse.StatusCode);
+
+        using var downloadResponse = await client.GetAsync($"/jobs/{clientJob.Id:D}/download");
+        Assert.Equal(HttpStatusCode.NotFound, downloadResponse.StatusCode);
+        Assert.Equal(0, storage.RetrieveCount);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            var job = await db.SigningJobs.AsNoTracking().SingleAsync(item => item.Id == clientJob.Id);
+            Assert.Null(job.DownloadedAt);
+            Assert.Null(job.ArtifactExpiresAt);
+        }
+    }
+
     private static WebApplicationFactory<Program> CreateFactory(
         out DbContextOptions<SealForgeDbContext> dbOptions,
         out TestArtifactStorage storage,
@@ -199,6 +240,24 @@ public sealed class JobDownloadEndpointIntegrationTests
     {
         var job = new SigningJob($"download-{Guid.NewGuid():N}", fileName, ArtifactType.Exe);
         job.AssignToUser(ownerId);
+        job.Enqueue();
+        job.StartProcessing();
+        job.RecordSignSuccess();
+        job.RecordTimestampSuccess();
+        job.RecordVerifySuccess();
+        job.MarkReadyForDownload(outputReference);
+        return job;
+    }
+
+    private static SigningJob CreateReadyClientJob(
+        SigningAssignment permission,
+        TokenCertificate certificate,
+        RegisteredToken token,
+        string fileName,
+        string outputReference)
+    {
+        var job = new SigningJob($"download-{Guid.NewGuid():N}", fileName, ArtifactType.Exe);
+        job.BindPermission(permission, certificate, token);
         job.Enqueue();
         job.StartProcessing();
         job.RecordSignSuccess();

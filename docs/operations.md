@@ -40,15 +40,20 @@ Hotplug restarts only the pcscd sidecar; restarting the Worker loses its ephemer
 
 ## Interactive jobs
 
-Open **Jobs** (`/jobs`) to submit and track your own signing work. **New Job**
+Open **Jobs** (`/jobs`) to submit and track your own signing work and jobs from
+API clients you own. **New Job**
 opens the upload modal; choose an explicit Signing Permission and artifact. The
 list refreshes its processing status automatically. Use **Filter** to search by
-job ID/file name or status, and **Details** to inspect the job or cancel it
-before a worker picks it up.
+job ID, file name, owner/client name, or status, and **Details** to inspect the
+job or cancel it before a worker picks it up.
 
-The personal list does not include other users' or API Clients' jobs. Admin →
-Jobs remains the separate, administrator-only system-wide view; administrative
-diagnostics and audit details are not exposed by the personal screen.
+The personal list includes your own interactive jobs and jobs from API Clients
+whose current accountable owner is you. It does not include other users' jobs or
+jobs from clients you do not own. Deleted clients' jobs are hidden. Client jobs
+can be inspected and cancelled here, but their signed output cannot be downloaded
+from this screen. Admin → Jobs remains the separate, administrator-only
+system-wide view; administrative diagnostics and audit details are not exposed by
+the personal screen.
 
 To require human review for each submission, enable **Require administrator
 approval before signing** on its Signing Permission. In **Admin → Jobs**,

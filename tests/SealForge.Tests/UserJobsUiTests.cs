@@ -46,6 +46,215 @@ public sealed class UserJobsUiTests
     }
 
     [Fact]
+    public async Task JobsPage_ShowsOwnAndOwnedClientJobs_WithOwnerLabels()
+    {
+        await using var context = CreateContext(false, out var options);
+        using (var db = new SealForgeDbContext(options))
+        {
+            var token = SigningTestInventory.Token();
+            var certificate = SigningTestInventory.Certificate(token);
+            var owned = CreateClient("Contoso Build", CurrentUserId);
+            var foreign = CreateClient("Foreign Build", Guid.NewGuid());
+            var (ownedJob, ownedPermission) = CreateClientJob(
+                "client-job", "client-installer.exe", owned, token, certificate);
+            var (foreignJob, foreignPermission) = CreateClientJob(
+                "foreign-client-job", "foreign-installer.exe", foreign, token, certificate);
+
+            db.AddRange(token, certificate, owned, foreign, ownedPermission, foreignPermission,
+                ownedJob, foreignJob, CreateJob("own-job", "my-installer.exe", CurrentUserId));
+            db.SaveChanges();
+        }
+
+        var cut = context.Render<JobsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("my-installer.exe", cut.Find("tbody").TextContent));
+
+        var table = cut.Find("tbody").TextContent;
+        Assert.Contains("client-installer.exe", table);
+        Assert.DoesNotContain("foreign-installer.exe", cut.Markup);
+        Assert.Contains("You", table);
+        Assert.Contains("Contoso Build", table);
+        Assert.Contains("User", table);
+        Assert.Contains("Client", table);
+    }
+
+    [Fact]
+    public async Task JobsPage_HidesDeletedClientJobs_AndSearchesByClientName()
+    {
+        await using var context = CreateContext(false, out var options);
+        using (var db = new SealForgeDbContext(options))
+        {
+            var token = SigningTestInventory.Token();
+            var certificate = SigningTestInventory.Certificate(token);
+            var owned = CreateClient("Contoso Build", CurrentUserId);
+            var deleted = CreateClient("Deleted Build", CurrentUserId);
+            deleted.Delete();
+            var (ownedJob, ownedPermission) = CreateClientJob(
+                "client-job", "client-installer.exe", owned, token, certificate);
+            var (deletedJob, deletedPermission) = CreateClientJob(
+                "deleted-client-job", "deleted-installer.exe", deleted, token, certificate);
+
+            db.AddRange(token, certificate, owned, deleted, ownedPermission, deletedPermission,
+                ownedJob, deletedJob, CreateJob("own-job", "my-installer.exe", CurrentUserId));
+            db.SaveChanges();
+        }
+
+        var cut = context.Render<JobsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("client-installer.exe", cut.Find("tbody").TextContent));
+        Assert.DoesNotContain("deleted-installer.exe", cut.Markup);
+
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
+        var search = cut.FindComponents<MudTextField<string>>().Single(input => input.Instance.Label == "Search");
+        await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("Contoso Build"));
+        cut.WaitForAssertion(() => Assert.DoesNotContain("my-installer.exe", cut.Find("tbody").TextContent));
+        Assert.Contains("client-installer.exe", cut.Markup);
+    }
+
+    [Fact]
+    public async Task JobsPage_ClientJobDetails_ShowsOwnerAndSanitizedFailureOnly()
+    {
+        await using var context = CreateContext(false, out var options);
+        using (var db = new SealForgeDbContext(options))
+        {
+            var token = SigningTestInventory.Token();
+            var certificate = SigningTestInventory.Certificate(token);
+            var owned = CreateClient("Contoso Build", CurrentUserId);
+            var (job, permission) = CreateClientJob(
+                "client-job", "client-installer.exe", owned, token, certificate);
+            job.StartProcessing();
+            job.RecordSignFailure("Safe client failure", "Admin-only client detail", "SIGN_TOOL_FAILED");
+
+            db.AddRange(token, certificate, owned, permission, job);
+            db.SaveChanges();
+        }
+
+        var cut = context.Render<JobsPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button"), button => button.TextContent.Trim() == "Details"));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Job Details']")));
+        var dialog = cut.Find("[role='dialog'][aria-label='Job Details']");
+        Assert.Contains("client-installer.exe", dialog.TextContent);
+        Assert.Contains("Contoso Build", dialog.TextContent);
+        Assert.Contains("Client", dialog.TextContent);
+        Assert.Contains("Safe client failure", dialog.TextContent);
+        Assert.DoesNotContain("Admin-only client detail", cut.Markup);
+        Assert.DoesNotContain(dialog.QuerySelectorAll("button"),
+            button => button.TextContent.Trim() == "Download");
+    }
+
+    [Fact]
+    public async Task JobsPage_ReadyClientJob_ShowsClientOutputNoteWithoutDownload()
+    {
+        await using var context = CreateContext(false, out var options);
+        using (var db = new SealForgeDbContext(options))
+        {
+            var token = SigningTestInventory.Token();
+            var certificate = SigningTestInventory.Certificate(token);
+            var owned = CreateClient("Contoso Build", CurrentUserId);
+            var (job, permission) = CreateClientJob(
+                "client-job", "client-installer.exe", owned, token, certificate);
+            job.StartProcessing();
+            job.RecordSignSuccess();
+            job.RecordTimestampSuccess();
+            job.RecordVerifySuccess();
+            job.MarkReadyForDownload("client-output");
+
+            db.AddRange(token, certificate, owned, permission, job);
+            db.SaveChanges();
+        }
+
+        var cut = context.Render<JobsPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button"), button => button.TextContent.Trim() == "Details"));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Job Details']")));
+        var dialog = cut.Find("[role='dialog'][aria-label='Job Details']");
+        Assert.Contains("Signed output is available to the API client", dialog.TextContent);
+        Assert.DoesNotContain(dialog.QuerySelectorAll("button"),
+            button => button.TextContent.Trim() == "Download");
+    }
+
+    [Fact]
+    public async Task JobsPage_OwnerCancelsOwnedClientJob_FromDetails()
+    {
+        await using var context = CreateContext(false, out var options);
+        Guid jobId;
+        using (var db = new SealForgeDbContext(options))
+        {
+            var token = SigningTestInventory.Token();
+            var certificate = SigningTestInventory.Certificate(token);
+            var owned = CreateClient("Contoso Build", CurrentUserId);
+            var (job, permission) = CreateClientJob(
+                "client-job", "client-installer.exe", owned, token, certificate);
+            jobId = job.Id;
+
+            db.AddRange(token, certificate, owned, permission, job);
+            db.SaveChanges();
+        }
+
+        var cut = context.Render<JobsPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button"), button => button.TextContent.Trim() == "Details"));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("Cancel job", cut.Find("[role='dialog'][aria-label='Job Details']").TextContent));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Cancel job")
+            .ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Confirm cancellation")
+            .ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() =>
+        {
+            using var db = new SealForgeDbContext(options);
+            Assert.Equal(SigningJobStatus.Cancelled, db.SigningJobs.Single(job => job.Id == jobId).Status);
+        });
+    }
+
+    [Fact]
+    public async Task JobsPage_TransferredClientJob_ClosesDetailsAsUnavailable()
+    {
+        await using var context = CreateContext(false, out var options);
+        Guid clientId;
+        using (var db = new SealForgeDbContext(options))
+        {
+            var token = SigningTestInventory.Token();
+            var certificate = SigningTestInventory.Certificate(token);
+            var owned = CreateClient("Contoso Build", CurrentUserId);
+            clientId = owned.Id;
+            var (job, permission) = CreateClientJob(
+                "client-job", "client-installer.exe", owned, token, certificate);
+
+            db.AddRange(token, certificate, owned, permission, job);
+            db.SaveChanges();
+        }
+
+        var cut = context.Render<JobsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("client-installer.exe", cut.Find("tbody").TextContent));
+
+        using (var db = new SealForgeDbContext(options))
+        {
+            var client = db.ApiClients.Single(item => item.Id == clientId);
+            client.AssignOwner(Guid.NewGuid());
+            db.SaveChanges();
+        }
+
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Contains("This job is no longer available to your account.", cut.Markup));
+        Assert.Empty(cut.FindAll("[role='dialog'][aria-label='Job Details']"));
+    }
+
+    [Fact]
     public async Task JobsPage_FiltersItsOwnList_AndClearsFilters()
     {
         await using var context = CreateContext(false, out var options);
@@ -614,6 +823,27 @@ public sealed class UserJobsUiTests
         context.Services.AddSingleton<ISigningPermissionAuthorizationService>(new UiSigningPermissionAuthorizationService());
         context.Services.AddSingleton<ISessionAuthorizationGuard>(new StubSessionAuthorizationGuard());
         return context;
+    }
+
+    private static ApiClient CreateClient(string name, Guid ownerUserId)
+    {
+        var client = new ApiClient(name, name.ToLowerInvariant().Replace(' ', '-'), "hash", "submit");
+        client.AssignOwner(ownerUserId);
+        return client;
+    }
+
+    private static (SigningJob Job, SigningAssignment Permission) CreateClientJob(
+        string externalId,
+        string fileName,
+        ApiClient client,
+        RegisteredToken token,
+        TokenCertificate certificate)
+    {
+        var permission = SigningTestInventory.Permission(certificate, apiClientId: client.Id);
+        var job = new SigningJob(externalId, fileName, ArtifactType.Exe);
+        job.BindPermission(permission, certificate, token);
+        job.Enqueue();
+        return (job, permission);
     }
 
     private static SigningJob CreateJob(string externalId, string fileName, Guid? userId)

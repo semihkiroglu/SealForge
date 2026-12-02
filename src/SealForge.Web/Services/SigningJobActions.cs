@@ -45,6 +45,9 @@ public sealed class SigningJobActions(IServiceScopeFactory scopeFactory, ISessio
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        // Interactive users act as job owners only; approval stays an administrator action.
+        if (actorType == AuditActorTypes.User && action != SigningJobAction.Cancel)
+            return new(SigningJobActionOutcome.Forbidden, "Only an administrator can approve or reject a signing job.");
         if (actorType == AuditActorTypes.AdminUser && !await db.Users.AsNoTracking()
             .AnyAsync(user => user.Id == actorId && user.IsAdmin && user.Enabled, ct))
             return new(SigningJobActionOutcome.Forbidden, "A current administrator account is required.");
@@ -53,7 +56,7 @@ public sealed class SigningJobActions(IServiceScopeFactory scopeFactory, ISessio
         if (actorType == AuditActorTypes.ApiClient)
             query = query.Where(job => job.ApiClientId == actorId && job.UserId == null);
         else if (actorType == AuditActorTypes.User)
-            query = query.Where(job => job.UserId == actorId && job.ApiClientId == null);
+            query = query.VisibleToInteractiveUser(db, actorId);
 
         var job = await query.SingleOrDefaultAsync(job => job.Id == jobId, ct);
         if (job is null)
@@ -88,7 +91,10 @@ public sealed class SigningJobActions(IServiceScopeFactory scopeFactory, ISessio
         db.AuditEvents.Add(new AuditEvent("SigningLifecycle", eventType, AuditOutcomes.Success, actorType,
             actorUserId: actorType == AuditActorTypes.ApiClient ? null : actorId,
             actorApiClientId: actorType == AuditActorTypes.ApiClient ? actorId : null,
-            jobId: job.Id, clientCorrelationId: job.ClientCorrelationId));
+            jobId: job.Id, clientCorrelationId: job.ClientCorrelationId,
+            data: actorType == AuditActorTypes.User && job.ApiClientId is { } actedForClientId
+                ? $"Acted for API client {actedForClientId}."
+                : null));
         try
         {
             await db.SaveChangesAsync(ct);

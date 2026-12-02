@@ -37,7 +37,7 @@
 <MudText Typo="Typo.h4" GutterBottom="true">Jobs</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
     <MudText Typo="Typo.body2" Class="mud-text-secondary">
-        Upload an artifact and track your signing jobs here. Only jobs submitted by your account are shown.
+        Upload an artifact and track your signing jobs here. Your own jobs and jobs from API clients you own are shown.
     </MudText>
     <div class="d-flex flex-wrap align-center gap-2">
         <MudButton Variant="Variant.Outlined" Color="@(_showFilters ? Color.Primary : Color.Default)"
@@ -86,12 +86,17 @@ else
     <MudTable T="SigningJob" Items="@FilteredJobs" Hover="true" Striped="true" Breakpoint="Breakpoint.Sm" Class="mb-6">
         <HeaderContent>
             <MudTh>File / Job ID</MudTh>
+            <MudTh>Owner</MudTh>
             <MudTh>Status</MudTh><MudTh>Created</MudTh><MudTh Class="sf-table-actions-cell">Actions</MudTh>
         </HeaderContent>
         <RowTemplate Context="job">
             <MudTd DataLabel="File / Job ID">
                 <MudText Typo="Typo.body2">@job.FileName</MudText>
                 <MudText Typo="Typo.caption" Class="mud-text-secondary font-monospace">@job.ExternalJobId</MudText>
+            </MudTd>
+            <MudTd DataLabel="Owner">
+                <MudText Typo="Typo.body2">@JobOwnerName(job)</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">@JobOwnerType(job)</MudText>
             </MudTd>
             <MudTd DataLabel="Status"><MudChip T="string" Color="@SigningJobStatusColor.Of(job.Status)" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip></MudTd>
             <MudTd DataLabel="Created">@DisplayTimeZone.Format(job.CreatedAt)</MudTd>
@@ -305,6 +310,8 @@ else
                 <div class="sf-detail-grid sf-health-detail-grid">
                     <DetailField Label="Job ID" Value="@_jobStatus.JobId.ToString()" Code="true" Full="true" />
                     <DetailField Label="File" Value="@_jobStatus.FileName" Full="true" />
+                    <DetailField Label="Owner" Value="@_jobOwnerName" />
+                    <DetailField Label="Owner type" Value="@_jobOwnerType" />
                     <DetailField Label="Artifact type" Value="@(_jobStatus.ArtifactType ?? "—")" />
                     <DetailField Label="Status"
                                  Value="@SigningJobStatusText.Of(_jobStatus.Status)"
@@ -321,6 +328,12 @@ else
                                      Full="true" />
                     }
                 </div>
+                @if (_jobIsClientJob && string.Equals(_jobStatus.Status, nameof(SigningJobStatus.ReadyForDownload), StringComparison.Ordinal))
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
+                        Signed output is available to the API client that submitted this job.
+                    </MudAlert>
+                }
                 @if (!string.IsNullOrWhiteSpace(_downloadError))
                 {
                     <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">
@@ -345,7 +358,7 @@ else
                             @(_confirmingCancel ? "Confirm cancellation" : "Cancel job")
                         </MudButton>
                     }
-                    @if (string.Equals(_jobStatus.Status, nameof(SigningJobStatus.ReadyForDownload), StringComparison.Ordinal))
+                    @if (_canDownloadJob && string.Equals(_jobStatus.Status, nameof(SigningJobStatus.ReadyForDownload), StringComparison.Ordinal))
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                    Disabled="@_isDownloading"
@@ -392,12 +405,17 @@ else
     private bool _showResultDialog;
     private bool _isDownloading;
     private bool _canCancelJob;
+    private bool _canDownloadJob;
+    private bool _jobIsClientJob;
+    private string _jobOwnerName = string.Empty;
+    private string _jobOwnerType = string.Empty;
     private bool _confirmingCancel;
     private bool _isCancelling;
     private string? _jobActionError;
     private int _jobsLoadVersion;
     private int _detailsLoadVersion;
     private List<SigningJob>? _jobs;
+    private Dictionary<Guid, string> _ownedClientNames = [];
     private string _searchText = string.Empty;
     private SigningJobStatus? _statusFilter;
     private bool _showFilters;
@@ -411,8 +429,16 @@ else
     private IEnumerable<SigningJob> FilteredJobs => (_jobs ?? [])
         .Where(job => string.IsNullOrWhiteSpace(_searchText) ||
             job.FileName.Contains(_searchText.Trim(), StringComparison.OrdinalIgnoreCase) ||
-            job.Id.ToString().Contains(_searchText.Trim(), StringComparison.OrdinalIgnoreCase))
+            job.Id.ToString().Contains(_searchText.Trim(), StringComparison.OrdinalIgnoreCase) ||
+            JobOwnerName(job).Contains(_searchText.Trim(), StringComparison.OrdinalIgnoreCase))
         .Where(job => !_statusFilter.HasValue || job.Status == _statusFilter.Value);
+
+    private string JobOwnerName(SigningJob job) =>
+        job.ApiClientId is { } clientId
+            ? _ownedClientNames.GetValueOrDefault(clientId, "Client")
+            : "You";
+
+    private static string JobOwnerType(SigningJob job) => job.ApiClientId is null ? "User" : "Client";
 
     private void ClearFilters()
     {
@@ -516,6 +542,11 @@ else
             return;
         _detailsLoadVersion++;
         _showResultDialog = false;
+        _jobIsClientJob = false;
+        _jobOwnerName = string.Empty;
+        _jobOwnerType = string.Empty;
+        _canDownloadJob = false;
+        _canCancelJob = false;
         if (_openedLinkJobId.HasValue)
             Navigation.NavigateTo("/jobs", replace: true);
     }
@@ -564,7 +595,7 @@ else
 
     private async Task DownloadArtifactAsync()
     {
-        if (_jobStatus is null || _isDownloading)
+        if (_jobStatus is null || _isDownloading || !_canDownloadJob)
             return;
 
         _isDownloading = true;
@@ -935,6 +966,7 @@ else
         if (!userId.HasValue)
         {
             _jobs = [];
+            _ownedClientNames = [];
             _detailsLoadVersion++;
             _jobStatus = null;
             _showResultDialog = false;
@@ -942,15 +974,36 @@ else
         }
         using var scope = ScopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-        var jobs = await db.SigningJobs.AsNoTracking()
-            .Where(job => job.UserId == userId.Value && job.ApiClientId == null)
+        var ownedClients = await db.ApiClients.AsNoTracking()
+            .Where(client => client.OwnerUserId == userId.Value && client.DeletedAt == null)
+            .Select(client => new { client.Id, client.Name })
+            .ToListAsync(cancellationToken);
+        if (version != _jobsLoadVersion)
+            return;
+        _ownedClientNames = ownedClients.ToDictionary(client => client.Id, client => client.Name);
+        var ownJobs = await db.SigningJobs.AsNoTracking()
+            .VisibleToInteractiveUser(db, userId.Value)
+            .Where(job => job.ApiClientId == null)
             .OrderByDescending(job => job.CreatedAt)
             .ThenByDescending(job => job.Id)
             .Take(100)
             .ToListAsync(cancellationToken);
         if (version != _jobsLoadVersion)
             return;
-        _jobs = jobs;
+        var clientJobs = await db.SigningJobs.AsNoTracking()
+            .VisibleToInteractiveUser(db, userId.Value)
+            .Where(job => job.ApiClientId != null)
+            .OrderByDescending(job => job.CreatedAt)
+            .ThenByDescending(job => job.Id)
+            .Take(100)
+            .ToListAsync(cancellationToken);
+        if (version != _jobsLoadVersion)
+            return;
+        _jobs = ownJobs.Concat(clientJobs)
+            .DistinctBy(job => job.Id)
+            .OrderByDescending(job => job.CreatedAt)
+            .ThenByDescending(job => job.Id)
+            .ToList();
         if (_showResultDialog && _jobStatus is not null)
             await LoadJobDetailsAsync(_jobStatus.JobId, cancellationToken);
     }
@@ -990,12 +1043,17 @@ else
         var currentUserId = await GetCurrentUserIdAsync();
         var job = currentUserId is null ? null : await db.SigningJobs
             .AsNoTracking()
-            .SingleOrDefaultAsync(item => item.Id == jobId && item.UserId == currentUserId && item.ApiClientId == null, cancellationToken);
+            .VisibleToInteractiveUser(db, currentUserId.Value)
+            .SingleOrDefaultAsync(item => item.Id == jobId, cancellationToken);
         if (version != _detailsLoadVersion)
             return false;
         _jobStatus = job is null ? null : SigningJobStatusResponse.FromJob(job);
         _showResultDialog = job is not null;
         _canCancelJob = job?.CanCancel == true;
+        _jobIsClientJob = job?.ApiClientId is not null;
+        _jobOwnerName = job is null ? string.Empty : JobOwnerName(job);
+        _jobOwnerType = job is null ? string.Empty : JobOwnerType(job);
+        _canDownloadJob = job is { ApiClientId: null } && job.UserId == currentUserId;
         return true;
     }
 
