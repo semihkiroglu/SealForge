@@ -446,7 +446,7 @@ public sealed class UserJobsUiTests
     }
 
     [Fact]
-    public async Task JobsPage_SubmitsQueuedFilesIndependently_AndKeepsResultsUntilClosed()
+    public async Task JobsPage_SubmitsQueuedFilesIndependently_AndShowsSummaryAfterClose()
     {
         await using var context = CreateContext(false, out var options);
         var seed = SeedSigningPermission(context, options, 42);
@@ -520,14 +520,7 @@ public sealed class UserJobsUiTests
         cut.WaitForAssertion(() => Assert.Contains(
             "2 files queued; 1 file failed. Select failed files again to resubmit.",
             cut.Markup));
-        Assert.Single(cut.FindAll("[role='dialog'][aria-label='New Job']"));
-        var queueItems = cut.Find("[role='dialog'][aria-label='New Job']")
-            .QuerySelectorAll(".sf-upload-queue__item");
-        Assert.Equal(3, queueItems.Length);
-        Assert.Contains("Synthetic invalid artifact.", queueItems[0].TextContent);
-        Assert.Equal(2, cut.Find("[role='dialog'][aria-label='New Job']")
-            .QuerySelectorAll(".sf-upload-queue__item")
-            .Count(item => item.TextContent.Contains("Signing job queued", StringComparison.Ordinal)));
+        Assert.Empty(cut.FindAll("[role='dialog'][aria-label='New Job']"));
         Assert.Contains("signed-installer.exe", cut.Find("tbody").TextContent);
         Assert.Contains("another-library.dll", cut.Find("tbody").TextContent);
         Assert.Equal(new[] { "artifact-reference" }, storage.DeletedArtifactReferences);
@@ -544,9 +537,6 @@ public sealed class UserJobsUiTests
             });
         }
 
-        await cut.Find("[role='dialog'][aria-label='New Job']")
-            .QuerySelectorAll("button").Single(button => button.TextContent.Trim() == "Cancel")
-            .ClickAsync(new MouseEventArgs());
         Assert.Empty(cut.FindAll("[role='dialog'][aria-label='New Job']"));
     }
 

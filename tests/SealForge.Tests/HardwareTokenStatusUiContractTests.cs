@@ -457,11 +457,11 @@ public sealed class HardwareTokenStatusUiContractTests
         Assert.DoesNotContain("(optional)", signingContent.TextContent);
         Assert.DoesNotContain("Replace token PIN", signingContent.TextContent);
         Assert.DoesNotContain("leave blank to block signing", signingContent.TextContent);
-        Assert.Contains("Timestamp authority URL *", signingContent.TextContent);
+        Assert.Contains("Timestamp authority URL", signingContent.TextContent);
         Assert.True(signingContent.InnerHtml.IndexOf("token-pin-input", StringComparison.Ordinal) <
                     signingContent.InnerHtml.IndexOf("Persist encrypted PIN/key", StringComparison.Ordinal));
         Assert.Single(signingContent.QuerySelectorAll("button[aria-label='Save timestamp authority']"));
-        Assert.Single(signingContent.QuerySelectorAll("button[aria-label='Replace PIN']"));
+        Assert.Single(signingContent.QuerySelectorAll("button[aria-label='Edit PIN']"));
 
         // Persist toggle writes through immediately; no separate save step.
         var persistSwitch = cut.FindComponents<MudSwitch<bool>>()

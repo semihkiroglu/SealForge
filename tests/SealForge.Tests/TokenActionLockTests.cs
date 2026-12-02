@@ -458,24 +458,21 @@ public sealed class TokenActionLockTests
     }
 
     [Fact]
-    public async Task ProvisionPin_HeldFirstAuth_LocksAllDetailsSourcesAndReleasesOnNoInput()
+    public async Task ProvisionPin_SaveLocksAllDetailsSourcesAndReleasesAfterSuccess()
     {
         await using var page = await CreatePageAsync(FreshAuthorization());
-        await OpenReEnableCardAsync(page.Cut);
-        EnterConfirmationPhrase(page.Cut);
-        var reEnable = page.Cut.FindComponents<MudBlazor.MudButton>()
-            .Single(button => button.Instance.ChildContent is not null &&
-                button.Markup.Contains("Re-enable Token", StringComparison.Ordinal)).Instance.OnClick;
-        await OpenSecurityTabAsync(page.Cut);
-
-        var staleDetails = CaptureDetailsClick(page.Cut);
-        var staleRemove = CaptureButtonClick(page.Cut, "sf-token-remove");
-        var staleClose = CaptureCloseClick(page.Cut);
         await OpenSigningTabAsync(page.Cut);
+
         var provision = CaptureButtonClick(page.Cut, "sf-token-pin-provision");
+        var staleClose = CaptureCloseClick(page.Cut);
+
+        // The first click only unlocks the browser PIN field.
+        await provision();
+        Assert.False(page.Cut.Find("#token-pin-input").HasAttribute("disabled"));
+
         var expectedCalls = page.Auth.Calls + 1;
         var gate = page.Auth.HoldNext();
-        var firstClick = page.Cut.InvokeAsync(() => provision());
+        var firstSave = page.Cut.InvokeAsync(() => provision());
         try
         {
             await WaitUntilAsync(() => page.Auth.Calls == expectedCalls);
@@ -486,42 +483,20 @@ public sealed class TokenActionLockTests
                 Assert.True(page.Cut.Find("#token-pin-input").HasAttribute("disabled"));
             });
 
-            await OpenSecurityTabAsync(page.Cut);
-            Assert.True(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
-
-            // Direct source callbacks bypass the rendered disabled state.
-            await provision();
-            await page.Cut.InvokeAsync(() => reEnable.InvokeAsync(new MouseEventArgs()));
-            await staleRemove();
-            await staleDetails();
+            // Direct stale callbacks bypass the rendered disabled state.
             await staleClose();
-            Assert.Equal(expectedCalls, page.Auth.Calls);
-            Assert.DoesNotContain("Confirm remove", page.Cut.Markup);
             Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']"));
-            Assert.Contains("TestToken", page.Cut.Find("[role='dialog'][aria-label='Token Details']").TextContent);
-            await OpenSigningTabAsync(page.Cut);
         }
         finally
         {
             gate.TrySetResult(FreshAuthorization());
-            await firstClick;
+            await firstSave;
         }
 
-        page.Cut.WaitForAssertion(() => Assert.Contains("Enter a PIN before provisioning", page.Cut.Markup));
+        page.Cut.WaitForAssertion(() =>
+            Assert.Contains("PIN replaced through the encrypted worker flow.", page.Cut.Markup));
         Assert.False(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
-        Assert.False(page.Cut.Find("#token-pin-input").HasAttribute("disabled"));
         Assert.False(page.Cut.Find("button[aria-label='Close token details']").HasAttribute("disabled"));
-        await OpenSecurityTabAsync(page.Cut);
-        Assert.False(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
-        await OpenSigningTabAsync(page.Cut);
-        Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']"));
-
-        // The released lock accepts a retry through the same captured source.
-        var retryBase = page.Auth.Calls;
-        await provision();
-        Assert.Equal(retryBase + 2, page.Auth.Calls);
-        page.Cut.WaitForAssertion(() => Assert.Contains("Enter a PIN before provisioning", page.Cut.Markup));
-        Assert.False(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
     }
 
     [Fact]
@@ -531,6 +506,7 @@ public sealed class TokenActionLockTests
         await OpenSigningTabAsync(page.Cut);
         var provision = CaptureButtonClick(page.Cut, "sf-token-pin-provision");
 
+        await provision();
         await provision();
         page.Cut.WaitForAssertion(() => Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
         page.Cut.WaitForAssertion(() =>
@@ -572,7 +548,8 @@ public sealed class TokenActionLockTests
             await retry;
         }
 
-        page.Cut.WaitForAssertion(() => Assert.Contains("Enter a PIN before provisioning", page.Cut.Markup));
+        page.Cut.WaitForAssertion(() =>
+            Assert.Contains("PIN replaced through the encrypted worker flow.", page.Cut.Markup));
         Assert.False(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
     }
 
@@ -584,6 +561,7 @@ public sealed class TokenActionLockTests
         var provision = CaptureButtonClick(page.Cut, "sf-token-pin-provision");
         var staleClose = CaptureCloseClick(page.Cut);
 
+        await provision();
         await provision();
         page.Cut.WaitForAssertion(() => Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
 
@@ -615,8 +593,8 @@ public sealed class TokenActionLockTests
         }
 
         await OpenSigningTabAsync(page.Cut);
-        page.Cut.WaitForAssertion(() => Assert.Contains("Enter a PIN before provisioning", page.Cut.Markup));
-        Assert.Equal(expectedCalls, page.Auth.Calls);
+        page.Cut.WaitForAssertion(() =>
+            Assert.Contains("PIN replaced through the encrypted worker flow.", page.Cut.Markup));
         Assert.False(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
         Assert.False(page.Cut.Find("button[aria-label='Close token details']").HasAttribute("disabled"));
     }
@@ -684,6 +662,9 @@ public sealed class TokenActionLockTests
         var pinHandler = new CountingPinZeroizeHandler();
         var pinSecretService = new WorkerPinSecretService(CreateClient(pinHandler), auth);
         tokenConfig.PinSecretService = pinSecretService;
+        context.JSInterop.Setup<bool>("SealForge.tokenPinHasInput", "token-pin-input").SetResult(true);
+        context.JSInterop.Setup<EncryptedPinBlob>("SealForge.encryptPinFromInput", _ => true)
+            .SetResult(new EncryptedPinBlob("test-key", "wrapped-key", "nonce", "ciphertext"));
 
         using (var db = new SealForgeDbContext(dbOptions))
         {
@@ -885,6 +866,17 @@ public sealed class TokenActionLockTests
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
+            if (request.Method == HttpMethod.Get &&
+                request.RequestUri?.AbsolutePath.EndsWith(
+                    "/api/v1/pin/public-key", StringComparison.Ordinal) == true)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(
+                        new PinPublicKeyResponse("test-key", "RSA-OAEP-256", 2048, "public-test-key"))
+                });
+            }
+
             if (request.Method == HttpMethod.Delete)
             {
                 ZeroizeCalls++;

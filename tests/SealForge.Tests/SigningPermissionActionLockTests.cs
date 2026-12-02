@@ -2,6 +2,7 @@ using Bunit;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
+using MudBlazor.Extensions;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
@@ -345,13 +346,18 @@ public sealed class SigningPermissionActionLockTests
         IRenderedComponent<AssignmentsPage> cut,
         Guid assignmentId)
     {
-        cut.WaitForAssertion(() => Assert.Contains(assignmentId.ToString(), cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Action Lock User", cut.Markup));
         var row = cut.FindAll("tbody tr")
-            .Single(item => item.TextContent.Contains(assignmentId.ToString(), StringComparison.Ordinal));
+            .Single(item => item.TextContent.Contains("Action Lock User", StringComparison.Ordinal));
         await row.QuerySelectorAll("button")
             .Single(button => button.TextContent.Trim() == "Details")
             .ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Edit Permission']")));
+        cut.WaitForAssertion(() =>
+        {
+            var idField = cut.FindComponents<MudTextField<string>>()
+                .Single(component => component.Instance.Label == "Assignment ID");
+            Assert.Equal(assignmentId.ToString(), idField.Instance.GetState(x => x.Value));
+        });
     }
 
     private static AngleSharp.Dom.IElement FindDialogButton(
