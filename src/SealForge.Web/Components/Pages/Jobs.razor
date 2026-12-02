@@ -319,10 +319,10 @@ else
                     <DetailField Label="Status"
                                  Value="@SigningJobStatusText.Of(_jobStatus.Status)"
                                  ValueClass="@GetStatusValueClass(_jobStatus.Status)" />
-                    <DetailField Label="Created" Value="@DisplayTimeZone.Format(_jobStatus.CreatedAt)" Full="true" />
+                    <DetailField Label="Created" Value="@DisplayTimeZone.Format(_jobStatus.CreatedAt)" />
                     @if (_jobStatus.CompletedAt is not null)
                     {
-                        <DetailField Label="Completed" Value="@DisplayTimeZone.Format(_jobStatus.CompletedAt.Value)" Full="true" />
+                        <DetailField Label="Completed" Value="@DisplayTimeZone.Format(_jobStatus.CompletedAt.Value)" />
                     }
                     @if (!string.IsNullOrWhiteSpace(_jobStatus.FailureReason))
                     {

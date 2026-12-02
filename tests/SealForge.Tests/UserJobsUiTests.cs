@@ -310,6 +310,13 @@ public sealed class UserJobsUiTests
         Assert.Contains("Safe failure reason", dialog);
         Assert.Contains("Created", dialog);
         Assert.Contains(job.CreatedAt.ToString("dd/MM/yyyy HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), dialog);
+        var createdField = cut.FindAll(".sf-detail-grid > div")
+            .Single(field => field.QuerySelector("span")!.TextContent.Trim() == "Created");
+        var completedField = cut.FindAll(".sf-detail-grid > div")
+            .Single(field => field.QuerySelector("span")!.TextContent.Trim() == "Completed");
+        Assert.DoesNotContain("sf-detail-grid--full", createdField.ClassName ?? string.Empty);
+        Assert.DoesNotContain("sf-detail-grid--full", completedField.ClassName ?? string.Empty);
+        Assert.True(createdField.NextElementSibling == completedField);
         Assert.DoesNotContain("Admin-only diagnostic detail", cut.Markup);
         var footer = cut.Find("[role='dialog'][aria-label='Job Details'] .sf-modal__footer");
         Assert.Single(footer.QuerySelectorAll(".sf-modal__primary-actions button"),
