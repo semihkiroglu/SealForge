@@ -272,7 +272,8 @@
             Navigation.NavigateTo(notification.TargetUrl);
     });
 
-    private Task MarkAllNotificationsAsRead() => RunNotificationActionAsync(NotificationService.MarkAllAsReadAsync);
+    private Task MarkAllNotificationsAsRead() =>
+        RunNotificationActionAsync(ct => NotificationService.MarkAllAsReadAsync(null, ct));
 
     private async Task RunNotificationActionAsync(Func<CancellationToken, Task> action)
     {

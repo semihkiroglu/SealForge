@@ -14,6 +14,14 @@ public sealed class NotificationEntry
     public DateTimeOffset? ReadAt { get; private set; }
     public DateTimeOffset? ResolvedAt { get; private set; }
 
+    /// <summary>
+    /// Set when the user dismisses the entry. The row is kept so the unique
+    /// (user, job, status) guard still prevents the same notice from being
+    /// produced again; a new job status or a re-raised health warning creates a
+    /// new row and is therefore visible again.
+    /// </summary>
+    public DateTimeOffset? DismissedAt { get; private set; }
+
     private NotificationEntry() { }
 
     private NotificationEntry(Guid userId, string message, DateTimeOffset timestamp)
@@ -35,4 +43,6 @@ public sealed class NotificationEntry
     public void UpdateHealthMessage(string message) => Message = message;
 
     public void Resolve(DateTimeOffset now) => ResolvedAt = now;
+
+    public void Dismiss(DateTimeOffset now) => DismissedAt ??= now;
 }

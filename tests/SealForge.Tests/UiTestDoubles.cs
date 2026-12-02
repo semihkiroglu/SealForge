@@ -294,7 +294,11 @@ internal sealed class UiNotificationService : SealForge.Web.Services.INotificati
         DateTimeOffset? fromUtc = null,
         DateTimeOffset? toUtc = null) => Task.FromResult((Notifications, 0));
     public Task<bool> SetReadAsync(Guid notificationId, bool isRead, CancellationToken cancellationToken = default) => Task.FromResult(false);
-    public Task MarkAllAsReadAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Task MarkAllAsReadAsync(SealForge.Web.Services.NotificationFilter? filter = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Task<int> DismissAsync(
+        IReadOnlyCollection<Guid>? notificationIds,
+        SealForge.Web.Services.NotificationFilter? filter = null,
+        CancellationToken cancellationToken = default) => Task.FromResult(0);
 }
 
 internal sealed class UiHttpMessageHandler : HttpMessageHandler

@@ -79,18 +79,8 @@ public sealed class NotificationService(
 
         await using var scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-        var query = VisibleEntries(db, userId.Value, isAdmin).AsNoTracking();
-        if (!string.IsNullOrWhiteSpace(searchText))
-        {
-            var search = searchText.Trim().ToLower();
-            query = query.Where(entry => entry.Message.ToLower().Contains(search));
-        }
-        if (isRead.HasValue)
-            query = query.Where(entry => (entry.ReadAt != null) == isRead.Value);
-        if (fromUtc.HasValue)
-            query = query.Where(entry => entry.Timestamp >= fromUtc.Value);
-        if (toUtc.HasValue)
-            query = query.Where(entry => entry.Timestamp < toUtc.Value);
+        var query = ApplyFilter(VisibleEntries(db, userId.Value, isAdmin).AsNoTracking(), new NotificationFilter(
+            searchText, isRead, fromUtc, toUtc));
 
         var total = await query.CountAsync(cancellationToken);
         var entries = await NewestFirst(query).Skip(offset).Take(limit).ToListAsync(cancellationToken);
@@ -100,38 +90,91 @@ public sealed class NotificationService(
     public Task<bool> SetReadAsync(Guid notificationId, bool isRead, CancellationToken cancellationToken = default) =>
         UpdateReadStateAsync(notificationId, isRead, cancellationToken);
 
-    public async Task MarkAllAsReadAsync(CancellationToken cancellationToken = default) =>
-        await UpdateReadStateAsync(null, true, cancellationToken);
+    public async Task MarkAllAsReadAsync(NotificationFilter? filter = null,
+        CancellationToken cancellationToken = default) =>
+        await UpdateReadStateAsync(null, true, filter, cancellationToken);
 
-    private async Task<bool> UpdateReadStateAsync(Guid? id, bool isRead, CancellationToken ct)
+    public async Task<int> DismissAsync(IReadOnlyCollection<Guid>? notificationIds,
+        NotificationFilter? filter = null, CancellationToken cancellationToken = default)
+    {
+        var dismissed = await UpdateReadStateAsync(
+            notificationIds, isRead: null, filter, cancellationToken);
+        return dismissed;
+    }
+
+    private async Task<bool> UpdateReadStateAsync(Guid? id, bool isRead, CancellationToken ct) =>
+        await UpdateReadStateAsync(id is null ? null : new[] { id.Value }, isRead, filter: null, ct) == 1;
+
+    /// <summary>
+    /// One mutation path for read state and dismissal. <paramref name="ids"/>
+    /// wins over <paramref name="filter"/> so a user's explicit selection is
+    /// never widened by the active filter. A null <paramref name="isRead"/>
+    /// dismisses instead of changing the read flag.
+    /// </summary>
+    private async Task<int> UpdateReadStateAsync(
+        IReadOnlyCollection<Guid>? ids,
+        bool? isRead,
+        NotificationFilter? filter,
+        CancellationToken ct)
     {
         await _updateLock.WaitAsync(ct);
         try
         {
             var (userId, isAdmin) = await GetIdentityAsync();
             if (userId is null)
-                return false;
+                return 0;
 
             await using var scope = scopeFactory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
             var query = VisibleEntries(db, userId.Value, isAdmin);
-            var entries = await (id.HasValue ? query.Where(entry => entry.Id == id.Value)
-                : query.Where(entry => entry.ReadAt == null)).ToListAsync(ct);
-            if (id.HasValue && entries.Count == 0)
-                return false;
+            query = ids is { Count: > 0 }
+                ? query.Where(entry => ids.Contains(entry.Id))
+                : ApplyFilter(query, filter);
+            if (isRead.HasValue)
+                query = query.Where(entry => (entry.ReadAt != null) != isRead.Value);
+
+            var entries = await query.ToListAsync(ct);
+            if (ids is { Count: > 0 } && entries.Count == 0)
+                return 0;
+
             var now = DateTimeOffset.UtcNow;
             foreach (var entry in entries)
-                entry.SetRead(isRead, now);
+            {
+                if (isRead.HasValue)
+                    entry.SetRead(isRead.Value, now);
+                else
+                    entry.Dismiss(now);
+            }
+
             await db.SaveChangesAsync(ct);
             await LoadMenuAsync(db, userId.Value, isAdmin, ct);
+            if (entries.Count > 0)
+                ReadStateChanged?.Invoke();
+            return entries.Count;
         }
         finally
         {
             _updateLock.Release();
         }
+    }
 
-        ReadStateChanged?.Invoke();
-        return true;
+    private static IQueryable<NotificationEntry> ApplyFilter(
+        IQueryable<NotificationEntry> query, NotificationFilter? filter)
+    {
+        if (filter is null)
+            return query;
+        if (!string.IsNullOrWhiteSpace(filter.SearchText))
+        {
+            var search = filter.SearchText.Trim().ToLower();
+            query = query.Where(entry => entry.Message.ToLower().Contains(search));
+        }
+        if (filter.IsRead.HasValue)
+            query = query.Where(entry => (entry.ReadAt != null) == filter.IsRead.Value);
+        if (filter.FromUtc.HasValue)
+            query = query.Where(entry => entry.Timestamp >= filter.FromUtc.Value);
+        if (filter.ToUtc.HasValue)
+            query = query.Where(entry => entry.Timestamp < filter.ToUtc.Value);
+        return query;
     }
 
     private async Task RefreshCoreAsync(Guid userId, bool isAdmin, CancellationToken ct)
@@ -190,7 +233,8 @@ public sealed class NotificationService(
     }
 
     private static IQueryable<NotificationEntry> VisibleEntries(SealForgeDbContext db, Guid userId, bool isAdmin) =>
-        db.Notifications.Where(entry => entry.UserId == userId && (isAdmin || entry.JobId != null));
+        db.Notifications.Where(entry => entry.UserId == userId && entry.DismissedAt == null &&
+            (isAdmin || entry.JobId != null));
 
     private static IOrderedQueryable<NotificationEntry> NewestFirst(IQueryable<NotificationEntry> query) =>
         query.OrderByDescending(entry => entry.Timestamp).ThenByDescending(entry => entry.Id);

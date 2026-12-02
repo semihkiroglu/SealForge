@@ -313,6 +313,89 @@ public sealed class NotificationServiceTests
         Assert.False(Assert.Single(reloaded.Notifications).IsRead);
     }
 
+    [Fact]
+    public async Task DismissAsync_HidesMatchingRows_ButKeepsThemForDeduplication()
+    {
+        var userId = Guid.NewGuid();
+        using var fixture = CreateFixture(userId, new StubHealthWarningService());
+        var job = CreateReadyJob(userId, "dismiss.exe");
+        fixture.Database.SigningJobs.Add(job);
+        await fixture.Database.SaveChangesAsync();
+
+        await fixture.Service.RefreshAsync();
+        Assert.Single(fixture.Service.Notifications);
+        Assert.Equal(1, await fixture.Service.DismissAsync(null));
+
+        Assert.Empty(fixture.Service.Notifications);
+        Assert.Equal(0, fixture.Service.UnreadCount);
+
+        // The row is kept: a refresh must not recreate the same notice.
+        await fixture.Service.RefreshAsync();
+        Assert.Empty(fixture.Service.Notifications);
+        Assert.Equal(0, (await fixture.Service.GetHistoryAsync(0, 20)).Total);
+        Assert.NotNull((await fixture.Database.Notifications.AsNoTracking().SingleAsync()).DismissedAt);
+    }
+
+    [Fact]
+    public async Task DismissAsync_SelectedIdsOverrideTheActiveFilter()
+    {
+        var userId = Guid.NewGuid();
+        using var fixture = CreateFixture(userId, new StubHealthWarningService(), isAdmin: true);
+        var alpha = NotificationEntry.ForHealth(userId, "alpha", "Signing failed: Alpha.exe", DateTimeOffset.UtcNow);
+        var beta = NotificationEntry.ForHealth(userId, "beta", "Signing failed: Beta.exe", DateTimeOffset.UtcNow.AddMinutes(-1));
+        var gamma = NotificationEntry.ForHealth(userId, "gamma", "Signing failed: Gamma.exe", DateTimeOffset.UtcNow.AddMinutes(-2));
+        fixture.Database.Notifications.AddRange(alpha, beta, gamma);
+        await fixture.Database.SaveChangesAsync();
+
+        // A filtered delete would match Alpha and Beta only.
+        var filter = new NotificationFilter("Alpha");
+        Assert.Equal(1, await fixture.Service.DismissAsync([beta.Id], filter));
+
+        var remaining = await fixture.Service.GetHistoryAsync(0, 20);
+        Assert.Equal(2, remaining.Total);
+        Assert.DoesNotContain(remaining.Items, item => item.Id == beta.Id);
+        Assert.Contains(remaining.Items, item => item.Id == alpha.Id);
+        Assert.Contains(remaining.Items, item => item.Id == gamma.Id);
+    }
+
+    [Fact]
+    public async Task MarkAllAsReadAsync_AppliesTheFilter()
+    {
+        var userId = Guid.NewGuid();
+        using var fixture = CreateFixture(userId, new StubHealthWarningService(), isAdmin: true);
+        var failed = NotificationEntry.ForHealth(userId, "alpha", "Signing failed: Alpha.exe", DateTimeOffset.UtcNow);
+        var completed = NotificationEntry.ForHealth(userId, "beta", "Signing completed: Beta.exe", DateTimeOffset.UtcNow.AddMinutes(-1));
+        fixture.Database.Notifications.AddRange(failed, completed);
+        await fixture.Database.SaveChangesAsync();
+
+        await fixture.Service.MarkAllAsReadAsync(new NotificationFilter("failed"));
+
+        var history = await fixture.Service.GetHistoryAsync(0, 20);
+        Assert.True(history.Items.Single(item => item.Id == failed.Id).IsRead);
+        Assert.False(history.Items.Single(item => item.Id == completed.Id).IsRead);
+    }
+
+    [Fact]
+    public async Task DismissedHealthNotice_ReappearsWhenWarningIsRaisedAgain()
+    {
+        var health = new StubHealthWarningService
+        {
+            Warnings = [new HealthWarning { Code = "CRITICAL_ACTIVE", Message = "Critical message", Severity = HealthWarningSeverity.Critical }]
+        };
+        using var fixture = CreateFixture(Guid.NewGuid(), health, isAdmin: true);
+        await fixture.Service.RefreshAsync();
+        Assert.Equal(1, await fixture.Service.DismissAsync(null));
+        Assert.Empty(fixture.Service.Notifications);
+
+        health.Warnings = [];
+        await fixture.Service.RefreshAsync();
+        health.Warnings = [new HealthWarning { Code = "CRITICAL_ACTIVE", Message = "Critical again", Severity = HealthWarningSeverity.Critical }];
+        await fixture.Service.RefreshAsync();
+
+        var visible = Assert.Single(fixture.Service.Notifications);
+        Assert.Equal("Critical again", visible.Message);
+    }
+
     private static SigningJob CreateReadyJob(Guid userId, string fileName)
     {
         var job = CreateQueuedJob(userId, fileName);

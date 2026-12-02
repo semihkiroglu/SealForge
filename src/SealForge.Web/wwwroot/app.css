@@ -2815,6 +2815,15 @@ a:hover {
     text-align: right;
 }
 
+.sf-table-select-cell {
+    width: 1%;
+    white-space: nowrap;
+}
+
+.sf-table-select-cell .mud-checkbox {
+    margin: 0;
+}
+
 .sf-input-action-group {
     display: flex;
     align-items: flex-start;

@@ -403,6 +403,9 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("DismissedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("HealthCode")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");

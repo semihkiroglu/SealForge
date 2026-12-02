@@ -30,6 +30,23 @@
                    StartIcon="@Icons.Material.Filled.DoneAll"
                    Disabled="@_busy"
                    OnClick="MarkAllReadAsync">Mark all as read</MudButton>
+        @if (_deleteArmed)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Error"
+                       StartIcon="@Icons.Material.Filled.Delete"
+                       Disabled="@(_busy || !CanDelete)"
+                       OnClick="DeleteAsync">@DeleteButtonText</MudButton>
+            <MudButton Variant="Variant.Text" Color="Color.Default"
+                       Disabled="@_busy"
+                       OnClick="CancelDelete">Cancel</MudButton>
+        }
+        else
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Error"
+                       StartIcon="@Icons.Material.Filled.Delete"
+                       Disabled="@_busy"
+                       OnClick="ArmDelete">Delete</MudButton>
+        }
     </div>
 </div>
 
@@ -70,15 +87,34 @@
     <MudAlert Severity="Severity.Warning" Class="mb-3">@_validationMessage</MudAlert>
 }
 
+@if (_deleteArmed)
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-3" Dense="true">@DeleteWarningText</MudAlert>
+}
+
 <MudTable T="NotificationItem" @ref="_table" ServerData="LoadHistoryAsync" Hover="true" Striped="true"
           Breakpoint="Breakpoint.Sm">
     <HeaderContent>
+        @if (_deleteArmed)
+        {
+            <MudTh Class="sf-table-select-cell">Select</MudTh>
+        }
         <MudTh>Notification</MudTh>
         <MudTh>Time</MudTh>
         <MudTh>Status</MudTh>
         <MudTh Class="sf-table-actions-cell">Actions</MudTh>
     </HeaderContent>
     <RowTemplate Context="notification">
+        @if (_deleteArmed)
+        {
+            <MudTd DataLabel="Select" Class="sf-table-select-cell">
+                <MudCheckBox T="bool"
+                             Value="@IsSelected(notification)"
+                             ValueChanged="@(selected => SetSelected(notification, selected))"
+                             Dense="true"
+                             aria-label="@($"Select {notification.Message}")" />
+            </MudTd>
+        }
         <MudTd DataLabel="Notification">
             <div class="sf-notification-history__message">
                 @if (!notification.IsRead)
@@ -92,17 +128,20 @@
         </MudTd>
         <MudTd DataLabel="Time">@DisplayTimeZone.Format(notification.Timestamp)</MudTd>
         <MudTd DataLabel="Status">
-            @(notification.IsRead ? "Read" : "Unread")@(notification.IsResolved ? " · Resolved" : "")
+            <MudText Typo="Typo.body2">@(notification.IsRead ? "Read" : "Unread")</MudText>
+            @if (notification.IsResolved)
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Resolved</MudText>
+            }
         </MudTd>
         <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
-            <MudTooltip Text="@(notification.IsRead ? "Mark as unread" : "Mark as read")">
-                <MudIconButton Icon="@(notification.IsRead ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
-                               Size="Size.Small"
-                               Color="@(notification.IsRead ? Color.Default : Color.Primary)"
-                               Disabled="@_busy"
-                               aria-label="@(notification.IsRead ? "Mark as unread" : "Mark as read")"
-                               OnClick="@(() => SetReadAsync(notification, !notification.IsRead))" />
-            </MudTooltip>
+            @if (!_deleteArmed)
+            {
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="@_busy"
+                           OnClick="@(() => SetReadAsync(notification, !notification.IsRead))">
+                    @(notification.IsRead ? "Mark as unread" : "Mark as read")
+                </MudButton>
+            }
         </MudTd>
     </RowTemplate>
     <LoadingContent><MudText Class="pa-4 mud-text-secondary">Loading notifications…</MudText></LoadingContent>
@@ -131,6 +170,10 @@
     private bool _initializedHistory;
     private bool _showFilters;
     private bool _loadError;
+    private bool _deleteArmed;
+    private bool _selectionTouched;
+    private readonly HashSet<Guid> _selectedIds = [];
+    private int _totalItems;
     private string _searchText = string.Empty;
     private string _readStateFilter = ReadFilterAll;
     private DateTime? _fromDate;
@@ -153,8 +196,71 @@
 
     private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
 
+    private bool FilterApplied => ActiveFilterCount > 0;
+
+    private NotificationFilter? CurrentFilter()
+    {
+        if (!TryGetDateRange(out var fromUtc, out var toUtc))
+            return null;
+        return new NotificationFilter(_searchText, IsReadFilter, fromUtc, toUtc);
+    }
+
+    private string DeleteButtonText =>
+        _selectionTouched ? "Delete selected" : FilterApplied ? "Delete filtered" : "Delete all";
+
+    private string DeleteWarningText => _selectionTouched
+        ? $"Only the {_selectedIds.Count} notification(s) you select will be deleted. The filter is ignored for a manual selection."
+        : FilterApplied
+            ? $"All {_totalItems} notification(s) matching the current filter will be deleted."
+            : $"All {_totalItems} notification(s) will be deleted.";
+
+    private bool CanDelete => _selectionTouched ? _selectedIds.Count > 0 : !_loadError;
+
+    private bool IsSelected(NotificationItem notification) =>
+        _selectionTouched ? _selectedIds.Contains(notification.Id) : true;
+
+    private void ArmDelete()
+    {
+        if (_busy)
+            return;
+        _deleteArmed = true;
+        _selectionTouched = false;
+        _selectedIds.Clear();
+    }
+
+    private void CancelDelete()
+    {
+        if (_busy)
+            return;
+        _deleteArmed = false;
+        _selectionTouched = false;
+        _selectedIds.Clear();
+    }
+
+    /// <summary>
+    /// Any manual change switches the delete target from the filter to the
+    /// explicit visible selection, so the filter can never widen it.
+    /// </summary>
+    private void SetSelected(NotificationItem notification, bool selected)
+    {
+        if (!_selectionTouched)
+        {
+            _selectionTouched = true;
+            _selectedIds.Clear();
+        }
+
+        if (selected)
+            _selectedIds.Add(notification.Id);
+        else
+            _selectedIds.Remove(notification.Id);
+    }
+
     private async Task<TableData<NotificationItem>> LoadHistoryAsync(TableState state, CancellationToken ct)
     {
+        // A manual selection only ever covers the rows currently on screen.
+        if (_selectionTouched)
+            _selectedIds.Clear();
+
         if (!TryGetDateRange(out var fromUtc, out var toUtc))
         {
             _loadError = false;
@@ -178,6 +284,7 @@
                 toUtc: toUtc);
             ct.ThrowIfCancellationRequested();
             _loadError = false;
+            _totalItems = total;
             return new TableData<NotificationItem> { Items = items, TotalItems = total };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -216,11 +323,15 @@
     {
         if (_busy)
             return;
+        var filter = CurrentFilter();
+        if (filter is null)
+            return;
+
         _busy = true;
         _actionError = null;
         try
         {
-            await NotificationService.MarkAllAsReadAsync();
+            await NotificationService.MarkAllAsReadAsync(filter);
             if (_table is not null)
                 await _table.ReloadServerData();
         }
@@ -235,8 +346,40 @@
         }
     }
 
+    private async Task DeleteAsync()
+    {
+        if (_busy || !CanDelete)
+            return;
+        var filter = _selectionTouched ? null : CurrentFilter();
+        if (!_selectionTouched && filter is null)
+            return;
+
+        var ids = _selectionTouched ? _selectedIds.ToArray() : null;
+        _busy = true;
+        _actionError = null;
+        try
+        {
+            await NotificationService.DismissAsync(ids, filter);
+            _deleteArmed = false;
+            _selectionTouched = false;
+            _selectedIds.Clear();
+            if (_table is not null)
+                await _table.ReloadServerData();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not delete notifications.");
+            _actionError = "Could not delete the notifications. Try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
     private async Task ReloadFirstPageAsync()
     {
+        CancelDelete();
         if (_table is null)
             return;
         if (_table.CurrentPage == 0)
