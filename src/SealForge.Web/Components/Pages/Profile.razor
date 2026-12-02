@@ -74,14 +74,17 @@ else
                 {
                     <MudTextField @bind-Value="_currentPassword" Label="Current password *"
                                   Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password"
-                                  Immediate="true" OnKeyDown="OnPasswordKeyDown" Class="mb-4" />
+                                  Immediate="true" OnKeyDown="OnPasswordKeyDown" Class="mb-4"
+                                  UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password", ["autocapitalize"] = "off", ["spellcheck"] = "false", ["data-lpignore"] = "true", ["data-1p-ignore"] = "true" }' />
                     <MudTextField @bind-Value="_newPassword" Label="New password *"
                                   Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password"
                                   Immediate="true"
-                                  OnKeyDown="OnPasswordKeyDown" Class="mb-4" />
+                                  OnKeyDown="OnPasswordKeyDown" Class="mb-4"
+                                  UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password", ["autocapitalize"] = "off", ["spellcheck"] = "false", ["data-lpignore"] = "true", ["data-1p-ignore"] = "true" }' />
                     <MudTextField @bind-Value="_confirmPassword" Label="Confirm new password *"
                                   Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password"
-                                  Immediate="true" OnKeyDown="OnPasswordKeyDown" Class="mb-4" />
+                                  Immediate="true" OnKeyDown="OnPasswordKeyDown" Class="mb-4"
+                                  UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password", ["autocapitalize"] = "off", ["spellcheck"] = "false", ["data-lpignore"] = "true", ["data-1p-ignore"] = "true" }' />
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
                                OnClick="SubmitPasswordChange" Disabled="@_isChangingPassword"
                                StartIcon="@Icons.Material.Filled.LockReset">

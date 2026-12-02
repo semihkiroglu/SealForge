@@ -127,7 +127,8 @@
             {
                 <MudTextField @bind-Value="RecoveryCode" Label="Recovery Code *" Variant="Variant.Outlined"
                               Margin="Margin.Dense" Immediate="true" Disabled="@IsLoggingIn"
-                              OnKeyDown="OnRecoveryCodeKeyDown" Class="mb-4" />
+                              OnKeyDown="OnRecoveryCodeKeyDown" Class="mb-4"
+                              UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["autocapitalize"] = "off", ["autocorrect"] = "off", ["spellcheck"] = "false", ["data-lpignore"] = "true", ["data-1p-ignore"] = "true" }' />
                 <MudButton Variant="Variant.Outlined" Color="Color.Warning" FullWidth="true"
                            OnClick="LoginWithRecoveryCode"
                            Disabled="@IsLoggingIn">

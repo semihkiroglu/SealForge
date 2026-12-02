@@ -28,7 +28,15 @@
 
     private Dictionary<string, object> GetUserAttributes()
     {
-        var attrs = new Dictionary<string, object>();
+        var attrs = new Dictionary<string, object>
+        {
+            ["autocomplete"] = "off",
+            ["autocapitalize"] = "off",
+            ["autocorrect"] = "off",
+            ["spellcheck"] = "false",
+            ["data-lpignore"] = "true",
+            ["data-1p-ignore"] = "true"
+        };
         if (Id is not null)
             attrs["id"] = Id;
         return attrs;
