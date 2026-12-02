@@ -75,6 +75,8 @@ public sealed class RequiredFormMarkerUiContractTests
         Assert.Contains("Label=\"Confirmation Phrase *\"", tokens);
         Assert.Contains("Label=\"Token PIN *\"", tokens);
         Assert.Contains("Label=\"Replacement token PIN\"", tokens);
+        Assert.Contains("Label=\"Timestamp authority URL *\"", tokens);
+        Assert.DoesNotContain("HelperText=\"Absolute HTTP(S) URL; leave blank to block signing.\"", tokens);
         Assert.DoesNotContain("Label=\"Replacement token PIN (optional)\"", tokens);
         Assert.DoesNotContain("Optional. Leave empty to keep the current PIN provisioning state unchanged.", tokens);
     }

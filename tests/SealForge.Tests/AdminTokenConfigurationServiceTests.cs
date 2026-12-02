@@ -254,6 +254,51 @@ public sealed class AdminTokenConfigurationServiceTests
         Assert.Empty(audit.Records);
     }
 
+    [Fact]
+    public async Task UpdateSettingsAsync_RejectsClearingTimestampOnceConfigured()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var seeded = SeedRegistration(db);
+        seeded.SetOperationalSettings("https://tsa.example.test/timestamp", false);
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit);
+
+        var result = await service.UpdateSettingsAsync(
+            seeded.Id,
+            new TokenOperationalSettings("https://tsa.example.test/timestamp", false),
+            new TokenOperationalSettings(string.Empty, false));
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("cannot be cleared", result.Error);
+        Assert.Equal("https://tsa.example.test/timestamp", (await service.GetRegistrationAsync())!.TimestampUrl);
+        Assert.Empty(audit.Records);
+    }
+
+    [Fact]
+    public async Task UpdateSettingsAsync_SavesPinPersistWithoutChangingTimestamp()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var seeded = SeedRegistration(db);
+        seeded.SetOperationalSettings("https://tsa.example.test/timestamp", false);
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit);
+
+        var result = await service.UpdateSettingsAsync(
+            seeded.Id,
+            new TokenOperationalSettings("https://tsa.example.test/timestamp", false),
+            new TokenOperationalSettings("https://tsa.example.test/timestamp", true));
+
+        Assert.True(result.Succeeded, result.Error);
+        var registration = await service.GetRegistrationAsync();
+        Assert.True(registration!.PinPersist);
+        Assert.Equal("https://tsa.example.test/timestamp", registration.TimestampUrl);
+        Assert.Contains(audit.Records, record => record.EventType == "TokenConfigurationSettingsChanged");
+    }
+
     private static SealForgeDbContext CreateDbContext()
     {
         var options = new DbContextOptionsBuilder<SealForgeDbContext>()

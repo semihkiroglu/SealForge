@@ -45,6 +45,8 @@ internal sealed class UiTokenConfigurationService : ITokenConfigurationService
 {
     public TokenRegistration? Registration { get; set; }
 
+    public List<TokenOperationalSettings> SettingsUpdates { get; } = [];
+
     public Task<TokenRegistration?> GetRegistrationAsync(CancellationToken cancellationToken = default)
         => Task.FromResult(Registration);
 
@@ -70,7 +72,18 @@ internal sealed class UiTokenConfigurationService : ITokenConfigurationService
     public Task<TokenConfigurationResult> UpdateSettingsAsync(Guid expectedRegistrationId,
         TokenOperationalSettings originalSettings, TokenOperationalSettings settings,
         CancellationToken cancellationToken = default)
-        => Task.FromResult(TokenConfigurationResult.Success());
+    {
+        SettingsUpdates.Add(settings);
+        if (Registration is { } registration)
+        {
+            Registration = registration with
+            {
+                TimestampUrl = settings.TimestampUrl,
+                PinPersist = settings.PinPersist
+            };
+        }
+        return Task.FromResult(TokenConfigurationResult.Success());
+    }
 
     public Task<TokenConfigurationResult> ReplacePinAsync(Guid expectedRegistrationId, EncryptedPinBlob encryptedPin,
         CancellationToken cancellationToken = default) => Task.FromResult(TokenConfigurationResult.Success());

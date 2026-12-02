@@ -586,68 +586,76 @@
                             <TokenDetailsAlerts Message="@_detailsMessage"
                                                 IsError="@_detailsMessageIsError" />
                         }
-                        <MudTextField Label="Timestamp authority URL"
-                                      @bind-Value="_editTimestampUrl"
-                                      Variant="Variant.Outlined"
-                                      FullWidth="true"
-                                      Disabled="@IsTokenDetailsBusy"
-                                      Adornment="Adornment.Start"
-                                      AdornmentIcon="@Icons.Material.Filled.Public"
-                                      HelperText="Absolute HTTP(S) URL; leave blank to block signing." />
+                        <div class="sf-input-action-group">
+                            <div class="sf-setting-field__control">
+                                <MudTextField Label="Timestamp authority URL *"
+                                              @bind-Value="_editTimestampUrl"
+                                              Variant="Variant.Outlined"
+                                              FullWidth="true"
+                                              Disabled="@IsTokenDetailsBusy"
+                                              Adornment="Adornment.Start"
+                                              AdornmentIcon="@Icons.Material.Filled.Public"
+                                              Required="true" />
+                            </div>
+                            <MudTooltip Text="Save timestamp authority">
+                                <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                                           Class="flex-shrink-0 sf-field-icon-button"
+                                           OnClick="SaveTimestampAsync"
+                                           Disabled="@(IsTokenDetailsBusy || !HasTimestampDraftChanged)"
+                                           aria-label="Save timestamp authority">
+                                    <MudIcon Icon="@Icons.Material.Filled.Save" Size="Size.Small" />
+                                </MudButton>
+                            </MudTooltip>
+                        </div>
                         <MudDivider Class="my-4" />
-                        <MudField Label="Replacement token PIN"
-                                  Variant="Variant.Outlined"
-                                  FullWidth="true"
-                                  Disabled="@IsTokenDetailsBusy"
-                                  Adornment="Adornment.Start"
-                                  AdornmentIcon="@Icons.Material.Filled.Key">
-                            @* Keep PIN in the browser DOM; a bound text field sends plaintext through Blazor. *@
-                            <input id="token-pin-input"
-                                   name="token-pin"
-                                   type="password"
-                                   autocomplete="off"
-                                   class="mud-input-slot sf-token-wizard-pin-input"
-                                   aria-label="Replacement token PIN"
-                                   aria-describedby="token-pin-help"
-                                   disabled="@IsTokenDetailsBusy" />
-                        </MudField>
+                        <div class="sf-input-action-group">
+                            <div class="sf-setting-field__control">
+                                <MudField Label="Replacement token PIN"
+                                          Variant="Variant.Outlined"
+                                          FullWidth="true"
+                                          Disabled="@IsTokenDetailsBusy"
+                                          Adornment="Adornment.Start"
+                                          AdornmentIcon="@Icons.Material.Filled.Key">
+                                    @* Keep PIN in the browser DOM; a bound text field sends plaintext through Blazor. *@
+                                    <input id="token-pin-input"
+                                           name="token-pin"
+                                           type="password"
+                                           autocomplete="off"
+                                           class="mud-input-slot sf-token-wizard-pin-input"
+                                           aria-label="Replacement token PIN"
+                                           aria-describedby="token-pin-help"
+                                           disabled="@IsTokenDetailsBusy" />
+                                </MudField>
+                            </div>
+                            <MudTooltip Text="Replace PIN">
+                                <MudButton Variant="Variant.Outlined" Color="Color.Warning"
+                                           Class="flex-shrink-0 sf-field-icon-button sf-token-pin-provision"
+                                           OnClick="ReplaceTokenPinAsync"
+                                           Disabled="@IsTokenDetailsBusy"
+                                           aria-label="Replace PIN">
+                                    <MudIcon Icon="@Icons.Material.Filled.Key" Size="Size.Small" />
+                                </MudButton>
+                            </MudTooltip>
+                        </div>
                         <MudText id="token-pin-help" Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
                             Blank keeps current PIN. A new PIN is encrypted in-browser and sent only on Replace PIN; plaintext never reaches PostgreSQL.
                         </MudText>
-                        <MudButton Variant="Variant.Outlined" Size="Size.Small"
-                                   Color="Color.Warning"
-                                   StartIcon="@Icons.Material.Filled.Key"
-                                   OnClick="ReplaceTokenPinAsync"
-                                   Disabled="@IsTokenDetailsBusy"
-                                   Class="mt-3 sf-token-pin-provision">
-                            @(_pinProvisioning ? "Replacing..." : "Replace PIN")
-                        </MudButton>
                         <div class="mt-3">
                             <MudSwitch T="bool"
                                        @bind-Value="_editPinPersist"
+                                       @bind-Value:after="SavePinPersistAsync"
                                        Color="Color.Warning"
                                        Disabled="@IsTokenDetailsBusy"
                                        Label="Persist encrypted PIN/key across restarts" />
                             <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
                                 On: keep encrypted PIN/key in owner-only volume. Off: re-enter PIN after restart.
                             </MudText>
-                        </div>
-                        <div class="d-flex align-center flex-wrap gap-2 mt-3">
-                            <MudButton Variant="Variant.Filled"
-                                       Color="Color.Primary"
-                                       Size="Size.Small"
-                                       StartIcon="@Icons.Material.Filled.Save"
-                                       OnClick="SaveTokenSettingsAsync"
-                                       Disabled="@(IsTokenDetailsBusy || !HasSettingsDraftChanged)">
-                                @(_settingsSaving ? "Saving..." : "Save configuration")
-                            </MudButton>
-                            <MudButton Variant="Variant.Text"
-                                       Color="Color.Default"
-                                       Size="Size.Small"
-                                       OnClick="CancelTokenSettingsEdit"
-                                       Disabled="@(IsTokenDetailsBusy || !HasSettingsDraftChanged)">
-                                Cancel
-                            </MudButton>
+                            @if (_settingsSaving)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                    Saving configuration…
+                                </MudText>
+                            }
                         </div>
 
                     </div>
@@ -1091,26 +1099,14 @@
 
     private bool IsTokenDetailsBusy => _reEnabling || _removing || _pinProvisioning || _settingsSaving;
 
-    private bool HasSettingsDraftChanged =>
+    private bool HasTimestampDraftChanged =>
         _persistedSelection is not null &&
-        (!string.Equals(_editTimestampUrl.Trim(), _persistedSelection.TimestampUrl, StringComparison.Ordinal) ||
-         _editPinPersist != _persistedSelection.PinPersist);
+        !string.Equals(_editTimestampUrl.Trim(), _persistedSelection.TimestampUrl, StringComparison.Ordinal);
 
     private void ResetTokenSettingsDraft()
     {
         _editTimestampUrl = _persistedSelection?.TimestampUrl ?? string.Empty;
         _editPinPersist = _persistedSelection?.PinPersist ?? false;
-    }
-
-    private void CancelTokenSettingsEdit()
-    {
-        if (IsTokenDetailsBusy)
-            return;
-
-        ResetTokenSettingsDraft();
-        _detailsMessage = null;
-        _detailsMessageTabIndex = 0;
-        _detailsMessageIsError = false;
     }
 
     private void SelectLockedToken(KeyAccessState state)
@@ -1182,22 +1178,23 @@
         await ClearTokenPinInputAsync();
     }
 
-    private async Task SaveTokenSettingsAsync()
+    private async Task SaveTimestampAsync()
     {
-        if (_persistedSelection is not { } registration || IsTokenDetailsBusy || !HasSettingsDraftChanged)
+        if (_persistedSelection is not { } registration || IsTokenDetailsBusy || !HasTimestampDraftChanged)
             return;
 
         _detailsMessageTabIndex = 1;
-        if (!TimestampAuthorityUrl.TryNormalize(_editTimestampUrl, out var normalizedUrl, out _))
+        if (!TimestampAuthorityUrl.TryNormalize(_editTimestampUrl, out var normalizedUrl, out _) ||
+            string.IsNullOrWhiteSpace(normalizedUrl))
         {
-            _detailsMessage = "Enter an absolute HTTP or HTTPS timestamp authority URL without user information, or leave it empty.";
+            _detailsMessage = "Enter an absolute HTTP or HTTPS timestamp authority URL without user information.";
             _detailsMessageIsError = true;
             return;
         }
 
         var expectedRegistrationId = registration.Id;
         var original = new TokenOperationalSettings(registration.TimestampUrl, registration.PinPersist);
-        var desired = new TokenOperationalSettings(normalizedUrl, _editPinPersist);
+        var desired = new TokenOperationalSettings(normalizedUrl, registration.PinPersist);
         _settingsSaving = true;
         try
         {
@@ -1227,7 +1224,52 @@
         }
     }
 
-    private async Task SaveTokenSettingsCoreAsync(
+    private async Task SavePinPersistAsync()
+    {
+        if (_persistedSelection is not { } registration || IsTokenDetailsBusy)
+            return;
+        if (_editPinPersist == registration.PinPersist)
+            return;
+
+        _detailsMessageTabIndex = 1;
+        var expectedRegistrationId = registration.Id;
+        var original = new TokenOperationalSettings(registration.TimestampUrl, registration.PinPersist);
+        var desired = new TokenOperationalSettings(registration.TimestampUrl, _editPinPersist);
+        _settingsSaving = true;
+        var saved = false;
+        try
+        {
+            var authorization = await AdminAuth.GetCurrentAsync();
+            if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+            {
+                _detailsMessage = "An MFA-authenticated administrator session is required to save the token configuration.";
+                _detailsMessageIsError = true;
+                return;
+            }
+
+            if (!authorization.IsMfaFresh)
+            {
+                _pendingSettingsSave = true;
+                RequestWizardMfa("saving the token configuration",
+                    () => SaveTokenSettingsCoreAsync(expectedRegistrationId, original, desired));
+                return;
+            }
+
+            saved = await SaveTokenSettingsCoreAsync(expectedRegistrationId, original, desired);
+        }
+        finally
+        {
+            // A pending MFA callback owns the lock until it runs or is cancelled.
+            if (!_pendingSettingsSave)
+            {
+                if (!saved)
+                    _editPinPersist = _persistedSelection?.PinPersist ?? false;
+                _settingsSaving = false;
+            }
+        }
+    }
+
+    private async Task<bool> SaveTokenSettingsCoreAsync(
         Guid expectedRegistrationId,
         TokenOperationalSettings original,
         TokenOperationalSettings desired)
@@ -1243,7 +1285,8 @@
             {
                 _detailsMessage = "Fresh MFA verification is required to save the token configuration.";
                 _detailsMessageIsError = true;
-                return;
+                RevertPinPersistDraft(original, desired);
+                return false;
             }
 
             var result = await TokenConfigurationService.UpdateSettingsAsync(
@@ -1255,31 +1298,43 @@
                     _pendingSettingsSave = true;
                     RequestWizardMfa("saving the token configuration",
                         () => SaveTokenSettingsCoreAsync(expectedRegistrationId, original, desired));
-                    return;
+                    return true;
                 }
 
                 _detailsMessage = result.Error ?? "The token configuration could not be saved.";
                 _detailsMessageIsError = true;
-                return;
+                RevertPinPersistDraft(original, desired);
+                return false;
             }
 
             _persistedSelection = await TokenConfigurationService.GetRegistrationAsync();
             await LoadTokenStatusAsync();
             RefreshTokenRows();
-            ResetTokenSettingsDraft();
+            _editPinPersist = _persistedSelection?.PinPersist ?? false;
+            if (!string.Equals(desired.TimestampUrl, original.TimestampUrl, StringComparison.Ordinal))
+                _editTimestampUrl = _persistedSelection?.TimestampUrl ?? string.Empty;
             _detailsMessage = result.Warning ?? "Token configuration saved.";
             _detailsMessageIsError = false;
+            return true;
         }
         catch
         {
             _detailsMessage = "The token configuration could not be saved.";
             _detailsMessageIsError = true;
+            RevertPinPersistDraft(original, desired);
+            return false;
         }
         finally
         {
             if (!_pendingSettingsSave)
                 _settingsSaving = false;
         }
+    }
+
+    private void RevertPinPersistDraft(TokenOperationalSettings original, TokenOperationalSettings desired)
+    {
+        if (desired.PinPersist != original.PinPersist)
+            _editPinPersist = _persistedSelection?.PinPersist ?? original.PinPersist;
     }
 
     private bool CanReEnableToken()
@@ -1974,7 +2029,10 @@
             _removing = false;
 
         if (pendingSettingsSave)
+        {
             _settingsSaving = false;
+            _editPinPersist = _persistedSelection?.PinPersist ?? false;
+        }
 
         if (pendingPinProvision)
         {

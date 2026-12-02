@@ -26,6 +26,10 @@
                    StartIcon="@Icons.Material.Filled.Refresh"
                    Disabled="@_busy"
                    OnClick="RefreshAsync">Refresh</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.DoneAll"
+                   Disabled="@_busy"
+                   OnClick="MarkAllReadAsync">Mark all as read</MudButton>
     </div>
 </div>
 
@@ -91,10 +95,14 @@
             @(notification.IsRead ? "Read" : "Unread")@(notification.IsResolved ? " · Resolved" : "")
         </MudTd>
         <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
-            <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="@_busy"
-                       OnClick="@(() => SetReadAsync(notification, !notification.IsRead))">
-                @(notification.IsRead ? "Mark as unread" : "Mark as read")
-            </MudButton>
+            <MudTooltip Text="@(notification.IsRead ? "Mark as unread" : "Mark as read")">
+                <MudIconButton Icon="@(notification.IsRead ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
+                               Size="Size.Small"
+                               Color="@(notification.IsRead ? Color.Default : Color.Primary)"
+                               Disabled="@_busy"
+                               aria-label="@(notification.IsRead ? "Mark as unread" : "Mark as read")"
+                               OnClick="@(() => SetReadAsync(notification, !notification.IsRead))" />
+            </MudTooltip>
         </MudTd>
     </RowTemplate>
     <LoadingContent><MudText Class="pa-4 mud-text-secondary">Loading notifications…</MudText></LoadingContent>
@@ -197,6 +205,29 @@
         {
             Logger.LogWarning(ex, "Could not refresh notification history.");
             _actionError = "Could not refresh notifications. Try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task MarkAllReadAsync()
+    {
+        if (_busy)
+            return;
+        _busy = true;
+        _actionError = null;
+        try
+        {
+            await NotificationService.MarkAllAsReadAsync();
+            if (_table is not null)
+                await _table.ReloadServerData();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not mark all notifications as read.");
+            _actionError = "Could not update the notifications. Try again.";
         }
         finally
         {

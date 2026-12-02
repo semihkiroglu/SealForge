@@ -151,6 +151,9 @@ public sealed class AdminTokenConfigurationService(
             if (!adminId.HasValue) return TokenConfigurationResult.Failure("A fresh MFA-authenticated administrator session is required.");
             if (!TimestampAuthorityUrl.TryNormalize(settings.TimestampUrl, out var normalized, out _))
                 return TokenConfigurationResult.Failure("The timestamp authority URL is invalid.");
+            if (!string.IsNullOrWhiteSpace(originalSettings.TimestampUrl) && string.IsNullOrWhiteSpace(settings.TimestampUrl))
+                return TokenConfigurationResult.Failure(
+                    "The timestamp authority URL cannot be cleared once configured.");
             await using var scope = scopeFactory.CreateAsyncScope();
             var commandDb = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
             var commandAudit = scope.ServiceProvider.GetRequiredService<IAuditService>();

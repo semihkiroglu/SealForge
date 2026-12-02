@@ -456,10 +456,19 @@ public sealed class HardwareTokenStatusUiContractTests
         Assert.DoesNotContain("Signing configuration", signingContent.TextContent);
         Assert.DoesNotContain("(optional)", signingContent.TextContent);
         Assert.DoesNotContain("Replace token PIN", signingContent.TextContent);
+        Assert.DoesNotContain("leave blank to block signing", signingContent.TextContent);
+        Assert.Contains("Timestamp authority URL *", signingContent.TextContent);
         Assert.True(signingContent.InnerHtml.IndexOf("token-pin-input", StringComparison.Ordinal) <
                     signingContent.InnerHtml.IndexOf("Persist encrypted PIN/key", StringComparison.Ordinal));
-        Assert.Single(signingContent.QuerySelectorAll("button"),
-            b => b.TextContent.Trim() == "Replace PIN");
+        Assert.Single(signingContent.QuerySelectorAll("button[aria-label='Save timestamp authority']"));
+        Assert.Single(signingContent.QuerySelectorAll("button[aria-label='Replace PIN']"));
+
+        // Persist toggle writes through immediately; no separate save step.
+        var persistSwitch = cut.FindComponents<MudSwitch<bool>>()
+            .Single(toggle => toggle.Instance.Label == "Persist encrypted PIN/key across restarts");
+        await cut.InvokeAsync(() => persistSwitch.Instance.ValueChanged.InvokeAsync(true));
+        cut.WaitForAssertion(() => Assert.Single(tokenConfig.SettingsUpdates));
+        Assert.True(tokenConfig.SettingsUpdates[0].PinPersist);
 
         // Click Remove → arms (two-step confirm)
         await cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Security"))
