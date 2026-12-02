@@ -466,12 +466,30 @@ html[data-theme-mode="light"] {
     display: flex;
     align-items: center;
     gap: 0.35rem;
+    /* One fixed line for every card so the 24-hour line below always aligns. */
     min-height: 1.25rem;
     margin-top: auto;
     padding-top: 1rem;
     color: var(--sf-muted);
     font-size: 0.78rem;
     line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sf-stat-card__meta > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Secondary 24-hour figure: same muted tone, smaller than the description. */
+.sf-stat-card__recent {
+    color: var(--sf-muted);
+    font-size: 0.68rem;
+    line-height: 1.3;
+    opacity: 0.85;
 }
 
 .sf-dashboard-token-card {

@@ -49,8 +49,9 @@ else
                     <span class="sf-stat-card__value">@_statistics.Personal.TotalJobs</span>
                     <div class="sf-stat-card__meta">
                         <MudIcon Icon="@Icons.Material.Filled.AccessTime" Size="Size.Small" />
-                        <span>All time · @_statistics.Personal.Last24HourJobs in the last 24 hours</span>
+                        <span>All time</span>
                     </div>
+                    <div class="sf-stat-card__recent">@_statistics.Personal.Last24HourJobs in the last 24 hours</div>
                 </div>
             </MudPaper>
         </MudItem>
@@ -64,6 +65,7 @@ else
                     </div>
                     <span class="sf-stat-card__value">@_statistics.Personal.InProgressJobs</span>
                     <div class="sf-stat-card__meta">Queued or currently processing</div>
+                    <div class="sf-stat-card__recent">@_statistics.Personal.InProgressLast24 in the last 24 hours</div>
                 </div>
             </MudPaper>
         </MudItem>
@@ -77,6 +79,7 @@ else
                     </div>
                     <span class="sf-stat-card__value">@_statistics.Personal.ReadyJobs</span>
                     <div class="sf-stat-card__meta">Successfully signed artifacts</div>
+                    <div class="sf-stat-card__recent">@_statistics.Personal.ReadyLast24 in the last 24 hours</div>
                 </div>
             </MudPaper>
         </MudItem>
@@ -90,6 +93,7 @@ else
                     </div>
                     <span class="sf-stat-card__value">@_statistics.Personal.FailedJobs</span>
                     <div class="sf-stat-card__meta">Jobs that require attention</div>
+                    <div class="sf-stat-card__recent">@_statistics.Personal.FailedLast24 in the last 24 hours</div>
                 </div>
             </MudPaper>
         </MudItem>
@@ -102,7 +106,8 @@ else
                         <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Cancel" Size="Size.Small" /></span>
                     </div>
                     <span class="sf-stat-card__value">@_statistics.Personal.ExpiredCancelledJobs</span>
-                    <div class="sf-stat-card__meta">Cancelled, rejected, or past retention</div>
+                    <div class="sf-stat-card__meta" title="Cancelled, rejected, or expired jobs">Cancelled, rejected, expired</div>
+                    <div class="sf-stat-card__recent">@_statistics.Personal.ExpiredLast24 in the last 24 hours</div>
                 </div>
             </MudPaper>
         </MudItem>
@@ -127,8 +132,9 @@ else
                         <span class="sf-stat-card__value">@_statistics.SystemWide.TotalJobs</span>
                         <div class="sf-stat-card__meta">
                             <MudIcon Icon="@Icons.Material.Filled.AccessTime" Size="Size.Small" />
-                            <span>All time · @_statistics.SystemWide.Last24HourJobs in the last 24 hours</span>
+                            <span>All time</span>
                         </div>
+                        <div class="sf-stat-card__recent">@_statistics.SystemWide.Last24HourJobs in the last 24 hours</div>
                     </div>
                 </MudPaper>
             </MudItem>
@@ -142,6 +148,7 @@ else
                         </div>
                         <span class="sf-stat-card__value">@_statistics.SystemWide.InProgressJobs</span>
                         <div class="sf-stat-card__meta">Queued or currently processing</div>
+                        <div class="sf-stat-card__recent">@_statistics.SystemWide.InProgressLast24 in the last 24 hours</div>
                     </div>
                 </MudPaper>
             </MudItem>
@@ -155,6 +162,7 @@ else
                         </div>
                         <span class="sf-stat-card__value">@_statistics.SystemWide.ReadyJobs</span>
                         <div class="sf-stat-card__meta">Ready-for-download artifacts</div>
+                        <div class="sf-stat-card__recent">@_statistics.SystemWide.ReadyLast24 in the last 24 hours</div>
                     </div>
                 </MudPaper>
             </MudItem>
@@ -168,6 +176,7 @@ else
                         </div>
                         <span class="sf-stat-card__value">@_statistics.SystemWide.FailedJobs</span>
                         <div class="sf-stat-card__meta">Failed or token-blocked jobs</div>
+                        <div class="sf-stat-card__recent">@_statistics.SystemWide.FailedLast24 in the last 24 hours</div>
                     </div>
                 </MudPaper>
             </MudItem>
@@ -180,7 +189,8 @@ else
                             <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Cancel" Size="Size.Small" /></span>
                         </div>
                         <span class="sf-stat-card__value">@_statistics.SystemWide.ExpiredCancelledJobs</span>
-                        <div class="sf-stat-card__meta">Cancelled, rejected, or past retention</div>
+                        <div class="sf-stat-card__meta" title="Cancelled, rejected, or expired jobs">Cancelled, rejected, expired</div>
+                        <div class="sf-stat-card__recent">@_statistics.SystemWide.ExpiredLast24 in the last 24 hours</div>
                     </div>
                 </MudPaper>
             </MudItem>
@@ -348,19 +358,41 @@ else
                     job.Status == SigningJobStatus.Expired ||
                     job.Status == SigningJobStatus.Cancelled ||
                     job.Status == SigningJobStatus.Rejected),
-                Last24 = group.Count(job => job.CreatedAt >= cutoff)
+                Last24 = group.Count(job => job.CreatedAt >= cutoff),
+                ReadyLast24 = group.Count(job =>
+                    job.Status == SigningJobStatus.ReadyForDownload && job.CreatedAt >= cutoff),
+                InProgressLast24 = group.Count(job =>
+                    (job.Status == SigningJobStatus.Created ||
+                     job.Status == SigningJobStatus.Queued ||
+                     job.Status == SigningJobStatus.Processing ||
+                     job.Status == SigningJobStatus.AwaitingPin ||
+                     job.Status == SigningJobStatus.PendingApproval) &&
+                    job.CreatedAt >= cutoff),
+                FailedLast24 = group.Count(job =>
+                    (job.Status == SigningJobStatus.Failed ||
+                     job.Status == SigningJobStatus.BlockedByTokenState) &&
+                    job.CreatedAt >= cutoff),
+                ExpiredLast24 = group.Count(job =>
+                    (job.Status == SigningJobStatus.Expired ||
+                     job.Status == SigningJobStatus.Cancelled ||
+                     job.Status == SigningJobStatus.Rejected) &&
+                    job.CreatedAt >= cutoff)
             })
             .SingleOrDefaultAsync();
 
         return aggregate is null
-            ? new ScopeStatistics(0, 0, 0, 0, 0, 0)
+            ? new ScopeStatistics(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
             : new ScopeStatistics(
                 aggregate.Total,
                 aggregate.Ready,
                 aggregate.InProgress,
                 aggregate.Failed,
                 aggregate.Expired,
-                aggregate.Last24);
+                aggregate.Last24,
+                aggregate.ReadyLast24,
+                aggregate.InProgressLast24,
+                aggregate.FailedLast24,
+                aggregate.ExpiredLast24);
     }
 
     private static Guid? ParseUserId(ClaimsPrincipal principal)
@@ -379,5 +411,9 @@ else
         int InProgressJobs,
         int FailedJobs,
         int ExpiredCancelledJobs,
-        int Last24HourJobs);
+        int Last24HourJobs,
+        int ReadyLast24,
+        int InProgressLast24,
+        int FailedLast24,
+        int ExpiredLast24);
 }
