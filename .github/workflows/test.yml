@@ -28,6 +28,15 @@ jobs:
     name: dotnet test
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    services:
+      openldap:
+        image: osixia/openldap:1.5.0
+        env:
+          LDAP_ORGANISATION: SealForge Test
+          LDAP_DOMAIN: example.org
+          LDAP_ADMIN_PASSWORD: test-admin-password
+        ports:
+          - 1389:389
 
     steps:
       - name: Checkout
@@ -89,10 +98,57 @@ jobs:
           chmod +x tests/ci/smoke-test-softhsm.sh
           bash tests/ci/smoke-test-softhsm.sh
 
+      - name: Provision LDAP test directory
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ldap-utils
+
+          ready=0
+          for attempt in $(seq 1 30); do
+            if ldapsearch -x -H ldap://127.0.0.1:1389 \
+              -D cn=admin,dc=example,dc=org -w test-admin-password \
+              -b dc=example,dc=org '(objectClass=*)' dn >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "::error ::OpenLDAP did not become ready"
+            exit 1
+          fi
+
+          cat > /tmp/sealforge-ldap-test.ldif <<'LDIF'
+          dn: ou=users,dc=example,dc=org
+          objectClass: organizationalUnit
+          ou: users
+
+          dn: uid=testuser,ou=users,dc=example,dc=org
+          objectClass: inetOrgPerson
+          uid: testuser
+          cn: Test User
+          sn: User
+          displayName: Test User
+          userPassword: test-user-password
+          LDIF
+
+          ldapadd -x -H ldap://127.0.0.1:1389 \
+            -D cn=admin,dc=example,dc=org -w test-admin-password \
+            -f /tmp/sealforge-ldap-test.ldif
+
       - name: PKCS#11 status probe integration tests
         run: dotnet test tests/SealForge.Tests/SealForge.Tests.csproj --no-build --filter FullyQualifiedName~Pkcs11StatusProbeIntegrationTests
 
       - name: Test
+        env:
+          SF_LDAP_TEST_HOST: 127.0.0.1
+          SF_LDAP_TEST_PORT: 1389
+          SF_LDAP_TEST_BASEDN: dc=example,dc=org
+          SF_LDAP_TEST_BIND_DN: cn=admin,dc=example,dc=org
+          SF_LDAP_TEST_BIND_SECRET: test-admin-password
+          SF_LDAP_TEST_USER: testuser
+          SF_LDAP_TEST_PASSWORD: test-user-password
         run: dotnet test --no-build
 
       - name: Build worker image for hotplug contract verification

@@ -631,6 +631,25 @@ explicit SKIP with that reason instead of failing; CI installs SoftHSM, so the
 native path stays covered there. A skipped run is not evidence the PKCS#11 path
 was exercised — report prerequisite skips.
 
+### LDAP integration tests
+
+The LDAP test is skipped unless a real directory is provided:
+
+```bash
+export SF_LDAP_TEST_HOST=127.0.0.1
+export SF_LDAP_TEST_PORT=1389
+export SF_LDAP_TEST_BASEDN=dc=example,dc=org
+export SF_LDAP_TEST_BIND_DN=cn=admin,dc=example,dc=org
+export SF_LDAP_TEST_BIND_SECRET=test-admin-password
+export SF_LDAP_TEST_USER=testuser
+export SF_LDAP_TEST_PASSWORD=test-user-password
+dotnet test tests/SealForge.Tests/SealForge.Tests.csproj \
+  --filter FullyQualifiedName~LdapIntegrationTests
+```
+
+CI starts an `osixia/openldap:1.5.0` service, waits for the base DN, and seeds
+`ou=users,dc=example,dc=org` with `uid=testuser` before running the suite.
+
 ---
 
 ## CI
@@ -646,7 +665,8 @@ dotnet test
 ```
 
 It does **not** use Docker Compose — the tests are self-contained with
-Testcontainers.
+Testcontainers. The full test job also runs the SoftHSM E2E smoke test and
+starts a disposable OpenLDAP service for `LdapIntegrationTests`.
 
 The smoke test (`tests/ci/smoke-test-softhsm.sh`) also runs in CI as a
 separate gate to verify the full sign+verify pipeline.
