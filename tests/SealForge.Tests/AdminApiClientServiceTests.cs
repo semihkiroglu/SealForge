@@ -228,6 +228,55 @@ public sealed class AdminApiClientServiceTests
     }
 
     [Fact]
+    public async Task UpdateSettingsAsync_RenamesClientAndAuditsOldAndNewName()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var client = new ApiClient("CI Pipeline", "sf_prefix1", "hash", "submit");
+        db.AddRange(admin, client);
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit);
+
+        var result = await service.UpdateSettingsAsync(
+            client.Id,
+            "Release Pipeline",
+            "submit",
+            null,
+            null);
+
+        Assert.True(result.Succeeded);
+        Assert.True(result.Changed);
+        Assert.Equal("Release Pipeline", client.Name);
+        Assert.Contains(audit.Records, record =>
+            record.EventType == AuditEventTypes.ApiClientSettingsUpdated &&
+            record.Metadata is not null &&
+            Equals(record.Metadata["OldName"], "CI Pipeline") &&
+            Equals(record.Metadata["NewName"], "Release Pipeline"));
+    }
+
+    [Fact]
+    public async Task UpdateSettingsAsync_RejectsBlankName()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var client = new ApiClient("CI Pipeline", "sf_prefix1", "hash", "submit");
+        db.AddRange(admin, client);
+        await db.SaveChangesAsync();
+        var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService());
+
+        var result = await service.UpdateSettingsAsync(
+            client.Id,
+            "   ",
+            "submit",
+            null,
+            null);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("CI Pipeline", client.Name);
+    }
+
+    [Fact]
     public async Task UpdateSettingsAsync_RejectsUnknownScopesAndMalformedIps()
     {
         await using var db = CreateDbContext();

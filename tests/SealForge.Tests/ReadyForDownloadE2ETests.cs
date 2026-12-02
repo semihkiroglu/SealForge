@@ -179,9 +179,16 @@ public class ReadyForDownloadE2ETests : IAsyncLifetime
         using var sc = _factory.Services.CreateScope(); var db = sc.ServiceProvider.GetRequiredService<SealForgeDbContext>();
         var job = await db.SigningJobs.SingleAsync(j => j.Id == jid);
         Assert.NotNull(job.DownloadedAt); Assert.NotNull(job.ArtifactExpiresAt);
+        var audit = await db.AuditEvents.SingleAsync(e =>
+            e.EventType == AuditEventTypes.ArtifactDownload && e.JobId == jid);
+        Assert.Equal(AuditOutcomes.Success, audit.Outcome);
+        Assert.Equal(AuditActorTypes.ApiClient, audit.ActorType);
+        Assert.NotNull(audit.ActorApiClientId);
+        Assert.Null(audit.ActorUserId);
+        Assert.Contains("\"source\":\"api\"", audit.SanitizedData, StringComparison.Ordinal);
     }
 
-    [Fact] public async Task Download_StillDownloadable() { var c = AC(); var jid = await SUB(c); var oref = await SO(); await PIPELINE(jid, oref); Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/v1/signing-jobs/{jid}/download")).StatusCode); Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/v1/signing-jobs/{jid}/download")).StatusCode); }
+    [Fact] public async Task Download_StillDownloadable() { var c = AC(); var jid = await SUB(c); var oref = await SO(); await PIPELINE(jid, oref); Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/v1/signing-jobs/{jid}/download")).StatusCode); Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/v1/signing-jobs/{jid}/download")).StatusCode); using var sc = _factory.Services.CreateScope(); var db = sc.ServiceProvider.GetRequiredService<SealForgeDbContext>(); Assert.Equal(2, await db.AuditEvents.CountAsync(e => e.EventType == AuditEventTypes.ArtifactDownload && e.JobId == jid)); }
 
     [Fact] public async Task Download_Unknown_NotFound() { Assert.Equal(HttpStatusCode.NotFound, (await AC().GetAsync($"/api/v1/signing-jobs/{Guid.NewGuid()}/download")).StatusCode); }
 

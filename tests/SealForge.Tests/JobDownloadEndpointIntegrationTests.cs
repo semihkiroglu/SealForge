@@ -89,6 +89,23 @@ public sealed class JobDownloadEndpointIntegrationTests
                 .SingleAsync(job => job.Id == readyJob.Id);
             Assert.NotNull(downloaded.DownloadedAt);
             Assert.NotNull(downloaded.ArtifactExpiresAt);
+
+            var auditEvent = await db.AuditEvents.AsNoTracking()
+                .SingleAsync(record =>
+                    record.EventType == AuditEventTypes.ArtifactDownload &&
+                    record.JobId == readyJob.Id);
+            Assert.Equal(AuditOutcomes.Success, auditEvent.Outcome);
+            Assert.Equal(AuditActorTypes.User, auditEvent.ActorType);
+            Assert.Equal(OwnerId, auditEvent.ActorUserId);
+            Assert.Null(auditEvent.ActorApiClientId);
+            Assert.Contains("ready.exe", auditEvent.SanitizedData, StringComparison.Ordinal);
+            Assert.Contains("interactive", auditEvent.SanitizedData, StringComparison.Ordinal);
+            Assert.DoesNotContain(
+                await db.AuditEvents.AsNoTracking()
+                    .Where(record => record.JobId == readyJob.Id &&
+                        record.EventType == AuditEventTypes.ArtifactDownload)
+                    .ToListAsync(),
+                record => record.Outcome != AuditOutcomes.Success);
         }
 
         Assert.Equal(1, storage.RetrieveCount);

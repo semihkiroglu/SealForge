@@ -61,6 +61,14 @@ public class ApiClient
         OwnerUserId = ownerUserId == Guid.Empty ? null : ownerUserId;
     }
 
+    /// <summary>Changes the human-readable client name.</summary>
+    public void Rename(string name)
+    {
+        EnsureNotDeleted();
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        Name = name;
+    }
+
     /// <summary>Replaces the client's scope set. Pass null or blank to grant no scopes.</summary>
     public void SetScopes(string? scopes)
     {

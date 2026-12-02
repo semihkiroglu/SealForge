@@ -205,7 +205,10 @@ else
     <MudOverlay Visible="true" DarkBackground="true">
         <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card-lg" role="dialog" aria-modal="true" aria-label="@($"Client — {_selectedClient.Name}")">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">Client — @_selectedClient.Name</MudText>
+                <div>
+                    <MudText Typo="Typo.h5">Client Details</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@_selectedClient.Name</MudText>
+                </div>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="@CloseManageDialog" aria-label="Close client details"
                                Disabled="@_manageActionBusy" />
@@ -285,6 +288,13 @@ else
                     </MudTabPanel>
 
                     <MudTabPanel Text="Settings">
+                        <MudTextField @bind-Value="_editClientName" Label="Client Name"
+                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                      Required="true" RequiredError="Client name is required." />
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-1 mb-4">
+                            Used in lists, audit records, and signing-permission summaries.
+                        </MudText>
+
                         <MudText Typo="Typo.h6">Ownership</MudText>
                         <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
                             Accountability metadata only. It grants no signing authority and does not affect the client when the owner is disabled.
@@ -481,6 +491,7 @@ else
     private bool _manageActionBusy;
     private ApiClient? _selectedClient;
     private Guid? manageOwnerUserId;
+    private string _editClientName = string.Empty;
     private IReadOnlyCollection<ApiScope> _editScopes = new HashSet<ApiScope>();
     private DateTime? _editExpiry;
     private string _editIpAllowlist = string.Empty;
@@ -528,6 +539,7 @@ else
 
     private void LoadEditState(ApiClient client)
     {
+        _editClientName = client.Name;
         _editScopes = ParseScopes(client.Scopes);
         _editExpiry = client.ExpiresAt.HasValue
             ? DisplayTimeZone.ToLocalDate(client.ExpiresAt.Value)
@@ -787,6 +799,7 @@ else
         _selectedClient = null;
         manageOwnerUserId = null;
         selectedClientPermissions = new List<SigningAssignment>();
+        _editClientName = string.Empty;
         _editScopes = new HashSet<ApiScope>();
         _editExpiry = null;
         _editIpAllowlist = string.Empty;
@@ -1114,6 +1127,14 @@ else
             if (_selectedClient is null)
                 return;
 
+            var clientName = _editClientName.Trim();
+            if (string.IsNullOrWhiteSpace(clientName))
+            {
+                StatusMessage = "Client name is required.";
+                StatusMessageIsError = true;
+                return;
+            }
+
             var scopes = _editScopes.Count == 0
                 ? null
                 : string.Join(";", _editScopes.Select(scope => scope.GetName()));
@@ -1123,6 +1144,7 @@ else
 
             var result = await ApiClientService.UpdateSettingsAsync(
                 _selectedClient.Id,
+                clientName,
                 scopes,
                 expiry,
                 string.IsNullOrWhiteSpace(_editIpAllowlist) ? null : _editIpAllowlist);

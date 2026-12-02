@@ -512,9 +512,14 @@ public sealed class UserJobsUiTests
         Assert.False(submit.HasAttribute("disabled"));
         var submitTask = submit.ClickAsync(new MouseEventArgs());
         await progressStream.WaitingForFinalChunk.WaitAsync(TimeSpan.FromSeconds(5));
-        cut.WaitForAssertion(() => Assert.Contains(
-            "2 bytes of 3 bytes (67%)",
-            cut.Find("[role='dialog'][aria-label='New Job']").TextContent));
+        cut.WaitForAssertion(() =>
+        {
+            var dialog = cut.Find("[role='dialog'][aria-label='New Job']");
+            var percent = dialog.QuerySelector(".sf-upload-queue__percent");
+            Assert.NotNull(percent);
+            Assert.Equal("67%", percent.TextContent.Trim());
+            Assert.DoesNotContain("bytes of", dialog.TextContent, StringComparison.Ordinal);
+        });
         progressStream.ReleaseFinalChunk();
         await submitTask.WaitAsync(TimeSpan.FromSeconds(5));
         cut.WaitForAssertion(() => Assert.Contains(

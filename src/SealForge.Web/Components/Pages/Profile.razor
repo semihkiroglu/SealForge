@@ -4,6 +4,7 @@
 @using Microsoft.AspNetCore.Components.Web
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
+@using SealForge.Web.Ui
 @attribute [Authorize(Policy = AuthConstants.InteractiveUserPolicy)]
 @inject AuthenticationStateProvider AuthStateProvider
 @inject AccountService AccountService
@@ -75,16 +76,16 @@ else
                     <MudTextField @bind-Value="_currentPassword" Label="Current password *"
                                   Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password"
                                   Immediate="true" OnKeyDown="OnPasswordKeyDown" Class="mb-4"
-                                  UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password", ["autocapitalize"] = "off", ["spellcheck"] = "false", ["data-lpignore"] = "true", ["data-1p-ignore"] = "true" }' />
+                                  UserAttributes='PasswordManagerAttributes.Create()' />
                     <MudTextField @bind-Value="_newPassword" Label="New password *"
                                   Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password"
                                   Immediate="true"
                                   OnKeyDown="OnPasswordKeyDown" Class="mb-4"
-                                  UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password", ["autocapitalize"] = "off", ["spellcheck"] = "false", ["data-lpignore"] = "true", ["data-1p-ignore"] = "true" }' />
+                                  UserAttributes='PasswordManagerAttributes.Create()' />
                     <MudTextField @bind-Value="_confirmPassword" Label="Confirm new password *"
                                   Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password"
                                   Immediate="true" OnKeyDown="OnPasswordKeyDown" Class="mb-4"
-                                  UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password", ["autocapitalize"] = "off", ["spellcheck"] = "false", ["data-lpignore"] = "true", ["data-1p-ignore"] = "true" }' />
+                                  UserAttributes='PasswordManagerAttributes.Create()' />
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
                                OnClick="SubmitPasswordChange" Disabled="@_isChangingPassword"
                                StartIcon="@Icons.Material.Filled.LockReset">

@@ -38,6 +38,7 @@ using System.Globalization;
 using System.Net;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -755,6 +756,30 @@ static async Task RecordInteractiveAccessAsync(
         Metadata: metadata), cancellationToken);
 }
 
+static AuditEvent CreateArtifactDownloadAuditEvent(
+    HttpContext httpContext,
+    SigningJob job,
+    Guid? actorUserId,
+    Guid? actorApiClientId,
+    string source)
+{
+    var actorType = actorApiClientId.HasValue
+        ? AuditActorTypes.ApiClient
+        : AuditActorTypes.User;
+    return new AuditEvent(
+        "Artifact",
+        AuditEventTypes.ArtifactDownload,
+        AuditOutcomes.Success,
+        actorType,
+        actorUserId: actorUserId,
+        actorApiClientId: actorApiClientId,
+        sourceIp: ResolveSourceIp(httpContext),
+        jobId: job.Id,
+        clientCorrelationId: job.ClientCorrelationId,
+        requestId: Activity.Current?.Id ?? httpContext.TraceIdentifier,
+        data: JsonSerializer.Serialize(new { fileName = job.FileName, source }));
+}
+
 // Admin audit export. The endpoint is separate from the interactive page so the
 // browser can download the response directly without sending a 10,000-row
 // payload through the Blazor circuit.
@@ -1180,6 +1205,12 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}/download", async (
     // Track download with the live per-job post-download retention policy.
     var runtime = await runtimeConfiguration.RefreshAsync(ct);
     job.MarkDownloaded(runtime.PerJobPostDownloadExpiry);
+    db.AuditEvents.Add(CreateArtifactDownloadAuditEvent(
+        httpContext,
+        job,
+        actorUserId: null,
+        actorApiClientId: ownerId,
+        source: "api"));
     await db.SaveChangesAsync(ct);
 
     await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload, AuditOutcomes.Success, 200,
@@ -1336,6 +1367,12 @@ app.MapGet("/jobs/{jobId:guid}/download", async (
     var stream = await storage.RetrieveAsync(job.OutputArtifactReference, ct);
     var runtime = await runtimeConfiguration.RefreshAsync(ct);
     job.MarkDownloaded(runtime.PerJobPostDownloadExpiry);
+    db.AuditEvents.Add(CreateArtifactDownloadAuditEvent(
+        httpContext,
+        job,
+        actorUserId: ownerId,
+        actorApiClientId: null,
+        source: "interactive"));
     await db.SaveChangesAsync(ct);
 
     await RecordInteractiveAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload,

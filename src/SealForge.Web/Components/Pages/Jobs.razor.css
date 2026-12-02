@@ -20,3 +20,9 @@
 .sf-upload-queue__item:last-child {
     border-bottom: none;
 }
+
+.sf-upload-queue__percent {
+    min-width: 3.5rem;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+}

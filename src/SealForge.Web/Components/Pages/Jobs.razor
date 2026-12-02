@@ -190,9 +190,12 @@ else
                                         <div class="d-flex align-start justify-space-between gap-2">
                                             <div class="d-flex flex-column">
                                                 <MudText Typo="Typo.body1">@upload.File.Name</MudText>
-                                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                                    @FormatBytes(upload.File.Size)
-                                                </MudText>
+                                                @if (upload.State == UploadState.Pending)
+                                                {
+                                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                                        @FormatBytes(upload.File.Size)
+                                                    </MudText>
+                                                }
                                             </div>
                                             @if (upload.State == UploadState.Pending)
                                             {
@@ -208,12 +211,14 @@ else
                                         }
                                         else if (upload.State == UploadState.Uploading)
                                         {
-                                            <MudText Typo="Typo.body2">Uploading @upload.File.Name</MudText>
-                                            <MudProgressLinear Value="@GetUploadPercentage(upload)"
-                                                               aria-label="@($"Uploading {upload.File.Name}")" />
-                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                                @($"{FormatBytes(upload.BytesRead)} of {FormatBytes(upload.File.Size)} ({GetUploadPercentage(upload):0}%)")
-                                            </MudText>
+                                            <div class="d-flex align-center gap-2">
+                                                <MudProgressLinear Value="@GetUploadPercentage(upload)"
+                                                                   Class="flex-grow-1"
+                                                                   aria-label="@($"Uploading {upload.File.Name}")" />
+                                                <MudText Typo="Typo.body2" Class="sf-upload-queue__percent">
+                                                    @($"{GetUploadPercentage(upload):0}%")
+                                                </MudText>
+                                            </div>
                                         }
                                         else if (upload.State == UploadState.Queued)
                                         {

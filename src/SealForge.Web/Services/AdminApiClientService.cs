@@ -236,8 +236,23 @@ public sealed class AdminApiClientService
     /// Validation is fail-closed: unknown scopes and malformed IP entries are
     /// rejected instead of being silently stored.
     /// </summary>
+    public Task<ApiClientSettingsUpdateResult> UpdateSettingsAsync(
+        Guid clientId,
+        string? scopes,
+        DateTimeOffset? expiresAt,
+        string? ipAllowlist,
+        CancellationToken cancellationToken = default)
+        => UpdateSettingsAsync(
+            clientId,
+            name: null,
+            scopes,
+            expiresAt,
+            ipAllowlist,
+            cancellationToken);
+
     public async Task<ApiClientSettingsUpdateResult> UpdateSettingsAsync(
         Guid clientId,
+        string? name,
         string? scopes,
         DateTimeOffset? expiresAt,
         string? ipAllowlist,
@@ -252,6 +267,14 @@ public sealed class AdminApiClientService
         if (authFailure != null)
             return ApiClientSettingsUpdateResult.Failure(authFailure);
 
+        var normalizedName = name?.Trim();
+        if (name is not null &&
+            (string.IsNullOrWhiteSpace(normalizedName) || normalizedName.Length > 255))
+        {
+            return ApiClientSettingsUpdateResult.Failure(
+                "Client name is required and must not exceed 255 characters.");
+        }
+
         if (!TryNormalizeScopes(scopes, out var normalizedScopes, out var scopeError))
             return ApiClientSettingsUpdateResult.Failure(scopeError!);
 
@@ -263,12 +286,18 @@ public sealed class AdminApiClientService
         if (client == null)
             return ApiClientSettingsUpdateResult.Failure("Client not found.");
 
-        var changed = !string.Equals(client.Scopes, normalizedScopes, StringComparison.Ordinal) ||
+        var nameChanged = normalizedName is not null &&
+            !string.Equals(client.Name, normalizedName, StringComparison.Ordinal);
+        var changed = nameChanged ||
+            !string.Equals(client.Scopes, normalizedScopes, StringComparison.Ordinal) ||
             client.ExpiresAt != expiresAt ||
             !string.Equals(client.IpAllowlist, normalizedIpAllowlist, StringComparison.Ordinal);
         if (!changed)
             return ApiClientSettingsUpdateResult.Success(false);
 
+        var oldName = client.Name;
+        if (nameChanged)
+            client.Rename(normalizedName!);
         client.SetScopes(normalizedScopes);
         client.SetExpiry(expiresAt);
         client.SetIpAllowlist(normalizedIpAllowlist);
@@ -285,6 +314,9 @@ public sealed class AdminApiClientService
             {
                 ["ApiClientId"] = clientId,
                 ["ApiClientName"] = client.Name,
+                ["OldName"] = oldName,
+                ["NewName"] = client.Name,
+                ["NameChanged"] = nameChanged,
                 ["HasScopes"] = !string.IsNullOrWhiteSpace(normalizedScopes),
                 ["HasExpiry"] = expiresAt.HasValue,
                 ["HasIpAllowlist"] = !string.IsNullOrWhiteSpace(normalizedIpAllowlist)

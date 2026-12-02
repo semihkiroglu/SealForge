@@ -10,6 +10,7 @@
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
+@using SealForge.Web.Ui
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @implements IAsyncDisposable
 @inject WorkerTokenSlotsService WorkerTokenSlotsService
@@ -323,6 +324,7 @@
                                               Disabled="@_wizardBusy"
                                               Adornment="Adornment.Start"
                                               AdornmentIcon="@Icons.Material.Filled.Public"
+                                              UserAttributes='PasswordManagerAttributes.Create()'
                                               HelperText="Use an absolute HTTP or HTTPS URL. Leave empty to block signing until configured." />
                                 <MudDivider Class="my-4" />
                                 <MudField Label="Token PIN *"
@@ -335,7 +337,16 @@
                                     <input id="token-wizard-pin-input"
                                            name="token-wizard-pin"
                                            type="password"
-                                           autocomplete="new-password"
+                                           autocomplete="off"
+                                           autocapitalize="off"
+                                           autocorrect="off"
+                                           spellcheck="false"
+                                           data-lpignore="true"
+                                           data-1p-ignore="true"
+                                           data-bwignore="true"
+                                           data-protonpass-ignore="true"
+                                           data-dashlane-ignore="true"
+                                           data-form-type="other"
                                            class="mud-input-slot sf-token-wizard-pin-input"
                                            aria-label="Token PIN"
                                            aria-describedby="token-wizard-pin-help"
@@ -595,6 +606,7 @@
                                               Disabled="@IsTokenDetailsBusy"
                                               Adornment="Adornment.Start"
                                               AdornmentIcon="@Icons.Material.Filled.Public"
+                                              UserAttributes='PasswordManagerAttributes.Create()'
                                               Required="true" />
                             </div>
                             <MudTooltip Text="Save timestamp authority">
@@ -626,6 +638,10 @@
                                            spellcheck="false"
                                            data-lpignore="true"
                                            data-1p-ignore="true"
+                                           data-bwignore="true"
+                                           data-protonpass-ignore="true"
+                                           data-dashlane-ignore="true"
+                                           data-form-type="other"
                                            class="mud-input-slot sf-token-wizard-pin-input"
                                            aria-label="Token PIN"
                                            aria-describedby="token-pin-help"

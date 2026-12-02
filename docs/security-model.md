@@ -309,6 +309,10 @@ exists.
   `access_events`.
 - `GET /api/v1/signing-jobs/{jobId}` polling is recorded as access activity,
   not skipped.
+- A successful signed-artifact download writes an `ArtifactDownload` audit
+  event with the user or API client, source IP, job id, file name, request id,
+  and download source (`api` or `interactive`). The HTTP access event is still
+  recorded separately for request-level telemetry.
 - Access events include endpoint, method, status, source IP, request id,
   API client id when authenticated, job id, and client correlation id when
   present.

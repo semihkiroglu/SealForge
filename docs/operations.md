@@ -68,7 +68,7 @@ Resolved health warnings stay in the history and do not return to the menu.
 ## Logging and audit
 
 - `ILogger` → stdout/stderr: structured JSON per line; timestamp, level, correlationId, sourceContext, message, and exception when needed. Application requests use Information; framework/static/health noise uses Debug.
-- `IAuditService` → PostgreSQL `audit_events`: login/MFA, admin mutations, signing, retention, rate-limit, and session events.
+- `IAuditService` → PostgreSQL `audit_events`: login/MFA, admin mutations, signing, successful artifact downloads, retention, rate-limit, and session events.
 - `IAuditService` → PostgreSQL `access_events`: endpoint, method, HTTP status, IP, request/client/job/correlation identifiers.
 
 Metadata is sanitized. Normal logs contain no API key, password, recovery/TOTP/LDAP secret, PIN, private key, artifact bytes, or complete request body. Explicit operator recovery output is a bootstrap exception outside normal ILogger/audit; do not include it in support logs.

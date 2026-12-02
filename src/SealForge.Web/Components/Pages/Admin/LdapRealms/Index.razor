@@ -6,6 +6,7 @@
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
+@using SealForge.Web.Ui
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
@@ -189,7 +190,7 @@ else
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       InputType="InputType.Password"
                                       HelperText="Required when a bind DN is configured."
-                                      UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password" }'
+                                      UserAttributes='PasswordManagerAttributes.Create()'
                                       Error="@(_bindSecretError is not null)" ErrorText="@_bindSecretError" />
                     </MudItem>
                     <MudItem xs="12">
@@ -276,7 +277,7 @@ else
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           InputType="InputType.Password"
                                           Disabled="@_testBusy"
-                                          UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "test-password" }' />
+                                          UserAttributes='new Dictionary<string, object>(PasswordManagerAttributes.Create()) { ["name"] = "test-password" }' />
                         </MudItem>
                     </MudGrid>
                 </MudForm>
@@ -420,7 +421,7 @@ else
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           InputType="InputType.Password"
                                           HelperText="Leave blank to keep the current secret only when the server, port, and bind DN stay unchanged."
-                                          UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password" }'
+                                          UserAttributes='PasswordManagerAttributes.Create()'
                                           Error="@(_editBindSecretError is not null)" ErrorText="@_editBindSecretError" />
                         </MudItem>
                         <MudItem xs="12">

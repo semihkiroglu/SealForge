@@ -307,6 +307,7 @@ public sealed class UserActionLockTests
             .Single(field => field.Instance.ReadOnly && field.Instance.AdornmentIcon == Icons.Material.Filled.ContentCopy);
         await page.Cut.InvokeAsync(() => codeField.Instance.OnAdornmentClick.InvokeAsync(new MouseEventArgs()));
         var codeDialog = page.Cut.Find("[role='dialog'][aria-label='Password Reset Code Generated']");
+        Assert.Contains("href=\"/password-reset\"", codeDialog.InnerHtml, StringComparison.Ordinal);
         Assert.Contains("Could not copy automatically — please copy it manually.", codeDialog.TextContent);
         Assert.Single(page.Cut.FindAll(".mud-alert"),
             alert => alert.TextContent.Contains("please copy it manually", StringComparison.Ordinal));
