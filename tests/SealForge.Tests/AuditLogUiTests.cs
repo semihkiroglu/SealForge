@@ -430,13 +430,13 @@ public sealed class AuditLogUiTests
         context.Services.AddSingleton<SealForge.Web.Services.DisplayTimeZoneFormatter>();
 
         var cut = context.Render<AuditPage>();
-        cut.WaitForAssertion(() => Assert.Contains("2026-07-01 12:00:00.000", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("01/07/2026 12:00:00", cut.Markup));
         await cut.FindAll("button")
             .Single(button => button.TextContent.Trim() == "Details")
             .ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => Assert.Contains(
-            "2026-07-01 12:00:00.000",
+            "01/07/2026 12:00:00",
             cut.Find("[role='dialog'][aria-label='Audit event details']").TextContent));
     }
 
