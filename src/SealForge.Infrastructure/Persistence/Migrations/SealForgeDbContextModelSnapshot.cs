@@ -447,11 +447,7 @@ namespace SealForge.Infrastructure.Persistence.Migrations
 
                     b.ToTable("notifications", null, t =>
                         {
-                            t.HasCheckConstraint("CK_notifications_source",
-                                """
-                                ("JobId" IS NOT NULL AND "JobStatus" IS NOT NULL AND "HealthCode" IS NULL AND "ResolvedAt" IS NULL)
-                                OR ("JobId" IS NULL AND "JobStatus" IS NULL AND "HealthCode" IS NOT NULL)
-                                """);
+                            t.HasCheckConstraint("CK_notifications_source", "(\"JobId\" IS NOT NULL AND \"JobStatus\" IS NOT NULL AND \"HealthCode\" IS NULL AND \"ResolvedAt\" IS NULL)\nOR (\"JobId\" IS NULL AND \"JobStatus\" IS NULL AND \"HealthCode\" IS NOT NULL)");
                         });
                 });
 
@@ -465,6 +461,14 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.Property<string>("CodeLookupHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("ConcurrencyToken")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -486,6 +490,10 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CodeLookupHash")
+                        .IsUnique()
+                        .HasFilter("\"CodeLookupHash\" IS NOT NULL");
 
                     b.HasIndex("UserId");
 

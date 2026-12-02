@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
+using MudBlazor.Extensions;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
@@ -188,6 +189,98 @@ public sealed class UserActionLockTests
             Assert.Contains("Admin role granted successfully.", page.Cut.Markup));
         Assert.False(page.Button("Revoke Admin").HasAttribute("disabled"));
         Assert.Equal(2, page.Users.SetAdminCalls);
+    }
+
+    [Fact]
+    public async Task EditUser_ShowsPrefilledFieldsAndSaves()
+    {
+        await using var page = await PageFixture.CreateAsync();
+
+        await page.Button("Edit User").ClickAsync(new MouseEventArgs());
+
+        page.Cut.WaitForAssertion(() =>
+            Assert.NotEmpty(page.Cut.FindAll("[role='dialog'][aria-label='Edit User']")));
+        var displayName = page.Cut.FindComponents<MudTextField<string>>()
+            .Single(field => field.Instance.Label?.StartsWith("Display Name", StringComparison.Ordinal) == true);
+        Assert.Equal("Target User", displayName.Instance.GetState(x => x.Value));
+        Assert.False(page.EditFieldInput("Username").HasAttribute("disabled"));
+
+        page.EditFieldInput("Display Name").Input("Updated User");
+        page.EditFieldInput("Username").Input("updated-user");
+        await page.Button("Save").ClickAsync(new MouseEventArgs());
+
+        page.Cut.WaitForAssertion(() =>
+            Assert.Contains("User details updated successfully.", page.Cut.Markup));
+        Assert.Equal(1, page.Users.UpdateUserCalls);
+        Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Edit User']"));
+    }
+
+    [Fact]
+    public async Task EditUser_LdapUsernameIsReadOnly()
+    {
+        await using var page = await PageFixture.CreateAsync(seedLocalIdentity: false);
+
+        await page.Button("Edit User").ClickAsync(new MouseEventArgs());
+
+        page.Cut.WaitForAssertion(() =>
+            Assert.NotEmpty(page.Cut.FindAll("[role='dialog'][aria-label='Edit User']")));
+        Assert.True(page.EditFieldInput("Username").HasAttribute("disabled"));
+        Assert.Contains("Managed by the directory", page.Cut.Markup);
+    }
+
+    [Fact]
+    public async Task EditUser_LocksBeforeAuthAwaitAndReleasesAfterRefresh()
+    {
+        await using var page = await PageFixture.CreateAsync();
+        var authGate = page.AdminAuth.GateNextCall();
+        page.Users.UpdateUserGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await page.Button("Edit User").ClickAsync(new MouseEventArgs());
+        page.EditFieldInput("Display Name").Input("Updated User");
+        var saveButton = page.Button("Save");
+        var save = page.Track(saveButton.ClickAsync(new MouseEventArgs()));
+        await WaitForAsync(() => page.AdminAuth.CallCount == 1, "the first authorization read");
+
+        page.Cut.WaitForAssertion(() =>
+        {
+            var busySave = page.Cut.FindAll("button")
+                .Single(button => button.TextContent.Contains("Saving", StringComparison.Ordinal));
+            Assert.True(busySave.HasAttribute("disabled"));
+            Assert.True(page.Cut.FindAll("[role='dialog'][aria-label='Edit User'] [aria-label='Close edit user dialog']")
+                .Single().HasAttribute("disabled"));
+        });
+
+        authGate.SetResult();
+        await WaitForAsync(() => page.Users.UpdateUserCalls == 1, "the user details update");
+
+        page.Cut.WaitForAssertion(() =>
+        {
+            var busySave = page.Cut.FindAll("button")
+                .Single(button => button.TextContent.Contains("Saving", StringComparison.Ordinal));
+            Assert.True(busySave.HasAttribute("disabled"));
+        });
+
+        page.Users.UpdateUserGate.SetResult();
+        await save;
+
+        page.Cut.WaitForAssertion(() =>
+            Assert.Contains("User details updated successfully.", page.Cut.Markup));
+        Assert.Equal(1, page.Users.UpdateUserCalls);
+    }
+
+    [Fact]
+    public async Task EditUser_FailureReleasesForRetry()
+    {
+        await using var page = await PageFixture.CreateAsync();
+        page.Users.UpdateResult = UserManagementResult.Failure("update failed");
+
+        await page.Button("Edit User").ClickAsync(new MouseEventArgs());
+        page.EditFieldInput("Display Name").Input("Updated User");
+        await page.Button("Save").ClickAsync(new MouseEventArgs());
+
+        page.Cut.WaitForAssertion(() => Assert.Contains("update failed", page.Cut.Markup));
+        Assert.False(page.Button("Save").HasAttribute("disabled"));
+        Assert.Equal(1, page.Users.UpdateUserCalls);
     }
 
     [Fact]
@@ -418,7 +511,8 @@ public sealed class UserActionLockTests
 
         page.Cut.WaitForAssertion(() =>
         {
-            Assert.Contains("User Details — Target User", page.Cut.Markup);
+            var details = page.Cut.Find("[role='dialog'][aria-label='User Details']");
+            Assert.Contains("Target User", details.TextContent);
             Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']"));
             Assert.True(page.Button("Disable User").HasAttribute("disabled"));
             Assert.True(page.CloseButton.HasAttribute("disabled"));
@@ -798,6 +892,10 @@ public sealed class UserActionLockTests
             .Single(field => field.Instance.Label == label)
             .Find("input");
 
+        public IElement EditFieldInput(string labelPrefix) => Cut.FindComponents<MudTextField<string>>()
+            .Single(field => field.Instance.Label?.StartsWith(labelPrefix, StringComparison.Ordinal) == true)
+            .Find("input");
+
         public Task VerifyMfaAsync() => Cut.InvokeAsync(() =>
         {
             // Exercise the real handler, not DOM bubbling through an overlay
@@ -957,6 +1055,7 @@ public sealed class UserActionLockTests
         private int _setEnabledCalls;
         private int _setAdminCalls;
         private int _createUserCalls;
+        private int _updateUserCalls;
         public int DeleteCalls { get; private set; }
         public Func<Guid, Task<UserManagementResult>> DeleteEffect { get; set; } = null!;
         public Func<Guid, Task<UserManagementResult>> ResetMfaEffect { get; set; } = null!;
@@ -972,20 +1071,25 @@ public sealed class UserActionLockTests
 
         public TaskCompletionSource? SetEnabledGate { get; set; }
         public TaskCompletionSource? SetAdminGate { get; set; }
+        public TaskCompletionSource? UpdateUserGate { get; set; }
+        public Func<Guid, string, string?, Task>? UpdateUserEffect { get; set; }
         public UserManagementResult SetEnabledResult { get; set; } = UserManagementResult.Success(true);
         public UserManagementResult SetAdminResult { get; set; } = UserManagementResult.Success(true);
         public UserManagementResult CreateResult { get; set; } = UserManagementResult.Success(true);
+        public UserManagementResult UpdateResult { get; set; } = UserManagementResult.Success(true);
         public Func<Guid, bool, Task>? SetEnabledEffect { get; set; }
         public Func<Guid, bool, Task>? SetAdminEffect { get; set; }
 
         public int SetEnabledCalls => Volatile.Read(ref _setEnabledCalls);
         public int SetAdminCalls => Volatile.Read(ref _setAdminCalls);
         public int CreateUserCalls => Volatile.Read(ref _createUserCalls);
+        public int UpdateUserCalls => Volatile.Read(ref _updateUserCalls);
 
         public void ReleaseAll()
         {
             SetEnabledGate?.TrySetResult();
             SetAdminGate?.TrySetResult();
+            UpdateUserGate?.TrySetResult();
         }
 
         public async Task<UserManagementResult> SetEnabledAsync(
@@ -1014,6 +1118,20 @@ public sealed class UserActionLockTests
                 await SetAdminEffect(targetUserId, isAdmin);
 
             return SetAdminResult;
+        }
+
+        public async Task<UserManagementResult> UpdateUserAsync(
+            Guid targetUserId,
+            string displayName,
+            string? username,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _updateUserCalls);
+            if (UpdateUserGate is not null)
+                await UpdateUserGate.Task;
+            if (UpdateResult.Succeeded && UpdateResult.Changed && UpdateUserEffect is not null)
+                await UpdateUserEffect(targetUserId, displayName, username);
+            return UpdateResult;
         }
 
         public Task<UserManagementResult> CreateUserAsync(

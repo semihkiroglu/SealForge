@@ -47,6 +47,12 @@ public interface IUserManagementService
         bool isAdmin,
         CancellationToken cancellationToken = default);
 
+    Task<UserManagementResult> UpdateUserAsync(
+        Guid targetUserId,
+        string displayName,
+        string? username,
+        CancellationToken cancellationToken = default);
+
     Task<UserManagementResult> CreateUserAsync(
         string displayName,
         string username,

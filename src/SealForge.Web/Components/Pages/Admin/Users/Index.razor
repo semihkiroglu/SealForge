@@ -16,9 +16,7 @@
 @inject IAdminActionAuthorizationService AdminAuth
 @inject NavigationManager Navigation
 @inject IHttpContextAccessor HttpContextAccessor
-@inject IPasswordResetRateLimiter PasswordResetRateLimiter
 @inject ILdapDirectoryService LdapDirectoryService
-@inject IServiceProvider Services
 @inject IJSRuntime JS
 @inject DisplayTimeZoneFormatter DisplayTimeZone
 
@@ -309,7 +307,7 @@ else
 
             <div class="sf-modal__body sf-modal__body--tabs">
             @* Actions taken inside this modal report here, not on the page behind it. *@
-            @if (!string.IsNullOrEmpty(StatusMessage) && !showResetCodeDialog && !showDeleteUserConfirmationDialog && !showMfaConfirmationDialog)
+            @if (!string.IsNullOrEmpty(StatusMessage) && !showEditUserDialog && !showResetCodeDialog && !showDeleteUserConfirmationDialog && !showMfaConfirmationDialog)
             {
                 <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
                     @StatusMessage
@@ -456,6 +454,12 @@ else
                 <div class="sf-modal__secondary-actions sf-detail-actions">
                     @if (_userDetailsTabIndex == 0)
                     {
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Edit"
+                                   Disabled="@_userActionBusy"
+                                   OnClick="OpenEditUserDialog">
+                            Edit User
+                        </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                    Color="@(_selectedUser.Enabled ? Color.Error : Color.Success)"
                                    StartIcon="@(_selectedUser.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
@@ -498,6 +502,82 @@ else
                 <div class="sf-modal__primary-actions">
                     <MudButton Variant="Variant.Text" Color="Color.Default"
                                Disabled="@_userActionBusy" OnClick="CloseDetail">Close</MudButton>
+                </div>
+            </div>
+        </MudPaper>
+    </MudOverlay>
+}
+
+@if (showEditUserDialog && _selectedUser is not null)
+{
+    <MudOverlay Visible="true" DarkBackground="true">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="Edit User">
+            <div class="sf-modal__header">
+                <MudText Typo="Typo.h5">Edit User</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               Disabled="@_userActionBusy"
+                               OnClick="CloseEditUserDialog"
+                               aria-label="Close edit user dialog" />
+            </div>
+
+            <div class="sf-modal__body">
+            @if (!string.IsNullOrWhiteSpace(_editUserError))
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">
+                    @_editUserError
+                </MudAlert>
+            }
+
+            <MudGrid Spacing="2">
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_editDisplayName" Label="Display Name"
+                                  Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                  Disabled="@_userActionBusy"
+                                  Required="true" RequiredError="Display name is required."
+                                  Error="@(_editDisplayNameError is not null)"
+                                  ErrorText="@_editDisplayNameError" />
+                </MudItem>
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_editUsername" Label="Username"
+                                  Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                  Disabled="@(_userActionBusy || !_selectedHasLocalIdentity)"
+                                  Required="@_selectedHasLocalIdentity"
+                                  RequiredError="Username is required."
+                                  HelperText="@(_selectedHasLocalIdentity
+                                      ? "This is the local realm login name."
+                                      : "Managed by the directory for this realm.")"
+                                  Error="@(_editUsernameError is not null)"
+                                  ErrorText="@_editUsernameError" />
+                </MudItem>
+            </MudGrid>
+            @if (IsSelectedUserSelf && _editUsername.Trim() != _selectedUsername)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
+                    Changing your own username signs you out and requires a new sign-in.
+                </MudAlert>
+            }
+            </div>
+
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
+                <MudButton Variant="Variant.Text" Color="Color.Default"
+                           Disabled="@_userActionBusy"
+                           OnClick="CloseEditUserDialog">
+                    Cancel
+                </MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           Disabled="@_userActionBusy"
+                           OnClick="SaveUserEditsAsync">
+                    @if (_userActionBusy)
+                    {
+                        <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
+                        <span>Saving…</span>
+                    }
+                    else
+                    {
+                        <span>Save</span>
+                    }
+                </MudButton>
                 </div>
             </div>
         </MudPaper>
@@ -716,6 +796,12 @@ else
     private Dictionary<Guid, int> _selectedOwnedClientPermissionCounts = new();
     private List<SigningAssignment> _selectedUserPermissions = new();
     private bool showDetailDialog;
+    private bool showEditUserDialog;
+    private string _editDisplayName = string.Empty;
+    private string _editUsername = string.Empty;
+    private string? _editUserError;
+    private string? _editDisplayNameError;
+    private string? _editUsernameError;
     private bool showDeleteUserConfirmationDialog;
     private bool showMfaConfirmationDialog;
     private bool _showMfaReVerification;
@@ -1168,6 +1254,108 @@ else
 
     private bool IsSelectedUserSelf => _selectedUser?.Id == _currentAdminUserId;
 
+    private void OpenEditUserDialog()
+    {
+        if (_userActionBusy || _selectedUser is null)
+            return;
+
+        _editDisplayName = _selectedUser.DisplayName;
+        _editUsername = _selectedUsername ?? string.Empty;
+        _editUserError = null;
+        _editDisplayNameError = null;
+        _editUsernameError = null;
+        showEditUserDialog = true;
+    }
+
+    private void CloseEditUserDialog()
+    {
+        if (_userActionBusy)
+            return;
+
+        showEditUserDialog = false;
+        _editUserError = null;
+        _editDisplayNameError = null;
+        _editUsernameError = null;
+    }
+
+    private async Task SaveUserEditsAsync()
+    {
+        if (_userActionBusy || _selectedUser is null)
+            return;
+
+        _editUserError = null;
+        _editDisplayNameError = null;
+        _editUsernameError = null;
+
+        var displayName = _editDisplayName.Trim();
+        if (string.IsNullOrWhiteSpace(displayName))
+            _editDisplayNameError = "Display name is required.";
+        else if (displayName.Length > 255)
+            _editDisplayNameError = "Display name must not exceed 255 characters.";
+
+        var username = _selectedHasLocalIdentity ? _editUsername.Trim() : null;
+        if (_selectedHasLocalIdentity && string.IsNullOrWhiteSpace(username))
+            _editUsernameError = "Username is required.";
+        else if (username is { Length: > 255 })
+            _editUsernameError = "Username must not exceed 255 characters.";
+
+        if (_editDisplayNameError is not null || _editUsernameError is not null)
+            return;
+
+        var targetUserId = _selectedUser.Id;
+        var previousUsername = _selectedUsername;
+        var usernameChanged = _selectedHasLocalIdentity &&
+            !string.Equals(previousUsername, username, StringComparison.Ordinal);
+
+        _userActionBusy = true;
+        try
+        {
+            if (await EnsureFreshMfaAsync(
+                    () => SaveUserEditsCoreAsync(targetUserId, displayName, username, usernameChanged),
+                    "updating this user"))
+            {
+                await SaveUserEditsCoreAsync(targetUserId, displayName, username, usernameChanged);
+            }
+        }
+        finally
+        {
+            ReleaseUserActionLock();
+        }
+    }
+
+    private async Task SaveUserEditsCoreAsync(
+        Guid targetUserId,
+        string displayName,
+        string? username,
+        bool usernameChanged)
+    {
+        _editUserError = null;
+        try
+        {
+            var result = await UserManagementService.UpdateUserAsync(targetUserId, displayName, username);
+            if (!result.Succeeded)
+            {
+                _editUserError = result.Error ?? "User details could not be updated.";
+                return;
+            }
+
+            showEditUserDialog = false;
+            if (IsSelectedUserSelf && usernameChanged)
+            {
+                Navigation.NavigateTo("/auth/signout", forceLoad: true);
+                return;
+            }
+
+            await RefreshUsers();
+            await RefreshSelectedDetailsAsync(targetUserId);
+            SetStatus("User details updated successfully.", false);
+        }
+        catch (Exception)
+        {
+            _editUserError = "User details could not be updated.";
+        }
+    }
+
     private void BeginDeleteUser()
     {
         if (_userActionBusy || _selectedUser is null || IsSelectedUserSelf)
@@ -1222,35 +1410,9 @@ else
         StatusMessage = null;
 
         var clientIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
-        if (!string.IsNullOrWhiteSpace(clientIp) && !PasswordResetRateLimiter.IsGenerateAllowed(clientIp))
-        {
-            StatusMessage = "Too many code generation requests. Please try again later.";
-            StatusMessageIsError = true;
-            return;
-        }
-
-        var adminUserId = await GetAdminUserIdAsync();
-        if (adminUserId == null)
-        {
-            StatusMessage = "Could not determine your admin identity.";
-            StatusMessageIsError = true;
-            return;
-        }
-
         try
         {
-            var result = await PasswordResetService.GenerateResetCodeAsync(
-                adminUserId.Value, userId);
-
-            if (!string.IsNullOrWhiteSpace(clientIp))
-            {
-                PasswordResetRateLimiter.RecordCodeGeneration(clientIp);
-                var blockPersistence = Services.GetService<IRateLimitBlockPersistence>();
-                if (blockPersistence != null)
-                {
-                    await blockPersistence.PersistNewBlocksAsync();
-                }
-            }
+            var result = await PasswordResetService.GenerateResetCodeAsync(userId, clientIp);
 
             generatedPlaintextCode = result.PlaintextCode;
             resetCodeTargetUser = displayName;
@@ -1416,6 +1578,10 @@ else
         // The modal owned this message; discarding it keeps it from reappearing
         // on the page once the overlay is gone.
         StatusMessage = null;
+        showEditUserDialog = false;
+        _editUserError = null;
+        _editDisplayNameError = null;
+        _editUsernameError = null;
         showMfaConfirmationDialog = false;
         showDeleteUserConfirmationDialog = false;
         _showMfaReVerification = false;
@@ -1553,6 +1719,17 @@ else
         _selectedMfaState = await Db.MfaStates
             .AsNoTracking()
             .SingleOrDefaultAsync(state => state.UserId == userId);
+
+        var identity = await Db.UserIdentities
+            .AsNoTracking()
+            .Include(candidate => candidate.AuthRealm)
+            .Where(candidate => candidate.UserId == userId && candidate.DeletedAt == null)
+            .OrderByDescending(candidate => candidate.AuthRealm!.ProviderType == AuthRealmProviderType.Local)
+            .FirstOrDefaultAsync();
+        _selectedUsername = identity?.Username;
+        _selectedRealm = identity?.AuthRealm?.Name;
+        _selectedHasLocalIdentity = identity?.AuthRealm?.IsLocal == true;
+        _selectedDistinguishedName = identity?.DistinguishedName;
     }
 
     private string GetPendingMfaActionDescription() => _pendingMfaAction switch

@@ -592,6 +592,154 @@ public sealed class AdminUserManagementServiceTests
         Assert.Empty(audit.Records);
     }
 
+    [Fact]
+    public async Task UpdateUserAsync_ChangesDisplayNameWithoutInvalidatingSessions()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Old Name");
+        db.Users.AddRange(admin, target);
+        await db.SaveChangesAsync();
+        var stamp = target.SecurityStamp;
+        var audit = new StubAuditService();
+        var sessions = new StubSessionActivityStore();
+        var service = new AdminUserManagementService(
+            db,
+            new StubAdminActionAuthorizationService(FreshAdmin(admin.Id)),
+            new StubSessionAuthorizationGuard(),
+            audit,
+            sessions);
+
+        var result = await service.UpdateUserAsync(target.Id, "  New Name  ", null);
+
+        Assert.True(result.Succeeded);
+        Assert.True(result.Changed);
+        Assert.Equal("New Name", target.DisplayName);
+        Assert.Equal(stamp, target.SecurityStamp);
+        Assert.Empty(sessions.Revocations);
+        Assert.Contains(audit.Records, record =>
+            record.EventType == AuditEventTypes.UserDisplayNameChanged &&
+            record.ActorUserId == admin.Id &&
+            record.Metadata is not null &&
+            Equals(record.Metadata["OldDisplayName"], "Old Name") &&
+            Equals(record.Metadata["NewDisplayName"], "New Name"));
+    }
+
+    [Fact]
+    public async Task UpdateUserAsync_ChangesUsernameAndRevokesSessions()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
+        var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
+        target.AddIdentity(new UserIdentity("old.user", realm, "password-hash"));
+        db.Users.AddRange(admin, target);
+        db.AuthRealms.Add(realm);
+        await db.SaveChangesAsync();
+        var stamp = target.SecurityStamp;
+        var audit = new StubAuditService();
+        var sessions = new StubSessionActivityStore();
+        var service = new AdminUserManagementService(
+            db,
+            new StubAdminActionAuthorizationService(FreshAdmin(admin.Id)),
+            new StubSessionAuthorizationGuard(),
+            audit,
+            sessions);
+
+        var result = await service.UpdateUserAsync(target.Id, "Target", "new.user");
+
+        Assert.True(result.Succeeded);
+        Assert.True(result.Changed);
+        Assert.NotEqual(stamp, target.SecurityStamp);
+        var identity = await db.UserIdentities.SingleAsync(candidate => candidate.UserId == target.Id);
+        Assert.Equal("new.user", identity.Username);
+        Assert.Contains(sessions.Revocations, entry => entry.UserId == target.Id);
+        Assert.Contains(audit.Records, record =>
+            record.EventType == AuditEventTypes.UserUsernameChanged &&
+            record.Metadata is not null &&
+            Equals(record.Metadata["OldUsername"], "old.user") &&
+            Equals(record.Metadata["NewUsername"], "new.user"));
+    }
+
+    [Fact]
+    public async Task UpdateUserAsync_RejectsDuplicateUsernameIgnoringCase()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var first = new User("First");
+        var second = new User("Second");
+        var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
+        first.AddIdentity(new UserIdentity("taken.user", realm, "password-hash"));
+        second.AddIdentity(new UserIdentity("other.user", realm, "password-hash"));
+        db.Users.AddRange(admin, first, second);
+        db.AuthRealms.Add(realm);
+        await db.SaveChangesAsync();
+        var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService());
+
+        var result = await service.UpdateUserAsync(second.Id, "Second", "TAKEN.USER");
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("already exists", result.Error, StringComparison.OrdinalIgnoreCase);
+        var identity = await db.UserIdentities.SingleAsync(candidate => candidate.UserId == second.Id);
+        Assert.Equal("other.user", identity.Username);
+    }
+
+    [Fact]
+    public async Task UpdateUserAsync_RejectsUsernameChangeForLdapOnlyUserButAllowsDisplayName()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Directory User");
+        var realm = CreateLdapRealm();
+        target.AddIdentity(new UserIdentity("directory.user", realm, "CN=Directory User,DC=corp,DC=test", isLdap: true));
+        db.Users.AddRange(admin, target);
+        db.AuthRealms.Add(realm);
+        await db.SaveChangesAsync();
+        var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService());
+
+        var rejected = await service.UpdateUserAsync(target.Id, "Directory User", "renamed.user");
+        var displayOnly = await service.UpdateUserAsync(target.Id, "Directory Display", null);
+
+        Assert.False(rejected.Succeeded);
+        Assert.Contains("local identity", rejected.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.True(displayOnly.Succeeded);
+        Assert.Equal("Directory Display", target.DisplayName);
+    }
+
+    [Fact]
+    public async Task UpdateUserAsync_StaleMfaIsDeniedWithoutMutation()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
+        db.Users.AddRange(admin, target);
+        await db.SaveChangesAsync();
+        var service = CreateService(db, StaleAdmin(admin.Id), new StubAuditService());
+
+        var result = await service.UpdateUserAsync(target.Id, "Changed", null);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("Target", target.DisplayName);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task UpdateUserAsync_RejectsBlankDisplayName(string displayName)
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
+        db.Users.AddRange(admin, target);
+        await db.SaveChangesAsync();
+        var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService());
+
+        var result = await service.UpdateUserAsync(target.Id, displayName, null);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("Target", target.DisplayName);
+    }
+
     private static SealForgeDbContext CreateDbContext()
     {
         var options = new DbContextOptionsBuilder<SealForgeDbContext>()

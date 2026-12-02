@@ -311,7 +311,19 @@ exists.
   TOTP secrets, recovery codes, setup codes, LDAP bind secrets, request
   bodies, private keys, or artifact contents.
 - Admin password reset code generation (by an admin) and consumption (by the
-  user) are audited with structured audit records.
+  user) are audited with structured audit records. Generation validates the
+  live administrator session and fresh MFA inside the service boundary, and
+  records `PasswordResetCodeGeneratedDenied` for authorization and rate-limit
+  denials.
+- Reset-code generation is limited per administrator and consumption per source
+  IP. Active blocks are durable; a generation threshold is persisted before the
+  plaintext code is created, so a persistence failure cannot leave an unseen
+  valid code. Consumption failures are audited without recording the code.
+- Issuing a new reset code invalidates every unused code for that user in the
+  same transaction. Codes carry a non-secret SHA-256 lookup hash and an
+  optimistic concurrency token; consumption claims one row atomically, so two
+  concurrent consumers cannot both succeed. Legacy rows without a lookup hash
+  remain consumable and adopt the hash on use.
 - Admin MFA reset is audited with `IAuditService`; stale-MFA denials are
   recorded as `MfaResetDenied` with a reason.
 - High-risk admin operations denied due to stale MFA are audited as

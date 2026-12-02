@@ -143,6 +143,13 @@ internal sealed class UiUserManagementService : IUserManagementService
         CancellationToken cancellationToken = default)
         => Task.FromResult(UserManagementResult.Success(true));
 
+    public Task<UserManagementResult> UpdateUserAsync(
+        Guid targetUserId,
+        string displayName,
+        string? username,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(UserManagementResult.Success(true));
+
     public Task<UserManagementResult> CreateUserAsync(
         string displayName,
         string username,

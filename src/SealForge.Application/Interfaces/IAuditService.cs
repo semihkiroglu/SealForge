@@ -63,6 +63,8 @@ public static class AuditEventTypes
     public const string PinZeroized = "PinZeroized";
     public const string PasswordResetCodeGenerated = "PasswordResetCodeGenerated";
     public const string PasswordResetCodeGeneratedDenied = "PasswordResetCodeGeneratedDenied";
+    public const string PasswordResetCodeConsumed = "PasswordResetCodeConsumed";
+    public const string PasswordResetCodeConsumeFailed = "PasswordResetCodeConsumeFailed";
     public const string PasswordChanged = "PasswordChanged";
     public const string PasswordChangeFailed = "PasswordChangeFailed";
     public const string RetentionSweepStarted = "RetentionSweepStarted";
@@ -91,6 +93,8 @@ public static class AuditEventTypes
     public const string UserDisabled = "UserDisabled";
     public const string UserCreated = "UserCreated";
     public const string UserDeleted = "UserDeleted";
+    public const string UserDisplayNameChanged = "UserDisplayNameChanged";
+    public const string UserUsernameChanged = "UserUsernameChanged";
     public const string UserAdminRoleGranted = "UserAdminRoleGranted";
     public const string UserAdminRoleRevoked = "UserAdminRoleRevoked";
     public const string SigningAssignmentCreated = "SigningAssignmentCreated";

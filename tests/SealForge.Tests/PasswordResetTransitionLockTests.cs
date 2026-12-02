@@ -32,7 +32,7 @@ public sealed class PasswordResetTransitionLockTests
         db.UserIdentities.Add(identity);
         await db.SaveChangesAsync();
         var generated = await context.Services.GetRequiredService<AdminPasswordResetService>()
-            .GenerateResetCodeAsync(user.Id, user.Id);
+            .GenerateOperatorResetCodeAsync(user.Id, user.Id);
         var cut = context.Render<PasswordReset>();
         Set(cut, "resetCodeInput", generated.PlaintextCode);
         Set(cut, "newPasswordInput", "Synthetic-New-Password-123!");
@@ -71,7 +71,7 @@ public sealed class PasswordResetTransitionLockTests
         db.UserIdentities.Add(identity);
         await db.SaveChangesAsync();
         var generated = await context.Services.GetRequiredService<AdminPasswordResetService>()
-            .GenerateResetCodeAsync(user.Id, user.Id);
+            .GenerateOperatorResetCodeAsync(user.Id, user.Id);
         var cut = context.Render<PasswordReset>();
         Set(cut, "resetCodeInput", generated.PlaintextCode);
         Set(cut, "newPasswordInput", "Synthetic-New-Password-123!");
@@ -106,6 +106,8 @@ public sealed class PasswordResetTransitionLockTests
         context.Services.AddSingleton<IAuditService>(new UiAuditService());
         context.Services.AddScoped<AdminPasswordResetService>();
         context.Services.AddSingleton<IPasswordResetRateLimiter>(new UiPasswordResetRateLimiter());
+        if (context.Services.All(descriptor => descriptor.ServiceType != typeof(IRateLimitBlockPersistence)))
+            context.Services.AddSingleton<IRateLimitBlockPersistence>(new UiRateLimitBlockPersistence());
         return context;
     }
 

@@ -91,6 +91,19 @@ public class User
         RotateSecurityStamp();
     }
 
+    /// <summary>
+    /// Updates the display name. This is administrative metadata, not a login
+    /// identifier, so it does not rotate the security stamp.
+    /// </summary>
+    public void ChangeDisplayName(string displayName)
+    {
+        if (DeletedAt.HasValue)
+            return;
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
+        DisplayName = displayName;
+    }
+
     public void SetIsAdmin(bool isAdmin)
     {
         if (DeletedAt.HasValue)

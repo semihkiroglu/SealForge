@@ -83,6 +83,19 @@ public class UserIdentity
         CreatedAt = DateTimeOffset.UtcNow;
     }
 
+    /// <summary>
+    /// Changes the login username. Callers must rotate the user's security
+    /// stamp and revoke existing sessions after a successful change.
+    /// </summary>
+    public void ChangeUsername(string username)
+    {
+        if (DeletedAt.HasValue)
+            return;
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(username);
+        Username = username;
+    }
+
     public void SetEnabled(bool enabled)
     {
         if (!DeletedAt.HasValue)

@@ -224,12 +224,140 @@ public sealed class AdminUserManagementService : IUserManagementService
     }
 
     /// <summary>
+    /// Updates the display name for any live user and, when a local identity
+    /// exists, the local username. LDAP usernames remain directory-owned.
+    /// A username change rotates the security stamp and revokes sessions.
+    /// </summary>
+    public async Task<UserManagementResult> UpdateUserAsync(
+        Guid targetUserId,
+        string displayName,
+        string? username,
+        CancellationToken cancellationToken = default)
+    {
+        var authorizationFailure = await AuthorizeAsync(cancellationToken);
+        if (authorizationFailure != null)
+            return authorizationFailure;
+
+        var normalizedDisplayName = displayName?.Trim();
+        if (string.IsNullOrWhiteSpace(normalizedDisplayName) || normalizedDisplayName.Length > 255)
+        {
+            return UserManagementResult.Failure(
+                "Display name is required and must not exceed 255 characters.");
+        }
+
+        var target = await _db.Users
+            .Include(user => user.Identities)
+            .ThenInclude(identity => identity.AuthRealm)
+            .SingleOrDefaultAsync(user => user.Id == targetUserId && user.DeletedAt == null, cancellationToken);
+        if (target == null)
+            return UserManagementResult.Failure("Target user was not found.");
+
+        var localIdentity = target.Identities
+            .FirstOrDefault(identity => identity.DeletedAt == null && identity.AuthRealm?.IsLocal == true);
+        var normalizedUsername = username?.Trim();
+        var usernameChanged = false;
+        var displayNameChanged = !string.Equals(
+            target.DisplayName, normalizedDisplayName, StringComparison.Ordinal);
+
+        if (!string.IsNullOrWhiteSpace(normalizedUsername))
+        {
+            if (normalizedUsername.Length > 255)
+            {
+                return UserManagementResult.Failure(
+                    "Username is required and must not exceed 255 characters.");
+            }
+
+            if (localIdentity is null)
+            {
+                return UserManagementResult.Failure(
+                    "Username can only be changed for a local identity.");
+            }
+
+            var usernameLookup = normalizedUsername.ToLowerInvariant();
+            var duplicate = await _db.UserIdentities.AsNoTracking().AnyAsync(
+                identity => identity.AuthRealmId == localIdentity.AuthRealmId &&
+                    identity.Id != localIdentity.Id &&
+                    identity.DeletedAt == null &&
+                    identity.Username.ToLower() == usernameLookup,
+                cancellationToken);
+            if (duplicate)
+                return UserManagementResult.Failure(DuplicateIdentityError(localIdentity.AuthRealm!.Name));
+
+            usernameChanged = !string.Equals(
+                localIdentity.Username, normalizedUsername, StringComparison.Ordinal);
+        }
+
+        if (!displayNameChanged && !usernameChanged)
+            return UserManagementResult.Success(changed: false);
+
+        var adminUserId = await GetAdminUserIdAsync();
+        var auditRecords = new List<AuditRecord>();
+        var metadataBase = new Dictionary<string, object?>
+        {
+            ["TargetUserId"] = targetUserId
+        };
+
+        if (displayNameChanged)
+        {
+            var previousDisplayName = target.DisplayName;
+            target.ChangeDisplayName(normalizedDisplayName);
+            auditRecords.Add(new AuditRecord(
+                "UserManagement",
+                AuditEventTypes.UserDisplayNameChanged,
+                AuditOutcomes.Success,
+                AuditActorTypes.AdminUser,
+                ActorUserId: adminUserId,
+                Metadata: new Dictionary<string, object?>(metadataBase)
+                {
+                    ["OldDisplayName"] = previousDisplayName,
+                    ["NewDisplayName"] = normalizedDisplayName
+                }));
+        }
+
+        if (usernameChanged && localIdentity is not null)
+        {
+            var previousUsername = localIdentity.Username;
+            localIdentity.ChangeUsername(normalizedUsername!);
+            target.RotateSecurityStamp();
+            auditRecords.Add(new AuditRecord(
+                "UserManagement",
+                AuditEventTypes.UserUsernameChanged,
+                AuditOutcomes.Success,
+                AuditActorTypes.AdminUser,
+                ActorUserId: adminUserId,
+                Metadata: new Dictionary<string, object?>(metadataBase)
+                {
+                    ["OldUsername"] = previousUsername,
+                    ["NewUsername"] = normalizedUsername,
+                    ["AuthRealmId"] = localIdentity.AuthRealmId
+                }));
+        }
+
+        try
+        {
+            await SaveAuditedChangesAsync(auditRecords, cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException
+            { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation,
+              ConstraintName: "IX_user_identities_AuthRealmId_NormalizedUsername" })
+        {
+            return UserManagementResult.Failure(
+                DuplicateIdentityError(localIdentity?.AuthRealm?.Name ?? "local"));
+        }
+
+        if (usernameChanged)
+            _sessionStore.RevokeAllForUser(targetUserId, "username-changed");
+
+        return UserManagementResult.Success(changed: true);
+    }
+
+    /// <summary>
     /// Creates a user and its realm identity and initializes an unenrolled MFA
     /// state. The local realm stores a password hash; LDAP realms link an
     /// existing directory account by distinguished name and never store a
-    /// password. When no local password is supplied, a random unusable password
-    /// strong password is generated and returned once so the administrator can
-    /// hand it over; there is no self-service activation flow.
+    /// password. When no local password is supplied, a random strong password
+    /// is generated and returned once so the administrator can hand it over;
+    /// there is no self-service activation flow.
     /// </summary>
     public async Task<UserManagementResult> CreateUserAsync(
         string displayName,
@@ -403,7 +531,12 @@ public sealed class AdminUserManagementService : IUserManagementService
             user => user.Id != targetUserId && user.Enabled && user.IsAdmin && user.DeletedAt == null,
             cancellationToken);
 
-    private async Task SaveAuditedChangeAsync(AuditRecord record, CancellationToken cancellationToken)
+    private Task SaveAuditedChangeAsync(AuditRecord record, CancellationToken cancellationToken) =>
+        SaveAuditedChangesAsync([record], cancellationToken);
+
+    private async Task SaveAuditedChangesAsync(
+        IReadOnlyCollection<AuditRecord> records,
+        CancellationToken cancellationToken)
     {
         await using var transaction = _db.Database.IsRelational()
             ? await _db.Database.BeginTransactionAsync(cancellationToken)
@@ -411,7 +544,8 @@ public sealed class AdminUserManagementService : IUserManagementService
         try
         {
             await _db.SaveChangesAsync(cancellationToken);
-            await _auditService.RecordAuditAsync(record, cancellationToken);
+            foreach (var record in records)
+                await _auditService.RecordAuditAsync(record, cancellationToken);
             if (transaction != null)
                 await transaction.CommitAsync(cancellationToken);
         }

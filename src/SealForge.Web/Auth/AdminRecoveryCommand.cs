@@ -166,7 +166,7 @@ public static class AdminRecoveryCommand
             }
 
             // ── Generate password reset code (self-reset) ──────────
-            var codeResult = await passwordResetService.GenerateResetCodeAsync(
+            var codeResult = await passwordResetService.GenerateOperatorResetCodeAsync(
                 adminUserId: targetAdmin.Id,
                 targetUserId: targetAdmin.Id,
                 purpose: "admin-recovery");
