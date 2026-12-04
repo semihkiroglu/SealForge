@@ -201,6 +201,7 @@ else
                                             {
                                                 <MudIconButton Icon="@Icons.Material.Filled.Close"
                                                                Size="Size.Small"
+                                                               Disabled="@IsBusy"
                                                                OnClick="@(() => RemovePendingUpload(upload))"
                                                                aria-label="@($"Remove {upload.File.Name}")" />
                                             }
@@ -269,9 +270,8 @@ else
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Text" Color="Color.Default"
-                           Disabled="@IsBusy"
-                           OnClick="CloseRequestDialog">
-                    Cancel
+                           OnClick="HandleRequestDialogCancel">
+                    @(IsBusy ? "Cancel upload" : "Cancel")
                 </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary"
                            OnClick="SubmitAsync"
@@ -399,6 +399,8 @@ else
     private Severity _messageSeverity = Severity.Info;
     private long _maxUploadSizeBytes;
     private bool IsBusy { get; set; }
+    private CancellationTokenSource? _uploadCts;
+    private bool _uploadCancelled;
     private Guid? _assignmentId;
     private List<SigningAssignment> _permissions = [];
     private bool _showRequestDialog;
@@ -644,7 +646,7 @@ else
 
     private void RemovePendingUpload(QueuedUpload upload)
     {
-        if (upload.State == UploadState.Pending)
+        if (!IsBusy && upload.State == UploadState.Pending)
             _uploadQueue.Remove(upload);
     }
 
@@ -654,6 +656,11 @@ else
             return;
 
         var assignmentId = _assignmentId!.Value;
+        using var uploadCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
+        _uploadCts = uploadCts;
+        _uploadCancelled = false;
+        var cancellationToken = uploadCts.Token;
+
         IsBusy = true;
         _jobStatus = null;
         _message = "Preparing the signing jobs…";
@@ -663,6 +670,7 @@ else
         var queuedCount = 0;
         var approvalCount = 0;
         var failedCount = 0;
+        QueuedUpload? currentUpload = null;
 
         try
         {
@@ -671,6 +679,8 @@ else
                 var upload = _uploadQueue.FirstOrDefault(item => item.State == UploadState.Pending);
                 if (upload is null)
                     break;
+
+                currentUpload = upload;
 
                 if (!string.IsNullOrWhiteSpace(upload.ValidationError))
                 {
@@ -686,7 +696,7 @@ else
                 upload.LastProgressTimestamp = Stopwatch.GetTimestamp();
                 await RefreshAsync();
 
-                if (await SubmitFileAsync(upload, assignmentId))
+                if (await SubmitFileAsync(upload, assignmentId, cancellationToken))
                 {
                     if (upload.State == UploadState.AwaitingApproval)
                         approvalCount++;
@@ -701,7 +711,7 @@ else
 
             try
             {
-                await LoadJobsAsync(_lifetimeCts.Token);
+                await LoadJobsAsync(cancellationToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -735,6 +745,25 @@ else
                         : Severity.Warning;
             }
         }
+        catch (OperationCanceledException) when (
+            cancellationToken.IsCancellationRequested && !_lifetimeCts.IsCancellationRequested)
+        {
+            _uploadCancelled = true;
+            if (currentUpload is { State: UploadState.Uploading })
+                _uploadQueue.Remove(currentUpload);
+            _uploadQueue.RemoveAll(item => item.State == UploadState.Pending);
+            _message = "Upload cancelled. Files uploaded before cancellation remain queued.";
+            _messageSeverity = Severity.Warning;
+
+            try
+            {
+                await LoadJobsAsync(_lifetimeCts.Token);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Logger.LogWarning(ex, "Could not refresh the user's job list after upload cancellation.");
+            }
+        }
         catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested)
         {
             // Component disposal cancels the in-flight browser upload or status poll.
@@ -748,9 +777,38 @@ else
         finally
         {
             IsBusy = false;
+            if (ReferenceEquals(_uploadCts, uploadCts))
+                _uploadCts = null;
             await RefreshAsync();
-            CloseRequestDialogAfterSubmit();
+            if (!_uploadCancelled)
+                CloseRequestDialogAfterSubmit();
         }
+    }
+
+    private void CancelUpload()
+    {
+        if (!IsBusy)
+            return;
+
+        try
+        {
+            _uploadCts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The upload already finished between the render and the click.
+        }
+    }
+
+    private void HandleRequestDialogCancel()
+    {
+        if (IsBusy)
+        {
+            CancelUpload();
+            return;
+        }
+
+        CloseRequestDialog();
     }
 
     /// <summary>
@@ -766,7 +824,10 @@ else
         _uploadQueue.Clear();
     }
 
-    private async Task<bool> SubmitFileAsync(QueuedUpload upload, Guid assignmentId)
+    private async Task<bool> SubmitFileAsync(
+        QueuedUpload upload,
+        Guid assignmentId,
+        CancellationToken cancellationToken)
     {
         string? inputArtifactReference = null;
         Guid? userId = null;
@@ -792,12 +853,12 @@ else
                 "SigningJobSubmit",
                 requireAdmin: false,
                 requireMfaFresh: false,
-                _lifetimeCts.Token);
+                cancellationToken);
             var permission = await SigningPermissions.AuthorizeAsync(
                 assignmentId,
                 userId,
                 null,
-                _lifetimeCts.Token);
+                cancellationToken);
             if (!guard.IsAuthorized || !permission.IsAuthorized)
             {
                 FailUpload(upload, "The signing permission is unavailable or unauthorized.");
@@ -811,7 +872,7 @@ else
             }
 
             var requiredCapacity = checked((upload.File.Size * 2) + StorageOverheadBytes);
-            var availableSpace = await ArtifactStorage.GetAvailableFreeSpaceAsync(_lifetimeCts.Token);
+            var availableSpace = await ArtifactStorage.GetAvailableFreeSpaceAsync(cancellationToken);
             if (availableSpace < requiredCapacity)
             {
                 FailUpload(upload, "There is not enough storage capacity to process this artifact.");
@@ -826,7 +887,7 @@ else
 
             await using (var uploadStream = upload.File.OpenReadStream(
                              _maxUploadSizeBytes,
-                             _lifetimeCts.Token))
+                             cancellationToken))
             await using (var progressStream = new ProgressReadStream(
                              uploadStream,
                              bytesRead => ReportUploadProgress(upload, bytesRead)))
@@ -834,12 +895,12 @@ else
                 inputArtifactReference = await ArtifactStorage.StoreInputAsync(
                     progressStream,
                     fileName,
-                    _lifetimeCts.Token);
+                    cancellationToken);
             }
 
             var storedPath = await ArtifactStorage.PrepareForProcessingAsync(
                 inputArtifactReference,
-                _lifetimeCts.Token);
+                cancellationToken);
             await using var storedStream = new FileStream(
                 storedPath,
                 FileMode.Open,
@@ -848,7 +909,7 @@ else
             var detection = await ArtifactTypeDetector.DetectAsync(
                 fileName,
                 storedStream,
-                _lifetimeCts.Token);
+                cancellationToken);
 
             if (!detection.IsSuccess)
             {
@@ -870,12 +931,12 @@ else
                 assignmentId,
                 userId,
                 null,
-                _lifetimeCts.Token);
+                cancellationToken);
             var currentGuard = await SessionGuard.AuthorizeAsync(
                 "SigningJobSubmit",
                 requireAdmin: false,
                 requireMfaFresh: false,
-                _lifetimeCts.Token);
+                cancellationToken);
             if (!currentGuard.IsAuthorized ||
                 !currentPermission.IsAuthorized ||
                 currentPermission.Assignment!.Revision != permission.Assignment!.Revision)
@@ -908,7 +969,7 @@ else
 
             pendingJob = job;
             Db.SigningJobs.Add(job);
-            await Db.SaveChangesAsync(_lifetimeCts.Token);
+            await Db.SaveChangesAsync(cancellationToken);
             inputArtifactReference = null;
             pendingJob = null;
             upload.State = job.Status == SigningJobStatus.PendingApproval ? UploadState.AwaitingApproval : UploadState.Queued;
@@ -920,10 +981,16 @@ else
                 fileName: job.FileName);
             return true;
         }
-        catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             var jobWasPersisted = pendingJob is not null &&
                 await IsJobPersistedAsync(pendingJob.Id);
+            if (jobWasPersisted && pendingJob is not null)
+            {
+                upload.State = pendingJob.Status == SigningJobStatus.PendingApproval
+                    ? UploadState.AwaitingApproval
+                    : UploadState.Queued;
+            }
             if (pendingJob is not null)
                 Db.Entry(pendingJob).State = EntityState.Detached;
             if (!jobWasPersisted)
