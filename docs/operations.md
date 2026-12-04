@@ -55,9 +55,10 @@ journalctl -k --since "1 hour ago" | grep -i 'oom\|killed process'
 ```
 
 Raise `WORKER_MEM_LIMIT` in `.env` (for example `2g` for a 1 GiB upload limit,
-higher for larger artifacts) and recreate the service. Host RAM must cover the
-signing service, Web, PostgreSQL and the OS; the service is deliberately not
-allowed to swap.
+higher for larger artifacts) and recreate the service. The TUI derives this
+value from the upload limit and raises it automatically; a larger manual value
+is preserved. Host RAM must cover the signing service, Web, PostgreSQL and the
+OS; the service is deliberately not allowed to swap.
 
 Open **Jobs** (`/jobs`) to submit and track your own signing work and jobs from
 API clients you own. **New Job**

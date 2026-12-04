@@ -40,7 +40,9 @@ the bootstrap SHA-256 for stronger first-script provenance.
 - Free storage for the uploaded artifact, processing workspace and signed
   output. Processing needs roughly twice the artifact size plus overhead.
 - The signing service is memory-capped and does not swap. An exceeded limit
-  interrupts the job; the worker recovers or closes it on restart.
+  interrupts the job; the worker recovers or closes it on restart. The TUI
+  derives the cap from the upload limit and raises it when the upload limit
+  grows.
 
 ## Features
 

@@ -483,6 +483,63 @@ default_value() {
     esac
 }
 
+# Convert a Docker memory value (b/k/m/g suffix; plain bytes otherwise) to MiB.
+memory_limit_mib() {
+    local value="$1" number unit
+    [[ "$value" =~ ^([0-9]+)([bkmg]?)$ ]] || return 1
+    number="${BASH_REMATCH[1]}"
+    unit="${BASH_REMATCH[2]:-b}"
+    case "$unit" in
+        b) printf '%d' "$((number / (1024 * 1024)))" ;;
+        k) printf '%d' "$((number / 1024))" ;;
+        m) printf '%d' "$number" ;;
+        g) printf '%d' "$((number * 1024))" ;;
+        *) return 1 ;;
+    esac
+}
+
+required_worker_mem_limit_mib() {
+    local upload="${VALUES[SEALFORGE_MAX_UPLOAD_SIZE]:-1024}"
+    [[ "$upload" =~ ^[0-9]+$ ]] || upload=1024
+    printf '%d' "$((upload + 1024))"
+}
+
+# The signing service gets the upload limit plus one GiB of headroom. Existing
+# larger values are preserved; the TUI never lowers a manually raised limit.
+ensure_worker_memory_limit() {
+    local required current current_mib
+    required="$(required_worker_mem_limit_mib)"
+    current="${VALUES[WORKER_MEM_LIMIT]:-}"
+
+    if [[ -z "$current" ]]; then
+        VALUES[WORKER_MEM_LIMIT]="${required}m"
+        return 0
+    fi
+    if ! current_mib="$(memory_limit_mib "$current")"; then
+        warn "WORKER_MEM_LIMIT '$current' is invalid; using ${required}m."
+        VALUES[WORKER_MEM_LIMIT]="${required}m"
+        return 0
+    fi
+    if ((current_mib < required)); then
+        VALUES[WORKER_MEM_LIMIT]="${required}m"
+        info "Raised signing service memory limit to ${required}m for a ${VALUES[SEALFORGE_MAX_UPLOAD_SIZE]:-1024} MiB upload limit."
+    fi
+}
+
+warn_if_host_memory_is_low() {
+    local upload="${VALUES[SEALFORGE_MAX_UPLOAD_SIZE]:-1024}"
+    local required_mb=4096
+    if ((upload > 1024)); then
+        required_mb=$((4096 + upload - 1024))
+    fi
+    local total_mb
+    total_mb="$(awk '/^MemTotal:/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null)" || return 0
+    [[ "$total_mb" =~ ^[0-9]+$ ]] || return 0
+    if ((total_mb < required_mb)); then
+        warn "Host RAM ${total_mb} MiB is below the recommended minimum ${required_mb} MiB for a ${upload} MiB upload limit."
+    fi
+}
+
 init_values() {
     local key
     VALUES=()
@@ -494,6 +551,7 @@ init_values() {
             VALUES["$key"]="$(default_value "$key")"
         fi
     done
+    ensure_worker_memory_limit
 }
 
 setting_label() {
@@ -643,8 +701,10 @@ settings_menu() {
     while :; do
         choices=()
         for key in "${ENV_KEYS[@]}"; do
+            [[ "$key" == "WORKER_MEM_LIMIT" ]] && continue
             choices+=("$key" "$(setting_label "$key"): $(display_value "$key")")
         done
+        choices+=("worker_memory" "Signing service memory limit (auto): ${VALUES[WORKER_MEM_LIMIT]}")
         if [[ ! -f "$STATE_FILE" ]]; then
             choices+=("project" "Compose project name: $PROJECT_NAME")
         fi
@@ -655,6 +715,15 @@ settings_menu() {
         choice=$(tui_menu "Settings" "All deployment inputs. Select a field to edit." "${choices[@]}") || return 1
         case "$choice" in
             review) return 0 ;;
+            worker_memory)
+                tui_msg "Signing service memory limit" "This value is managed from the upload limit.
+
+Upload limit: ${VALUES[SEALFORGE_MAX_UPLOAD_SIZE]:-1024} MiB
+Memory limit: ${VALUES[WORKER_MEM_LIMIT]}
+
+The TUI sets the signing service limit to the upload limit plus 1 GiB and
+never lowers a larger existing value. Raise SEALFORGE_MAX_UPLOAD_SIZE to
+increase it automatically." ;;
             project)
                 local project
                 project=$(tui_input "Compose project" "Project name (lowercase)." "$PROJECT_NAME") || continue
@@ -665,7 +734,8 @@ settings_menu() {
             usb)
                 if [[ "$USB" == "true" ]]; then USB=false; else USB=true; fi ;;
             *)
-                edit_setting "$choice" || true ;;
+                edit_setting "$choice" || true
+                [[ "$choice" == "SEALFORGE_MAX_UPLOAD_SIZE" ]] && ensure_worker_memory_limit ;;
         esac
     done
 }
@@ -902,6 +972,8 @@ format_env_value() {
 }
 
 write_env_file() {
+    ensure_worker_memory_limit
+    warn_if_host_memory_is_low
     info "Writing environment file: $ENV_FILE"
     if [[ "$DRY_RUN" == "true" ]]; then
         dim "[DRY-RUN] Would write environment values to $ENV_FILE (mode 600)."
