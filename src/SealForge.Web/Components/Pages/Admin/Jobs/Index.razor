@@ -96,7 +96,7 @@ else
         }
         else
         {
-            <MudTable T="SigningJob" Items="@FilteredJobs" Hover="true" Striped="true" OnRowClick="@OpenJobDetailsAsync" Class="sf-admin-jobs-table">
+            <MudTable T="SigningJob" Items="@FilteredJobs" Hover="true" Striped="true" Class="sf-admin-jobs-table">
                 <HeaderContent>
                     <MudTh>File / Job ID</MudTh>
                     <MudTh>Owner</MudTh>
@@ -123,14 +123,11 @@ else
                         <MudText Typo="Typo.caption" Class="mud-text-secondary">@DisplayTimeZone.Format(job.CreatedAt)</MudText>
                     </MudTd>
                     <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
-                        @* Stop the row-click handler from opening a second copy of the dialog. *@
-                        <span @onclick:stopPropagation="true">
-                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
-                                       StartIcon="@Icons.Material.Filled.Visibility"
-                                       OnClick="@(() => ShowJobDetailsAsync(job))">
-                                Details
-                            </MudButton>
-                        </span>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Visibility"
+                                   OnClick="@(() => ShowJobDetailsAsync(job))">
+                            Details
+                        </MudButton>
                     </MudTd>
                 </RowTemplate>
             <PagerContent>
@@ -321,14 +318,6 @@ else
             return $"User · {_ownerUsernames.GetValueOrDefault(userId) ?? "—"}";
 
         return null;
-    }
-
-    private async Task OpenJobDetailsAsync(TableRowClickEventArgs<SigningJob> args)
-    {
-        if (args.Item is null)
-            return;
-
-        await ShowJobDetailsAsync(args.Item);
     }
 
     private async Task ShowJobDetailsAsync(SigningJob clickedJob)

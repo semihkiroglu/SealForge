@@ -14,7 +14,7 @@ namespace SealForge.Tests;
 public sealed class AdminJobsDetailsUiContractTests
 {
     [Fact]
-    public async Task JobsPage_UsesAdminRowClickAndLoadsJobScopedDetails()
+    public async Task JobsPage_OpensDetailsOnlyFromActionsButton()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
@@ -33,6 +33,11 @@ public sealed class AdminJobsDetailsUiContractTests
 
         var row = cut.FindAll("tbody tr").Single(item => item.TextContent.Contains("job-admin-001", StringComparison.Ordinal));
         await row.ClickAsync(new MouseEventArgs());
+        Assert.DoesNotContain("Signing Job Details", provider.Markup);
+
+        await row.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
         provider.WaitForAssertion(() => Assert.Contains("Signing Job Details", provider.Markup));
         Assert.Contains("job-admin-001", provider.Markup);
     }
