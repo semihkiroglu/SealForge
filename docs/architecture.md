@@ -48,7 +48,7 @@ Certificate validity, code-signing EKU/key usage, and the native private-key mat
 6. The job becomes `ReadyForDownload` only if sign + timestamp + verification all succeed. Failed/blocked jobs are not downloadable.
 7. Status and download preserve principal ownership. Knowing the UUID does not grant access; revoking a signing permission does not change the ownership of an artifact completed in the past.
 
-V1 has concurrency 1 and a job lease duration of five minutes. The number of certificates/permissions is not part of this limit. Persistent token/certificate identities are the basis of the V2 multi-token model; V2 runtime delivery is not part of V1.
+V1 has concurrency 1 and a job lease duration of five minutes. The number of certificates/permissions is not part of this limit. Persistent token/certificate identities are the basis of the V2 multi-token model; V2 runtime delivery is not part of V1. If a worker stops mid-job, an expired `Processing` lease is recovered on the next worker poll: the job is re-authorized, a verified artifact is finalized as `ReadyForDownload`, and anything else is failed closed as `WORKER_INTERRUPTED`. Recovery never replays signing.
 
 ## PIN and configuration
 
@@ -79,7 +79,7 @@ providers depend on compatible host-architecture PKCS#11 modules.
 | TLS | No mTLS between containers. |
 | MFA | No FIDO2/WebAuthn/passkey. |
 | Tokens | Single active physical token; multiple certificates/permissions on that token. |
-| NuGet | No extraction, signing, or repackaging of inner NUPKG contents. |
+| NuGet | Inner `.exe` and `.dll` files can be signed; other package contents are not extracted or signed. |
 | CI integrations | No Jenkins/GitLab/TeamCity-specific plugins or endpoints. |
 | Signing tools | Windows SignTool is not bundled; Linux worker uses Jsign. |
 

@@ -17,6 +17,7 @@ public sealed class StaleProcessingJobRecoveryService(
     SealForgeDbContext db,
     IArtifactStorage storage,
     IVerificationTool verification,
+    ISigningPermissionAuthorizationService permissions,
     IAuditService audit,
     ILogger<StaleProcessingJobRecoveryService> logger)
 {
@@ -95,6 +96,17 @@ public sealed class StaleProcessingJobRecoveryService(
                 job,
                 "The uploaded artifact is no longer available; resubmit the job.",
                 ex.Message,
+                cancellationToken);
+            return false;
+        }
+
+        var authorization = await permissions.AuthorizeJobAsync(job, cancellationToken);
+        if (!authorization.IsAuthorized)
+        {
+            await FailAsync(
+                job,
+                "The signing permission is no longer valid; resubmit the job.",
+                authorization.Error,
                 cancellationToken);
             return false;
         }
