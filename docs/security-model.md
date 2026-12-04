@@ -405,7 +405,9 @@ exists.
 - Runtime settings are managed from the Admin UI: the PKCS#11 module list
   (`pkcs11.modules`) in Admin → Settings → PKCS#11 Modules. Entries must resolve
   under `/usr/lib/pkcs11`; the worker also rejects any module path outside that
-  fixed mount or the bundled OpenSC layouts before loading it.
+  fixed mount or the bundled OpenSC layouts before loading it. Startup also
+  refuses to run when an enabled registered token row points outside those
+  trusted directories.
   token/slot/certificate inventory, the RFC 3161 timestamp URL and PIN
   persistence in Admin → Tokens; certificate-use permissions in Admin →
   Signing Permissions. Token/slot/certificate selection is not an environment

@@ -491,6 +491,34 @@ app.MapDelete(
     })
     .WithName("WorkerPinBlobZeroize");
 
+        // Fail closed before loading any native module from a persisted token
+        // row. New writes are validated by Web and the scanner, but an older or
+        // directly modified database row must not turn the worker into an
+        // arbitrary native-library loader.
+        using (var startupScope = app.Services.CreateScope())
+        {
+            var startupDb = startupScope.ServiceProvider.GetService<SealForgeDbContext>();
+            if (startupDb is not null)
+            {
+                var enabledModulePaths = await startupDb.RegisteredTokens
+                    .AsNoTracking()
+                    .Where(token => token.Enabled)
+                    .Select(token => token.ModulePath)
+                    .ToListAsync();
+                var untrusted = enabledModulePaths
+                    .Where(path => !Pkcs11ModuleCatalog.IsTrustedModulePath(path))
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray();
+                if (untrusted.Length > 0)
+                {
+                    app.Logger.LogCritical(
+                        "Worker startup refused: {Count} enabled registered token module path(s) are outside the trusted PKCS#11 directories.",
+                        untrusted.Length);
+                    return;
+                }
+            }
+        }
+
         await app.RunAsync();
     }
 }
