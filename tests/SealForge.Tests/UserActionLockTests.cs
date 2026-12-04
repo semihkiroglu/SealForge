@@ -370,14 +370,14 @@ public sealed class UserActionLockTests
     }
 
     [Fact]
-    public async Task OwnDetails_PasswordTabShowsResetDisabledForSelf()
+    public async Task OwnDetails_PasswordTabAllowsResetForSelf()
     {
         await using var page = await PageFixture.CreateAsync(openDetails: false);
         await page.OpenOwnDetailsAsync();
         await page.OpenMfaTabAsync();
 
-        Assert.True(page.Button("Reset Password").HasAttribute("disabled"));
-        Assert.Contains("cannot issue a password reset code for your own account", page.Cut.Markup);
+        Assert.False(page.Button("Reset Password").HasAttribute("disabled"));
+        Assert.DoesNotContain("cannot issue a password reset code for your own account", page.Cut.Markup);
     }
 
     [Fact]

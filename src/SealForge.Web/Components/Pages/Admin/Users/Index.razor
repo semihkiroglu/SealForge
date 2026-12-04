@@ -354,17 +354,11 @@ else
                         <div class="sf-detail-actions mb-4">
                             <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                                        StartIcon="@Icons.Material.Filled.Key"
-                                       Disabled="@(_userActionBusy || IsSelectedUserSelf)"
+                                       Disabled="@_userActionBusy"
                                        OnClick="@(() => GenerateResetCode(_selectedUser.Id, _selectedUser.DisplayName))">
                                 Reset Password
                             </MudButton>
                         </div>
-                        @if (IsSelectedUserSelf)
-                        {
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-4">
-                                You cannot issue a password reset code for your own account.
-                            </MudText>
-                        }
                     }
                     else
                     {
