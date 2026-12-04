@@ -85,8 +85,8 @@ services:
     # memswap_limit == mem_limit means no swap — OOM kill on exceed (fail-closed).
     # noswap tmpfs mount is not yet supported (requires kernel 6.4+ / Docker 26+);
     # the equal mem_limit/memswap_limit combination is the primary swap guard.
-    mem_limit: ${WORKER_MEM_LIMIT:-256m}
-    memswap_limit: ${WORKER_MEM_LIMIT:-256m}
+    mem_limit: ${WORKER_MEM_LIMIT:-1g}
+    memswap_limit: ${WORKER_MEM_LIMIT:-1g}
     environment:
       # Least-privilege DB role (SEC-REVIEW P1-2) — never the superuser.
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=sealforge_worker;Password=${WORKER_DB_PASSWORD:-sealforge_worker_pw}

@@ -470,7 +470,7 @@ default_value() {
         POSTGRES_USER) printf 'postgres' ;;
         POSTGRES_PASSWORD|WORKER_DB_PASSWORD) random_secret ;;
         APP_UID) printf '1654' ;;
-        WORKER_MEM_LIMIT) printf '256m' ;;
+        WORKER_MEM_LIMIT) printf '1g' ;;
         PKCS11_DIR) printf './pkcs11' ;;
         TRUST_DIR) printf './trust' ;;
         SEALFORGE_PUBLIC_URL)
@@ -521,7 +521,7 @@ setting_help() {
         POSTGRES_PASSWORD) printf 'PostgreSQL superuser password. Stored only in mode-600 .env.' ;;
         WORKER_DB_PASSWORD) printf 'Least-privilege worker role password; must match on Web and worker.' ;;
         APP_UID) printf 'Worker container UID for volume permissions. Default 1654; changing it after first start may need volume permission repair.' ;;
-        WORKER_MEM_LIMIT) printf 'Worker memory limit, e.g. 256m or 1g. No swap.' ;;
+        WORKER_MEM_LIMIT) printf 'Worker memory limit. Minimum 1g; use 2g or more for artifacts near the upload limit. No swap.' ;;
         PKCS11_DIR) printf 'Host directory mounted read-only at /usr/lib/pkcs11.' ;;
         TRUST_DIR) printf 'Host CA directory imported into the worker trust store.' ;;
         SEALFORGE_PUBLIC_URL) printf 'HTTPS URL used for SAN validation and generated links.' ;;
@@ -564,7 +564,7 @@ validate_setting() {
         APP_UID)
             [[ "$value" =~ ^[1-9][0-9]*$ ]] || { err "UID must be a positive integer."; return 1; } ;;
         WORKER_MEM_LIMIT)
-            [[ "$value" =~ ^[0-9]+[bkmg]?$ ]] || { err "Use a Docker memory value such as 256m or 1g."; return 1; } ;;
+            [[ "$value" =~ ^[0-9]+[bkmg]?$ ]] || { err "Use a Docker memory value such as 1g or 2g."; return 1; } ;;
         PKCS11_DIR|TRUST_DIR)
             [[ -n "$value" ]] || { err "Path cannot be empty."; return 1; } ;;
         SEALFORGE_PUBLIC_URL)

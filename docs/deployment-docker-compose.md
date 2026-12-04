@@ -77,6 +77,11 @@ Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) i
 5. **SecretProtector key** — auto-provisioned (see below).
 6. **Trust certificates** — CA certificates for certificate chain setup.
 7. **HTTPS certificate** for the reverse proxy — see [TLS/HTTPS Configuration](#tlshttps-configuration).
+8. **Host sizing** — at least **4 GB RAM** and **8 GB or more** recommended for
+   large artifacts. The Worker defaults to `WORKER_MEM_LIMIT=1g` and has no
+   swap. For artifacts near `SEALFORGE_MAX_UPLOAD_SIZE`, raise the limit (for
+   example `2g`) and confirm host RAM covers the Worker, Web, PostgreSQL and
+   the OS. An exceeded Worker limit is an OOM kill, not a signing failure.
 
 > **PIN management:** production does **not** require a PIN file. The PIN is
 > entered once in the Admin → Tokens UI and stored in the worker's `pin-store`

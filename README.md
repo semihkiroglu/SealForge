@@ -31,6 +31,17 @@ and `udev`. A bootstrap SHA-256 check is recommended; see
 release bundle is verified against its signed manifest; independently verify
 the bootstrap SHA-256 for stronger first-script provenance.
 
+## Before you install
+
+- Linux `x86_64` or `arm64` with Docker Engine 24+ and Docker Compose 2.24.4+.
+- At least **4 GB RAM**; **8 GB or more** is recommended for large artifacts.
+- The signing Worker defaults to a **1 GB** memory limit. For artifacts near the
+  configured upload limit, raise `WORKER_MEM_LIMIT` (for example `2g`) and make
+  sure host RAM covers the Worker, Web, PostgreSQL and the OS.
+- The Worker is deliberately OOM-killed rather than swapped. Check
+  `docker logs` and the host kernel log if a job stops during signing,
+  timestamping or verification.
+
 ## Features
 
 - **PKCS#11 signing:** USB tokens, smart cards, HSMs, or software modules; keys stay with the provider.

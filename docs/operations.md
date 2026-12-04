@@ -40,6 +40,23 @@ Hotplug restarts only the pcscd sidecar; restarting the Worker loses its ephemer
 
 ## Interactive jobs
 
+### Worker OOM during signing
+
+The Worker is memory-capped (`WORKER_MEM_LIMIT`, default `1g`) and has no swap.
+A large artifact can push `dotnet` plus `osslsigncode` over the limit. The
+kernel then kills the Worker and Docker restarts it; the job remains in its
+last persisted state. Check for an OOM before treating the job as a signing
+failure:
+
+```bash
+docker inspect -f '{{.State.OOMKilled}} {{.State.ExitCode}}' sealforge-sealforge-worker-jsign-1
+journalctl -k --since "1 hour ago" | grep -i 'oom\|killed process'
+```
+
+Raise `WORKER_MEM_LIMIT` in `.env` (for example `2g`) and recreate the Worker.
+Host RAM must cover the Worker, Web, PostgreSQL and the OS. The Worker is
+deliberately not allowed to swap.
+
 Open **Jobs** (`/jobs`) to submit and track your own signing work and jobs from
 API clients you own. **New Job**
 opens the upload modal; choose an explicit Signing Permission and artifact. The
