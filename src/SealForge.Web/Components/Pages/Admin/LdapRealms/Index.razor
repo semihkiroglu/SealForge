@@ -500,9 +500,10 @@ else
     {
         <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">@_deleteError</MudAlert>
     }
-    <MudText Typo="Typo.subtitle1" Class="mud-text-error mb-2">
-        <MudIcon Icon="@Icons.Material.Filled.Warning" Class="me-1" /> Warning: this action cannot be undone.
-    </MudText>
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4"
+              Icon="@Icons.Material.Filled.Warning">
+        Warning: this action cannot be undone.
+    </MudAlert>
     <MudText Typo="Typo.body1" Class="mb-2">
         Remove <strong>@_deleteImpact?.AccountsToDelete</strong> SealForge accounts.
     </MudText>
