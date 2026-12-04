@@ -100,6 +100,10 @@ unit; **Remove** deletes them; **Rescan** starts the hotplug service; **Restart
 pcscd sidecar** restarts only that container directly, without Compose
 dependency propagation; **Show hotplug logs** reads the systemd journal.
 
+Before running the hotplug helper as root, the TUI checks the helper and every
+parent directory up to the deployment root: root ownership, no group/other
+write permission, and no symbolic link. A modified deployment path is refused.
+
 Installation remains limited to the default Compose project name `sealforge`.
 For another project name or a host without `systemd`/`udev`, the USB overlay
 still runs, but replugging the token requires **Restart pcscd sidecar** from

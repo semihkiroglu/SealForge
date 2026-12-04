@@ -879,6 +879,29 @@ assert_separate_dirs() {
         || die "The deployment directory must not contain the source checkout: $DEPLOY_DIR"
 }
 
+assert_deploy_file_trust() {
+    [[ "$DRY_RUN" != "true" ]] || return 0
+    local path="$1" current owner group mode
+    [[ -n "$path" && "$path" == "$DEPLOY_DIR"/* ]] \
+        || die "Refusing a file outside the deployment directory: $path"
+    current="$path"
+    while :; do
+        [[ ! -L "$current" ]] || die "Refusing a symlinked deployment path: $current"
+        [[ -e "$current" ]] || die "Deployment file is missing: $current"
+        owner="$(stat -c '%u' "$current" 2>/dev/null || true)"
+        group="$(stat -c '%g' "$current" 2>/dev/null || true)"
+        mode="$(stat -c '%a' "$current" 2>/dev/null || true)"
+        [[ "$owner" == "0" && "$group" == "0" ]] \
+            || die "Refusing a deployment file not owned by root: $current"
+        [[ "$mode" =~ ^[0-7]+$ ]] && (((8#$mode & 0022) == 0)) \
+            || die "Refusing a deployment file writable by group or other: $current"
+        [[ "$current" == "$DEPLOY_DIR" ]] && break
+        current="$(dirname "$current")"
+        [[ "$current" == "$DEPLOY_DIR" || "$current" == "$DEPLOY_DIR"/* ]] \
+            || die "Deployment path escaped its root: $path"
+    done
+}
+
 assert_deploy_trust() {
     [[ "$DRY_RUN" != "true" ]] || return 0
     ((EUID == 0)) || return 0
@@ -1345,6 +1368,7 @@ install_hotplug() {
         return 0
     fi
     [[ -f "$script" ]] || { warn "Hotplug installer not found: $script"; return 0; }
+    assert_deploy_file_trust "$script"
     info "Installing the USB hotplug chain ..."
     if [[ "$DRY_RUN" == "true" ]]; then
         dim "[DRY-RUN] Would run $script install"
@@ -1629,6 +1653,7 @@ After replugging the token, restart the pcscd sidecar from this menu."
     fi
     local script="$DEPLOY_DIR/deploy/scripts/sealforge-hotplug-install.sh"
     [[ -f "$script" ]] || { warn "Hotplug installer not found: $script"; return 0; }
+    assert_deploy_file_trust "$script"
     tui_yesno "Install USB hotplug" "Install or repair the host udev/systemd chain for project '$PROJECT_NAME'?
 
 This writes root-owned files under /usr/local/libexec, /etc/udev and
@@ -1659,6 +1684,7 @@ Containers and the USB overlay are not changed. After replugging the token,
 the pcscd sidecar must be restarted manually from this menu." || return 0
     local script="$DEPLOY_DIR/deploy/scripts/sealforge-hotplug-install.sh"
     [[ -f "$script" ]] || { warn "Hotplug installer not found: $script"; return 0; }
+    assert_deploy_file_trust "$script"
     if ! run bash "$script" uninstall; then
         warn "Hotplug removal failed. Inspect the helper output and retry."
         return 1
@@ -2018,6 +2044,7 @@ Inspect: docker ps -a --filter label=com.docker.compose.project=$PROJECT_NAME"
 
     if [[ "$HOTPLUG_INSTALLED" == "true" && -f "$DEPLOY_DIR/deploy/scripts/sealforge-hotplug-install.sh" ]]; then
         if tui_yesno "USB hotplug" "Remove the udev/systemd hotplug chain installed for this deployment?"; then
+            assert_deploy_file_trust "$DEPLOY_DIR/deploy/scripts/sealforge-hotplug-install.sh"
             run bash "$DEPLOY_DIR/deploy/scripts/sealforge-hotplug-install.sh" uninstall || warn "Hotplug removal failed."
             HOTPLUG_INSTALLED=false
         fi
@@ -2443,7 +2470,8 @@ self_test() {
         cmd_tls_status cmd_tls_import \
         cmd_tls_csr cmd_tls_install_response cmd_tls_menu \
         cmd_service_control cmd_usb_menu cmd_usb_install cmd_usb_remove \
-        cmd_usb_rescan cmd_usb_restart_sidecar cmd_usb_logs hotplug_chain_present; do
+        cmd_usb_rescan cmd_usb_restart_sidecar cmd_usb_logs hotplug_chain_present \
+        assert_deploy_file_trust; do
         declare -F "$fn" >/dev/null || { err "Missing function: $fn"; failures=$((failures + 1)); }
     done
 
