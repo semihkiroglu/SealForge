@@ -4,7 +4,7 @@ set -Eeuo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 bash -n bootstrap.sh
-bash bootstrap.sh --help | grep -q 'latest published GitHub Release'
+bash bootstrap.sh --help | grep -q 'getsealforge.com/install'
 
 command -v script >/dev/null 2>&1 || { echo 'SKIP: util-linux script(1) required'; exit 0; }
 
@@ -12,12 +12,8 @@ test_root="$(mktemp -d)"
 trap 'rm -rf -- "$test_root"' EXIT
 mkdir -p "$test_root/bin" "$test_root/release"
 
-cat >"$test_root/release/releases.json" <<'JSON'
-[
-  {"tag_name":"v9.8.7-beta.2","draft":false,"published_at":"2026-11-18T12:00:00Z"},
-  {"tag_name":"v9.8.7-beta.1","draft":false,"published_at":"2026-11-17T12:00:00Z"},
-  {"tag_name":"v9.8.8","draft":true,"published_at":null}
-]
+cat >"$test_root/release/release.json" <<'JSON'
+{"tag_name":"v9.8.7","draft":false,"prerelease":false,"published_at":"2026-11-18T12:00:00Z"}
 JSON
 
 python3 - "$test_root/release" <<'PY'
@@ -50,7 +46,7 @@ canonical = hashlib.sha256()
 for name, (digest, mode, kind) in sorted(records.items()):
     canonical.update(name.encode() + b"\0" + kind.encode() + b"\0" +
                      mode.encode() + b"\0" + digest.encode() + b"\n")
-archive_name = "sealforge-v9.8.7-beta.2.tar.gz"
+archive_name = "sealforge-v9.8.7.tar.gz"
 manifest = [f"{canonical.hexdigest()}  0640  a  {archive_name}"]
 manifest += [f"{digest}  {mode}  {kind}  {name}"
              for name, (digest, mode, kind) in sorted(records.items())]
@@ -74,10 +70,10 @@ while (($#)); do
     esac
 done
 case "$url" in
-    */releases?per_page=100) source="$SEALFORGE_TEST_RELEASE_DIR/releases.json" ;;
-    */releases/download/v9.8.7-beta.2/install-manifest.sha256) source="$SEALFORGE_TEST_RELEASE_DIR/install-manifest.sha256" ;;
-    */releases/download/v9.8.7-beta.2/install-manifest.sha256.minisig) source="$SEALFORGE_TEST_RELEASE_DIR/install-manifest.sha256.minisig" ;;
-    */releases/download/v9.8.7-beta.2/sealforge-v9.8.7-beta.2.tar.gz) source="$SEALFORGE_TEST_RELEASE_DIR/sealforge-v9.8.7-beta.2.tar.gz" ;;
+    */releases/latest) source="$SEALFORGE_TEST_RELEASE_DIR/release.json" ;;
+    */releases/download/v9.8.7/install-manifest.sha256) source="$SEALFORGE_TEST_RELEASE_DIR/install-manifest.sha256" ;;
+    */releases/download/v9.8.7/install-manifest.sha256.minisig) source="$SEALFORGE_TEST_RELEASE_DIR/install-manifest.sha256.minisig" ;;
+    */releases/download/v9.8.7/sealforge-v9.8.7.tar.gz) source="$SEALFORGE_TEST_RELEASE_DIR/sealforge-v9.8.7.tar.gz" ;;
     *) echo "Unexpected download URL: $url" >&2; exit 22 ;;
 esac
 cp "$source" "$out"
@@ -101,7 +97,7 @@ if (( EUID != 0 )); then
 fi
 cmd="env PATH='$test_root/bin:$PATH' SEALFORGE_TEST_RELEASE_DIR='$test_root/release' bash '$test_bootstrap' --dry-run"
 output="$(script -q -e -c "$cmd" /dev/null)"
-grep -q 'Verified SealForge v9.8.7-beta.2 release' <<<"$output"
+grep -q 'Verified SealForge v9.8.7 release' <<<"$output"
 grep -q 'TUI_TTY_OK args=--dry-run' <<<"$output"
 
-printf 'Latest published release bootstrap contract: PASS\n'
+printf 'Latest stable release bootstrap contract: PASS\n'

@@ -18,19 +18,18 @@ configures, updates, inspects and uninstalls the Docker Compose stack.
 
 ## Quick install
 
-This selects the latest published GitHub Release, including prereleases, and
+This selects the latest **stable** GitHub Release, never a prerelease, and
 starts that release's TUI bootstrap:
 
 ```bash
-python3 -c 'import json,urllib.request; r=json.load(urllib.request.urlopen("https://api.github.com/repos/SealForgeProject/sealforge/releases?per_page=100")); x=next(v for v in r if not v.get("draft") and v.get("published_at")); print(next(a["browser_download_url"] for a in x["assets"] if a["name"]=="bootstrap.sh"))' \
-  | while IFS= read -r url; do curl -fsSL "$url"; done \
-  | sudo bash
+curl -fsSL https://getsealforge.com/install | sudo bash
 ```
 
-The bootstrap downloads the same latest release's source bundle, verifies its
-minisign-signed manifest and every bundled file, then opens the TUI. It does not
-clone or execute the moving `main` branch. The TUI needs an interactive Linux
-terminal (SSH must use `-t`).
+`getsealforge.com/install` downloads the latest stable release's `bootstrap.sh`
+from GitHub. The bootstrap then downloads the same release's source bundle,
+verifies its minisign-signed manifest and every bundled file, and opens the TUI.
+It does not clone or execute the moving `main` branch. The TUI needs an
+interactive Linux terminal (SSH must use `-t`).
 
 ### Recommended bootstrap hash check
 
@@ -39,7 +38,7 @@ latest release's tag and compare the downloaded file with the independently
 recorded SHA-256 from the release operator:
 
 ```bash
-release_tag="$(python3 -c 'import json,urllib.request; r=json.load(urllib.request.urlopen("https://api.github.com/repos/SealForgeProject/sealforge/releases?per_page=100")); print(next(v["tag_name"] for v in r if not v.get("draft") and v.get("published_at")))')"
+release_tag="$(python3 -c 'import json,urllib.request; print(json.load(urllib.request.urlopen("https://api.github.com/repos/SealForgeProject/sealforge/releases/latest"))["tag_name"])')"
 curl -fsSL "https://github.com/SealForgeProject/sealforge/releases/download/${release_tag}/bootstrap.sh" -o bootstrap.sh
 printf '%s  %s\n' '<bootstrap SHA-256 from the independent release record>' bootstrap.sh | sha256sum --check --strict
 sudo bash ./bootstrap.sh

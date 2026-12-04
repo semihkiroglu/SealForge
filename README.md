@@ -14,12 +14,10 @@
 On a **Linux x86_64 or ARM64 host**, open a terminal (or an interactive SSH session) and run:
 
 ```bash
-python3 -c 'import json,urllib.request; r=json.load(urllib.request.urlopen("https://api.github.com/repos/SealForgeProject/sealforge/releases?per_page=100")); x=next(v for v in r if not v.get("draft") and v.get("published_at")); print(next(a["browser_download_url"] for a in x["assets"] if a["name"]=="bootstrap.sh"))' \
-  | while IFS= read -r url; do curl -fsSL "$url"; done \
-  | sudo bash
+curl -fsSL https://getsealforge.com/install | sudo bash
 ```
 
-This selects the latest published release, verifies its signed source bundle,
+This selects the latest **stable** release, never a prerelease. It verifies its signed source bundle,
 and opens the **SealForge TUI** to install, configure, inspect, update, or
 uninstall the Docker Compose deployment. Requires `python3`, `curl`, `sudo`,
 and an interactive Linux terminal; the TUI checks Docker/Compose prerequisites

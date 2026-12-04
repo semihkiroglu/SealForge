@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 IFS=$'\n\t'
 
-# Download the latest signed source release and launch its TUI manager.
+# Download the latest stable signed source release and launch its TUI manager.
 readonly REPOSITORY="SealForgeProject/sealforge"
 readonly RELEASE_PUBLIC_KEY=$(cat <<'EOF'
 untrusted comment: minisign public key 798A648B09F9257A
@@ -17,9 +17,10 @@ usage() {
 SealForge TUI — install, configure, manage, or uninstall the Docker Compose stack.
 
 Usage:
-  Download bootstrap.sh from the latest published GitHub Release and run it with sudo.
+  curl -fsSL https://getsealforge.com/install | sudo bash
 
-Arguments are passed to the TUI, for example: --dir /opt/sealforge
+Arguments are passed to the TUI, for example:
+  curl -fsSL https://getsealforge.com/install | sudo bash -s -- --dir /opt/sealforge
 EOF
 }
 
@@ -52,19 +53,18 @@ cleanup() { rm -f -- "$release_json"; rm -rf -- "$release_dir"; }
 trap cleanup EXIT
 
 curl -fsSL --retry 3 \
-    "https://api.github.com/repos/${REPOSITORY}/releases?per_page=100" \
-    -o "$release_json" || fail "Could not find the latest published release."
+    "https://api.github.com/repos/${REPOSITORY}/releases/latest" \
+    -o "$release_json" || fail "Could not find the latest stable release."
 version="$(python3 - "$release_json" <<'PY'
 import json, re, sys
 with open(sys.argv[1], encoding="utf-8") as source:
-    releases = json.load(source)
-tag = next((release.get("tag_name", "") for release in releases
-            if not release.get("draft", True) and release.get("published_at")), "")
+    release = json.load(source)
+tag = release.get("tag_name", "")
 if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", tag):
-    raise SystemExit("Latest release has an invalid version tag.")
+    raise SystemExit("Latest stable release has an invalid version tag.")
 print(tag)
 PY
-)" || fail "Could not read the latest release tag."
+)" || fail "Could not read the latest stable release tag."
 archive="sealforge-${version}.tar.gz"
 base="https://github.com/${REPOSITORY}/releases/download/${version}"
 manifest="$release_dir/install-manifest.sha256"
