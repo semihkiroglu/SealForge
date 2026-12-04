@@ -51,15 +51,32 @@ internal static class LdapConnectionFactory
         };
 
         connection.SessionOptions.ProtocolVersion = 3;
-        // shortcut: LDAPS is selected by port 636 only; no StartTLS negotiation,
-        // no referral chasing. Upgrade when directories require either.
-        connection.SessionOptions.SecureSocketLayer = realm.LdapPort == 636;
+
+        if (realm.LdapPort == 636)
+        {
+            connection.SessionOptions.SecureSocketLayer = true;
+        }
+        else if (realm.LdapUseTls)
+        {
+            // Fail closed: a directory that does not negotiate StartTLS cannot
+            // receive a basic bind over cleartext.
+            connection.SessionOptions.StartTransportLayerSecurity(
+                new DirectoryControlCollection());
+        }
+        else if (!IsLoopbackDirectory(realm.LdapServer))
+        {
+            throw new InvalidOperationException(
+                "LDAP TLS is required for a non-loopback directory.");
+        }
 
         if (credential is not null)
             connection.Credential = credential;
 
         return connection;
     }
+
+    private static bool IsLoopbackDirectory(string server) =>
+        server is "localhost" or "127.0.0.1" or "::1" or "[::1]";
 
     /// <summary>
     /// Builds the service-bind credential, or null when the realm has none.

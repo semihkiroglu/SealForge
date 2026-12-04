@@ -133,6 +133,30 @@ public sealed class StaleProcessingJobRecoveryService(
 
         var fileHash = await ComputeSha256HashAsync(inputPath, cancellationToken);
         var outputReference = await storage.StoreAsync(inputPath, "output", cancellationToken);
+
+        // Re-read permission immediately before publish. A permission revoked
+        // during verification must not leave a downloadable artifact.
+        var publishPermission = await ReadPermissionAsync(job, cancellationToken);
+        if (!publishPermission.IsAuthorized ||
+            (job.SigningAssignmentId.HasValue && !publishPermission.MatchesJob(job)))
+        {
+            try
+            {
+                await storage.DeleteAsync(outputReference, CancellationToken.None);
+            }
+            catch
+            {
+                // Best-effort cleanup; the job still fails closed.
+            }
+
+            await FailAsync(
+                job,
+                "The signing permission was revoked, changed or is unavailable.",
+                publishPermission.Error,
+                cancellationToken);
+            return false;
+        }
+
         job.RecoverVerifiedOutput(outputReference);
         await db.SaveChangesAsync(cancellationToken);
 
@@ -181,6 +205,24 @@ public sealed class StaleProcessingJobRecoveryService(
             "Recovered stale job {JobId} as ReadyForDownload after lease expiry.",
             job.Id);
         return true;
+    }
+
+    private async Task<SigningPermissionDecision> ReadPermissionAsync(
+        SigningJob job,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await permissions.AuthorizeJobAsync(job, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return SigningPermissionDecision.Denied();
+        }
     }
 
     private async Task FailAsync(

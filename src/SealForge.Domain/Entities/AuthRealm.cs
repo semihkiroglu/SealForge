@@ -30,6 +30,7 @@ public class AuthRealm
 
     public string? LdapServer { get; private set; }
     public int? LdapPort { get; private set; }
+    public bool LdapUseTls { get; private set; } = true;
     public string? LdapBindDn { get; private set; }
     public string? LdapBindSecret { get; private set; } // Encrypted at rest in DB
     public string? LdapBaseDn { get; private set; }
@@ -77,7 +78,8 @@ public class AuthRealm
         string baseDn,
         string? bindDn,
         string? bindSecret,
-        string? filter)
+        string? filter,
+        bool useTls = true)
     {
         if (!IsLdap)
             throw new InvalidOperationException("The built-in local realm cannot be configured as an LDAP realm.");
@@ -93,6 +95,7 @@ public class AuthRealm
 
         LdapServer = server.Trim();
         LdapPort = port;
+        LdapUseTls = useTls;
         LdapBaseDn = baseDn.Trim();
         LdapBindDn = string.IsNullOrWhiteSpace(bindDn) ? null : bindDn.Trim();
         // Plaintext stays on the entity; the DbContext converter protects it at rest.
@@ -109,7 +112,8 @@ public class AuthRealm
         int port,
         string? bindDn,
         string? bindSecret,
-        string? filter)
+        string? filter,
+        bool useTls = true)
     {
         if (!IsLdap)
             throw new InvalidOperationException("The built-in local realm cannot be configured as an LDAP realm.");
@@ -122,6 +126,7 @@ public class AuthRealm
 
         LdapServer = server.Trim();
         LdapPort = port;
+        LdapUseTls = useTls;
         LdapBindDn = string.IsNullOrWhiteSpace(bindDn) ? null : bindDn.Trim();
         // Plaintext stays on the entity; the DbContext converter protects it at rest.
         LdapBindSecret = string.IsNullOrEmpty(bindSecret) ? null : bindSecret;

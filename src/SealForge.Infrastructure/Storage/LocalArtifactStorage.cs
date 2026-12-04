@@ -44,8 +44,7 @@ public class LocalArtifactStorage : IArtifactStorage
 
     public Task<string> PrepareForProcessingAsync(string artifactReference, CancellationToken cancellationToken = default)
     {
-        GuardAgainstTraversal(artifactReference);
-        var fullPath = Path.Combine(_baseDirectory, artifactReference);
+        var fullPath = ResolveArtifactPath(artifactReference);
         if (!File.Exists(fullPath))
             throw new FileNotFoundException($"Artifact not found: {artifactReference}", fullPath);
 
@@ -54,8 +53,7 @@ public class LocalArtifactStorage : IArtifactStorage
 
     public Task<Stream> RetrieveAsync(string artifactReference, CancellationToken cancellationToken = default)
     {
-        GuardAgainstTraversal(artifactReference);
-        var fullPath = Path.Combine(_baseDirectory, artifactReference);
+        var fullPath = ResolveArtifactPath(artifactReference);
         if (!File.Exists(fullPath))
             throw new FileNotFoundException($"Artifact not found: {artifactReference}", fullPath);
 
@@ -64,8 +62,7 @@ public class LocalArtifactStorage : IArtifactStorage
 
     public Task DeleteAsync(string artifactReference, CancellationToken cancellationToken = default)
     {
-        GuardAgainstTraversal(artifactReference);
-        var fullPath = Path.Combine(_baseDirectory, artifactReference);
+        var fullPath = ResolveArtifactPath(artifactReference);
         if (File.Exists(fullPath))
             File.Delete(fullPath);
 
@@ -130,13 +127,55 @@ public class LocalArtifactStorage : IArtifactStorage
         }
     }
 
+    private string ResolveArtifactPath(string artifactReference)
+    {
+        GuardAgainstTraversal(artifactReference);
+
+        var normalized = artifactReference.Replace('\\', '/');
+        if (Path.IsPathRooted(normalized))
+            throw new InvalidOperationException($"Artifact reference must be relative: {artifactReference}");
+
+        var root = Path.GetFullPath(_baseDirectory);
+        var candidate = Path.GetFullPath(Path.Combine(root, normalized));
+        var rootPrefix = root.EndsWith(Path.DirectorySeparatorChar)
+            ? root
+            : root + Path.DirectorySeparatorChar;
+
+        if (candidate == root || !candidate.StartsWith(rootPrefix, StringComparison.Ordinal))
+            throw new InvalidOperationException($"Path traversal detected in artifact reference: {artifactReference}");
+
+        EnsureNoSymlink(root, candidate);
+        return candidate;
+    }
+
     private static void GuardAgainstTraversal(string artifactReference)
     {
         if (string.IsNullOrWhiteSpace(artifactReference))
             throw new ArgumentException("Artifact reference must not be null or empty.", nameof(artifactReference));
 
         var normalized = artifactReference.Replace('\\', '/');
-        if (normalized.Contains("../") || normalized.Contains("..%2f") || normalized.Contains("..%2F"))
+        if (Path.IsPathRooted(normalized) ||
+            normalized.Contains("../", StringComparison.Ordinal) ||
+            normalized.Contains("..%2f", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"Path traversal detected in artifact reference: {artifactReference}");
+    }
+
+    private static void EnsureNoSymlink(string root, string candidate)
+    {
+        var relative = Path.GetRelativePath(root, candidate);
+        var current = root;
+        foreach (var segment in relative.Split(
+                     [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+                     StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, segment);
+            if (!File.Exists(current) && !Directory.Exists(current))
+                continue;
+
+            var attributes = File.GetAttributes(current);
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidOperationException(
+                    $"Artifact reference resolves through a symbolic link: {candidate}");
+        }
     }
 }

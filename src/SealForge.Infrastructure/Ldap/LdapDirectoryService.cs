@@ -148,7 +148,8 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
 
     private static bool IsExpected(Exception exception) =>
         exception is LdapException or SocketException or TimeoutException or IOException
-            or DirectoryOperationException or ArgumentException or AuthenticationException;
+            or DirectoryOperationException or ArgumentException or AuthenticationException
+            or InvalidOperationException;
 
     private LdapConnectionTestResult Unreachable(AuthRealm realm, string message)
     {

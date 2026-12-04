@@ -157,7 +157,8 @@ public sealed class RuntimeConfigurationService : IRuntimeConfigurationService
                 defaults.MfaFreshnessWindow,
                 RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes,
                 RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes),
-            Pkcs11Modules: Read(RuntimeConfigurationDefaults.Pkcs11ModulesKey) ?? defaults.Pkcs11Modules,
+            Pkcs11Modules: NormalizePkcs11Modules(
+                Read(RuntimeConfigurationDefaults.Pkcs11ModulesKey) ?? defaults.Pkcs11Modules),
             IncludeOpenSc: ParseBoolean(Read(RuntimeConfigurationDefaults.IncludeOpenScKey), defaults.IncludeOpenSc),
             DisplayTimeZone: TimeZoneConversion.TryFind(
                 Read(RuntimeConfigurationDefaults.DisplayTimeZoneKey),
@@ -240,7 +241,16 @@ public sealed class RuntimeConfigurationService : IRuntimeConfigurationService
                     nameof(text));
             }
 
-            modules.Add(module);
+            var root = RuntimeConfigurationDefaults.Pkcs11ModuleDirectory;
+            var fullPath = Path.GetFullPath(module);
+            if (!fullPath.StartsWith(root + "/", StringComparison.Ordinal))
+            {
+                throw new ArgumentException(
+                    $"'{RuntimeConfigurationDefaults.Pkcs11ModulesKey}' entries must be under {root}.",
+                    nameof(text));
+            }
+
+            modules.Add(fullPath);
         }
 
         return string.Join('\n', modules);

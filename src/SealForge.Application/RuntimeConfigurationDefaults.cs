@@ -18,6 +18,9 @@ public static class RuntimeConfigurationDefaults
     public const string SessionAbsoluteLifetimeKey = "auth.session_absolute_lifetime";
     public const string MfaFreshnessWindowKey = "auth.mfa_freshness_window";
     public const string Pkcs11ModulesKey = "pkcs11.modules";
+
+    /// <summary>Fixed in-container mount for vendor PKCS#11 modules.</summary>
+    public const string Pkcs11ModuleDirectory = "/usr/lib/pkcs11";
     public const string IncludeOpenScKey = "pkcs11.include_opensc";
     public const string DisplayTimeZoneKey = "display.time_zone";
 
@@ -159,7 +162,7 @@ public static class RuntimeConfigurationDefaults
         new(
             Pkcs11ModulesKey,
             "PKCS#11 modules",
-            "Absolute Linux .so module paths, one per line. The bundled OpenSC module is controlled separately.",
+            "Absolute Linux .so module paths under /usr/lib/pkcs11, one per line. The bundled OpenSC module is controlled separately.",
             "Text",
             Pkcs11ModulesDefault,
             null,

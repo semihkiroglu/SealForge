@@ -1577,6 +1577,8 @@ app.MapPost("/auth/mfa-reverify", async (
     MfaReVerificationTicketStore ticketStore,
     SessionManagementService sessionManagement,
     IRuntimeConfigurationService runtimeConfiguration,
+    ISessionRevocationStore revocationStore,
+    ILoggerFactory loggerFactory,
     MfaReVerificationRequest request,
     CancellationToken cancellationToken) =>
 {
@@ -1618,6 +1620,19 @@ app.MapPost("/auth/mfa-reverify", async (
         RevokeSessionIfAuthenticated(httpContext.User,
             httpContext.RequestServices.GetRequiredService<ISessionActivityStore>(),
             "mfa-reverify-rate-limited");
+        try
+        {
+            await PersistSessionRevocationAsync(
+                httpContext.User,
+                revocationStore,
+                "mfa-reverify-rate-limited",
+                cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            loggerFactory.CreateLogger("MfaReVerification")
+                .LogError(ex, "Could not persist MFA rate-limit session revocation.");
+        }
         await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         return Results.Json(
             new MfaReVerificationClientResult(

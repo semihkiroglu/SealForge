@@ -61,7 +61,9 @@ exists.
   password-reset rate-limit blocks are persisted in PostgreSQL and restored
   after a Web restart; successful login or reset-code consumption clears its
   matching durable block. Below-threshold failure counters and the API client
-  and MFA step-up limiters are in-memory and reset when the Web process restarts.
+  and MFA step-up limiters are in-memory and reset when the Web process restarts;
+  an MFA lockout additionally persists a per-session revocation before the
+  cookie is cleared.
   In a multi-instance deployment, same-process unlocks, successful clears, and
   block writes are serialized, but cross-process fencing is not implemented:
   one instance can delete a persisted row while another keeps its in-memory
@@ -254,6 +256,10 @@ exists.
   identity requires an explicit new bind secret and a connection check before
   saving; a stored secret is never sent to a different target implicitly. Base
   DN and search filter remain fixed in this scope.
+- LDAP credentials are never sent over cleartext. Port 636 uses LDAPS; other
+  ports require a successful StartTLS negotiation before the bind. The
+  `LdapUseTls` column defaults to true and is set by the authentication
+  migration; the only cleartext exception is a loopback test directory.
 - Deleting an LDAP realm archives it, clears its stored bind secret, and
   retires its SealForge identities. Accounts with no other active identity are
   soft-deleted; accounts with another realm identity keep their account and MFA
@@ -290,8 +296,10 @@ exists.
   issues a new TOTP secret and a new recovery code.
 - The login handoff uses a short-lived single-use nonce (30 seconds), bound to
   the initiating client, and accepts only local post-login destinations.
-  Sign-out and global session revocation rotate the security stamp so a
-  still-valid cookie cannot be revived from a stale in-memory session entry.
+  Normal sign-out persists a per-session revocation without rotating the
+  global security stamp; global revocation, user disable and realm disable also
+  rotate the stamp so a still-valid cookie cannot be revived from a stale
+  in-memory session entry.
 - Token/key soft-lock state is unique per token instance and protected by an
   optimistic concurrency token. Re-enable requires fresh MFA and the exact
   confirmation phrase through the guarded token service.
@@ -388,7 +396,9 @@ exists.
   browser encrypts the PIN with the worker's RSA public key using WebCrypto,
   and the server only carries the encrypted envelope.
 - Runtime settings are managed from the Admin UI: the PKCS#11 module list
-  (`pkcs11.modules`) in Admin → Settings → PKCS#11 Modules;
+  (`pkcs11.modules`) in Admin → Settings → PKCS#11 Modules. Entries must resolve
+  under `/usr/lib/pkcs11`; the worker also rejects any module path outside that
+  fixed mount or the bundled OpenSC layouts before loading it.
   token/slot/certificate inventory, the RFC 3161 timestamp URL and PIN
   persistence in Admin → Tokens; certificate-use permissions in Admin →
   Signing Permissions. Token/slot/certificate selection is not an environment
@@ -530,7 +540,9 @@ Artifact storage crosses the Web/worker boundary by design:
 
 Both services resolve artifact references through the same `artifacts`
 volume at the `/var/lib/sealforge/artifacts` path; artifact storage must not
-be defined as a worker-specific secret mount.
+be defined as a worker-specific secret mount. References are relative,
+canonicalized, confined to the storage root, and rejected when any resolved
+path component is a symbolic link.
 
 ## TLS private key boundary
 

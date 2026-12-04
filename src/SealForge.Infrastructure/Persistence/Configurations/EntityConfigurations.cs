@@ -128,6 +128,7 @@ public class AuthRealmConfiguration : IEntityTypeConfiguration<AuthRealm>
         builder.Ignore(e => e.IsLocal);
         builder.Ignore(e => e.IsLdap);
         builder.Property(e => e.LdapServer).HasMaxLength(255);
+        builder.Property(e => e.LdapUseTls).HasDefaultValue(true);
         builder.Property(e => e.LdapBindDn).HasMaxLength(500);
         builder.Property(e => e.LdapBindSecret).HasMaxLength(2000);
         builder.Property(e => e.LdapBaseDn).HasMaxLength(500);

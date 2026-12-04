@@ -182,6 +182,10 @@ public sealed class RuntimeConfigurationTests
         await Assert.ThrowsAsync<ArgumentException>(() => service.SetValueAsync(
             RuntimeConfigurationDefaults.Pkcs11ModulesKey, "relative/vendor.so"));
         await Assert.ThrowsAsync<ArgumentException>(() => service.SetValueAsync(
+            RuntimeConfigurationDefaults.Pkcs11ModulesKey, "/opt/vendor/custom.so"));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SetValueAsync(
+            RuntimeConfigurationDefaults.Pkcs11ModulesKey, "/usr/lib/pkcs11/../evil.so"));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SetValueAsync(
             RuntimeConfigurationDefaults.Pkcs11ModulesKey,
             "\n/usr/lib/pkcs11/vendor.so\n/usr/lib/pkcs11/not-a-library.txt\n"));
         await Assert.ThrowsAsync<ArgumentException>(() => service.SetValueAsync(

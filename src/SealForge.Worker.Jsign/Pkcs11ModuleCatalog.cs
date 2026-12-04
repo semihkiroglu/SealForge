@@ -27,6 +27,41 @@ public static class Pkcs11ModuleCatalog
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
+    /// <summary>
+    /// A configured module may only be loaded from the fixed read-only vendor
+    /// mount or one of the bundled OpenSC layouts. This prevents a config or DB
+    /// value from turning the worker into an arbitrary native-library loader.
+    /// </summary>
+    public static bool IsTrustedModulePath(
+        string path,
+        IReadOnlyList<string>? allowedRoots = null)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(path.Trim());
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+
+        foreach (var root in allowedRoots ?? [VendorModuleDirectory])
+        {
+            var rootPath = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
+            if (fullPath.Equals(rootPath, StringComparison.Ordinal) ||
+                fullPath.StartsWith(rootPath + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                return true;
+        }
+
+        return BundledModuleCandidates
+            .Select(Path.GetFullPath)
+            .Contains(fullPath, StringComparer.Ordinal);
+    }
+
     public static IReadOnlyList<string> DiscoverCandidates(string? directory = null)
     {
         var root = string.IsNullOrWhiteSpace(directory) ? VendorModuleDirectory : directory;

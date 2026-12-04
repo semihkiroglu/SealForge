@@ -13,6 +13,7 @@ using SealForge.Infrastructure.Services;
 using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Storage;
+using SealForge.Worker.Jsign;
 
 namespace SealForge.Tests;
 
@@ -1050,6 +1051,44 @@ public class SigningJobQueueServiceTests
 // 6. Local artifact storage — cleanup behavior, path traversal guard
 // ──────────────────────────────────────────────────────────────
 
+public class StaleProcessingJobRecoveryTests
+{
+    [Fact]
+    public async Task Recovery_RechecksPermissionBeforePublishing()
+    {
+        var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseInMemoryDatabase($"stale-recovery-{Guid.NewGuid():N}")
+            .Options;
+        await using var db = new SealForgeDbContext(options);
+
+        var authorization = new TestSigningPermissionAuthorization();
+        var job = new SigningJob("test.exe", ArtifactType.Exe, "stale-recovery");
+        job.SetInputArtifactReference("input/test.exe");
+        job.BindPermission(authorization.Permission, authorization.Certificate, authorization.Token);
+        job.Enqueue();
+        Assert.True(job.TryAcquireLease("worker-1", TimeSpan.FromMilliseconds(-1)));
+        job.StartProcessing();
+        db.SigningJobs.Add(job);
+        await db.SaveChangesAsync();
+
+        var storage = new FakeArtifactStorage();
+        var service = new StaleProcessingJobRecoveryService(
+            db,
+            storage,
+            new FakeVerificationTool(true),
+            new DenyAfterCallsAuthorization(authorization, denyAtCall: 2),
+            new RecordingAuditService(),
+            new FakeLogger<StaleProcessingJobRecoveryService>());
+
+        var recovered = await service.RecoverAsync(CancellationToken.None);
+
+        Assert.Equal(0, recovered);
+        Assert.Equal(SigningJobStatus.Failed, job.Status);
+        Assert.Contains(storage.DeletedReferences,
+            reference => reference.StartsWith("fake-ref/output/", StringComparison.Ordinal));
+    }
+}
+
 public class LocalArtifactStorageTests
 {
     [Fact]
@@ -1224,6 +1263,51 @@ public class LocalArtifactStorageTests
         {
             if (Directory.Exists(baseDir))
                 Directory.Delete(baseDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RetrieveAsync_RejectsAbsolutePath()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        try
+        {
+            var storage = new LocalArtifactStorage(baseDir);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                storage.RetrieveAsync("/etc/passwd", CancellationToken.None));
+        }
+        finally
+        {
+            if (Directory.Exists(baseDir))
+                Directory.Delete(baseDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RetrieveAsync_RejectsSymbolicLink()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+            return;
+
+        var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        var outside = Path.Combine(Path.GetTempPath(), $"sealforge-outside-{Guid.NewGuid():N}");
+        try
+        {
+            Directory.CreateDirectory(baseDir);
+            await File.WriteAllTextAsync(outside, "outside");
+            File.CreateSymbolicLink(Path.Combine(baseDir, "link"), outside);
+            var storage = new LocalArtifactStorage(baseDir);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                storage.RetrieveAsync("link", CancellationToken.None));
+        }
+        finally
+        {
+            if (Directory.Exists(baseDir))
+                Directory.Delete(baseDir, recursive: true);
+            if (File.Exists(outside))
+                File.Delete(outside);
         }
     }
 

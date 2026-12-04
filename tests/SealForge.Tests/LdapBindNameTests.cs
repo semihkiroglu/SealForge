@@ -76,6 +76,23 @@ public sealed class LdapBindNameTests
     }
 
     [Fact]
+    public void NewRealm_RequiresTlsByDefault()
+    {
+        Assert.True(Realm("DC=c2tech,DC=local").LdapUseTls);
+    }
+
+    [Fact]
+    public void CleartextBind_ToRemoteDirectory_IsRejectedBeforeConnecting()
+    {
+        var realm = new AuthRealm("Corp", AuthRealmProviderType.Ldap);
+        realm.ConfigureLdap(
+            "ldap.example.com", 389, "DC=example,DC=com", null, null, null,
+            useTls: false);
+
+        Assert.Throws<InvalidOperationException>(() => LdapConnectionFactory.Create(realm));
+    }
+
+    [Fact]
     public void RealmWithoutBind_ProducesNoCredential()
     {
         var realm = new AuthRealm("Corp", AuthRealmProviderType.Ldap);

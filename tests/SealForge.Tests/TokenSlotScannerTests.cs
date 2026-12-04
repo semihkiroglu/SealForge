@@ -224,7 +224,8 @@ public sealed class TokenSlotScannerTests
                 new JsignOptions(),
                 serviceProvider.GetRequiredService<IServiceScopeFactory>(),
                 fakeChild,
-                Path.Combine(root, "opensc-default.so"));
+                Path.Combine(root, "opensc-default.so"),
+                allowedModuleRoots: [root]);
 
             var response = await scanner.ScanAsync();
 
@@ -626,6 +627,27 @@ public sealed class TokenSlotScannerTests
         }
     }
 
+    [Fact]
+    public void ModulePathOutsideTrustedRoots_IsRejected()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"sealforge-token-slots-untrusted-{Guid.NewGuid():N}");
+        var trusted = Path.Combine(root, "trusted");
+        var outside = Path.Combine(root, "outside.so");
+        Directory.CreateDirectory(trusted);
+        File.WriteAllText(outside, "fixture");
+
+        try
+        {
+            Assert.False(Pkcs11ModuleCatalog.IsTrustedModulePath(outside, [trusted]));
+            Assert.True(Pkcs11ModuleCatalog.IsTrustedModulePath(
+                Path.Combine(trusted, "vendor.so"), [trusted]));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static Pkcs11TokenSlotScanner CreateScanner(
         JsignOptions options,
         IPkcs11TokenSlotChildProcess childProcess,
@@ -662,12 +684,21 @@ public sealed class TokenSlotScannerTests
             db.SaveChanges();
         }
 
+        var allowedRoots = configuredModules
+            .Append(defaultModulePath ?? string.Empty)
+            .Where(path => path.Length > 0)
+            .Select(Path.GetDirectoryName)
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
         return new Pkcs11TokenSlotScanner(
             options,
             provider.GetRequiredService<IServiceScopeFactory>(),
             childProcess,
             defaultModulePath,
-            pcscReachabilityProbe);
+            pcscReachabilityProbe,
+            allowedRoots);
     }
 
     private static Pkcs11ChildScanResponse Loaded(params TokenSlotInfo[] tokens)

@@ -78,6 +78,7 @@ public sealed class Pkcs11TokenSlotScanner
     private readonly IPkcs11TokenSlotChildProcess _childProcess;
     private readonly IPcscReachabilityProbe _pcscReachabilityProbe;
     private readonly string _defaultModulePath;
+    private readonly IReadOnlyList<string>? _allowedModuleRoots;
     private readonly SemaphoreSlim _scanGate = new(1, 1);
 
     public Pkcs11TokenSlotScanner(
@@ -85,7 +86,8 @@ public sealed class Pkcs11TokenSlotScanner
         IServiceScopeFactory scopeFactory,
         IPkcs11TokenSlotChildProcess childProcess,
         string? defaultModulePath = null,
-        IPcscReachabilityProbe? pcscReachabilityProbe = null)
+        IPcscReachabilityProbe? pcscReachabilityProbe = null,
+        IReadOnlyList<string>? allowedModuleRoots = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
@@ -94,6 +96,7 @@ public sealed class Pkcs11TokenSlotScanner
         _defaultModulePath = string.IsNullOrWhiteSpace(defaultModulePath)
             ? ResolveConfiguredModulePath(null) ?? DefaultOpenScModulePath
             : defaultModulePath;
+        _allowedModuleRoots = allowedModuleRoots is { Count: > 0 } ? allowedModuleRoots : null;
     }
 
     public async Task<TokenSlotsResponse> ScanAsync(CancellationToken cancellationToken = default)
@@ -105,9 +108,18 @@ public sealed class Pkcs11TokenSlotScanner
         await _scanGate.WaitAsync(cancellationToken);
         try
         {
-            var modulePaths = await ResolveModulePathsAsync(cancellationToken);
-            var inventories = new List<Pkcs11LibraryInventory>(modulePaths.Count);
+            var (modulePaths, rejectedPaths) = await ResolveModulePathsAsync(cancellationToken);
+            var inventories = new List<Pkcs11LibraryInventory>(modulePaths.Count + rejectedPaths.Count);
             var discoveredTokens = new List<TokenSlotInfo>();
+
+            foreach (var rejectedPath in rejectedPaths)
+            {
+                inventories.Add(new Pkcs11LibraryInventory(
+                    rejectedPath,
+                    Pkcs11LibraryLoadStatus.LoadFailed,
+                    Pkcs11ModuleFailureCode.UnknownLoadFailure,
+                    "Configured PKCS#11 module path is outside the trusted directories."));
+            }
 
             foreach (var modulePath in modulePaths)
             {
@@ -159,7 +171,8 @@ public sealed class Pkcs11TokenSlotScanner
         return await _pcscReachabilityProbe.ProbeAsync(cancellationToken);
     }
 
-    private async Task<IReadOnlyList<string>> ResolveModulePathsAsync(CancellationToken cancellationToken)
+    private async Task<(IReadOnlyList<string> Allowed, IReadOnlyList<string> Rejected)>
+        ResolveModulePathsAsync(CancellationToken cancellationToken)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
@@ -180,8 +193,15 @@ public sealed class Pkcs11TokenSlotScanner
             .ToList();
         if (includeOpenSc)
             modules.Add(_defaultModulePath);
-        return modules
-            .Select(NormalizeModulePath).Distinct(StringComparer.Ordinal).ToArray();
+        var normalized = modules
+            .Select(NormalizeModulePath)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var allowed = normalized
+            .Where(path => Pkcs11ModuleCatalog.IsTrustedModulePath(path, _allowedModuleRoots))
+            .ToArray();
+        var rejected = normalized.Except(allowed, StringComparer.Ordinal).ToArray();
+        return (allowed, rejected);
     }
 
     private static string NormalizeModulePath(string path)
