@@ -21,7 +21,22 @@
     border-bottom: none;
 }
 
+.sf-upload-queue__progress {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: nowrap;
+    min-width: 0;
+    white-space: nowrap;
+}
+
+.sf-upload-queue__progress-bar {
+    flex: 1 1 0%;
+    min-width: 0;
+}
+
 .sf-upload-queue__percent {
+    flex: 0 0 auto;
     min-width: 3.5rem;
     text-align: end;
     font-variant-numeric: tabular-nums;

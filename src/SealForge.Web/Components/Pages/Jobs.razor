@@ -206,7 +206,7 @@ else
                                             }
                                             else if (upload.State is UploadState.Queued or UploadState.AwaitingApproval)
                                             {
-                                                <MudText Typo="Typo.body2" Color="Color.Success">Success</MudText>
+                                                <MudText Typo="Typo.body2" Color="Color.Success">Uploaded</MudText>
                                             }
                                         </div>
                                         @if (upload.State == UploadState.Pending && !string.IsNullOrWhiteSpace(upload.ValidationError))
@@ -215,9 +215,9 @@ else
                                         }
                                         else if (upload.State == UploadState.Uploading)
                                         {
-                                            <div class="d-flex align-center gap-2">
+                                            <div class="sf-upload-queue__progress">
                                                 <MudProgressLinear Value="@GetUploadPercentage(upload)"
-                                                                   Class="flex-grow-1"
+                                                                   Class="sf-upload-queue__progress-bar"
                                                                    aria-label="@($"Uploading {upload.File.Name}")" />
                                                 <MudText Typo="Typo.body2" Class="sf-upload-queue__percent">
                                                     @($"{GetUploadPercentage(upload):0}% ({FormatBytes(upload.BytesRead)} / {FormatBytes(upload.File.Size)})")
