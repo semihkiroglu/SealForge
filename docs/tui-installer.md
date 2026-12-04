@@ -321,7 +321,7 @@ The account starts without MFA. Right after creating it, the manager and the
 `setup-admin` output warn that the password alone can still start MFA
 enrollment, so anyone who learns the password could enroll their own
 authenticator first. Enroll immediately: sign in at `SEALFORGE_PUBLIC_URL`,
-scan the QR code, confirm a 6-digit code, and save the one-time recovery codes.
+scan the QR code, confirm a 6-digit code, and save the one-time recovery code.
 Then the enrollment session ends and a normal password-plus-TOTP sign-in is
 required. Use a trusted device and HTTPS endpoint for that first enrollment.
 

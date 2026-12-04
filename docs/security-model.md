@@ -19,7 +19,7 @@ exists.
 - PKCS#11 signing private keys and the token PIN
 - The TLS private key used by the reverse proxy
 - The SecretProtector key, DataProtection keys, protected MFA/LDAP
-  data, password hashes, API-key hashes, recovery codes, and
+  data, password hashes, API-key hashes, recovery-code hashes, and
   setup/reset material
 - Input and signed artifacts, artifact hashes, signing permissions, and
   job state
@@ -283,11 +283,11 @@ exists.
   failed or unavailable directory bind. Recovery grants only an MFA
   re-enrollment session, without MFA or administrator claims, and invalidates
   the previous TOTP credential.
-- Administrators manage SealForge TOTP and recovery codes independently of the
+- Administrators manage the SealForge TOTP credential and recovery code independently of the
   user's realm; LDAP passwords remain directory-managed. A single MFA reset
-  deletes the TOTP credential and all recovery codes, revokes sessions, and
+  deletes the TOTP credential and the recovery code, revokes sessions, and
   permits only re-enrollment after password validation; re-enrollment then
-  issues a new TOTP secret and new recovery codes.
+  issues a new TOTP secret and a new recovery code.
 - Administrators cannot disable, delete, or revoke their own administrator role.
   User deletion is soft: the user and identities are disabled and archived,
   sessions and recovery/reset credentials are invalidated, and the username
@@ -317,7 +317,7 @@ exists.
   API client id when authenticated, job id, and client correlation id when
   present.
 - Audit/access records must not contain API keys, passwords, token PINs,
-  TOTP secrets, recovery codes, setup codes, LDAP bind secrets, request
+  TOTP secrets, recovery code, setup codes, LDAP bind secrets, request
   bodies, private keys, or artifact contents.
 - Admin password reset code generation (by an admin) and consumption (by the
   user) are audited with structured audit records. Generation validates the

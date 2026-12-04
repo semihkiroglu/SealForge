@@ -81,7 +81,7 @@ public sealed class UserActionLockTests
         Assert.False(page.Button("Reset MFA").HasAttribute("disabled"));
 
         await page.Button("Reset MFA").ClickAsync(new MouseEventArgs());
-        Assert.Contains("deletes the TOTP secret and all recovery codes", page.Cut.Markup);
+        Assert.Contains("deletes the TOTP secret and the recovery code", page.Cut.Markup);
         await page.Button("Confirm").ClickAsync(new MouseEventArgs());
 
         Assert.False(await page.IsMfaEnrolledAsync());

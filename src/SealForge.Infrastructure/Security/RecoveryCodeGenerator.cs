@@ -21,10 +21,10 @@ public static class RecoveryCodeGenerator
     }
 
     /// <summary>
-    /// Generates a batch of unique recovery codes.
+    /// Generates a batch of unique recovery codes (one by default).
     /// </summary>
-    /// <param name="count">Number of codes to generate (default 10).</param>
-    public static List<string> GenerateBatch(int count = 10)
+    /// <param name="count">Number of codes to generate (default 1).</param>
+    public static List<string> GenerateBatch(int count = 1)
     {
         var codes = new List<string>(count);
         for (int i = 0; i < count; i++)

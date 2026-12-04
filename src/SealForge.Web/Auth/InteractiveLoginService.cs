@@ -723,7 +723,7 @@ public class InteractiveLoginService
                 username,
                 user.Id,
                 "NoValidRecoveryCodes",
-                "No valid recovery codes available — contact an administrator",
+                "No valid recovery code is available — contact an administrator",
                 cancellationToken);
         }
 

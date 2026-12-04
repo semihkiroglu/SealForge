@@ -46,7 +46,7 @@ public static class FirstAdminCommand
             }
 
             Console.WriteLine("Create the first SealForge administrator.");
-            Console.WriteLine("MFA and recovery codes are enrolled on the first browser sign-in.");
+            Console.WriteLine("MFA and a recovery code are enrolled on the first browser sign-in.");
             Console.WriteLine();
 
             var displayName = ReadRequired("Display name: ");

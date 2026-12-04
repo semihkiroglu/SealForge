@@ -4,23 +4,23 @@
 {
     <MudText Typo="Typo.h5" GutterBottom="true">MFA Setup Complete</MudText>
     <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
-        Your TOTP MFA has been enrolled successfully. Save your recovery codes before continuing.
+        Your TOTP MFA has been enrolled successfully. Save your recovery code before continuing.
     </MudText>
 
     <MudAlert Severity="Severity.Warning" Class="mb-4" Dense="true">
-        <MudText><strong>Save these recovery codes in a secure location.</strong></MudText>
+        <MudText><strong>Save this recovery code in a secure location.</strong></MudText>
         <MudText Class="mt-1">
-            Each code is single-use and can be used to regain access if you lose your authenticator device.
+            The code is single-use and can be used to regain access if you lose your authenticator device.
         </MudText>
     </MudAlert>
 
-    <MudTextField Value="@RecoveryCodesDisplay" Label="Recovery Codes"
-                  Variant="Variant.Outlined" Lines="10" ReadOnly="true"
+    <MudTextField Value="@RecoveryCodesDisplay" Label="Recovery Code"
+                  Variant="Variant.Outlined" Lines="1" ReadOnly="true"
                   Margin="Margin.Dense" Class="mb-4 font-monospace" />
 
     <MudButton Variant="Variant.Outlined" Color="Color.Secondary"
                OnClick="OnCopyRecoveryCodes" Disabled="@IsVerifying" Class="mb-4" FullWidth="true">
-        Copy Recovery Codes
+        Copy Recovery Code
     </MudButton>
     <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OnProceed" Disabled="@IsVerifying" FullWidth="true">
         @ContinueButtonText

@@ -1730,7 +1730,7 @@ else
             await RefreshUsers();
             await RefreshSelectedDetailsAsync(targetUserId);
             SetStatus(
-                "MFA was reset successfully. The user must re-enroll TOTP and receive new recovery codes after signing in with their password.",
+                "MFA was reset successfully. The user must re-enroll TOTP and receive a new recovery code after signing in with their password.",
                 false);
         }
         catch (Exception)
@@ -1769,7 +1769,7 @@ else
     private string GetPendingMfaActionImpact() => _pendingMfaAction switch
     {
         MfaAction.ResetMfa =>
-            "This deletes the TOTP secret and all recovery codes. The user must re-enroll TOTP and receive new recovery codes after signing in with their password.",
+            "This deletes the TOTP secret and the recovery code. The user must re-enroll TOTP and receive a new recovery code after signing in with their password.",
         _ => string.Empty
     };
 

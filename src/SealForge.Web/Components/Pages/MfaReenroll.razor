@@ -250,7 +250,7 @@
             var user = await Db.Users.FindAsync(userId);
             var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
 
-            var newCodes = RecoveryCodeGenerator.GenerateBatch(10);
+            var newCodes = RecoveryCodeGenerator.GenerateBatch(1);
             var codeEntities = new List<RecoveryCode>();
             foreach (var plainCode in newCodes)
             {
@@ -261,7 +261,7 @@
 
             var auditEvent = new AuditEvent(
                 "MfaReenroll",
-                $"User {userId} completed MFA re-enrollment with new TOTP and recovery codes");
+                $"User {userId} completed MFA re-enrollment with new TOTP and recovery code");
             Db.AuditEvents.Add(auditEvent);
 
             await Db.SaveChangesAsync();
@@ -296,7 +296,7 @@
     {
         if (string.IsNullOrWhiteSpace(recoveryCodesDisplay))
         {
-            SetMessage("No recovery codes are available. Please restart setup.", true);
+            SetMessage("No recovery code is available. Please restart setup.", true);
             return;
         }
 
@@ -304,7 +304,7 @@
         {
             var success = await JS.InvokeAsync<bool>("SealForge.copyToClipboard", recoveryCodesDisplay);
             SetMessage(
-                success ? "Recovery codes copied to clipboard!" : "Could not copy automatically. Select and copy manually.",
+                success ? "Recovery code copied to clipboard!" : "Could not copy automatically. Select and copy manually.",
                 !success);
         }
         catch

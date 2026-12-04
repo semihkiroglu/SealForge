@@ -30,11 +30,11 @@ public sealed class RecoveryCodeGeneratorTests
     }
 
     [Fact]
-    public void GenerateBatch_DefaultCount_ReturnsTenCodes()
+    public void GenerateBatch_DefaultCount_ReturnsOneCode()
     {
         var codes = RecoveryCodeGenerator.GenerateBatch();
 
-        Assert.Equal(10, codes.Count);
+        Assert.Equal(1, codes.Count);
     }
 
     [Fact]
