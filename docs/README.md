@@ -55,8 +55,6 @@ reference for operators and developers.
   development troubleshooting
 - [Tests](testing.md) — Unit, PostgreSQL integration, security, regression, and
   SoftHSM coverage
-- [Historical design notes](archive/README.md) — Archived plans and specs; not
-  current documentation
 
 ## Quick links
 
