@@ -3,19 +3,16 @@
 The SealForge TUI is the single installer and deployment manager. It installs,
 configures, updates, inspects and uninstalls the Docker Compose stack.
 
-## Before installation
+## System requirements
 
-- Use a Linux `x86_64` or `arm64` host with Docker Engine 24+ and Compose
-  2.24.4+.
-- Provide at least **4 GB RAM**; **8 GB or more** is recommended for large
-  artifacts.
-- The signing Worker defaults to a **1 GB** memory limit. For artifacts near
-  the configured upload limit, set `WORKER_MEM_LIMIT=2g` or higher and verify
-  that host RAM covers the Worker, Web, PostgreSQL and the OS. The Worker has
-  no swap; exceeding the limit triggers an OOM kill.
-- Allow free storage for the uploaded artifact, processing workspace and
-  signed output. Processing requires roughly twice the artifact size plus
-  overhead.
+- Linux `x86_64` or `arm64` with Docker Engine 24+ and Compose 2.24.4+.
+- RAM: minimum **4 GB** for the default 1 GiB upload limit; recommended
+  **8 GB**. Add at least 1 GB minimum (2 GB recommended) for every additional
+  1 GiB of upload limit.
+- Free storage for the uploaded artifact, processing workspace and signed
+  output. Processing needs roughly twice the artifact size plus overhead.
+- The signing service is memory-capped and does not swap. An exceeded limit
+  interrupts the job; the worker recovers or closes it on restart.
 
 ## Quick install
 

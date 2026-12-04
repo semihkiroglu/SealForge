@@ -71,6 +71,7 @@ builder.Services.AddSingleton<IRuntimeConfigurationService, RuntimeConfiguration
 // ── Queue ────────────────────────────────────────────────────
 builder.Services.AddTransient<SigningJobQueueService>();
 builder.Services.AddScoped<IAuditService, DefaultAuditService>();
+builder.Services.AddScoped<StaleProcessingJobRecoveryService>();
 
 // ── Processor ────────────────────────────────────────────────
 // The inner-package workspace lives beside the artifact volume, never on the

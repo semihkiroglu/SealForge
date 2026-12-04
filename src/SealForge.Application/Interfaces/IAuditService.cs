@@ -55,6 +55,8 @@ public static class AuditEventTypes
     public const string VerificationSucceeded = "VerificationSucceeded";
     public const string VerificationFailed = "VerificationFailed";
     public const string SigningPipelineCompleted = "SigningPipelineCompleted";
+    public const string SigningRecovered = "SigningRecovered";
+    public const string SigningRecoveryFailed = "SigningRecoveryFailed";
     public const string TokenSoftLock = "TokenSoftLock";
     public const string JobBlockedByTokenState = "JobBlockedByTokenState";
     public const string JobAwaitingPin = "JobAwaitingPin";

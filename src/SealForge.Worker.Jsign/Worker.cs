@@ -78,6 +78,12 @@ public class Worker : BackgroundService
         var processor = services.GetRequiredService<SigningJobProcessor>();
         var pinProvider = services.GetService<ISecretFileLeaseProvider>();
 
+        // A previous worker may have been OOM-killed mid-pipeline. Recover
+        // expired Processing jobs before leasing new work: finalize a verified
+        // artifact or close it failed; never replay an in-place signing step.
+        await services.GetRequiredService<StaleProcessingJobRecoveryService>()
+            .RecoverAsync(stoppingToken);
+
         // A usable PIN resumes PIN-held jobs, never jobs awaiting a human decision.
         if (pinProvider is not null)
         {

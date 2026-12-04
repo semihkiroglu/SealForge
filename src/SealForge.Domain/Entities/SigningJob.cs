@@ -233,6 +233,34 @@ public class SigningJob
         _events.Add(new ValueObjects.JobEvent(Id, "ReadyForDownload"));
     }
 
+    /// <summary>
+    /// Finalizes a job whose worker disappeared after the artifact was signed,
+    /// timestamped and verified. The caller must verify the artifact and bind
+    /// the output to the job's authorized certificate fingerprint first.
+    /// </summary>
+    public void RecoverVerifiedOutput(string outputArtifactReference)
+    {
+        if (Status != SigningJobStatus.Processing)
+            throw new InvalidOperationException($"Cannot recover a job in status {Status}.");
+        if (!IsLeaseExpired)
+            throw new InvalidOperationException("Cannot recover a job whose lease is still active.");
+        if (string.IsNullOrWhiteSpace(outputArtifactReference))
+            throw new ArgumentException("OutputArtifactReference must not be null or empty.", nameof(outputArtifactReference));
+
+        _signSucceeded = true;
+        _timestampSucceeded = true;
+        _verifySucceeded = true;
+        FailureReason = null;
+        FailureDetail = null;
+        ErrorCode = null;
+        OutputArtifactReference = outputArtifactReference;
+        Status = SigningJobStatus.ReadyForDownload;
+        CompletedAt = DateTimeOffset.UtcNow;
+        ReleaseLease();
+        _events.Add(new ValueObjects.JobEvent(Id, "RecoveredAfterLeaseExpiry"));
+        _events.Add(new ValueObjects.JobEvent(Id, "ReadyForDownload"));
+    }
+
     public void RecordSignFailure(string reason, string? detail = null, string? errorCode = null)
     {
         if (Status != SigningJobStatus.Processing)

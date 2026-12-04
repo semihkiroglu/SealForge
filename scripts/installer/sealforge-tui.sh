@@ -470,7 +470,7 @@ default_value() {
         POSTGRES_USER) printf 'postgres' ;;
         POSTGRES_PASSWORD|WORKER_DB_PASSWORD) random_secret ;;
         APP_UID) printf '1654' ;;
-        WORKER_MEM_LIMIT) printf '1g' ;;
+        WORKER_MEM_LIMIT) printf '2g' ;;
         PKCS11_DIR) printf './pkcs11' ;;
         TRUST_DIR) printf './trust' ;;
         SEALFORGE_PUBLIC_URL)
@@ -502,7 +502,7 @@ setting_label() {
         POSTGRES_PASSWORD) printf 'PostgreSQL password' ;;
         WORKER_DB_PASSWORD) printf 'Worker DB role password' ;;
         APP_UID) printf 'Worker UID' ;;
-        WORKER_MEM_LIMIT) printf 'Worker memory limit' ;;
+        WORKER_MEM_LIMIT) printf 'Signing service memory limit' ;;
         PKCS11_DIR) printf 'PKCS#11 module directory' ;;
         TRUST_DIR) printf 'CA trust directory' ;;
         SEALFORGE_PUBLIC_URL) printf 'Public URL' ;;
@@ -521,7 +521,7 @@ setting_help() {
         POSTGRES_PASSWORD) printf 'PostgreSQL superuser password. Stored only in mode-600 .env.' ;;
         WORKER_DB_PASSWORD) printf 'Least-privilege worker role password; must match on Web and worker.' ;;
         APP_UID) printf 'Worker container UID for volume permissions. Default 1654; changing it after first start may need volume permission repair.' ;;
-        WORKER_MEM_LIMIT) printf 'Worker memory limit. Minimum 1g; use 2g or more for artifacts near the upload limit. No swap.' ;;
+        WORKER_MEM_LIMIT) printf 'Signing service memory limit. Default 2g for a 1 GiB upload limit; increase with the upload limit. No swap.' ;;
         PKCS11_DIR) printf 'Host directory mounted read-only at /usr/lib/pkcs11.' ;;
         TRUST_DIR) printf 'Host CA directory imported into the worker trust store.' ;;
         SEALFORGE_PUBLIC_URL) printf 'HTTPS URL used for SAN validation and generated links.' ;;

@@ -12,8 +12,9 @@ bundle, then launches this TUI.
 ## Requirements
 
 - Linux on `x86_64`, `aarch64` or `arm64`.
-- At least **4 GB RAM**; **8 GB or more** is recommended for large artifacts.
-  The Worker defaults to a **1 GB** memory limit and has no swap.
+- RAM: minimum **4 GB** for the default 1 GiB upload limit; recommended
+  **8 GB**. Add at least 1 GB minimum (2 GB recommended) for every additional
+  1 GiB of upload limit. The signing service does not swap.
 - `bash` 4+, Docker Engine, Docker Compose 2.24.4+, and `flock`.
 - `curl`, `openssl`, `tar`, `grep`, `sed`, `awk`, `sort`, `mktemp`.
 - `python3` (required for both the bootstrap and direct TUI runs).
@@ -148,7 +149,7 @@ managed at runtime in the Admin UI.
 | `POSTGRES_PASSWORD` | generated | Random 48-hex secret. Empty input keeps the current value. |
 | `WORKER_DB_PASSWORD` | generated | Least-privilege worker role password; must match on Web and worker. |
 | `APP_UID` | `1654` | Worker container UID for volume permissions. |
-| `WORKER_MEM_LIMIT` | `1g` | Worker memory limit. Minimum for the default configuration; use `2g` or more for artifacts near the upload limit. Equal memory and swap limit means no swap. |
+| `WORKER_MEM_LIMIT` | `2g` | Signing service memory limit. Default for a 1 GiB upload limit; increase when `SEALFORGE_MAX_UPLOAD_SIZE` increases. Equal memory and swap limit means no swap. |
 | `PKCS11_DIR` | `./pkcs11` | Host directory mounted read-only at `/usr/lib/pkcs11`. |
 | `TRUST_DIR` | `./trust` | Host CA directory imported into the worker trust store. |
 | `SEALFORGE_HTTPS_PORT` | `443` | Host HTTPS port; TUI validates 1–65535. Container listens on `443`. |
