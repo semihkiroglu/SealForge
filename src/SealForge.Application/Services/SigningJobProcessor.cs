@@ -747,7 +747,9 @@ public class SigningJobProcessor
         {
             // Zeroization is a safety action and must still run when the job's
             // cancellation token was signaled.
-            await _secretFileLeaseProvider.ZeroizeAsync("token_pin", CancellationToken.None);
+            var zeroized = await _secretFileLeaseProvider.ZeroizeAsync("token_pin", CancellationToken.None);
+            if (!zeroized)
+                return;
             await RecordSigningAuditAsync(
                 job,
                 AuditEventTypes.PinZeroized,

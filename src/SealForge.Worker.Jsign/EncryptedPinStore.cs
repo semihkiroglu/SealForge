@@ -150,8 +150,20 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         if (!string.Equals(secretName, SecretName, StringComparison.Ordinal))
             return null;
 
+        lock (_sync)
+        {
+            if (_zeroized)
+                return null;
+        }
+
         if (!TryReadStoredBlob(out var blob))
             return null;
+
+        lock (_sync)
+        {
+            if (_zeroized)
+                return null;
+        }
 
         var plaintext = DecryptEnvelope(blob);
         try
@@ -221,7 +233,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
                 blob = JsonSerializer.Deserialize<EncryptedPinBlob>(memory.ToArray(), JsonOptions);
             }
 
-            var available = ownerOnly && readable && blob is not null;
+            var available = !zeroized && ownerOnly && readable && blob is not null;
             if (available)
             {
                 try
@@ -280,7 +292,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         }
     }
 
-    public async Task ZeroizeAsync(
+    public async Task<bool> ZeroizeAsync(
         string secretName,
         CancellationToken cancellationToken = default)
     {
@@ -288,28 +300,41 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         await EnsureReadyAsync(cancellationToken);
         if (!string.Equals(secretName, SecretName, StringComparison.Ordinal))
-            return;
+            return true;
 
+        var removed = true;
         try
         {
-            if (File.Exists(_blobPath) && !IsSymlink(_blobPath))
-                File.Delete(_blobPath);
+            if (File.Exists(_blobPath))
+            {
+                if (IsSymlink(_blobPath))
+                {
+                    removed = false;
+                }
+                else
+                {
+                    File.Delete(_blobPath);
+                    removed = !File.Exists(_blobPath);
+                }
+            }
         }
         catch (IOException)
         {
-            // The next status check remains unavailable; do not expose details.
+            removed = TryTruncateBlob();
         }
         catch (UnauthorizedAccessException)
         {
-            // The next status check remains unavailable; do not expose details.
+            removed = TryTruncateBlob();
         }
 
+        // Once a zeroize is requested, the in-memory barrier stays closed even
+        // if the filesystem delete failed. A new PIN must be stored explicitly.
         lock (_sync)
         {
             _zeroized = true;
         }
 
-        return;
+        return removed;
     }
 
     public Task<SecretFileLease> MaterializeAsync(
@@ -598,6 +623,27 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         finally
         {
             CryptographicOperations.ZeroMemory(bytes);
+        }
+    }
+
+    private bool TryTruncateBlob()
+    {
+        try
+        {
+            if (!File.Exists(_blobPath) || IsSymlink(_blobPath))
+                return false;
+            using var stream = new FileStream(_blobPath, FileMode.Truncate, FileAccess.Write, FileShare.None);
+            stream.SetLength(0);
+            stream.Flush(flushToDisk: true);
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 

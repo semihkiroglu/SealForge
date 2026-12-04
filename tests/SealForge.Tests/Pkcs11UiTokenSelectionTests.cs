@@ -207,8 +207,8 @@ public sealed class Pkcs11UiTokenSelectionTests
                 IsEncryptedStore: true,
                 IsZeroized: false));
 
-        public Task ZeroizeAsync(string secretName, CancellationToken cancellationToken = default)
-            => Task.CompletedTask;
+        public Task<bool> ZeroizeAsync(string secretName, CancellationToken cancellationToken = default)
+            => Task.FromResult(true);
 
         public Task<SecretFileLease> MaterializeAsync(
             ReadOnlyMemory<byte> secret,

@@ -150,6 +150,10 @@ exists.
   MFA-fresh re-enable UI that requires the exact confirmation phrase. An
   already-locked state blocks the next job before artifact preparation or a
   new token session.
+- PIN zeroization is fail-closed. If the worker cannot delete the encrypted
+  blob, it tries to truncate the file, reports failure if both operations fail,
+  keeps the in-memory zeroized barrier closed, and refuses new leases until a
+  new PIN is explicitly stored.
 - A failed preflight session soft-locks the key. After preflight, a Jsign
   error classified by an explicit PKCS#11/session code, a PIN or password
   authentication term, or a provider identity immediately applies a
@@ -319,6 +323,9 @@ exists.
 ## Audit and access events
 
 - Security audit events are stored in the PostgreSQL `audit_events` table.
+- Worker signing lifecycle audit records are written in a separate DI scope
+  from the job row. A lease heartbeat can therefore renew the job without an
+  audit save flushing stale concurrency values or delaying final publication.
 - Worker signing lifecycle events are audited for signing attempt start,
   sign/timestamp/verify success or failure, ready-for-download completion,
   token soft-lock, and jobs blocked by token/key state.

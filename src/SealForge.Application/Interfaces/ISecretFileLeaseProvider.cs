@@ -26,7 +26,7 @@ public interface ISecretFileLeaseProvider : ISecretFileMaterializer
     /// <summary>
     /// Removes the stored secret material without touching the hardware token.
     /// </summary>
-    Task ZeroizeAsync(
+    Task<bool> ZeroizeAsync(
         string secretName,
         CancellationToken cancellationToken = default);
 }

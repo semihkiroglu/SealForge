@@ -33,7 +33,7 @@ public sealed class SigningNativeBoundaryTests
         { Calls++; return Task.FromResult<SecretFileLease?>(null); }
         public Task<SecretFileLeaseStatus> GetStatusAsync(string secretName, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
-        public Task ZeroizeAsync(string secretName, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<bool> ZeroizeAsync(string secretName, CancellationToken cancellationToken = default) => Task.FromResult(true);
         public Task<SecretFileLease> MaterializeAsync(ReadOnlyMemory<byte> secret, string purpose, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
     }

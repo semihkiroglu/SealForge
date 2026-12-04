@@ -42,10 +42,10 @@ public sealed class NativeValidationPinLifecycleTests
             MaterializedLeases++;
             return Task.FromResult<SecretFileLease?>(new SecretFileLease(path));
         }
-        public Task ZeroizeAsync(string name, CancellationToken ct = default)
+        public Task<bool> ZeroizeAsync(string name, CancellationToken ct = default)
         {
             Available = false;
-            return Task.CompletedTask;
+            return Task.FromResult(true);
         }
         public Task<SecretFileLeaseStatus> GetStatusAsync(string name, CancellationToken ct = default) =>
             Task.FromResult(new SecretFileLeaseStatus(true, true, true, true, true, Available, true, !Available));

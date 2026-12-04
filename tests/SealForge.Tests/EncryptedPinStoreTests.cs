@@ -67,6 +67,44 @@ public sealed class EncryptedPinStoreTests
     }
 
     [Fact]
+    public async Task FailedZeroize_StillBlocksNewLeaseAndReportsFailure()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+            return;
+
+        var root = Directory.CreateTempSubdirectory("sealforge-pin-zeroize-fail-");
+        try
+        {
+            var blobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob");
+            using var store = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = blobPath,
+                LeaseDirectory = Path.Combine(root.FullName, "leases")
+            });
+            await store.StoreEncryptedBlobAsync(
+                Encrypt(store.PublicKey, Convert.ToHexString(RandomNumberGenerator.GetBytes(16))));
+
+            var backing = Path.Combine(root.FullName, "pin", "backing.blob");
+            File.Move(blobPath, backing);
+            File.CreateSymbolicLink(blobPath, backing);
+
+            var removed = await store.ZeroizeAsync("token_pin");
+
+            Assert.False(removed);
+            Assert.True(File.Exists(backing));
+            Assert.Null(await store.AcquireLeaseAsync("token_pin"));
+            var status = await store.GetStatusAsync("token_pin");
+            Assert.True(status.IsZeroized);
+            Assert.False(status.Available);
+            Assert.Contains(status.FailureCode, new[] { "PIN_ZEROIZED", "SYMLINK_NOT_ALLOWED" });
+        }
+        finally
+        {
+            TryDeleteDirectory(root.FullName);
+        }
+    }
+
+    [Fact]
     public async Task TamperedCiphertext_IsRejectedWithoutExposingPlaintext()
     {
         var root = Directory.CreateTempSubdirectory("sealforge-pin-tamper-");

@@ -70,7 +70,7 @@ builder.Services.AddSingleton<IRuntimeConfigurationService, RuntimeConfiguration
 
 // ── Queue ────────────────────────────────────────────────────
 builder.Services.AddTransient<SigningJobQueueService>();
-builder.Services.AddScoped<IAuditService, DefaultAuditService>();
+builder.Services.AddScoped<IAuditService, ScopedAuditService>();
 builder.Services.AddScoped<StaleProcessingJobRecoveryService>();
 
 // ── Processor ────────────────────────────────────────────────
@@ -482,8 +482,12 @@ app.MapDelete(
     "/api/v1/pin/blob",
     async (IEncryptedPinStore store, CancellationToken cancellationToken) =>
     {
-        await store.ZeroizeAsync("token_pin", cancellationToken);
-        return Results.Ok(new PinStoreOperationResponse(true));
+        var zeroized = await store.ZeroizeAsync("token_pin", cancellationToken);
+        return zeroized
+            ? Results.Ok(new PinStoreOperationResponse(true))
+            : Results.Json(
+                new PinStoreOperationResponse(false, "PIN material could not be removed from the worker store."),
+                statusCode: StatusCodes.Status500InternalServerError);
     })
     .WithName("WorkerPinBlobZeroize");
 
