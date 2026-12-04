@@ -1661,9 +1661,6 @@ html[data-theme-mode="light"] {
     background: var(--mud-palette-primary);
     box-shadow: 0 0 0 1px var(--mud-palette-lines-default);
 }
-.sf-admin-jobs-table .mud-table-body .mud-table-row {
-    cursor: pointer;
-}
 @media (max-width: 600px) {
     .sf-job-details-dialog {
         width: 100%;
