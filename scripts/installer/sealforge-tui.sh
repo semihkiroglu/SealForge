@@ -100,7 +100,9 @@ The TUI manages:
   - every deployment .env input consumed by docker-compose*.yml
   - the managed TLS certificate store (PEM import, CSR, status)
   - the production (Docker Hub) and USB Compose overlays
-  - status, health, logs and restarts
+  - status, health and logs
+  - start, stop and restart all services
+  - USB token / hotplug status, install, repair and removal
   - encrypted system backup and restore (requires age)
   - uninstall with keep-data, database-only or full data removal
 
@@ -1483,6 +1485,262 @@ cmd_logs() {
     tui_text "Logs — $choice" "$output"
 }
 
+# --- service control ---------------------------------------------------
+
+service_control_has_containers() {
+    [[ -n "$(compose ps -q --all 2>/dev/null | head -n 1)" ]]
+}
+
+service_control_is_running() {
+    [[ -n "$(compose ps -q 2>/dev/null | head -n 1)" ]]
+}
+
+cmd_service_control() {
+    [[ -f "$STATE_FILE" ]] || { tui_msg "Not installed" "No TUI deployment was found at $DEPLOY_DIR."; return 0; }
+    init_values
+    assert_deploy_trust
+    local choice
+    choice=$(tui_menu "Service control" "Project: $PROJECT_NAME
+Directory: $DEPLOY_DIR
+
+$(compose ps 2>&1 || true)" \
+        start "Start all services" \
+        stop "Stop all services" \
+        restart "Restart all services") || return 0
+    case "$choice" in
+        start)
+            info "Starting all services ..."
+            if ! tls_prepare_effective; then
+                warn "TLS configuration preparation failed. The stack was not started."
+                return 1
+            fi
+            if ! run compose up -d --remove-orphans; then
+                warn "Compose startup failed. Inspect the logs from the main menu."
+                return 1
+            fi
+            if wait_health; then
+                ok "All services are running and healthy."
+            else
+                warn "Health check did not pass. The stack was kept for troubleshooting."
+                compose ps || true
+                return 1
+            fi
+            ;;
+        stop)
+            if ! service_control_is_running; then
+                info "No running services were found."
+                return 0
+            fi
+            tui_yesno "Stop all services" "This stops Web, nginx, the signing worker, PostgreSQL and the pcscd sidecar.
+
+Containers, volumes and images are kept. Active sessions and signing jobs
+are interrupted, and the in-memory worker PIN is lost. Use Start to bring
+the stack back." || return 0
+            if ! run compose stop; then
+                warn "Compose stop reported an error."
+                return 1
+            fi
+            ok "All services stopped."
+            compose ps || true
+            ;;
+        restart)
+            if ! service_control_has_containers; then
+                warn "No containers were found. Use Start to deploy the stack."
+                return 0
+            fi
+            tui_yesno "Restart all services" "This restarts Web, nginx, the signing worker, PostgreSQL and the pcscd sidecar.
+
+Active sessions and signing jobs are interrupted, and the in-memory worker
+PIN is lost. Containers, volumes and images are kept." || return 0
+            if ! run compose restart; then
+                warn "Compose restart reported an error."
+                return 1
+            fi
+            if wait_health; then
+                ok "All services restarted and healthy."
+            else
+                warn "Health check did not pass after restart. Inspect the logs from the main menu."
+                compose ps || true
+                return 1
+            fi
+            ;;
+    esac
+}
+
+# --- USB token / hotplug -----------------------------------------------
+
+readonly HOTPLUG_HELPER=/usr/local/libexec/sealforge/pcscd-hotplug-rescan
+readonly HOTPLUG_RULE=/etc/udev/rules.d/99-sealforge-token.rules
+readonly HOTPLUG_UNIT=/etc/systemd/system/sealforge-pcscd-hotplug.service
+readonly HOTPLUG_PROJECT_FILE=/etc/sealforge/pcscd-project
+
+hotplug_chain_present() {
+    [[ -f "$HOTPLUG_HELPER" && -f "$HOTPLUG_RULE" && -f "$HOTPLUG_UNIT" ]]
+}
+
+hotplug_service_state() {
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl is-active sealforge-pcscd-hotplug.service 2>/dev/null || true
+    else
+        printf 'systemd unavailable'
+    fi
+}
+
+hotplug_configured_project() {
+    if [[ -f "$HOTPLUG_PROJECT_FILE" ]]; then
+        sed -n '1p' "$HOTPLUG_PROJECT_FILE" 2>/dev/null || true
+    else
+        printf 'sealforge'
+    fi
+}
+
+usb_status_text() {
+    local chain="not installed" service state configured
+    hotplug_chain_present && chain="installed"
+    service="$(hotplug_service_state)"
+    [[ -n "$service" ]] || service="unknown"
+    configured="$(hotplug_configured_project)"
+    printf 'Project: %s\nUSB overlay: %s\nHotplug chain: %s\nService: %s\nConfigured project: %s\n' \
+        "$PROJECT_NAME" "$USB" "$chain" "$service" "$configured"
+    if [[ "$PROJECT_NAME" != "sealforge" ]]; then
+        printf '\nHotplug installation is limited to the default project name "sealforge".\n'
+    fi
+    if ! command -v systemctl >/dev/null 2>&1 || ! command -v udevadm >/dev/null 2>&1; then
+        printf '\nsystemd and udev are required for hotplug; one is unavailable.\n'
+    fi
+}
+
+cmd_usb_install() {
+    if [[ "$USB" != "true" ]]; then
+        tui_msg "USB overlay disabled" "Enable the USB token overlay under Update environment settings first."
+        return 0
+    fi
+    if [[ "$PROJECT_NAME" != "sealforge" ]]; then
+        tui_msg "Hotplug unavailable" "The shared hotplug chain only supports the default Compose project name 'sealforge'.
+
+The stack still runs with the USB overlay. After replugging the token, restart the pcscd sidecar from this menu."
+        return 0
+    fi
+    if ! command -v systemctl >/dev/null 2>&1 || ! command -v udevadm >/dev/null 2>&1; then
+        tui_msg "Hotplug unavailable" "systemd and udev are required for USB hotplug. The stack still runs without it.
+
+After replugging the token, restart the pcscd sidecar from this menu."
+        return 0
+    fi
+    local script="$DEPLOY_DIR/deploy/scripts/sealforge-hotplug-install.sh"
+    [[ -f "$script" ]] || { warn "Hotplug installer not found: $script"; return 0; }
+    tui_yesno "Install USB hotplug" "Install or repair the host udev/systemd chain for project '$PROJECT_NAME'?
+
+This writes root-owned files under /usr/local/libexec, /etc/udev and
+/etc/systemd. The USB overlay must already be enabled." || return 0
+    if ! run bash "$script" install; then
+        warn "Hotplug installation failed. Inspect the helper output and retry."
+        return 1
+    fi
+    if [[ "$DRY_RUN" != "true" ]]; then
+        HOTPLUG_INSTALLED=true
+        save_state
+    fi
+    ok "USB hotplug chain installed or repaired."
+}
+
+cmd_usb_remove() {
+    if ! hotplug_chain_present; then
+        if [[ "$HOTPLUG_INSTALLED" == "true" && "$DRY_RUN" != "true" ]]; then
+            HOTPLUG_INSTALLED=false
+            save_state
+        fi
+        info "No USB hotplug chain is installed."
+        return 0
+    fi
+    tui_yesno "Remove USB hotplug" "Remove the host udev/systemd hotplug chain?
+
+Containers and the USB overlay are not changed. After replugging the token,
+the pcscd sidecar must be restarted manually from this menu." || return 0
+    local script="$DEPLOY_DIR/deploy/scripts/sealforge-hotplug-install.sh"
+    [[ -f "$script" ]] || { warn "Hotplug installer not found: $script"; return 0; }
+    if ! run bash "$script" uninstall; then
+        warn "Hotplug removal failed. Inspect the helper output and retry."
+        return 1
+    fi
+    if [[ "$DRY_RUN" != "true" ]]; then
+        HOTPLUG_INSTALLED=false
+        save_state
+    fi
+    ok "USB hotplug chain removed."
+}
+
+cmd_usb_rescan() {
+    if ! hotplug_chain_present; then
+        warn "No USB hotplug chain is installed."
+        return 0
+    fi
+    if ! command -v systemctl >/dev/null 2>&1; then
+        warn "systemctl is unavailable."
+        return 0
+    fi
+    if ! run systemctl start sealforge-pcscd-hotplug.service; then
+        warn "Hotplug rescan failed. Check the hotplug logs from this menu."
+        return 1
+    fi
+    ok "USB reader rescan requested."
+}
+
+cmd_usb_restart_sidecar() {
+    if [[ "$USB" != "true" ]]; then
+        warn "The USB overlay is disabled."
+        return 0
+    fi
+    if [[ -z "$(compose ps -q sealforge-pcscd 2>/dev/null | head -n 1)" ]]; then
+        warn "The pcscd sidecar is not running. Use Service control to start the stack."
+        return 0
+    fi
+    tui_yesno "Restart pcscd sidecar" "Restart the pcscd sidecar to re-enumerate USB readers?
+
+The signing worker may need the PIN again after the sidecar restarts." || return 0
+    if ! run compose restart sealforge-pcscd; then
+        warn "pcscd restart failed. Check the service logs from this menu."
+        return 1
+    fi
+    ok "pcscd sidecar restarted."
+}
+
+cmd_usb_logs() {
+    if ! command -v journalctl >/dev/null 2>&1; then
+        tui_msg "Hotplug logs" "journalctl is unavailable. Inspect the host systemd journal directly."
+        return 0
+    fi
+    local output
+    output="$(journalctl -u sealforge-pcscd-hotplug.service --no-pager -n 120 2>&1 || true)"
+    tui_text "Hotplug logs" "$output"
+}
+
+cmd_usb_menu() {
+    [[ -f "$STATE_FILE" ]] || { tui_msg "Not installed" "No TUI deployment was found at $DEPLOY_DIR."; return 0; }
+    init_values
+    assert_deploy_trust
+    local choice
+    while :; do
+        choice=$(tui_menu "USB token / hotplug" "$(usb_status_text)" \
+            install "Install / repair hotplug chain" \
+            remove "Remove hotplug chain" \
+            rescan "Rescan USB reader" \
+            restart "Restart pcscd sidecar" \
+            logs "Show hotplug logs" \
+            refresh "Refresh status" \
+            back "Back to main menu") || return 0
+        case "$choice" in
+            install) cmd_usb_install ;;
+            remove) cmd_usb_remove ;;
+            rescan) cmd_usb_rescan ;;
+            restart) cmd_usb_restart_sidecar ;;
+            logs) cmd_usb_logs ;;
+            refresh) ;;
+            back) return 0 ;;
+        esac
+    done
+}
+
 # --- TLS certificate menu ----------------------------------------------
 
 cmd_tls_status() {
@@ -2086,9 +2344,11 @@ are preserved. Containers will be briefly interrupted."
 main_menu() {
     local install_label="Install / reconfigure"
     local -a backup_action=(restore_install "Install from system backup")
+    local -a operations=()
     if [[ -f "$STATE_FILE" ]]; then
         install_label="Reconfigure deployment"
         backup_action=(system_backup "System backup / restore")
+        operations=(service "Service control (start / stop / restart)" usb "USB token / hotplug")
     fi
     local choice
     choice=$(tui_menu "Main menu" "SealForge at $DEPLOY_DIR
@@ -2099,6 +2359,7 @@ Project: $PROJECT_NAME   Source: $SOURCE   USB: $USB" \
         settings "Update environment settings" \
         upgrade "Upgrade from Docker Hub (pinned tag)" \
         status "Status and health" \
+        "${operations[@]}" \
         logs "Show logs" \
         setupadmin "Set up first administrator" \
         tls "TLS certificate (status / import / CSR)" \
@@ -2112,6 +2373,8 @@ Project: $PROJECT_NAME   Source: $SOURCE   USB: $USB" \
         settings) cmd_settings ;;
         upgrade) cmd_upgrade ;;
         status) cmd_status ;;
+        service) cmd_service_control ;;
+        usb) cmd_usb_menu ;;
         logs) cmd_logs ;;
         setupadmin) cmd_setup_admin ;;
         tls) cmd_tls_menu ;;
@@ -2165,7 +2428,9 @@ self_test() {
         tls_init_if_needed \
         tls_prepare_check tls_prepare_effective \
         cmd_tls_status cmd_tls_import \
-        cmd_tls_csr cmd_tls_install_response cmd_tls_menu; do
+        cmd_tls_csr cmd_tls_install_response cmd_tls_menu \
+        cmd_service_control cmd_usb_menu cmd_usb_install cmd_usb_remove \
+        cmd_usb_rescan cmd_usb_restart_sidecar cmd_usb_logs hotplug_chain_present; do
         declare -F "$fn" >/dev/null || { err "Missing function: $fn"; failures=$((failures + 1)); }
     done
 

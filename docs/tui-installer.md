@@ -2,8 +2,8 @@
 
 `sealforge-tui.sh` is the single operator interface for installing,
 reconfiguring, inspecting, updating and uninstalling a single-host Docker
-Compose deployment. The release bootstrap verifies the latest published
-bundle, then launches this TUI.
+Compose deployment. The release bootstrap verifies the latest stable
+release bundle, then launches this TUI.
 
 > **Trust boundary:** use the release bootstrap for normal installation. It
 > verifies the signed manifest and all files before starting the TUI. Running
@@ -31,14 +31,12 @@ from the official Docker repository and run the TUI again.
 ## Start from the latest release
 
 ```bash
-python3 -c 'import json,urllib.request; r=json.load(urllib.request.urlopen("https://api.github.com/repos/SealForgeProject/sealforge/releases?per_page=100")); x=next(v for v in r if not v.get("draft") and v.get("published_at")); print(next(a["browser_download_url"] for a in x["assets"] if a["name"]=="bootstrap.sh"))' \
-  | while IFS= read -r url; do curl -fsSL "$url"; done \
-  | sudo bash
+curl -fsSL https://getsealforge.com/install | sudo bash
 ```
 
-The command selects the latest published GitHub Release, including
-prereleases. The bootstrap verifies that release's signed bundle, extracts it
-to a temporary directory, and launches its TUI; it does not clone `main`.
+The command selects the latest stable GitHub Release, never a prerelease. The
+bootstrap verifies that release's signed bundle, extracts it to a temporary
+directory, and launches its TUI; it does not clone `main`.
 Optional independent bootstrap-hash verification is documented in
 [installation](installation.md).
 
@@ -71,12 +69,41 @@ starting services. It still reads Docker state for the preflight.
 | System backup / restore | Create, verify, or restore an encrypted backup of an existing installation. |
 | Update environment settings | Edit any deployment value and redeploy. |
 | Status and health | Compose service state and the `/health` response. |
+| Service control | Start, stop or restart all services without removing containers, volumes or images. |
+| USB token / hotplug | Show host hotplug status, install or repair the udev/systemd chain, remove it, rescan readers, restart the pcscd sidecar and show hotplug logs. |
 | Show logs | Tail 120 lines for one service or all services. |
 | Set up first administrator | Create the first Local administrator (password read without echo). |
 | TLS certificate | Show the active certificate, import a PEM pair (optionally with its CA), generate a CSR, install a signed response, roll back, or run a verified probe. |
 | Sync deployment files | Copy the current Compose files, Dockerfiles, scripts and source into the deployment directory. `.env`, `tls/`, `pkcs11/` and `trust/` are never touched. |
 | Upgrade from Docker Hub (pinned tag) | Update to the latest Docker Hub release using GitHub Releases metadata and protected-register digests. |
 | Uninstall / remove data | Remove containers, optionally volumes, the hotplug chain and the deployment directory. |
+
+### Service control
+
+**Start** runs `compose up -d --remove-orphans`, prepares TLS again and checks
+the verified health endpoint. **Stop** runs `compose stop`; containers,
+volumes and images are kept. **Restart** runs `compose restart` and checks
+health. Stop and restart interrupt active sessions and signing jobs; the
+worker's in-memory PIN is lost and must be entered again after the worker
+starts. A stopped worker leaves an in-flight job `Processing`; startup
+recovery handles it.
+
+The menu never runs `compose down` or removes data. Use **Uninstall / remove
+data** for teardown.
+
+### USB token / hotplug
+
+The USB menu manages only the shared host chain. It shows the USB overlay,
+chain and service state, the configured project and whether `systemd`/`udev`
+are available. **Install / repair** writes the helper, udev rule and systemd
+unit; **Remove** deletes them; **Rescan** starts the hotplug service; **Restart
+pcscd sidecar** re-enumerates readers; **Show hotplug logs** reads the systemd
+journal.
+
+Installation remains limited to the default Compose project name `sealforge`.
+For another project name or a host without `systemd`/`udev`, the USB overlay
+still runs, but replugging the token requires **Restart pcscd sidecar** from
+this menu.
 
 ## Upgrade from Docker Hub
 
@@ -135,6 +162,16 @@ the protected register, validates them, and redeploys.
 | Health check fails | No rollback; stack left for troubleshooting; returns error. |
 | SOURCE != hub | "Upgrade unavailable" — switch to Hub first. |
 | User cancels at any prompt | No changes to `.env` or the deployment. |
+
+### Local source update
+
+For a `SOURCE=local` deployment, update from a newer verified release bundle
+in two menu actions: run the new release bootstrap, choose **Sync deployment
+files**, then choose **Reconfigure deployment**. The sync copies the current
+Compose files, Dockerfiles, scripts and source into the deployment directory;
+it preserves `.env`, `certs/`, `pkcs11/`, `tls/` and `trust/`. Reconfigure
+rebuilds the images, redeploys and verifies health. No manual source or
+`.env` editing is required.
 
 ## Deployment inputs
 
