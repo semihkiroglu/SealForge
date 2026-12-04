@@ -228,7 +228,7 @@ public class InteractiveLoginService
                 state => state.UserId == validatedUser.Id,
                 cancellationToken);
         var requiresMfaEnrollment = mfaState is not null &&
-            (mfaState.ResetRequired || (!mfaState.Enrolled && !mfaState.RecoveryCodeReenrollRequired));
+            (mfaState.ResetRequired || mfaState.RecoveryCodeReenrollRequired || !mfaState.Enrolled);
 
         return new InteractiveCredentialValidationResult(
             validation.Success,
@@ -481,7 +481,8 @@ public class InteractiveLoginService
         }
 
         if (mfaState.ResetRequired ||
-            (!mfaState.Enrolled && !mfaState.RecoveryCodeReenrollRequired))
+            mfaState.RecoveryCodeReenrollRequired ||
+            !mfaState.Enrolled)
         {
             return await CreateMfaEnrollmentSessionAsync(
                 user,
@@ -1021,7 +1022,8 @@ public class InteractiveLoginService
         var normalizedClientIp = NormalizeClientIp(clientIp);
         var normalizedUsername = NormalizeUsername(username);
 
-        _rateLimiter.IncrementIpFailure(normalizedClientIp);
+        if (normalizedClientIp != null)
+            _rateLimiter.IncrementIpFailure(normalizedClientIp);
         if (normalizedUsername != null)
         {
             _rateLimiter.IncrementUsernameFailure(normalizedUsername);
@@ -1045,7 +1047,9 @@ public class InteractiveLoginService
     {
         var normalizedClientIp = NormalizeClientIp(clientIp);
         var normalizedUsername = NormalizeUsername(username);
-        var ipBlockDuration = _rateLimiter.GetRemainingIpBlockTime(normalizedClientIp);
+        var ipBlockDuration = normalizedClientIp == null
+            ? TimeSpan.Zero
+            : _rateLimiter.GetRemainingIpBlockTime(normalizedClientIp);
         var usernameBlockDuration = normalizedUsername == null
             ? TimeSpan.Zero
             : _rateLimiter.GetRemainingUsernameBlockTime(normalizedUsername);
@@ -1093,20 +1097,25 @@ public class InteractiveLoginService
         var normalizedClientIp = NormalizeClientIp(clientIp);
         if (_blockPersistence == null)
         {
-            _rateLimiter.Reset(normalizedClientIp, normalizedUsername);
+            if (normalizedClientIp != null)
+                _rateLimiter.Reset(normalizedClientIp, normalizedUsername);
+            else
+                _rateLimiter.Unlock(normalizedUsername, BlockedEntryType.Username);
             return;
         }
 
-        await _blockPersistence.ClearAfterSuccessAsync(
-        [
-            new RateLimitBlockKey(RateLimitKind.LoginIp, normalizedClientIp),
-            new RateLimitBlockKey(RateLimitKind.LoginUsername, normalizedUsername)
-        ],
-        cancellationToken);
+        var keys = new List<RateLimitBlockKey>();
+        if (normalizedClientIp != null)
+            keys.Add(new RateLimitBlockKey(RateLimitKind.LoginIp, normalizedClientIp));
+        keys.Add(new RateLimitBlockKey(RateLimitKind.LoginUsername, normalizedUsername));
+
+        await _blockPersistence.ClearAfterSuccessAsync(keys, cancellationToken);
     }
 
-    private static string NormalizeClientIp(string? clientIp)
-        => string.IsNullOrWhiteSpace(clientIp) ? "unknown" : clientIp.Trim();
+    // A missing IP must never fall into a shared "unknown" bucket: the IP
+    // limiter is skipped and the username limiter remains authoritative.
+    private static string? NormalizeClientIp(string? clientIp)
+        => string.IsNullOrWhiteSpace(clientIp) ? null : clientIp.Trim();
 
     private static string? NormalizeUsername(string? username)
         => string.IsNullOrWhiteSpace(username) ? null : username.Trim();

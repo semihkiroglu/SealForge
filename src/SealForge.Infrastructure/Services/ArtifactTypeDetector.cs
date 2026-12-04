@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
+using SealForge.Application.Services;
 using SealForge.Domain.Enums;
 
 namespace SealForge.Infrastructure.Services;
@@ -126,6 +127,16 @@ public class ArtifactTypeDetector : IArtifactTypeDetector
 
         try
         {
+            if (!ZipCentralDirectoryGuard.TryValidate(
+                    zipStream,
+                    ZipCentralDirectoryGuard.DefaultMaxEntries,
+                    ZipCentralDirectoryGuard.DefaultMaxCentralDirectoryBytes,
+                    out var zipError))
+            {
+                return ArtifactTypeDetectionResult.ContentMismatch(
+                    $"File with '.nupkg' extension is not accepted: {zipError}");
+            }
+
             using var archive = new ZipArchive(zipStream, ZipArchiveMode.Read, leaveOpen: true);
             // Check .nuspec entries (case-insensitive, root or subdirectory)
             foreach (var entry in archive.Entries)

@@ -79,6 +79,30 @@ public sealed class AdminSigningAssignmentManagementServiceTests
     }
 
     [Fact]
+    public async Task CreateAsync_DisabledPermissionStillRejectsRetiredToken()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
+        var (certificate, token) = AddEnrolledCertificate(db);
+        token.Retire();
+        db.Users.AddRange(admin, target);
+        await db.SaveChangesAsync();
+        var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService());
+
+        var result = await service.CreateAsync(new SigningAssignmentChange(
+            "Windows signing",
+            target.Id,
+            null,
+            certificate.Id,
+            Enabled: false));
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("usable enrolled token", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(await db.SigningAssignments.ToListAsync());
+    }
+
+    [Fact]
     public async Task SetEnabledAsync_DisablesPermissionWithoutChangingItsBinding()
     {
         await using var db = CreateDbContext();

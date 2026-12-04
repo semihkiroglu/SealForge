@@ -42,17 +42,20 @@ public sealed class SessionManagementService
     private readonly ISessionActivityStore _sessionStore;
     private readonly ILogger<SessionManagementService> _logger;
     private readonly IRuntimeConfigurationService? _runtimeConfiguration;
+    private readonly ISessionRevocationStore? _revocationStore;
 
     public SessionManagementService(
         IAuditService auditService,
         ISessionActivityStore sessionStore,
         ILogger<SessionManagementService> logger,
-        IRuntimeConfigurationService? runtimeConfiguration = null)
+        IRuntimeConfigurationService? runtimeConfiguration = null,
+        ISessionRevocationStore? revocationStore = null)
     {
         _auditService = auditService;
         _sessionStore = sessionStore;
         _logger = logger;
         _runtimeConfiguration = runtimeConfiguration;
+        _revocationStore = revocationStore;
     }
 
     /// <summary>
@@ -126,6 +129,37 @@ public sealed class SessionManagementService
 
         if (!string.IsNullOrWhiteSpace(sidClaim))
         {
+            if (_revocationStore is not null)
+            {
+                try
+                {
+                    if (await _revocationStore.IsRevokedAsync(sidClaim, cancellationToken))
+                    {
+                        await AuditSessionExpiryOnceAsync(
+                            principal,
+                            AuditEventTypes.SessionTimeout,
+                            "SessionRevoked",
+                            cancellationToken);
+                        return new SessionValidationResult(false, SessionExpiryReason.SessionTimeout);
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch
+                {
+                    // A durable-revocation lookup failure must not let a cookie
+                    // through. Fail closed and let the user sign in again.
+                    await AuditSessionExpiryOnceAsync(
+                        principal,
+                        AuditEventTypes.SessionTimeout,
+                        "SessionRevocationCheckFailed",
+                        cancellationToken);
+                    return new SessionValidationResult(false, SessionExpiryReason.SessionTimeout);
+                }
+            }
+
             // A restart with persisted data-protection keys leaves the cookie
             // valid but the in-memory entry gone. Rebuild it from the signed
             // claims so the session keeps its real idle/absolute deadlines
@@ -258,22 +292,12 @@ public sealed class SessionManagementService
     /// Rebuilds the server-side activity entry from the signed cookie claims
     /// when the in-memory store lost it (process restart, cache eviction).
     ///
-    /// Persisted data-protection keys keep the cookie valid across a restart, so
-    /// without this the store miss made the session widget vanish and the
-    /// revalidation loop sign the user out with "session-expired" — even though
-    /// the cookie and its lifecycle claims were still perfectly valid.
-    ///
-    /// The circuit principal is a snapshot taken when the circuit started, so
-    /// its last-activity claim can be hours old even while the user is active.
-    /// Rehydrating from that claim made a restart show an immediate 00:00 idle
-    /// countdown and signed the user out. A store miss therefore starts a fresh
-    /// idle window at <paramref name="now"/>; the absolute lifetime still comes
-    /// from the signed created-at claim and keeps the hard cap.
-    ///
-    /// shortcut: a revocation (sign-out / disable / stamp rotation) recorded
-    /// before a restart is not replayed; the security-stamp check still runs on
-    /// every request and revalidation. Move to a distributed store if a durable
-    /// idle clock or revocation-survives-restart becomes a requirement.
+    /// A store miss must not open a fresh idle window: that would resurrect a
+    /// signed-out or idle-expired cookie after a restart. The rebuilt entry uses
+    /// the signed <c>last_activity_at</c> claim, so the original deadline still
+    /// applies. If the claim is missing or in the future, no entry is created
+    /// and validation fails closed. Global revocations additionally rotate the
+    /// security stamp, which invalidates the cookie itself.
     /// </summary>
     public bool EnsureStoreEntry(ClaimsPrincipal principal, DateTimeOffset now)
     {
@@ -287,14 +311,16 @@ public sealed class SessionManagementService
 
         if (!TryReadTimestamp(principal, AuthConstants.SessionCreatedAtClaim, out var createdAt))
             return false;
+        if (!TryReadTimestamp(principal, AuthConstants.LastActivityAtClaim, out var lastActivityAt))
+            return false;
 
-        if (createdAt > now) return false;
+        if (createdAt > now || lastActivityAt > now) return false;
 
-        _sessionStore.Register(sid, userId.Value, createdAt, now);
+        _sessionStore.Register(sid, userId.Value, createdAt, lastActivityAt);
         _logger.LogInformation(
-            "Session {Sid} rehydrated after a store miss; idle window restarts now, absolute deadline keeps created {CreatedAt:O}",
+            "Session {Sid} rehydrated after a store miss; idle deadline keeps signed last activity {LastActivityAt:O}",
             sid,
-            createdAt);
+            lastActivityAt);
         return true;
     }
 

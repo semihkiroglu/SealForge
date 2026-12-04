@@ -103,6 +103,13 @@ public static class AuditLogExportFormatter
         if (string.IsNullOrEmpty(value))
             return string.Empty;
 
+        // Neutralize spreadsheet formulas before CSV quoting. Excel/LibreOffice
+        // evaluate a cell beginning with =, +, -, @, TAB or CR as a formula even
+        // when the value is quoted.
+        var first = value[0];
+        if (first < 0x20 || first == 0x7F || first is '=' or '+' or '-' or '@')
+            value = "'" + value;
+
         if (value.IndexOfAny([',', '"', '\r', '\n']) < 0)
             return value;
 

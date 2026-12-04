@@ -109,6 +109,15 @@ public sealed class SealForgeRevalidatingAuthenticationStateProvider
             //    stays valid (data-protection keys are persisted). Rehydrate it
             //    from the signed claims first — a store miss on its own is a
             //    cache loss, not an expired session.
+            var revocationStore = scopedProvider.GetService<ISessionRevocationStore>();
+            if (revocationStore is not null &&
+                await revocationStore.IsRevokedAsync(sid, cancellationToken))
+            {
+                _logger.LogInformation("Revalidation: session {Sid} is durably revoked", sid);
+                LastSessionEndReason = "session-ended";
+                return false;
+            }
+
             var sessionManagement = scopedProvider.GetService<SessionManagementService>();
             sessionManagement?.EnsureStoreEntry(user, now);
 

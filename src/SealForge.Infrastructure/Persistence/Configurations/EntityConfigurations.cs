@@ -98,6 +98,9 @@ public class KeyAccessStateConfiguration : IEntityTypeConfiguration<KeyAccessSta
         builder.Property(e => e.DisplayName).HasMaxLength(255).IsRequired();
         builder.Property(e => e.SanitizedSummary).HasMaxLength(1000);
         builder.Property(e => e.LastAdminAction).HasMaxLength(1000);
+        // A concurrent soft-lock and admin re-enable must not overwrite each other.
+        builder.Property(e => e.ConcurrencyToken).IsConcurrencyToken();
+        builder.HasIndex(e => e.KeyInstanceId).IsUnique();
         builder.Ignore(e => e.CanSign);
         builder.Ignore(e => e.RawDetails);
     }
@@ -332,5 +335,18 @@ public class RuntimeConfigurationConfiguration : IEntityTypeConfiguration<Runtim
         builder.Property(e => e.Value).HasMaxLength(4000).IsRequired();
         builder.Property(e => e.Description).HasMaxLength(1000);
         builder.Property(e => e.IsRuntimeModifiable).IsRequired();
+    }
+}
+
+public class RevokedSessionConfiguration : IEntityTypeConfiguration<RevokedSession>
+{
+    public void Configure(EntityTypeBuilder<RevokedSession> builder)
+    {
+        builder.ToTable("revoked_sessions");
+        builder.HasKey(e => e.SessionId);
+        builder.Property(e => e.SessionId).HasMaxLength(128);
+        builder.Property(e => e.Reason).HasMaxLength(200).IsRequired();
+        builder.HasIndex(e => e.ExpiresAt);
+        builder.HasIndex(e => e.UserId);
     }
 }

@@ -68,6 +68,8 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
         if (!File.Exists(sourcePackagePath))
             throw new FileNotFoundException("The package to prepare was not found.", sourcePackagePath);
 
+        ValidateMetadata(sourcePackagePath, limits);
+
         var unique = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var name in selectedEntries)
         {
@@ -178,6 +180,8 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
         var outputDirectory = Path.Combine(RootDirectory, "out");
         Directory.CreateDirectory(outputDirectory);
 
+        ValidateMetadata(_sourcePath, _limits);
+
         var outputPath = Path.Combine(outputDirectory, Path.GetFileName(_sourcePath));
         var temporaryPath = Path.Combine(outputDirectory, $"{Guid.NewGuid():N}.tmp");
         var substituted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -251,6 +255,21 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
         {
             TryDelete(temporaryPath);
             throw;
+        }
+    }
+
+    private static void ValidateMetadata(string sourcePath, NupkgInnerSigningLimits limits)
+    {
+        using var stream = File.OpenRead(sourcePath);
+        if (!ZipCentralDirectoryGuard.TryValidate(
+                stream,
+                limits.MaxEntries,
+                ZipCentralDirectoryGuard.DefaultMaxCentralDirectoryBytes,
+                out var error))
+        {
+            throw new NupkgWorkspaceException(
+                NupkgInnerSigningError.InvalidArchive,
+                $"The package ZIP metadata is not accepted: {error}");
         }
     }
 

@@ -49,6 +49,7 @@ public class ReadyForDownloadE2ETests : IAsyncLifetime
 
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
+            b.UseSetting("environment", "IntegrationTest");
             b.ConfigureServices(svcs =>
             {
                 foreach (var t in new[] { typeof(SealForgeDbContext), typeof(DbContextOptions<SealForgeDbContext>), typeof(DbContextOptions) })

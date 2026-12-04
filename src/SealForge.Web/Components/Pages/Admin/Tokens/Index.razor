@@ -988,7 +988,10 @@
             return new List<KeyAccessState>();
 
         var keyInstanceId = $"token:{_persistedSelection.Id:N}";
+        // Re-enable commits through a separate DbContext scope. Do not let a
+        // stale tracked row hide the committed lock state in this circuit.
         var states = await Db.KeyAccessStates
+            .AsNoTracking()
             .Where(state => state.KeyInstanceId == keyInstanceId)
             .OrderBy(state => state.DisplayName)
             .ToListAsync(cancellationToken);
@@ -1455,28 +1458,17 @@
             _keyAdminAuthorization = currentAuthorization;
             _isKeyMfaFresh = true;
 
-            selectedKeyState.AdminReEnable(
-                adminMfaAuthenticated: _keyAdminAuthorization.IsMfaAuthenticated,
-                confirmationPhrase: ConfirmationPhrase,
-                adminUserId: _keyAdminAuthorization.AdminUserId!);
+            var reEnableResult = await TokenConfigurationService.ReEnableKeyAccessAsync(
+                selectedKeyState.Id,
+                ConfirmationPhrase);
 
-            // Centralized audit event — no sensitive details in audit data.
-            // ActorUserId keeps the action attributable and filterable by user.
-            var auditEvent = new AuditEvent(
-                "TokenReEnable",
-                eventType: "TokenReEnabled",
-                outcome: AuditOutcomes.Success,
-                actorType: AuditActorTypes.AdminUser,
-                actorUserId: Guid.TryParse(_keyAdminAuthorization.AdminUserId, out var reEnabledById)
-                    ? reEnabledById
-                    : null,
-                data: $"Token/Key re-enabled — key instance: {selectedKeyState.KeyInstanceId}, " +
-                      $"display: {selectedKeyState.DisplayName}, " +
-                      $"MFA-authenticated: {_keyAdminAuthorization.IsMfaAuthenticated}, " +
-                      $"MFA-fresh: {_isKeyMfaFresh}");
-            Db.AuditEvents.Add(auditEvent);
+            if (!reEnableResult.Succeeded)
+            {
+                _keyMessage = reEnableResult.Error ?? "The token could not be re-enabled.";
+                _keyMessageIsError = true;
+                return;
+            }
 
-            await Db.SaveChangesAsync();
             _keyMessage = $"Token \"{selectedKeyState.DisplayName}\" re-enabled successfully.";
             _keyMessageIsError = false;
 

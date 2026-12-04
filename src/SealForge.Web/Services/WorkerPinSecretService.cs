@@ -17,13 +17,16 @@ public sealed class WorkerPinSecretService
     private const string BlobPath = "api/v1/pin/blob";
     private readonly HttpClient _httpClient;
     private readonly IAdminActionAuthorizationService _adminAuthorization;
+    private readonly ISessionAuthorizationGuard? _sessionGuard;
 
     public WorkerPinSecretService(
         HttpClient httpClient,
-        IAdminActionAuthorizationService adminAuthorization)
+        IAdminActionAuthorizationService adminAuthorization,
+        ISessionAuthorizationGuard? sessionGuard = null)
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _adminAuthorization = adminAuthorization ?? throw new ArgumentNullException(nameof(adminAuthorization));
+        _sessionGuard = sessionGuard;
     }
 
     public async Task<PinPublicKeyResponse?> GetPublicKeyAsync(
@@ -58,20 +61,9 @@ public sealed class WorkerPinSecretService
     {
         ArgumentNullException.ThrowIfNull(blob);
 
-        var authorization = await _adminAuthorization.GetCurrentAsync();
-        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
-        {
-            return new PinStoreOperationResponse(
-                false,
-                "Current administrator authentication is required to provision the token PIN.");
-        }
-
-        if (!authorization.IsMfaFresh)
-        {
-            return new PinStoreOperationResponse(
-                false,
-                "Fresh MFA verification is required to provision the token PIN.");
-        }
+        var authorizationError = await AuthorizeMutationAsync(cancellationToken);
+        if (authorizationError is not null)
+            return new PinStoreOperationResponse(false, authorizationError);
 
         try
         {
@@ -106,9 +98,38 @@ public sealed class WorkerPinSecretService
         }
     }
 
+    private async Task<string?> AuthorizeMutationAsync(CancellationToken cancellationToken)
+    {
+        if (_sessionGuard is not null)
+        {
+            var guard = await _sessionGuard.AuthorizeAsync(
+                "TokenPinProvisioning",
+                requireAdmin: true,
+                requireMfaFresh: true,
+                cancellationToken);
+            if (!guard.IsAuthorized)
+            {
+                return guard.FailureReason?.Contains("MFA", StringComparison.OrdinalIgnoreCase) == true
+                    ? "Fresh MFA verification is required to provision the token PIN."
+                    : "An MFA-authenticated administrator session is required to provision the token PIN.";
+            }
+        }
+
+        var authorization = await _adminAuthorization.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+            return "Current administrator authentication is required to provision the token PIN.";
+        if (!authorization.IsMfaFresh)
+            return "Fresh MFA verification is required to provision the token PIN.";
+        return null;
+    }
+
     public async Task<PinStoreOperationResponse> ZeroizeAsync(
         CancellationToken cancellationToken = default)
     {
+        var authorizationError = await AuthorizeMutationAsync(cancellationToken);
+        if (authorizationError is not null)
+            return new PinStoreOperationResponse(false, authorizationError);
+
         try
         {
             using var response = await _httpClient.DeleteAsync(BlobPath, cancellationToken);

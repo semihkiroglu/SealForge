@@ -12,7 +12,8 @@
 @attribute [AllowAnonymous]
 @inject InteractiveLoginService LoginService
 @inject NavigationManager Navigation
-@inject IHttpContextAccessor HttpContextAccessor
+@inject SealForge.Web.Services.CircuitRequestContext RequestContext
+@inject LoginResultCache LoginResultCache
 @inject SealForgeDbContext DbContext
 @inject IJSRuntime Js
 
@@ -378,7 +379,7 @@
 
         try
         {
-            var clientIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+            var clientIp = RequestContext.ClientIp;
             var result = await LoginService.ValidateCredentialsAsync(
                 SelectedRealmId,
                 Username!,
@@ -442,7 +443,7 @@
 
         try
         {
-            var clientIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+            var clientIp = RequestContext.ClientIp;
             var result = await LoginService.LoginWithPasswordAsync(
                 SelectedRealmId,
                 Username!,
@@ -483,7 +484,7 @@
 
         try
         {
-            var clientIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+            var clientIp = RequestContext.ClientIp;
             var result = await LoginService.LoginWithRecoveryCodeAsync(
                 SelectedRealmId,
                 Username!,
@@ -579,16 +580,25 @@
         if (!result.Principal.HasClaim(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue))
             destination = "/mfa-reenroll";
 
-        var cache = HttpContextAccessor.HttpContext?.RequestServices
-            .GetService<LoginResultCache>();
-        if (cache is null)
+        var clientBinding = RequestContext.ClientBinding;
+        if (clientBinding is null)
+        {
+            ErrorMessage = "Login failed — the client request could not be bound to this session.";
+            return false;
+        }
+
+        string nonce;
+        try
+        {
+            nonce = LoginResultCache.Store(result.Principal, clientBinding);
+        }
+        catch (InvalidOperationException)
         {
             ErrorMessage = "Login failed — unable to create session.";
             return false;
         }
 
-        var nonce = cache.Store(result.Principal);
-        Navigation.NavigateTo($"/auth/signin?nonce={nonce}&destination={destination}", forceLoad: true);
+        Navigation.NavigateTo($"/auth/signin?nonce={nonce}&destination={Uri.EscapeDataString(destination)}", forceLoad: true);
         _navigationPending = true;
         return true;
     }

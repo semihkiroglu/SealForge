@@ -304,7 +304,24 @@ public class SigningJobProcessor
             // 6. Store the signed output
             var artifactReference = await _storage.StoreAsync(processingPath, "output", cancellationToken);
 
-            // 7. Mark ready for download
+            // 7. Re-authorize immediately before publish. A permission revoked
+            // during sign/verify must not leave a downloadable artifact.
+            var publishPermission = await ReadPermissionAsync(job, cancellationToken);
+            if (!publishPermission.IsAuthorized ||
+                (job.SigningAssignmentId.HasValue && !publishPermission.MatchesJob(job)))
+            {
+                try
+                {
+                    await _storage.DeleteAsync(artifactReference, CancellationToken.None);
+                }
+                catch
+                {
+                    // Best-effort cleanup; the job still fails closed.
+                }
+                return await DenyPermissionAsync(job, cancellationToken);
+            }
+
+            // 8. Mark ready for download
             job.MarkReadyForDownload(artifactReference);
 
             // Compute file hash for audit evidence (SHA256 of final signed artifact)

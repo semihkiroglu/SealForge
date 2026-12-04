@@ -145,6 +145,11 @@ public sealed class TokenAutoRefreshUiContractTests
             Guid expectedRegistrationId,
             CancellationToken cancellationToken = default)
             => registration.RemoveAsync(expectedRegistrationId, cancellationToken);
+
+        public Task<TokenConfigurationResult> ReEnableKeyAccessAsync(
+            Guid keyAccessStateId, string confirmationPhrase,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(TokenConfigurationResult.Success());
     }
 
     private static TokenSlotsResponse EmptySlots() => new(

@@ -32,6 +32,7 @@ public class SealForgeDbContext : DbContext
     public DbSet<PasswordResetCode> PasswordResetCodes => Set<PasswordResetCode>();
     public DbSet<ActiveRateLimitBlock> ActiveRateLimitBlocks => Set<ActiveRateLimitBlock>();
     public DbSet<NotificationEntry> Notifications => Set<NotificationEntry>();
+    public DbSet<RevokedSession> RevokedSessions => Set<RevokedSession>();
 
     public SealForgeDbContext(DbContextOptions<SealForgeDbContext> options) : base(options)
     {

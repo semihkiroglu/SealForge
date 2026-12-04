@@ -113,6 +113,13 @@ public sealed class SessionAuthorizationGuard : ISessionAuthorizationGuard
                 ? RuntimeConfigurationDefaults.DefaultSnapshot
                 : await runtimeConfiguration.RefreshAsync(cancellationToken);
 
+            var revocationStore = scopedProvider.GetService<ISessionRevocationStore>();
+            if (revocationStore is not null &&
+                await revocationStore.IsRevokedAsync(sid, cancellationToken))
+            {
+                return Denied("Session was revoked — sign in again.");
+            }
+
             // 1. Store validation (fail-closed)
             //    Rehydrate from the signed claims first: after a restart with
             //    persisted data-protection keys the cookie is valid but the

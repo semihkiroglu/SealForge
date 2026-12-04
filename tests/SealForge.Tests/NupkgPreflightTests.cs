@@ -40,6 +40,24 @@ public sealed class NupkgPreflightTests : IDisposable
     }
 
     [Fact]
+    public async Task CentralDirectoryEntryLimit_IsRejectedBeforePreflightEntries()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            NupkgFixture.Nuspec(),
+            ("a.dll", NupkgFixture.PortableExecutable(withSignature: false)),
+            ("b.dll", NupkgFixture.PortableExecutable(withSignature: false)),
+            ("c.dll", NupkgFixture.PortableExecutable(withSignature: false)));
+
+        var result = await InspectAsync(path, ArtifactType.Dll,
+            new NupkgInnerSigningLimits(MaxEntries: 2, MaxTargets: 16,
+                MaxEntryBytes: 1024 * 1024, MaxTotalBytes: 4 * 1024 * 1024));
+
+        Assert.False(result.Success);
+        Assert.Equal(NupkgInnerSigningError.LimitExceeded, result.Error);
+        Assert.Contains("metadata", result.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task UnsignedExeAndDll_AreSelectedAlongsideOtherEntries()
     {
         var path = NupkgFixture.WritePackage(_root,

@@ -140,7 +140,7 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
         startInfo.ArgumentList.Add("-TSA-CAfile");
         startInfo.ArgumentList.Add(_options.TrustedCertificateBundlePath!);
 
-        var result = await RunProcessAsync(startInfo, cancellationToken);
+        var result = await BoundedProcessRunner.RunAsync(startInfo, _options.ProcessTimeout, cancellationToken);
         if (!result.Success)
         {
             var errorCode = ClassifyAuthenticodeFailure(result.CombinedOutput);
@@ -245,7 +245,7 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
         startInfo.ArgumentList.Add("--certificate-fingerprint");
         startInfo.ArgumentList.Add(expectedCertificateFingerprint);
 
-        var result = await RunProcessAsync(startInfo, cancellationToken);
+        var result = await BoundedProcessRunner.RunAsync(startInfo, _options.ProcessTimeout, cancellationToken);
         if (result.Success)
         {
             return new VerificationResult(
@@ -275,24 +275,6 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
         UseShellExecute = false,
         CreateNoWindow = true
     };
-
-    private static async Task<ProcessResult> RunProcessAsync(
-        ProcessStartInfo startInfo,
-        CancellationToken cancellationToken)
-    {
-        using var process = new Process { StartInfo = startInfo };
-        process.Start();
-
-        var standardOutputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        var standardErrorTask = process.StandardError.ReadToEndAsync(cancellationToken);
-
-        await process.WaitForExitAsync(cancellationToken);
-
-        return new ProcessResult(
-            process.ExitCode == 0,
-            await standardOutputTask,
-            await standardErrorTask);
-    }
 
     private static bool IsSingleArtifactType(ArtifactType artifactType) =>
         artifactType is ArtifactType.Exe or ArtifactType.Dll or ArtifactType.Msi or ArtifactType.Nupkg;
@@ -399,8 +381,4 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
             _ => "Authenticode verification command failed."
         };
 
-    private readonly record struct ProcessResult(bool Success, string StandardOutput, string StandardError)
-    {
-        public string CombinedOutput => $"{StandardOutput}\n{StandardError}";
-    }
 }

@@ -255,6 +255,34 @@ public sealed class AdminTokenConfigurationServiceTests
     }
 
     [Fact]
+    public async Task ReEnableKeyAccessAsync_RequiresFreshAdminAndRecordsAudit()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var seeded = SeedRegistration(db);
+        var state = new KeyAccessState($"token:{seeded.Id:N}", seeded.Label);
+        state.SoftLock("CKR_PIN_LOCKED");
+        db.KeyAccessStates.Add(state);
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+
+        var stale = await CreateService(db, StaleAdmin(admin.Id), audit)
+            .ReEnableKeyAccessAsync(state.Id, KeyAccessState.ReEnableConfirmationPhrase);
+        Assert.False(stale.Succeeded);
+        Assert.True(state.IsLocked);
+
+        var result = await CreateService(db, FreshAdmin(admin.Id), audit)
+            .ReEnableKeyAccessAsync(state.Id, KeyAccessState.ReEnableConfirmationPhrase);
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.False(state.IsLocked);
+        Assert.Contains(audit.Records, record =>
+            record.EventType == "TokenReEnabled" &&
+            record.ActorUserId == admin.Id &&
+            record.Outcome == AuditOutcomes.Success);
+    }
+
+    [Fact]
     public async Task UpdateSettingsAsync_RejectsClearingTimestampOnceConfigured()
     {
         await using var db = CreateDbContext();

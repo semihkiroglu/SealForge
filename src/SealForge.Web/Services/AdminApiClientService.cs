@@ -81,10 +81,9 @@ public sealed class AdminApiClientService
         client.SetIpAllowlist(normalizedIpAllowlist);
 
         _db.ApiClients.Add(client);
-        await _db.SaveChangesAsync(cancellationToken);
 
         var adminUserId = await GetAdminUserIdAsync();
-        await _auditService.RecordAuditAsync(new AuditRecord(
+        await SaveWithAuditAsync(new AuditRecord(
             "ApiClientManagement",
             AuditEventTypes.ApiClientCreated,
             AuditOutcomes.Success,
@@ -391,10 +390,9 @@ public sealed class AdminApiClientService
             return null;
 
         var result = _credentialService.RotateKey(client);
-        await _db.SaveChangesAsync(cancellationToken);
 
         var adminUserId = await GetAdminUserIdAsync();
-        await _auditService.RecordAuditAsync(new AuditRecord(
+        await SaveWithAuditAsync(new AuditRecord(
             "ApiClientManagement",
             AuditEventTypes.ApiClientKeyRotated,
             AuditOutcomes.Success,
@@ -409,6 +407,32 @@ public sealed class AdminApiClientService
             cancellationToken);
 
         return (client, result.PlaintextKey);
+    }
+
+    /// <summary>
+    /// Commits the client state change and its audit row atomically. If the
+    /// audit write fails, the key change rolls back so no plaintext key can
+    /// exist without a corresponding audit event.
+    /// </summary>
+    private async Task SaveWithAuditAsync(AuditRecord record, CancellationToken cancellationToken)
+    {
+        await using var transaction = _db.Database.IsRelational()
+            ? await _db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+            await _auditService.RecordAuditAsync(record, cancellationToken);
+            if (transaction is not null)
+                await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            if (transaction is not null)
+                await transaction.RollbackAsync(CancellationToken.None);
+            _db.ChangeTracker.Clear();
+            throw;
+        }
     }
 
     private static bool TryNormalizeScopes(string? scopes, out string? normalized, out string? error)

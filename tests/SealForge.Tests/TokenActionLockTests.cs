@@ -659,6 +659,7 @@ public sealed class TokenActionLockTests
         var pinHandler = new CountingPinZeroizeHandler();
         var pinSecretService = new WorkerPinSecretService(CreateClient(pinHandler), auth);
         tokenConfig.PinSecretService = pinSecretService;
+        tokenConfig.DbOptions = dbOptions;
         context.JSInterop.Setup<bool>("SealForge.tokenPinHasInput", "token-pin-input").SetResult(true);
         context.JSInterop.Setup<EncryptedPinBlob>("SealForge.encryptPinFromInput", _ => true)
             .SetResult(new EncryptedPinBlob("test-key", "wrapped-key", "nonce", "ciphertext"));
@@ -837,6 +838,7 @@ public sealed class TokenActionLockTests
         public WorkerPinSecretService PinSecretService { get; set; } = null!;
         public TokenConfigurationResult RemoveResult { get; set; } = TokenConfigurationResult.Success();
         public int RemoveCalls { get; private set; }
+        public Microsoft.EntityFrameworkCore.DbContextOptions<SealForgeDbContext>? DbOptions { get; set; }
 
         public Task<TokenRegistration?> GetRegistrationAsync(CancellationToken cancellationToken = default)
             => Task.FromResult(Registration);
@@ -861,6 +863,24 @@ public sealed class TokenActionLockTests
 
             await PinSecretService.ZeroizeAsync(cancellationToken);
             return RemoveResult;
+        }
+
+        public Task<TokenConfigurationResult> ReEnableKeyAccessAsync(
+            Guid keyAccessStateId, string confirmationPhrase,
+            CancellationToken cancellationToken = default)
+        {
+            if (DbOptions is not null)
+            {
+                using var db = new SealForgeDbContext(DbOptions);
+                db.AuditEvents.Add(new AuditEvent(
+                    "TokenReEnable",
+                    eventType: "TokenReEnabled",
+                    outcome: AuditOutcomes.Success,
+                    actorType: AuditActorTypes.AdminUser));
+                db.SaveChanges();
+            }
+
+            return Task.FromResult(TokenConfigurationResult.Success());
         }
     }
 

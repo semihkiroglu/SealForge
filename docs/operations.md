@@ -44,10 +44,13 @@ Hotplug restarts only the pcscd sidecar; restarting the Worker loses its ephemer
 
 The signing service is memory-capped (`WORKER_MEM_LIMIT`, default `2g`) and has
 no swap. A large artifact can push `dotnet` plus `osslsigncode` over the limit.
-The kernel then kills the service and Docker restarts it. Expired Processing
-jobs are recovered on restart: a verified artifact is finalized, otherwise the
-job is failed closed with `WORKER_INTERRUPTED`. Check for an OOM before treating
-the job as a signing failure:
+The kernel then kills the service and Docker restarts it. An expired `Processing`
+job is recovered on the next worker poll: a verified artifact is finalized;
+otherwise the job is failed closed with `WORKER_INTERRUPTED`. During normal
+processing the Worker renews its lease every minute; a lost lease cancels the
+job before another worker can recover it. Signer and verifier child processes
+are killed after a hard timeout. Check for an OOM before treating the job as a
+signing failure:
 
 ```bash
 docker inspect -f '{{.State.OOMKilled}} {{.State.ExitCode}}' sealforge-sealforge-worker-jsign-1
@@ -142,9 +145,7 @@ Destructive volume removal requires typing
 manager:
 
 ```bash
-python3 -c 'import json,urllib.request; r=json.load(urllib.request.urlopen("https://api.github.com/repos/SealForgeProject/sealforge/releases?per_page=100")); x=next(v for v in r if not v.get("draft") and v.get("published_at")); print(next(a["browser_download_url"] for a in x["assets"] if a["name"]=="bootstrap.sh"))' \
-  | while IFS= read -r url; do curl -fsSL "$url"; done \
-  | sudo bash
+curl -fsSL https://getsealforge.com/install | sudo bash
 ```
 
 Choose **Uninstall / remove data** in the TUI and follow its confirmations.

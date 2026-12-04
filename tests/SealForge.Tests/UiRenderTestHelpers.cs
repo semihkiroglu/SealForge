@@ -1,6 +1,7 @@
 using Bunit;
 using Bunit.TestDoubles;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +32,13 @@ internal static class UiRenderTestHelpers
         context.Services.AddSingleton<IAdminActionAuthorizationService, UiAdminAuthorizationService>();
         context.Services.AddSingleton<IPasswordResetRateLimiter>(new UiPasswordResetRateLimiter());
         context.Services.AddSingleton<IRateLimitBlockPersistence>(new UiRateLimitBlockPersistence());
+        context.Services.AddScoped<AdminRuntimeConfigurationService>();
+        context.Services.AddSingleton<LoginResultCache>();
+        // Components read a circuit-scoped context instead of the ambient HttpContext.
+        context.Services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor());
+        context.Services.AddScoped<CircuitRequestContext>(sp => new CircuitRequestContext(
+            sp.GetRequiredService<IHttpContextAccessor>(),
+            sp.GetService<AuthenticationStateProvider>() ?? new UiAnonymousAuthenticationStateProvider()));
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         return context;
     }
@@ -128,4 +136,11 @@ internal static class UiRenderTestHelpers
         authorization.SetClaims(claims.ToArray());
         return authorization;
     }
+
+internal sealed class UiAnonymousAuthenticationStateProvider : AuthenticationStateProvider
+{
+    public override Task<AuthenticationState> GetAuthenticationStateAsync() =>
+        Task.FromResult(new AuthenticationState(
+            new ClaimsPrincipal(new ClaimsIdentity())));
+}
 }

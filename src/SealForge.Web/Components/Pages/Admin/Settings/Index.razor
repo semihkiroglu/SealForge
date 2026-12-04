@@ -9,7 +9,7 @@
 @using SealForge.Web.Services
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 
-@inject IRuntimeConfigurationService RuntimeConfiguration
+@inject AdminRuntimeConfigurationService RuntimeConfiguration
 @inject IAdminActionAuthorizationService AdminAuthorization
 @inject IAuditService AuditService
 @inject AuthenticationStateProvider AuthenticationStateProvider

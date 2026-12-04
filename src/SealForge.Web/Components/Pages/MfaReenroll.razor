@@ -13,7 +13,7 @@
 @inject ISecretProtector SecretProtector
 @inject ITotpVerificationService TotpVerificationService
 @inject IJSRuntime JS
-@inject IHttpContextAccessor HttpContextAccessor
+@inject SealForge.Web.Services.CircuitRequestContext RequestContext
 
 <MudPaper Class="pa-8 sf-page-card sf-page-card--lg" Elevation="3">
 
@@ -97,14 +97,14 @@
 
     private async Task CheckAccessAsync()
     {
-        var httpContext = HttpContextAccessor.HttpContext;
-        if (httpContext?.User == null || !httpContext.User.Identity?.IsAuthenticated == true)
+        var user = await RequestContext.GetUserAsync();
+        if (user.Identity?.IsAuthenticated != true)
         {
             Navigation.NavigateTo("/login", forceLoad: true);
             return;
         }
 
-        var userIdStr = httpContext.User.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
+        var userIdStr = user.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
         if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var userId))
         {
             SetMessage("Could not determine your user identity. Please log in again.", true);
@@ -135,9 +135,9 @@
         if (!string.IsNullOrEmpty(generatedSecret))
             return;
 
-        var httpContext = HttpContextAccessor.HttpContext;
-        var realmIdStr = httpContext?.User.FindFirst(AuthConstants.RealmIdClaim)?.Value;
-        var userIdStr = httpContext?.User.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
+        var user = await RequestContext.GetUserAsync();
+        var realmIdStr = user.FindFirst(AuthConstants.RealmIdClaim)?.Value;
+        var userIdStr = user.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
 
         if (string.IsNullOrEmpty(realmIdStr) || !Guid.TryParse(realmIdStr, out var realmId) ||
             string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var userId))
@@ -209,8 +209,8 @@
                 return;
             }
 
-            var httpContext = HttpContextAccessor.HttpContext;
-            var userIdStr = httpContext?.User.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
+            var principal = await RequestContext.GetUserAsync();
+            var userIdStr = principal.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var userId))
             {
                 SetMessage("Could not determine your user identity.", true);

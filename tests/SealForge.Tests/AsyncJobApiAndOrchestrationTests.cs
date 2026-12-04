@@ -86,8 +86,18 @@ public class DownloadGateTests
     public void DownloadGate_AllowsReadyForDownload()
     {
         var gate = new DownloadGate();
-        var result = gate.CanDownload(SigningJobStatus.ReadyForDownload);
+        var result = gate.CanDownload(JobInStatus(SigningJobStatus.ReadyForDownload), DateTimeOffset.UtcNow);
         Assert.True(result.IsAllowed);
+    }
+
+    [Fact]
+    public void DownloadGate_RejectsExpiredArtifact()
+    {
+        var job = JobInStatus(SigningJobStatus.ReadyForDownload);
+        job.SetArtifactExpiry(DateTimeOffset.UtcNow.AddSeconds(-1));
+        var result = new DownloadGate().CanDownload(job, DateTimeOffset.UtcNow);
+        Assert.False(result.IsAllowed);
+        Assert.Contains("expired", result.Reason, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]
@@ -104,9 +114,16 @@ public class DownloadGateTests
     public void DownloadGate_RefusesAllNonReadyStatuses(SigningJobStatus status)
     {
         var gate = new DownloadGate();
-        var result = gate.CanDownload(status);
+        var result = gate.CanDownload(JobInStatus(status), DateTimeOffset.UtcNow);
         Assert.False(result.IsAllowed);
         Assert.Contains("download", result.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static SigningJob JobInStatus(SigningJobStatus status)
+    {
+        var job = new SigningJob("artifact.exe", ArtifactType.Exe);
+        typeof(SigningJob).GetProperty(nameof(SigningJob.Status))!.SetValue(job, status);
+        return job;
     }
 }
 
@@ -145,6 +162,35 @@ public class SigningJobProcessorTests
         Assert.True(job.IsDownloadable);
         // Input should be deleted after successful completion
         Assert.Contains(storage.PreparedPaths[0], storage.DeletedInputPaths);
+    }
+
+    [Fact]
+    public async Task ProcessJob_WhenPermissionIsRevokedAfterVerify_FailsClosedBeforePublish()
+    {
+        var authorization = new TestSigningPermissionAuthorization();
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
+        job.BindPermission(authorization.Permission, authorization.Certificate, authorization.Token);
+        job.SetInputArtifactReference("input/fake-post-sign-revoke");
+        job.Enqueue();
+        job.StartProcessing();
+
+        var storage = new FakeArtifactStorage();
+        var processor = new SigningJobProcessor(
+            new FakeArtifactScanner(ScannerStatus.Skipped),
+            new FakeKeyAccessProvider(success: true),
+            new FakeSigningTool(success: true, timestampSucceeded: true),
+            new FakeVerificationTool(isSigned: true),
+            storage,
+            new DenyAfterCallsAuthorization(authorization, denyAtCall: 5));
+
+        var result = await processor.ProcessAsync(
+            job, new KeyAccessState("key-post-sign", "Post Sign Key"), CancellationToken.None);
+
+        Assert.Equal(SigningJobStatus.Failed, result);
+        Assert.Null(job.OutputArtifactReference);
+        Assert.False(job.IsDownloadable);
+        var storedOutput = Assert.Single(storage.StoredPaths, path => path.Contains("/output/"));
+        Assert.Contains(storedOutput, storage.DeletedReferences);
     }
 
     [Fact]
@@ -1586,6 +1632,81 @@ public class RetentionCleanupTests
     }
 
     [Fact]
+    public async Task RetentionSweep_DeletesInputForReadyForDownloadJobsAfterTtl()
+    {
+        await using var context = await CreateRetentionDbContext();
+        var storage = new FakeArtifactStorage();
+        var service = CreateRetentionService(context, storage);
+
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/ready-ref");
+        job.Enqueue();
+        job.StartProcessing();
+        job.RecordSignSuccess();
+        job.RecordTimestampSuccess();
+        job.RecordVerifySuccess();
+        job.MarkReadyForDownload("output/ready-ref");
+        typeof(SigningJob).GetProperty("CompletedAt")!
+            .SetValue(job, DateTimeOffset.UtcNow.AddHours(-25));
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        await service.RunRetentionSweepAsync(CancellationToken.None);
+
+        Assert.Contains("input/ready-ref", storage.DeletedReferences);
+        Assert.Null(job.InputArtifactReference);
+    }
+
+    [Fact]
+    public async Task RetentionSweep_DeletesInputForExpiredJobsAfterTtl()
+    {
+        await using var context = await CreateRetentionDbContext();
+        var storage = new FakeArtifactStorage();
+        var service = CreateRetentionService(context, storage);
+
+        var job = new SigningJob("test.dll", ArtifactType.Dll);
+        job.SetInputArtifactReference("input/expired-ref");
+        job.Enqueue();
+        job.StartProcessing();
+        job.RecordSignSuccess();
+        job.RecordTimestampSuccess();
+        job.RecordVerifySuccess();
+        job.MarkReadyForDownload("output/expired-ref");
+        job.Expire();
+        typeof(SigningJob).GetProperty("CompletedAt")!
+            .SetValue(job, DateTimeOffset.UtcNow.AddHours(-25));
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        await service.RunRetentionSweepAsync(CancellationToken.None);
+
+        Assert.Contains("input/expired-ref", storage.DeletedReferences);
+        Assert.Null(job.InputArtifactReference);
+    }
+
+    [Fact]
+    public async Task RetentionSweep_DeletesInputForProcessingJobWithNullLeaseAfterTtl()
+    {
+        await using var context = await CreateRetentionDbContext();
+        var storage = new FakeArtifactStorage();
+        var service = CreateRetentionService(context, storage);
+
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/orphan-null-lease");
+        job.Enqueue();
+        job.StartProcessing();
+        typeof(SigningJob).GetProperty("CreatedAt")!
+            .SetValue(job, DateTimeOffset.UtcNow.AddHours(-25));
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        await service.RunRetentionSweepAsync(CancellationToken.None);
+
+        Assert.Contains("input/orphan-null-lease", storage.DeletedReferences);
+        Assert.Null(job.InputArtifactReference);
+    }
+
+    [Fact]
     public async Task RetentionSweep_DoesNotDeleteInputForFailedJobsWithinTtl()
     {
         await using var context = await CreateRetentionDbContext();
@@ -1759,6 +1880,28 @@ public class DownloadTrackingTests
             job.MarkDownloaded(TimeSpan.FromMinutes(60)));
 
         Assert.Contains("ReadyForDownload", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void MarkDownloaded_RepeatedDownloadDoesNotExtendExpiry()
+    {
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/ref");
+        job.Enqueue();
+        job.StartProcessing();
+        job.RecordSignSuccess();
+        job.RecordTimestampSuccess();
+        job.RecordVerifySuccess();
+        job.MarkReadyForDownload("output/ref");
+
+        job.MarkDownloaded(TimeSpan.FromMinutes(30));
+        var firstExpiry = job.ArtifactExpiresAt;
+        var firstDownloadedAt = job.DownloadedAt;
+
+        job.MarkDownloaded(TimeSpan.FromMinutes(120));
+
+        Assert.Equal(firstExpiry, job.ArtifactExpiresAt);
+        Assert.Equal(firstDownloadedAt, job.DownloadedAt);
     }
 
     [Fact]
@@ -2036,6 +2179,26 @@ internal sealed class SequencedKeyAccessProvider : IKeyAccessProvider
 /// Pipeline unit tests isolate scanner/tool behaviour with this fake; security and
 /// integration tests must use the real authorization service.
 /// </summary>
+internal sealed class DenyAfterCallsAuthorization(
+    TestSigningPermissionAuthorization inner,
+    int denyAtCall) : ISigningPermissionAuthorizationService
+{
+    private int _calls;
+
+    public Task<SigningPermissionDecision> AuthorizeAsync(
+        Guid assignmentId, Guid? userId, Guid? apiClientId, CancellationToken cancellationToken = default)
+        => Task.FromResult(inner.AuthorizeAsync(assignmentId, userId, apiClientId, cancellationToken).Result);
+
+    public Task<SigningPermissionDecision> AuthorizeJobAsync(
+        SigningJob job, CancellationToken cancellationToken = default)
+    {
+        _calls++;
+        return _calls >= denyAtCall
+            ? Task.FromResult(SigningPermissionDecision.Denied())
+            : inner.AuthorizeJobAsync(job, cancellationToken);
+    }
+}
+
 internal sealed class TestSigningPermissionAuthorization : ISigningPermissionAuthorizationService
 {
     private readonly SigningPermissionDecision _decision;

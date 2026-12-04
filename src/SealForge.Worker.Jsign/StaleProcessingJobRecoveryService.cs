@@ -28,12 +28,17 @@ public sealed class StaleProcessingJobRecoveryService(
     public async Task<int> RecoverAsync(CancellationToken cancellationToken)
     {
         var now = DateTimeOffset.UtcNow;
+        // A crashed legacy worker could leave Processing with no lease at all.
+        // Only adopt that state after a grace period so a live handoff is not
+        // stolen. Normal lease expiry keeps the original path.
+        var nullLeaseCutoff = now.AddMinutes(-5);
         var staleJobs = await db.SigningJobs
             .Where(job =>
                 job.Status == SigningJobStatus.Processing &&
-                job.LeaseExpiresAt != null &&
-                job.LeaseExpiresAt <= now)
-            .OrderBy(job => job.LeaseExpiresAt)
+                ((job.LeaseExpiresAt != null && job.LeaseExpiresAt <= now) ||
+                 (job.LeaseExpiresAt == null &&
+                  (job.LeasedAt ?? job.CreatedAt) <= nullLeaseCutoff)))
+            .OrderBy(job => job.LeaseExpiresAt ?? job.CreatedAt)
             .Take(20)
             .ToListAsync(cancellationToken);
 

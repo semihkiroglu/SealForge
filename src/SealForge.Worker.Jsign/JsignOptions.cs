@@ -83,6 +83,12 @@ public class JsignOptions
     public string? TimestampUrl { get; set; }
 
     /// <summary>
+    /// Hard upper bound for one Jsign child process. The worker renews the job
+    /// lease while waiting; a hung Jsign must not hold the single queue forever.
+    /// </summary>
+    public TimeSpan ProcessTimeout { get; set; } = TimeSpan.FromMinutes(3);
+
+    /// <summary>
     /// Creates an equivalent options instance with an alternate PKCS#11
     /// configuration-file path for the duration of one Jsign invocation.
     /// </summary>
@@ -95,7 +101,8 @@ public class JsignOptions
             Pkcs11Slot = Pkcs11Slot,
             Pkcs11ConfigPath = configPath,
             PinSecretFilePath = PinSecretFilePath,
-            TimestampUrl = TimestampUrl
+            TimestampUrl = TimestampUrl,
+            ProcessTimeout = ProcessTimeout
         };
 
     /// <summary>
@@ -111,6 +118,7 @@ public class JsignOptions
             Pkcs11Slot = Pkcs11Slot,
             Pkcs11ConfigPath = Pkcs11ConfigPath,
             PinSecretFilePath = pinSecretFilePath,
-            TimestampUrl = TimestampUrl
+            TimestampUrl = TimestampUrl,
+            ProcessTimeout = ProcessTimeout
         };
 }

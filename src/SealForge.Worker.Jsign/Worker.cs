@@ -29,6 +29,12 @@ public class Worker : BackgroundService
     /// </summary>
     private static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(5);
 
+    /// <summary>
+    /// Lease renewal cadence. Two missed renewals still leave a full lease
+    /// window, but a failed renewal stops work immediately.
+    /// </summary>
+    private static readonly TimeSpan LeaseRenewInterval = TimeSpan.FromMinutes(1);
+
     public Worker(ILogger<Worker> logger, IServiceProvider serviceProvider)
     {
         _logger = logger;
@@ -132,38 +138,80 @@ public class Worker : BackgroundService
 
         using var _ = _logger.BeginScope(scopeState);
 
+        using var jobCancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        var heartbeat = RunLeaseHeartbeatAsync(job.Id, jobCancellation);
+        var releaseAllowed = false;
         try
         {
+            var jobToken = jobCancellation.Token;
             job.StartProcessing();
             var authorization = services.GetRequiredService<ISigningPermissionAuthorizationService>();
-            var decision = await authorization.AuthorizeJobAsync(job, stoppingToken);
+            var decision = await authorization.AuthorizeJobAsync(job, jobToken);
             if (!decision.IsAuthorized)
             {
                 job.RecordSignFailure("The signing permission was revoked, changed or is unavailable.", errorCode: "SIGNING_PERMISSION_DENIED");
                 await services.GetRequiredService<IAuditService>().RecordAuditAsync(new AuditRecord("SigningLifecycle",
                     AuditEventTypes.SigningFailed, AuditOutcomes.Denied, AuditActorTypes.Worker, JobId: job.Id,
-                    Metadata: new Dictionary<string, object?> { ["assignmentId"] = job.SigningAssignmentId }), stoppingToken);
-                await dbContext.SaveChangesAsync(stoppingToken);
+                    Metadata: new Dictionary<string, object?> { ["assignmentId"] = job.SigningAssignmentId }), jobToken);
+                jobCancellation.Cancel();
+                if (await heartbeat)
+                    return;
+                await AlignLeaseConcurrencyValuesAsync(dbContext, job, CancellationToken.None);
+                await dbContext.SaveChangesAsync(CancellationToken.None);
+                releaseAllowed = true;
                 return;
             }
-            var keyAccessState = await GetOrCreateTokenKeyAccessStateAsync(dbContext, decision.Target!.RegisteredTokenId, stoppingToken);
-            await dbContext.SaveChangesAsync(stoppingToken);
+            var keyAccessState = await GetOrCreateTokenKeyAccessStateAsync(dbContext, decision.Target!.RegisteredTokenId, jobToken);
 
             // 4. Run the signing pipeline
-            var finalStatus = await processor.ProcessAsync(job, keyAccessState, stoppingToken);
+            var finalStatus = await processor.ProcessAsync(job, keyAccessState, jobToken);
 
-            // 5. Save changes (job status update, key access state updates)
-            await dbContext.SaveChangesAsync(stoppingToken);
+            // Stop renewing before the final write so the heartbeat cannot
+            // change the lease between the alignment and the release.
+            jobCancellation.Cancel();
+            if (await heartbeat)
+                return;
+
+            // 5. Save changes (job status update, key access state updates).
+            await AlignLeaseConcurrencyValuesAsync(dbContext, job, CancellationToken.None);
+            await dbContext.SaveChangesAsync(CancellationToken.None);
+            releaseAllowed = true;
 
             _logger.LogInformation(
                 "Job {JobId} finished with status {Status}. WorkerId: {WorkerId}",
                 job.Id, finalStatus, _workerId);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Leave the job Processing for stale recovery. It still holds a
+            // lease (or will expire) and must not be recorded as failed by a
+            // clean worker shutdown.
+            _logger.LogInformation(
+                "Job {JobId} interrupted by worker shutdown; leaving it Processing for recovery. WorkerId: {WorkerId}",
+                job.Id, _workerId);
+        }
+        catch (OperationCanceledException) when (jobCancellation.IsCancellationRequested)
+        {
+            _logger.LogError(
+                "Job {JobId} stopped because its lease could not be renewed. WorkerId: {WorkerId}",
+                job.Id, _workerId);
+        }
+        catch (Exception ex) when (stoppingToken.IsCancellationRequested)
+        {
+            _logger.LogInformation(
+                ex,
+                "Job {JobId} interrupted by worker shutdown; leaving it Processing for recovery. WorkerId: {WorkerId}",
+                job.Id, _workerId);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex,
                 "Error processing job {JobId}. WorkerId: {WorkerId}",
                 job.Id, _workerId);
+
+            jobCancellation.Cancel();
+            if (await heartbeat)
+                return;
 
             // Fail the job if processing threw unexpectedly
             try
@@ -178,7 +226,9 @@ public class Worker : BackgroundService
             try
             {
                 job.RecordSignFailure($"Unexpected processing error: {ex.Message}");
-                await dbContext.SaveChangesAsync(stoppingToken);
+                await AlignLeaseConcurrencyValuesAsync(dbContext, job, CancellationToken.None);
+                await dbContext.SaveChangesAsync(CancellationToken.None);
+                releaseAllowed = true;
             }
             catch
             {
@@ -187,12 +237,96 @@ public class Worker : BackgroundService
         }
         finally
         {
-            // 6. Release lease regardless of outcome
-            await queueService.TryReleaseLeaseAsync(job.Id, _workerId, stoppingToken);
-            _logger.LogInformation(
-                "Released lease for job {JobId}. WorkerId: {WorkerId}",
-                job.Id, _workerId);
+            // Stop the heartbeat before deciding whether the lease is safe to
+            // release. A lease-lost job keeps its lease (or expires) so stale
+            // recovery can find it; a normal terminal write may release it.
+            jobCancellation.Cancel();
+            var leaseLost = await heartbeat;
+            if (releaseAllowed && !leaseLost)
+            {
+                await queueService.TryReleaseLeaseAsync(job.Id, _workerId, CancellationToken.None);
+                _logger.LogInformation(
+                    "Released lease for job {JobId}. WorkerId: {WorkerId}",
+                    job.Id, _workerId);
+            }
+            else
+            {
+                _logger.LogWarning(
+                    "Left lease for job {JobId} for stale recovery. LeaseLost: {LeaseLost}, ReleaseAllowed: {ReleaseAllowed}. WorkerId: {WorkerId}",
+                    job.Id, leaseLost, releaseAllowed, _workerId);
+            }
         }
+    }
+
+    /// <summary>
+    /// Copies the heartbeat-owned lease values into the job's original values
+    /// so a successful renewal is not mistaken for a competing worker update.
+    /// </summary>
+    private static async Task AlignLeaseConcurrencyValuesAsync(
+        SealForgeDbContext dbContext, SigningJob job, CancellationToken cancellationToken)
+    {
+        var lease = await dbContext.SigningJobs
+            .AsNoTracking()
+            .Where(candidate => candidate.Id == job.Id)
+            .Select(candidate => new { candidate.LeasedBy, candidate.LeaseExpiresAt })
+            .SingleAsync(cancellationToken);
+        var entry = dbContext.Entry(job);
+        entry.Property(nameof(SigningJob.LeasedBy)).OriginalValue = lease.LeasedBy;
+        entry.Property(nameof(SigningJob.LeaseExpiresAt)).OriginalValue = lease.LeaseExpiresAt;
+    }
+
+    /// <summary>
+    /// Renews the lease in a separate DbContext scope so the job's tracked
+    /// entities cannot interfere with the lease row. A failed renewal cancels
+    /// the job immediately; a live but slow job is never treated as stale.
+    /// </summary>
+    private async Task<bool> RunLeaseHeartbeatAsync(Guid jobId, CancellationTokenSource jobCancellation)
+    {
+        using var timer = new PeriodicTimer(LeaseRenewInterval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(jobCancellation.Token))
+            {
+                try
+                {
+                    using var scope = _serviceProvider.CreateScope();
+                    var queue = scope.ServiceProvider.GetRequiredService<SigningJobQueueService>();
+                    var renewed = await queue.TryRenewLeaseAsync(
+                        jobId, _workerId, LeaseDuration, jobCancellation.Token);
+                    if (!renewed)
+                    {
+                        _logger.LogError(
+                            "Lease renewal was rejected for job {JobId}; stopping work. WorkerId: {WorkerId}",
+                            jobId, _workerId);
+                        jobCancellation.Cancel();
+                        return true;
+                    }
+
+                    _logger.LogDebug(
+                        "Renewed lease for job {JobId}. WorkerId: {WorkerId}",
+                        jobId, _workerId);
+                }
+                catch (OperationCanceledException) when (jobCancellation.IsCancellationRequested)
+                {
+                    return false;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(
+                        ex,
+                        "Lease renewal failed for job {JobId}; stopping work to avoid stale takeover. WorkerId: {WorkerId}",
+                        jobId, _workerId);
+                    jobCancellation.Cancel();
+                    return true;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown or job completion.
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -220,10 +354,7 @@ public class Worker : BackgroundService
             ? "Registered PKCS#11 Token"
             : tokenLabel;
 
-        state = new KeyAccessState(tokenInstanceId, tokenDisplayName);
-        dbContext.KeyAccessStates.Add(state);
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        return state;
+        return await KeyAccessStateUpsert.GetOrCreateAsync(
+            dbContext, tokenInstanceId, tokenDisplayName, cancellationToken);
     }
 }

@@ -103,6 +103,25 @@ public sealed class NupkgInnerSigningPreflight
 
         try
         {
+            using (var metadataStream = new FileStream(
+                       packagePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                if (!ZipCentralDirectoryGuard.TryValidate(
+                        metadataStream,
+                        limits.MaxEntries,
+                        ZipCentralDirectoryGuard.DefaultMaxCentralDirectoryBytes,
+                        out var metadataError))
+                {
+                    var error = metadataError?.Contains("entries", StringComparison.OrdinalIgnoreCase) == true
+                        ? NupkgInnerSigningError.LimitExceeded
+                        : NupkgInnerSigningError.InvalidArchive;
+                    return NupkgInnerSigningPreflightResult.Fail(
+                        error,
+                        null,
+                        $"The package ZIP metadata is not accepted: {metadataError}");
+                }
+            }
+
             using var archive = ZipFile.OpenRead(packagePath);
 
             var files = new List<ZipArchiveEntry>();

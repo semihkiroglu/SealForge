@@ -222,6 +222,87 @@ public sealed class AdminTokenConfigurationService(
         finally { MutationGate.Release(); }
     }
 
+    public async Task<TokenConfigurationResult> ReEnableKeyAccessAsync(Guid keyAccessStateId,
+        string confirmationPhrase, CancellationToken cancellationToken = default)
+    {
+        await MutationGate.WaitAsync(cancellationToken);
+        try
+        {
+            var adminId = await AuthorizeAsync(cancellationToken);
+            if (!adminId.HasValue)
+                return TokenConfigurationResult.Failure("A fresh MFA-authenticated administrator session is required.");
+            if (!string.Equals(confirmationPhrase, KeyAccessState.ReEnableConfirmationPhrase, StringComparison.Ordinal))
+                return TokenConfigurationResult.Failure(
+                    $"The exact confirmation phrase is required: \"{KeyAccessState.ReEnableConfirmationPhrase}\".");
+
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var commandDb = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            var commandAudit = scope.ServiceProvider.GetRequiredService<IAuditService>();
+            var registration = await commandDb.RegisteredTokens.AsNoTracking()
+                .SingleOrDefaultAsync(t => t.Enabled, cancellationToken);
+            if (registration is null)
+                return TokenConfigurationResult.Failure("No enabled token registration is available.");
+
+            await using var transaction = commandDb.Database.IsRelational()
+                ? await commandDb.Database.BeginTransactionAsync(cancellationToken)
+                : null;
+            try
+            {
+                var keyInstanceId = $"token:{registration.Id:N}";
+                var state = await commandDb.KeyAccessStates
+                    .SingleOrDefaultAsync(candidate =>
+                        candidate.Id == keyAccessStateId &&
+                        candidate.KeyInstanceId == keyInstanceId,
+                        cancellationToken);
+                if (state is null)
+                    return TokenConfigurationResult.Failure(
+                        "The token lock state is stale or belongs to another registration. Reload and retry.");
+                if (!state.IsLocked)
+                    return TokenConfigurationResult.Success();
+
+                state.AdminReEnable(
+                    adminMfaAuthenticated: true,
+                    confirmationPhrase: confirmationPhrase,
+                    adminUserId: adminId.Value.ToString());
+
+                await commandDb.SaveChangesAsync(cancellationToken);
+                await commandAudit.RecordAuditAsync(new AuditRecord(
+                    "TokenReEnable",
+                    EventType: "TokenReEnabled",
+                    Outcome: AuditOutcomes.Success,
+                    ActorType: AuditActorTypes.AdminUser,
+                    ActorUserId: adminId.Value,
+                    Metadata: new Dictionary<string, object?>
+                    {
+                        ["keyInstanceId"] = state.KeyInstanceId,
+                        ["displayName"] = state.DisplayName,
+                        ["mfaAuthenticated"] = true,
+                        ["mfaFresh"] = true
+                    }), cancellationToken);
+                if (transaction is not null)
+                    await transaction.CommitAsync(cancellationToken);
+
+                return TokenConfigurationResult.Success();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                if (transaction is not null)
+                    await transaction.RollbackAsync(CancellationToken.None);
+                commandDb.ChangeTracker.Clear();
+                return TokenConfigurationResult.Failure(
+                    "The token lock state changed concurrently. Reload and retry.");
+            }
+            catch
+            {
+                if (transaction is not null)
+                    await transaction.RollbackAsync(CancellationToken.None);
+                commandDb.ChangeTracker.Clear();
+                throw;
+            }
+        }
+        finally { MutationGate.Release(); }
+    }
+
     private async Task<Guid?> AuthorizeAsync(CancellationToken ct)
     {
         var guard = await sessionGuard.AuthorizeAsync("TokenConfiguration", requireAdmin: true, requireMfaFresh: true, ct);

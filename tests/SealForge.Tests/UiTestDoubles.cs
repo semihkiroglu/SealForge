@@ -90,6 +90,10 @@ internal sealed class UiTokenConfigurationService : ITokenConfigurationService
 
     public Task<TokenConfigurationResult> RemoveAsync(Guid expectedRegistrationId,
         CancellationToken cancellationToken = default) => Task.FromResult(TokenConfigurationResult.Success());
+
+    public Task<TokenConfigurationResult> ReEnableKeyAccessAsync(Guid keyAccessStateId,
+        string confirmationPhrase, CancellationToken cancellationToken = default)
+        => Task.FromResult(TokenConfigurationResult.Success());
 }
 
 internal sealed class UiSigningPermissionAuthorizationService : ISigningPermissionAuthorizationService

@@ -223,6 +223,22 @@ public class ArtifactTypeDetectorMismatchTests
     }
 
     [Fact]
+    public async Task Detect_NupkgWithOversizedCentralDirectoryEntryCount_RejectsBeforeMaterializing()
+    {
+        var bytes = new byte[8 + 4 + 22];
+        bytes[0] = 0x50; bytes[1] = 0x4B; bytes[2] = 0x03; bytes[3] = 0x04;
+        var eocd = bytes.AsSpan(bytes.Length - 22);
+        eocd[0] = 0x50; eocd[1] = 0x4B; eocd[2] = 0x05; eocd[3] = 0x06;
+        eocd[10] = 0x21; eocd[11] = 0x4E; // 20,001 entries
+        using var stream = new MemoryStream(bytes);
+
+        var result = await _detector.DetectAsync("package.nupkg", stream, CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("entries", result.ErrorDetail, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Detect_NupkgWithNoZipHeader_RejectsMismatch()
     {
         var stream = new MemoryStream("NotAZipFileContentHere"u8.ToArray());

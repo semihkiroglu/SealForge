@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Security.Claims;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Http;
@@ -32,9 +33,9 @@ public sealed class SuccessfulTransitionLockTests
         var passwordSubmit = Button(cut, "Sign In");
         await Click(cut, passwordSubmit);
 
-        if (flow is not ("enrollment" or "reset"))
+        if (flow is not ("enrollment" or "reset" or "recovery-reset"))
         {
-            if (flow is "recovery" or "recovery-reset")
+            if (flow is "recovery")
             {
                 await Click(cut, Button(cut, "Use recovery code instead"));
                 await Set(cut, "RecoveryCode", LoginFixture.Recovery);
@@ -212,11 +213,14 @@ public sealed class SuccessfulTransitionLockTests
                 new TestInteractiveMfaPolicy(), new TestSecretProtector(),
                 NullLogger<InteractiveLoginService>.Instance, Audit,
                 totpVerificationService: Totp));
-            if (withCache)
-                _context.Services.AddSingleton<LoginResultCache>();
+            _context.Services.AddSingleton<LoginResultCache>(
+                withCache ? new LoginResultCache() : new ThrowingLoginResultCache());
+            var httpContext = new DefaultHttpContext { RequestServices = _context.Services };
+            httpContext.Connection.RemoteIpAddress = System.Net.IPAddress.Loopback;
+            httpContext.Request.Headers.UserAgent = "bUnit-Test";
             _context.Services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor
             {
-                HttpContext = new DefaultHttpContext { RequestServices = _context.Services }
+                HttpContext = httpContext
             });
         }
 
@@ -233,6 +237,12 @@ public sealed class SuccessfulTransitionLockTests
         }
 
         public ValueTask DisposeAsync() => _context.DisposeAsync();
+    }
+
+    private sealed class ThrowingLoginResultCache : LoginResultCache
+    {
+        public override string Store(ClaimsPrincipal principal, string clientBinding) =>
+            throw new InvalidOperationException("Login result cache unavailable.");
     }
 
     private sealed class PendingNavigationManager : NavigationManager

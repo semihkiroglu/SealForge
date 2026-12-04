@@ -21,6 +21,9 @@ public class KeyAccessState
     public DateTimeOffset? ReEnabledAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
+    /// <summary>Optimistic concurrency token; rotated on every state mutation.</summary>
+    public Guid ConcurrencyToken { get; private set; }
+
     private KeyAccessState() { } // EF Core
 
     public KeyAccessState(string keyInstanceId, string displayName)
@@ -30,6 +33,7 @@ public class KeyAccessState
         DisplayName = displayName;
         IsLocked = false;
         CreatedAt = DateTimeOffset.UtcNow;
+        ConcurrencyToken = Guid.NewGuid();
     }
 
     /// <summary>
@@ -46,6 +50,7 @@ public class KeyAccessState
         // Raw details must never be stored
         RawDetails = null;
         LockedAt = DateTimeOffset.UtcNow;
+        ConcurrencyToken = Guid.NewGuid();
     }
 
     /// <summary>
@@ -73,6 +78,7 @@ public class KeyAccessState
         LastAdminAction =
             $"Re-enabled at {DateTimeOffset.UtcNow:O} by admin \"{adminUserId}\" (MFA-authenticated, confirmation: {confirmationPhrase})";
         ReEnabledAt = DateTimeOffset.UtcNow;
+        ConcurrencyToken = Guid.NewGuid();
     }
 
     private static string SanitizeErrorMessage(string message)

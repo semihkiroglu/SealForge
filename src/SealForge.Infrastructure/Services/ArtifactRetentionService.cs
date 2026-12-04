@@ -151,7 +151,11 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
         {
             SigningJobStatus.Failed,
             SigningJobStatus.Cancelled,
-            SigningJobStatus.Rejected
+            SigningJobStatus.Rejected,
+            SigningJobStatus.BlockedByTokenState,
+            // Successful and expired jobs keep no input after completion.
+            SigningJobStatus.ReadyForDownload,
+            SigningJobStatus.Expired
         };
 
         foreach (var status in failedInputStatuses)
@@ -168,6 +172,24 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
                 await DeleteInputAsync(storage, job, cancellationToken);
                 inputCleanedCount++;
             }
+        }
+
+        // 1c. Orphan-input sweep: a worker killed mid-pipeline leaves the input
+        // behind. Recovery normally finalizes or fails the job first; after the
+        // failed-input TTL the artifact is no longer recoverable, so delete it.
+        var interruptedCutoff = now.Add(-runtime.FailedInputTtl);
+        var interruptedJobsWithInput = await dbContext.SigningJobs
+            .Where(j => j.Status == SigningJobStatus.Processing
+                        && j.InputArtifactReference != null
+                        && ((j.LeaseExpiresAt != null && j.LeaseExpiresAt <= interruptedCutoff)
+                            || (j.LeaseExpiresAt == null &&
+                                (j.LeasedAt ?? j.CreatedAt) <= interruptedCutoff)))
+            .ToListAsync(cancellationToken);
+
+        foreach (var job in interruptedJobsWithInput)
+        {
+            await DeleteInputAsync(storage, job, cancellationToken);
+            inputCleanedCount++;
         }
 
         if (dbContext.ChangeTracker.HasChanges())

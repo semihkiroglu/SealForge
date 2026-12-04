@@ -101,6 +101,29 @@ public sealed class InteractiveLoginTwoStepTests
     }
 
     [Fact]
+    public async Task RecoveryCodeReenrollRequired_PasswordLoginReturnsLimitedEnrollmentSession()
+    {
+        await using var db = CreateSeededDbContextWithMfa();
+        var state = await db.MfaStates.SingleAsync();
+        state.MarkRecoveryCodeReenrollRequired();
+        await db.SaveChangesAsync();
+        var service = CreateService(db, new RecordingAuditService());
+        var realmId = db.AuthRealms.Single().Id;
+
+        var validation = await service.ValidateCredentialsAsync(realmId, "admin", "admin-password");
+        var login = await service.LoginWithPasswordAsync(realmId, "admin", "admin-password");
+
+        Assert.True(validation.Success);
+        Assert.True(validation.RequiresMfaEnrollment);
+        Assert.True(login.Success);
+        Assert.NotNull(login.Principal);
+        Assert.DoesNotContain(login.Principal!.Claims, claim =>
+            claim.Type == AuthConstants.MfaAuthenticatedClaim);
+        Assert.DoesNotContain(login.Principal.Claims, claim =>
+            claim.Type == AuthConstants.AdminRoleClaim);
+    }
+
+    [Fact]
     public async Task SuccessfulLogin_ClearsDurableIpAndUsernameBlocks()
     {
         await using var db = CreateSeededDbContext();

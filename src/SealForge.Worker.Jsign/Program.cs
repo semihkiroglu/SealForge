@@ -291,23 +291,126 @@ app.MapPost("/api/v1/certificates/validate", async (SigningTarget target, SealFo
     var instanceId = $"token:{target.RegisteredTokenId:N}";
     var state = await db.KeyAccessStates.SingleOrDefaultAsync(s => s.KeyInstanceId == instanceId, ct);
     if (state is { CanSign: false })
+    {
+        await audit.RecordAuditAsync(new AuditRecord("SigningPermission", "CertificateKeyValidated",
+            AuditOutcomes.Denied, AuditActorTypes.Worker,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["registeredTokenId"] = target.RegisteredTokenId,
+                ["certificateId"] = target.TokenCertificateId,
+                ["reason"] = "ExistingSoftLock"
+            }), ct);
         return Results.Ok(new KeyAccessResult(false, Message: "The token is soft-locked; fresh MFA administrator re-enable is required."));
+    }
     var pinStatus = await pins.GetStatusAsync("token_pin", ct);
     if (!pinStatus.Available)
+    {
+        await audit.RecordAuditAsync(new AuditRecord("SigningPermission", "CertificateKeyValidated",
+            AuditOutcomes.Denied, AuditActorTypes.Worker,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["registeredTokenId"] = target.RegisteredTokenId,
+                ["certificateId"] = target.TokenCertificateId,
+                ["reason"] = "PinUnavailable"
+            }), ct);
         return Results.Ok(new KeyAccessResult(false, Message: "Provision the encrypted token PIN before activating a permission."));
-    var result = await provider.SelectKeyAsync(target, ct);
+    }
+
+    KeyAccessResult result;
+    try
+    {
+        result = await provider.SelectKeyAsync(target, ct);
+    }
+    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+    {
+        throw;
+    }
+    catch
+    {
+        await audit.RecordAuditAsync(new AuditRecord("SigningPermission", "CertificateKeyValidated",
+            AuditOutcomes.Failure, AuditActorTypes.Worker,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["registeredTokenId"] = target.RegisteredTokenId,
+                ["certificateId"] = target.TokenCertificateId,
+                ["reason"] = "ValidationException"
+            }), ct);
+        return Results.Ok(new KeyAccessResult(false, Message: "Certificate key validation failed."));
+    }
+
+    var lockPersisted = true;
     if (!result.Success)
     {
         await pins.ZeroizeAsync("token_pin", CancellationToken.None);
-        state ??= new SealForge.Domain.Entities.KeyAccessState(instanceId, certificate.RegisteredToken.Label);
-        if (db.Entry(state).State == EntityState.Detached) db.KeyAccessStates.Add(state);
-        state.SoftLock(result.Message ?? "Certificate key validation failed.");
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            state = await KeyAccessStateUpsert.GetOrCreateAsync(
+                db, instanceId, certificate.RegisteredToken.Label, ct);
+            state.SoftLock(result.Message ?? "Certificate key validation failed.");
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // An admin may have re-enabled the key while validation failed.
+            // Reload and force the fail-closed lock once; never leave it open.
+            db.ChangeTracker.Clear();
+            try
+            {
+                state = await KeyAccessStateUpsert.GetOrCreateAsync(
+                    db, instanceId, certificate.RegisteredToken.Label, CancellationToken.None);
+                state.SoftLock(result.Message ?? "Certificate key validation failed.");
+                await db.SaveChangesAsync(CancellationToken.None);
+            }
+            catch
+            {
+                lockPersisted = false;
+            }
+        }
+        catch
+        {
+            lockPersisted = false;
+        }
+
+        if (!lockPersisted)
+        {
+            // Last fail-closed write: bypass optimistic concurrency so a
+            // failed validation cannot leave a usable key state behind.
+            try
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"""
+                    UPDATE key_access_states
+                    SET "IsLocked" = TRUE,
+                        "SanitizedSummary" = {"Certificate key validation failed"},
+                        "LockedAt" = {DateTimeOffset.UtcNow},
+                        "ConcurrencyToken" = {Guid.NewGuid()}
+                    WHERE "KeyInstanceId" = {instanceId}
+                    """,
+                    CancellationToken.None);
+                lockPersisted = true;
+            }
+            catch
+            {
+                lockPersisted = false;
+            }
+        }
     }
+
     await audit.RecordAuditAsync(new AuditRecord("SigningPermission", "CertificateKeyValidated",
         result.Success ? AuditOutcomes.Success : AuditOutcomes.Denied, AuditActorTypes.Worker,
-        Metadata: new Dictionary<string, object?> { ["registeredTokenId"] = target.RegisteredTokenId,
-            ["certificateId"] = target.TokenCertificateId }), ct);
+        Metadata: new Dictionary<string, object?>
+        {
+            ["registeredTokenId"] = target.RegisteredTokenId,
+            ["certificateId"] = target.TokenCertificateId,
+            ["lockPersisted"] = lockPersisted
+        }), ct);
+
+    if (!lockPersisted)
+    {
+        return Results.Ok(new KeyAccessResult(false,
+            Message: "Certificate validation failed and the token soft-lock could not be persisted. Token activation is blocked; retry or restart the worker."));
+    }
+
     return Results.Ok(result);
 }).WithName("ValidateEnrolledCertificateKey");
 

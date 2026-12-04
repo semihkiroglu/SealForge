@@ -86,6 +86,40 @@ public sealed class AuditLogUiTests
     }
 
     [Fact]
+    public async Task Export_WithStaleMfa_OpensVerificationInsteadOfNavigating()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        Seed(options, Event("LoginSucceeded", "Success", "AdminUser", "admin-login"));
+        var authorization = Assert.IsType<UiAdminAuthorizationService>(
+            context.Services.GetRequiredService<IAdminActionAuthorizationService>());
+        authorization.Current = new AdminActionAuthorization
+        {
+            IsAdmin = true,
+            IsMfaAuthenticated = true,
+            IsMfaFresh = false,
+            AdminUserId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        };
+        var navigation = Assert.IsType<BunitNavigationManager>(
+            context.Services.GetRequiredService<NavigationManager>());
+
+        var cut = context.Render<AuditPage>();
+        cut.WaitForAssertion(() => Assert.Contains("LoginSucceeded", cut.Markup));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Export", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
+        await cut.FindAll("[role='dialog'][aria-label='Export audit log'] button")
+            .Single(button => button.TextContent.Trim() == "Export")
+            .ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Contains(
+            "aria-label=\"MFA verification\"", cut.Markup, StringComparison.Ordinal));
+        Assert.Contains("exporting the audit log", cut.Markup, StringComparison.Ordinal);
+        Assert.Empty(navigation.History);
+    }
+
+    [Fact]
     public async Task Filters_ApplyImmediately_AndClearReloadsAllRows()
     {
         await using var context = UiRenderTestHelpers.CreateContext();

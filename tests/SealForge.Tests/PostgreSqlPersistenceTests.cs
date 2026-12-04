@@ -21,6 +21,7 @@ public class PostgreSqlPersistenceTests : IAsyncLifetime
 {
     private readonly PostgreSqlContainer _container;
     private SealForgeDbContext _db = null!;
+    private string _connectionString = null!;
 
     public PostgreSqlPersistenceTests()
     {
@@ -30,7 +31,8 @@ public class PostgreSqlPersistenceTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await _container.StartAsync();
-        var options = PostgreSqlFixture.CreateOptions(_container.GetConnectionString());
+        _connectionString = _container.GetConnectionString();
+        var options = PostgreSqlFixture.CreateOptions(_connectionString);
         _db = new SealForgeDbContext(options);
         await _db.Database.EnsureCreatedAsync();
     }
@@ -39,6 +41,48 @@ public class PostgreSqlPersistenceTests : IAsyncLifetime
     {
         await _db.DisposeAsync();
         await _container.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task KeyAccessState_KeyInstanceId_IsUnique()
+    {
+        var first = new KeyAccessState("token:shared", "Token");
+        _db.KeyAccessStates.Add(first);
+        await _db.SaveChangesAsync();
+
+        _db.KeyAccessStates.Add(new KeyAccessState("token:shared", "Duplicate"));
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => _db.SaveChangesAsync());
+        Assert.Single(await _db.KeyAccessStates.Where(state => state.KeyInstanceId == "token:shared").ToListAsync());
+    }
+
+    [Fact]
+    public async Task KeyAccessStateUpsert_ConcurrentCreatesDoNotDuplicate()
+    {
+        await using var firstDb = new SealForgeDbContext(
+            PostgreSqlFixture.CreateOptions(_connectionString));
+        await using var secondDb = new SealForgeDbContext(
+            PostgreSqlFixture.CreateOptions(_connectionString));
+        var barrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async Task<KeyAccessState> CreateAsync(SealForgeDbContext db)
+        {
+            await barrier.Task;
+            return await KeyAccessStateUpsert.GetOrCreateAsync(
+                db, "token:concurrent-upsert", "Concurrent Token");
+        }
+
+        var firstTask = CreateAsync(firstDb);
+        var secondTask = CreateAsync(secondDb);
+        barrier.SetResult();
+        var results = await Task.WhenAll(firstTask, secondTask);
+
+        Assert.Equal(results[0].Id, results[1].Id);
+        await using var verify = new SealForgeDbContext(
+            PostgreSqlFixture.CreateOptions(_connectionString));
+        Assert.Single(await verify.KeyAccessStates
+            .Where(state => state.KeyInstanceId == "token:concurrent-upsert")
+            .ToListAsync());
     }
 
     [Fact]

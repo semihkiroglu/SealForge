@@ -97,6 +97,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         _factory = new WebApplicationFactory<Program>()
             .WithWebHostBuilder(builder =>
             {
+                builder.UseSetting("environment", "IntegrationTest");
                 builder.ConfigureServices(services =>
                 {
                     // Remove conflicting DbContext registrations from production
@@ -344,6 +345,31 @@ public class ApiIntegrationTests : IAsyncLifetime
                 e.JobId == job.Id &&
                 e.ClientCorrelationId == "bridge-083-test");
         }
+    }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithOversizedCorrelationId_RejectsBeforeStorage()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+
+        var artifactContent = new ByteArrayContent(new byte[] { 0x4D, 0x5A });
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
+        formContent.Add(artifactContent, "artifact", "test.exe");
+        formContent.Add(new StringContent(new string('x', 256)), "clientCorrelationId");
+
+        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        Assert.Empty(db.SigningJobs);
+        var expectedDirectory = Path.Combine(_tempDir, "input");
+        Assert.True(!Directory.Exists(expectedDirectory) ||
+            Directory.GetFiles(expectedDirectory).Length == 0);
     }
 
     [Fact]

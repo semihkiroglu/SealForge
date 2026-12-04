@@ -115,6 +115,28 @@ public class AuditLogExportFormatterTests
         Assert.DoesNotContain("SourceIp", csv, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("=cmd|' /C calc'!A0")]
+    [InlineData("+SUM(A1:A2)")]
+    [InlineData("-2+3")]
+    [InlineData("@SUM(A1:A2)")]
+    [InlineData("\t=cmd")]
+    [InlineData("\n=cmd")]
+    [InlineData("\u007f=cmd")]
+    public void ToCsv_NeutralizesFormulaInjectionCells(string payload)
+    {
+        var auditEvent = new AuditEvent(
+            category: "Security",
+            eventType: "AuditExport",
+            outcome: "Success",
+            actorType: "System",
+            clientCorrelationId: payload);
+
+        var csv = AuditLogExportFormatter.ToCsv([auditEvent]);
+
+        Assert.Contains($"'{payload}", csv, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void CreateRows_HardCapsExportAtTenThousandRecords()
     {

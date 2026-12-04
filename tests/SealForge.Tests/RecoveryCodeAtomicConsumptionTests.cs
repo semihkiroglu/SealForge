@@ -161,13 +161,20 @@ public sealed class RecoveryCodeAtomicConsumptionTests : IAsyncLifetime
             Assert.True(mfaState.RecoveryCodeReenrollRequired);
             Assert.Null(mfaState.MfaProtectedData);
 
-            var oldTotpLogin = await CreateService(policyDb).LoginWithPasswordAsync(
+            var enrollmentLogin = await CreateService(policyDb).LoginWithPasswordAsync(
                 account.RealmId,
                 Username,
                 Password,
                 ComputeTotpCode(TotpSecret));
-            Assert.False(oldTotpLogin.Success);
-            Assert.Contains("MFA re-enrollment required", oldTotpLogin.FailureReason, StringComparison.Ordinal);
+            Assert.True(enrollmentLogin.Success);
+            var enrollmentPrincipal = Assert.IsType<ClaimsPrincipal>(enrollmentLogin.Principal);
+            Assert.Contains("MFA enrollment is required", enrollmentLogin.FailureReason, StringComparison.Ordinal);
+            Assert.False(enrollmentPrincipal.HasClaim(
+                AuthConstants.MfaAuthenticatedClaim,
+                AuthConstants.MfaAuthenticatedValue));
+            Assert.False(enrollmentPrincipal.HasClaim(
+                AuthConstants.AdminRoleClaim,
+                AuthConstants.AdminRoleValue));
         }
     }
 

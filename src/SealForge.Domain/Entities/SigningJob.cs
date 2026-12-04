@@ -240,7 +240,7 @@ public class SigningJob
     {
         if (Status != SigningJobStatus.Processing)
             throw new InvalidOperationException($"Cannot recover a job in status {Status}.");
-        if (!IsLeaseExpired)
+        if (LeaseExpiresAt.HasValue && !IsLeaseExpired)
             throw new InvalidOperationException("Cannot recover a job whose lease is still active.");
         if (string.IsNullOrWhiteSpace(outputArtifactReference))
             throw new ArgumentException("OutputArtifactReference must not be null or empty.", nameof(outputArtifactReference));
@@ -377,15 +377,18 @@ public class SigningJob
     }
 
     /// <summary>
-    /// Record that the artifact was downloaded. Sets artifact TTL to short expiry
-    /// (caller provides the post-download TTL).
+    /// Record that the artifact was downloaded. The first download shortens the
+    /// expiry to the post-download TTL; repeated downloads never extend it.
     /// </summary>
     public void MarkDownloaded(TimeSpan postDownloadTtl)
     {
         if (Status != SigningJobStatus.ReadyForDownload)
             throw new InvalidOperationException($"Cannot mark downloaded unless status is ReadyForDownload. Current status: {Status}.");
-        DownloadedAt = DateTimeOffset.UtcNow;
-        ArtifactExpiresAt = DateTimeOffset.UtcNow + postDownloadTtl;
+        var now = DateTimeOffset.UtcNow;
+        DownloadedAt ??= now;
+        var proposedExpiry = now + postDownloadTtl;
+        if (ArtifactExpiresAt is null || proposedExpiry < ArtifactExpiresAt)
+            ArtifactExpiresAt = proposedExpiry;
         _events.Add(new ValueObjects.JobEvent(Id, "Downloaded"));
     }
 

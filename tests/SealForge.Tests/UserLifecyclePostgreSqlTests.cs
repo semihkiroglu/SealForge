@@ -37,10 +37,19 @@ public sealed class UserLifecyclePostgreSqlTests : IAsyncLifetime
         Assert.False(_db.Database.HasPendingModelChanges());
         var admin = new User("Administrator", true);
         var realm = new AuthRealm("Test Realm", ldap ? AuthRealmProviderType.Ldap : AuthRealmProviderType.Local);
+        admin.AddIdentity(ldap
+            ? new UserIdentity("administrator", realm, "CN=Administrator,DC=corp,DC=test", isLdap: true)
+            : new UserIdentity("administrator", realm, "admin-hash"));
         _db.AddRange(admin, realm);
         await _db.SaveChangesAsync();
         var sessions = new StubSessionActivityStore();
-        var service = Service(admin.Id, new DefaultAuditService(_db), sessions);
+        var resolver = ldap
+            ? new StubLdapDirectoryService
+            {
+                ResolveResult = new LdapDirectoryResult(true, null, "CN=Same User,DC=corp,DC=test")
+            }
+            : null;
+        var service = Service(admin.Id, new DefaultAuditService(_db), sessions, resolver);
         var created = await service.CreateUserAsync("Old Account", "same.user", null, true, realm.Id,
             ldap ? "CN=Same User,DC=corp,DC=test" : null);
         var oldUser = Assert.IsType<User>(created.User);
@@ -68,7 +77,7 @@ public sealed class UserLifecyclePostgreSqlTests : IAsyncLifetime
         Assert.False((await auth.AuthorizeAsync(permission.Id, newUser.Id, null)).IsAuthorized);
         Assert.Equal(oldUser.Id, (await _db.SigningJobs.SingleAsync()).UserId);
         Assert.Equal(oldUser.Id, (await _db.SigningAssignments.SingleAsync()).UserId);
-        Assert.Equal(2, await _db.UserIdentities.CountAsync());
+        Assert.Equal(3, await _db.UserIdentities.CountAsync());
         Assert.False((await _db.MfaStates.SingleAsync(state => state.UserId == newUser.Id)).Enrolled);
         Assert.Contains(sessions.Revocations, item => item.UserId == oldUser.Id && item.Reason == "user-deleted");
         Assert.Contains(await _db.AuditEvents.ToListAsync(), audit => audit.EventType == AuditEventTypes.UserDeleted);
@@ -120,14 +129,18 @@ public sealed class UserLifecyclePostgreSqlTests : IAsyncLifetime
         Assert.Empty(sessions.Revocations);
     }
 
-    private AdminUserManagementService Service(Guid adminId, IAuditService audit, ISessionActivityStore sessions) =>
+    private AdminUserManagementService Service(
+        Guid adminId,
+        IAuditService audit,
+        ISessionActivityStore sessions,
+        ILdapDirectoryService? resolver = null) =>
         new(_db, new StubAdminActionAuthorizationService(new AdminActionAuthorization
         {
             IsAdmin = true,
             IsMfaAuthenticated = true,
             IsMfaFresh = true,
             AdminUserId = adminId.ToString()
-        }), new StubSessionAuthorizationGuard(), audit, sessions);
+        }), new StubSessionAuthorizationGuard(), audit, sessions, resolver);
 
     private sealed class FailingAuditService : IAuditService
     {

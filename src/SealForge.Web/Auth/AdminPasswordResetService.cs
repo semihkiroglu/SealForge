@@ -40,7 +40,6 @@ public class AdminPasswordResetService
 
     private static readonly TimeSpan CodeLifetime = TimeSpan.FromMinutes(30);
     private const int CodeByteLength = 32; // 256 bits -> 64 hex characters
-    private const string UnknownClientKey = "unknown";
 
     private readonly SealForgeDbContext _db;
     private readonly PasswordHasher<User> _passwordHasher = new();
@@ -182,7 +181,7 @@ public class AdminPasswordResetService
         }
 
         var clientKey = NormalizeClientKey(clientIp);
-        if (!_rateLimiter.IsConsumeAllowed(clientKey))
+        if (clientKey is not null && !_rateLimiter.IsConsumeAllowed(clientKey))
         {
             await AuditConsumeFailureAsync(
                 "Password reset code consumption rate limit reached.",
@@ -200,6 +199,9 @@ public class AdminPasswordResetService
 
         if (result.Success)
         {
+            if (clientKey is null)
+                return result;
+
             try
             {
                 await _rateLimitPersistence.ClearAfterSuccessAsync(
@@ -547,19 +549,22 @@ public class AdminPasswordResetService
         CancellationToken cancellationToken)
     {
         var clientKey = NormalizeClientKey(clientIp);
-        var status = _rateLimiter.RecordFailedConsume(clientKey);
-        if (status.NewlyBlocked)
+        if (clientKey is not null)
         {
-            try
+            var status = _rateLimiter.RecordFailedConsume(clientKey);
+            if (status.NewlyBlocked)
             {
-                await _rateLimitPersistence.PersistNewBlocksAsync(cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(
-                    ex,
-                    "Failed to persist password reset code consumption rate limit for {ClientKey}.",
-                    clientKey);
+                try
+                {
+                    await _rateLimitPersistence.PersistNewBlocksAsync(cancellationToken);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(
+                        ex,
+                        "Failed to persist password reset code consumption rate limit for {ClientKey}.",
+                        clientKey);
+                }
             }
         }
 
@@ -593,6 +598,8 @@ public class AdminPasswordResetService
         }
     }
 
-    private static string NormalizeClientKey(string? clientIp) =>
-        string.IsNullOrWhiteSpace(clientIp) ? UnknownClientKey : clientIp.Trim();
+    // Missing client IP never becomes a shared rate-limit bucket. The reset
+    // code itself is 256-bit material, so skipping the IP counter is safe.
+    private static string? NormalizeClientKey(string? clientIp) =>
+        string.IsNullOrWhiteSpace(clientIp) ? null : clientIp.Trim();
 }

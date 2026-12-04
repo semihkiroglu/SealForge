@@ -46,6 +46,7 @@ public class AuditLogExportIntegrationTests : IAsyncLifetime
         return new WebApplicationFactory<Program>()
             .WithWebHostBuilder(builder =>
             {
+                builder.UseSetting("environment", "IntegrationTest");
                 builder.ConfigureServices(services =>
                 {
                     services.RemoveAll<SealForgeDbContext>();
@@ -184,6 +185,17 @@ public class AuditLogExportIntegrationTests : IAsyncLifetime
     }
 
     // ── CSV tests ─────────────────────────────────────────────
+
+    [Fact]
+    public async Task Export_WithStaleMfa_ReturnsForbidden()
+    {
+        var c = CreateAdminClient();
+        c.DefaultRequestHeaders.Add("X-Test-Mfa-Stale", "true");
+
+        var r = await c.GetAsync("/admin/audit/export?format=csv");
+
+        Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode);
+    }
 
     [Fact]
     public async Task ExportCsv_ContentTypeAndAttachment()
@@ -682,6 +694,7 @@ public class TestAdminAuthHandler : AuthenticationHandler<AuthenticationSchemeOp
         if (!Request.Headers.TryGetValue("X-Test-Admin", out var h) || h != "true")
             return Task.FromResult(AuthenticateResult.NoResult());
 
+        var staleMfa = Request.Headers.TryGetValue("X-Test-Mfa-Stale", out var stale) && stale == "true";
         var claims = new[]
         {
             new Claim(ClaimTypes.Name, "test-admin"),
@@ -690,7 +703,8 @@ public class TestAdminAuthHandler : AuthenticationHandler<AuthenticationSchemeOp
             new Claim(AuthConstants.AdminUserIdClaim, Guid.NewGuid().ToString()),
             new Claim(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
             new Claim(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue),
-            new Claim(AuthConstants.MfaVerifiedAtClaim, DateTimeOffset.UtcNow.ToString("O")),
+            new Claim(AuthConstants.MfaVerifiedAtClaim,
+                (staleMfa ? DateTimeOffset.UtcNow.AddMinutes(-30) : DateTimeOffset.UtcNow).ToString("O")),
             new Claim(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue),
             new Claim(AuthConstants.DisplayNameClaim, "Test Admin"),
             new Claim(AuthConstants.SessionCreatedAtClaim, DateTimeOffset.UtcNow.ToString("O")),

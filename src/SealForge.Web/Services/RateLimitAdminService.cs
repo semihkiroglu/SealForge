@@ -21,15 +21,18 @@ public sealed record RateLimitUnlockResult(bool Succeeded, bool RequiresFreshMfa
 public sealed class RateLimitAdminService
 {
     private readonly IAdminActionAuthorizationService _authorization;
+    private readonly ISessionAuthorizationGuard _sessionGuard;
     private readonly IRateLimitBlockPersistence _persistence;
     private readonly IClientIpAccessor _clientIpAccessor;
 
     public RateLimitAdminService(
         IAdminActionAuthorizationService authorization,
+        ISessionAuthorizationGuard sessionGuard,
         IRateLimitBlockPersistence persistence,
         IClientIpAccessor clientIpAccessor)
     {
         _authorization = authorization;
+        _sessionGuard = sessionGuard;
         _persistence = persistence;
         _clientIpAccessor = clientIpAccessor;
     }
@@ -41,6 +44,19 @@ public sealed class RateLimitAdminService
     {
         if (string.IsNullOrWhiteSpace(key))
             return RateLimitUnlockResult.Failure("A blocked key is required.");
+
+        var guard = await _sessionGuard.AuthorizeAsync(
+            "RateLimitUnlock",
+            requireAdmin: true,
+            requireMfaFresh: true,
+            cancellationToken);
+        if (!guard.IsAuthorized)
+        {
+            return guard.FailureReason?.Contains("MFA", StringComparison.OrdinalIgnoreCase) == true
+                ? RateLimitUnlockResult.NeedsFreshMfa()
+                : RateLimitUnlockResult.Failure(
+                    guard.FailureReason ?? "An administrator session is required.");
+        }
 
         var authorization = await _authorization.GetCurrentAsync();
         if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)

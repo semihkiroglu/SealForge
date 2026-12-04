@@ -25,4 +25,9 @@ public sealed class AuthenticodeVerificationOptions
     /// rebuilds this bundle after importing reviewed mounted certificates.
     /// </summary>
     public string? TrustedCertificateBundlePath { get; set; }
+
+    /// <summary>
+    /// Hard upper bound for one osslsigncode/dotnet verification process.
+    /// </summary>
+    public TimeSpan ProcessTimeout { get; set; } = TimeSpan.FromMinutes(2);
 }

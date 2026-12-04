@@ -554,33 +554,128 @@ public sealed class AdminAuthRealmService
                 "Only live LDAP realms can be enabled or disabled.");
 
         var previousEnabled = realm.Enabled;
+        if (previousEnabled == enabled)
+            return LdapRealmCreationResult.Success(realm);
 
+        IDbContextTransaction? transaction = null;
+        var committed = false;
+        if (_db.Database.IsRelational())
+            transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+
+        var affectedUserIds = new List<Guid>();
         try
         {
+            if (!enabled)
+            {
+                // Same admin-survival rule as realm deletion: disabling a realm
+                // must not leave an enabled administrator without a usable
+                // identity in another enabled, non-deleted realm.
+                var affectedAdminIds = await _db.Users
+                    .Where(user => user.Enabled && user.IsAdmin && user.DeletedAt == null &&
+                        _db.UserIdentities.Any(identity =>
+                            identity.UserId == user.Id &&
+                            identity.AuthRealmId == realmId &&
+                            identity.DeletedAt == null &&
+                            identity.Enabled))
+                    .Select(user => user.Id)
+                    .ToListAsync(cancellationToken);
+
+                if (await AdminsLackUsableIdentityAfterRealmLossAsync(
+                        affectedAdminIds, realmId, cancellationToken))
+                {
+                    return LdapRealmCreationResult.Failure(
+                        "Disabling this realm would leave an administrator without a usable identity in an active realm. Aborting.");
+                }
+
+                affectedUserIds = await _db.UserIdentities
+                    .Where(identity => identity.AuthRealmId == realmId && identity.DeletedAt == null)
+                    .Select(identity => identity.UserId)
+                    .Distinct()
+                    .ToListAsync(cancellationToken);
+
+                // A disabled realm must not leave a surviving cookie usable.
+                // Rotating the stamp inside this transaction makes the cookie
+                // fail even if the in-memory session store is lost on restart.
+                var affectedUsers = await _db.Users
+                    .Where(user => affectedUserIds.Contains(user.Id))
+                    .ToListAsync(cancellationToken);
+                foreach (var affectedUser in affectedUsers)
+                    affectedUser.RotateSecurityStamp();
+            }
+
             realm.SetEnabled(enabled);
             await _db.SaveChangesAsync(cancellationToken);
+
+            await _auditService.RecordAuditAsync(new AuditRecord(
+                AuditCategory,
+                AuditEventTypes.AuthRealmStateChanged,
+                AuditOutcomes.Success,
+                AuditActorTypes.AdminUser,
+                ActorUserId: Guid.TryParse(authorization.AdminUserId, out var adminUserId) ? adminUserId : null,
+                Metadata: new Dictionary<string, object?>
+                {
+                    ["RealmId"] = realm.Id,
+                    ["RealmName"] = realm.Name,
+                    ["PreviousEnabled"] = previousEnabled,
+                    ["Enabled"] = realm.Enabled
+                }), cancellationToken);
+
+            if (transaction is not null)
+                await transaction.CommitAsync(cancellationToken);
+            committed = true;
         }
         catch (DbUpdateException)
         {
             realm.SetEnabled(previousEnabled);
             return LdapRealmCreationResult.Failure(SaveError);
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            realm.SetEnabled(previousEnabled);
+            return LdapRealmCreationResult.Failure(SaveError);
+        }
+        finally
+        {
+            if (transaction is not null)
+                await transaction.DisposeAsync();
+            if (!committed)
+                _db.ChangeTracker.Clear();
+        }
 
-        await _auditService.RecordAuditAsync(new AuditRecord(
-            AuditCategory,
-            AuditEventTypes.AuthRealmStateChanged,
-            AuditOutcomes.Success,
-            AuditActorTypes.AdminUser,
-            ActorUserId: Guid.TryParse(authorization.AdminUserId, out var adminUserId) ? adminUserId : null,
-            Metadata: new Dictionary<string, object?>
-            {
-                ["RealmId"] = realm.Id,
-                ["RealmName"] = realm.Name,
-                ["PreviousEnabled"] = previousEnabled,
-                ["Enabled"] = realm.Enabled
-            }), cancellationToken);
+        if (!enabled)
+        {
+            foreach (var userId in affectedUserIds)
+                _sessionStore.RevokeAllForUser(userId, "realm-disabled");
+        }
 
         return LdapRealmCreationResult.Success(realm);
+    }
+
+    /// <summary>
+    /// Returns true when at least one affected administrator would be left
+    /// without a usable identity outside the realm being disabled or deleted.
+    /// </summary>
+    private async Task<bool> AdminsLackUsableIdentityAfterRealmLossAsync(
+        IReadOnlyCollection<Guid> affectedAdminIds,
+        Guid realmId,
+        CancellationToken cancellationToken)
+    {
+        if (affectedAdminIds.Count == 0)
+            return false;
+
+        var usableAdminIds = await _db.UserIdentities
+            .Where(AdminRealmAccessPolicy.UsableIdentity)
+            .Where(identity => affectedAdminIds.Contains(identity.UserId) &&
+                identity.AuthRealmId != realmId)
+            .Select(identity => identity.UserId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        var usableSet = new HashSet<Guid>(usableAdminIds);
+        return affectedAdminIds.Any(id => !usableSet.Contains(id));
     }
 
     /// <summary>
@@ -873,15 +968,8 @@ public sealed class AdminAuthRealmService
             if (affectedAdminIds.Count > 0)
             {
                 var adminsWithUsableIdentityAfter = await _db.UserIdentities
-                    .Where(i => affectedAdminIds.Contains(i.UserId) &&
-                        i.DeletedAt == null &&
-                        i.Enabled &&
-                        i.AuthRealm != null &&
-                        i.AuthRealm.Enabled &&
-                        i.AuthRealm.DeletedAt == null &&
-                        i.AuthRealm.Id != realmId &&
-                        (i.AuthRealm.ProviderType == AuthRealmProviderType.Local ||
-                         i.AuthRealm.ProviderType == AuthRealmProviderType.Ldap))
+                    .Where(AdminRealmAccessPolicy.UsableIdentity)
+                    .Where(i => affectedAdminIds.Contains(i.UserId) && i.AuthRealmId != realmId)
                     .Select(i => i.UserId)
                     .ToListAsync(cancellationToken);
 

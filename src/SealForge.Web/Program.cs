@@ -217,9 +217,12 @@ builder.Services.AddScoped<AuthenticationStateProvider>(sp =>
 
 // Per-action guard — closes the ≤30 s revalidation window for mutating ops.
 builder.Services.AddScoped<ISessionAuthorizationGuard, SessionAuthorizationGuard>();
+builder.Services.AddScoped<ISessionRevocationStore, EfSessionRevocationStore>();
 
 // Circuit handler — defense-in-depth reconnect validation + observability.
 builder.Services.AddScoped<CircuitHandler, SessionCircuitHandler>();
+// Circuit-scoped IP/authentication snapshot; components must not read HttpContext.
+builder.Services.AddScoped<CircuitRequestContext>();
 
 // Admin management services for user enable/disable/role and signing assignment CRUD
 builder.Services.AddScoped<IUserManagementService, AdminUserManagementService>();
@@ -227,6 +230,7 @@ builder.Services.AddScoped<AdminAuthRealmService>();
 builder.Services.AddScoped<ISigningAssignmentManagementService, AdminSigningAssignmentManagementService>();
 builder.Services.AddScoped<AdminApiClientService>();
 builder.Services.AddScoped<RateLimitAdminService>();
+builder.Services.AddScoped<AdminRuntimeConfigurationService>();
 builder.Services.AddScoped<ITokenConfigurationService, AdminTokenConfigurationService>();
 
 // ── Worker internal API auth handler ───────────────────────────
@@ -473,18 +477,15 @@ if (!app.Environment.IsEnvironment("IntegrationTest"))
         var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
         try
         {
-            db.Database.Migrate();
-            await AuthRealmBootstrapper.EnsureLocalRealmAsync(db);
-            // SEC-REVIEW P1-2: least-privilege worker DB role (idempotent).
-            // The worker connects with this role instead of the superuser.
             var workerDbPassword = builder.Configuration["WorkerDbPassword"]
                 ?? "sealforge_worker_pw";
-            await DbRoleBootstrapper.EnsureWorkerRoleAsync(db, workerDbPassword);
+            await DatabaseStartupInitializer.InitializeAsync(db, workerDbPassword);
             app.Logger.LogInformation("Database migrations applied, local authentication realm verified, worker role ensured");
         }
         catch (Exception ex)
         {
-            app.Logger.LogWarning(ex, "Database migration failed — app may start with incomplete schema");
+            app.Logger.LogCritical(ex, "Database startup initialization failed; refusing to serve a partial schema");
+            throw;
         }
     }
 
@@ -790,8 +791,18 @@ app.MapGet("/admin/audit/export", async (
     IAuditService auditService,
     SealForgeDbContext db,
     IRuntimeConfigurationService runtimeConfiguration,
+    InteractiveMfaFreshnessService mfaFreshness,
     CancellationToken ct) =>
 {
+    if (!mfaFreshness.CheckFreshness(httpContext.User).IsFresh)
+    {
+        await RecordAuditExportAccessAsync(auditService, httpContext, AuditOutcomes.Denied, 403,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Fresh MFA is required" }, cancellationToken: ct);
+        return Results.Problem(
+            "Fresh MFA verification is required to export the audit log.",
+            statusCode: StatusCodes.Status403Forbidden);
+    }
+
     var startDate = request.Query["startDate"].ToString();
     var endDate = request.Query["endDate"].ToString();
 
@@ -935,6 +946,12 @@ v1Api.MapPost("/signing-jobs", async (
     var form = await request.ReadFormAsync(ct);
     var file = form.Files["artifact"];
     var clientCorrelationId = form["clientCorrelationId"].FirstOrDefault();
+    if (clientCorrelationId is { Length: > 255 })
+    {
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Failure, 400,
+            metadata: new Dictionary<string, object?> { ["reason"] = "clientCorrelationId exceeds 255 characters" }, cancellationToken: ct);
+        return Results.BadRequest(new { error = "clientCorrelationId must not exceed 255 characters." });
+    }
     var innerExtensions = ParseInnerExtensions(form["innerExtensions"]);
     if (innerExtensions.Error is not null)
     {
@@ -991,7 +1008,10 @@ v1Api.MapPost("/signing-jobs", async (
     // Store the uploaded input artifact first
     await using var uploadStream = file.OpenReadStream();
     var inputArtifactReference = await storage.StoreInputAsync(uploadStream, file.FileName, ct);
+    var inputCommitted = false;
 
+    try
+    {
     // Detect and validate artifact type from stored file content
     ArtifactType artifactType;
     try
@@ -1083,6 +1103,7 @@ v1Api.MapPost("/signing-jobs", async (
 
     db.SigningJobs.Add(job);
     await db.SaveChangesAsync(ct);
+    inputCommitted = true;
 
     var response = SigningJobStatusResponse.FromJob(job);
 
@@ -1097,6 +1118,23 @@ v1Api.MapPost("/signing-jobs", async (
         }, cancellationToken: ct);
 
     return Results.Created($"/api/v1/signing-jobs/{job.Id}", response);
+    }
+    finally
+    {
+        // Any failure after storage but before the job row is committed must
+        // not leave an unreferenced input artifact behind.
+        if (!inputCommitted)
+        {
+            try
+            {
+                await storage.DeleteAsync(inputArtifactReference, CancellationToken.None);
+            }
+            catch
+            {
+                // Original failure wins; the orphan sweep is the backstop.
+            }
+        }
+    }
 })
 .RequireApiScope(ApiScope.Submit)
 .WithName("SubmitSigningJob");
@@ -1180,7 +1218,7 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}/download", async (
         return Results.NotFound(new { error = "Signing job not found." });
     }
 
-    var gateResult = downloadGate.CanDownload(job.Status);
+    var gateResult = downloadGate.CanDownload(job, DateTimeOffset.UtcNow);
     if (!gateResult.IsAllowed)
     {
         await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload, AuditOutcomes.Denied, 403,
@@ -1245,7 +1283,7 @@ app.MapPost("/jobs/{jobId:guid}/download-ticket", async (
         return Results.NotFound(new { error = "Signing job not found." });
     }
 
-    var gateResult = downloadGate.CanDownload(job.Status);
+    var gateResult = downloadGate.CanDownload(job, DateTimeOffset.UtcNow);
     if (!gateResult.IsAllowed)
     {
         await RecordInteractiveAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload,
@@ -1336,7 +1374,7 @@ app.MapGet("/jobs/{jobId:guid}/download", async (
             statusCode: StatusCodes.Status403Forbidden);
     }
 
-    var gateResult = downloadGate.CanDownload(job.Status);
+    var gateResult = downloadGate.CanDownload(job, DateTimeOffset.UtcNow);
     if (!gateResult.IsAllowed)
     {
         await RecordInteractiveAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload,
@@ -1426,7 +1464,8 @@ app.MapPost("/admin/rate-limits/unlock", async (
     HttpRequest request,
     HttpContext httpContext,
     IRateLimitBlockPersistence blockPersistence,
-    InteractiveMfaFreshnessService mfaFreshness) =>
+    InteractiveMfaFreshnessService mfaFreshness,
+    ILoggerFactory loggerFactory) =>
 {
     if (!mfaFreshness.CheckFreshness(httpContext.User).IsFresh)
     {
@@ -1467,23 +1506,34 @@ app.MapPost("/admin/rate-limits/unlock", async (
     // Persistence holds its write lock, so an in-flight block write cannot
     // recreate the row after this delete. Local memory is unlocked only after
     // that commit succeeds.
-    await blockPersistence.UnlockAsync(
-        kind,
-        body.Value,
-        new AuditRecord(
-            "InteractiveLogin",
-            AuditEventTypes.LoginRateLimitUnlocked,
-            AuditOutcomes.Success,
-            AuditActorTypes.AdminUser,
-            ActorUserId: Guid.TryParse(adminUserId, out var actorId) ? actorId : null,
-            SourceIp: sourceIp,
-            Metadata: new Dictionary<string, object?>
-            {
-                ["UnlockedKey"] = body.Value,
-                ["EntryType"] = body.Type.ToLowerInvariant(),
-                ["AdminUserId"] = adminUserId,
-                ["Timestamp"] = DateTimeOffset.UtcNow
-            }));
+    try
+    {
+        await blockPersistence.UnlockAsync(
+            kind,
+            body.Value,
+            new AuditRecord(
+                "InteractiveLogin",
+                AuditEventTypes.LoginRateLimitUnlocked,
+                AuditOutcomes.Success,
+                AuditActorTypes.AdminUser,
+                ActorUserId: Guid.TryParse(adminUserId, out var actorId) ? actorId : null,
+                SourceIp: sourceIp,
+                Metadata: new Dictionary<string, object?>
+                {
+                    ["UnlockedKey"] = body.Value,
+                    ["EntryType"] = body.Type.ToLowerInvariant(),
+                    ["AdminUserId"] = adminUserId,
+                    ["Timestamp"] = DateTimeOffset.UtcNow
+                }));
+    }
+    catch (Exception ex)
+    {
+        loggerFactory.CreateLogger("RateLimitUnlock")
+            .LogError(ex, "Could not persist the rate-limit unlock; the block remains active.");
+        return Results.Problem(
+            "The rate-limit block could not be unlocked. The block remains active.",
+            statusCode: StatusCodes.Status500InternalServerError);
+    }
 
     return Results.Ok(new { message = $"Unlocked {body.Type}: {body.Value}" });
 })
@@ -1502,7 +1552,8 @@ app.MapGet("/auth/signin", async (
     string nonce,
     string? destination) =>
 {
-    var principal = cache.Consume(nonce);
+    var binding = ClientRequestBinding.FromHttpContext(httpContext);
+    var principal = binding is null ? null : cache.Consume(nonce, binding);
     if (principal == null)
     {
         return Results.Redirect("/login?error=expired");
@@ -1517,7 +1568,7 @@ app.MapGet("/auth/signin", async (
         InteractiveLoginService.CreateSessionProperties(
             absoluteLifetime: runtime.SessionAbsoluteLifetime));
 
-    return Results.Redirect(destination ?? "/");
+    return Results.Redirect(SafeLocalRedirect.Resolve(destination));
 });
 
 app.MapPost("/auth/mfa-reverify", async (
@@ -1608,11 +1659,28 @@ app.MapPost("/auth/mfa-reverify", async (
 app.MapGet("/auth/signout", async (
     HttpContext httpContext,
     MfaReVerificationTicketStore ticketStore,
-    ISessionActivityStore sessionStore) =>
+    ISessionActivityStore sessionStore,
+    ISessionRevocationStore revocationStore,
+    ILoggerFactory loggerFactory,
+    CancellationToken cancellationToken) =>
 {
-    ticketStore.Remove(httpContext.User);
-    RevokeSessionIfAuthenticated(httpContext.User, sessionStore, "signout");
-    await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+    try
+    {
+        ticketStore.Remove(httpContext.User);
+        RevokeSessionIfAuthenticated(httpContext.User, sessionStore, "signout");
+        await PersistSessionRevocationAsync(
+            httpContext.User, revocationStore, "signout", cancellationToken);
+    }
+    catch (Exception ex)
+    {
+        loggerFactory.CreateLogger("SignOut")
+            .LogError(ex, "Could not persist session revocation; clearing the cookie anyway.");
+    }
+    finally
+    {
+        await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+    }
+
     return Results.Redirect("/login");
 });
 
@@ -1624,11 +1692,27 @@ app.MapGet("/auth/session-ended", async (
     HttpContext httpContext,
     MfaReVerificationTicketStore ticketStore,
     ISessionActivityStore sessionStore,
-    [FromQuery] string? reason) =>
+    ISessionRevocationStore revocationStore,
+    ILoggerFactory loggerFactory,
+    [FromQuery] string? reason,
+    CancellationToken cancellationToken) =>
 {
-    ticketStore.Remove(httpContext.User);
-    RevokeSessionIfAuthenticated(httpContext.User, sessionStore, "session-ended");
-    await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+    try
+    {
+        ticketStore.Remove(httpContext.User);
+        RevokeSessionIfAuthenticated(httpContext.User, sessionStore, "session-ended");
+        await PersistSessionRevocationAsync(
+            httpContext.User, revocationStore, "session-ended", cancellationToken);
+    }
+    catch (Exception ex)
+    {
+        loggerFactory.CreateLogger("SessionEnded")
+            .LogError(ex, "Could not persist session revocation; clearing the cookie anyway.");
+    }
+    finally
+    {
+        await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+    }
 
     var redirectReason = !string.IsNullOrWhiteSpace(reason)
         ? Uri.EscapeDataString(reason)
@@ -1792,6 +1876,31 @@ static void RevokeSessionIfAuthenticated(
     {
         sessionStore.Revoke(sid, reason);
     }
+}
+
+/// <summary>
+/// Persists a per-session revocation. Unlike a global security-stamp rotation,
+/// this does not sign out the user's other devices.
+/// </summary>
+static async Task PersistSessionRevocationAsync(
+    ClaimsPrincipal? principal,
+    ISessionRevocationStore revocationStore,
+    string reason,
+    CancellationToken cancellationToken)
+{
+    var sid = principal?.FindFirst(AuthConstants.SessionIdClaim)?.Value;
+    var rawUserId = principal?.FindFirst(AuthConstants.AdminUserIdClaim)?.Value
+        ?? principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+    if (string.IsNullOrWhiteSpace(sid) || !Guid.TryParse(rawUserId, out var userId))
+        return;
+
+    var now = DateTimeOffset.UtcNow;
+    await revocationStore.PersistAsync(
+        sid,
+        userId,
+        reason,
+        now.AddMinutes(RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMaximumMinutes),
+        cancellationToken);
 }
 
 /// <summary>Request body for the interactive MFA re-verification endpoint.</summary>

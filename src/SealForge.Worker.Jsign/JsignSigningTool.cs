@@ -171,7 +171,8 @@ public class JsignSigningTool : ISigningTool
                 target,
                 validation.CertificateLabel,
                 commandOptions);
-            var result = await RunProcessAsync(processInfo, cancellationToken);
+            var result = await BoundedProcessRunner.RunAsync(
+                processInfo, _options.ProcessTimeout, cancellationToken);
 
             if (!result.Success)
             {
@@ -201,6 +202,14 @@ public class JsignSigningTool : ISigningTool
                 SigningErrorCode.OPERATION_CANCELLED,
                 "Jsign signing was cancelled.",
                 "The signing operation was cancelled.");
+        }
+        catch (TimeoutException ex)
+        {
+            return Failure(
+                filePath,
+                SigningErrorCode.TOOL_EXECUTION_FAILED,
+                "Jsign signing command timed out.",
+                ex.Message);
         }
         catch (CryptographicException ex)
         {
@@ -273,61 +282,6 @@ public class JsignSigningTool : ISigningTool
         return Task.FromResult(new TimestampResult(filePath, true));
     }
 
-    /// <summary>
-    /// Runs Jsign and guarantees that cancellation terminates the child process
-    /// tree before the lease and the temporary configuration are cleaned up.
-    /// </summary>
-    private static async Task<ProcessResult> RunProcessAsync(
-        ProcessStartInfo startInfo, CancellationToken cancellationToken)
-    {
-        using var process = new Process { StartInfo = startInfo };
-        process.Start();
-
-        // Drain both pipes while Jsign runs; a full pipe buffer would deadlock
-        // a process that is only waited on.
-        var stdOutTask = process.StandardOutput.ReadToEndAsync();
-        var stdErrTask = process.StandardError.ReadToEndAsync();
-
-        try
-        {
-            await process.WaitForExitAsync(cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            KillProcessTree(process);
-            await process.WaitForExitAsync(CancellationToken.None);
-            _ = await stdOutTask;
-            _ = await stdErrTask;
-            throw;
-        }
-
-        var stdOut = await stdOutTask;
-        var stdErr = await stdErrTask;
-
-        return new ProcessResult(
-            process.ExitCode == 0,
-            stdOut ?? string.Empty,
-            stdErr ?? string.Empty);
-    }
-
-    private static void KillProcessTree(Process process)
-    {
-        try
-        {
-            if (!process.HasExited)
-                process.Kill(entireProcessTree: true);
-        }
-        catch (InvalidOperationException)
-        {
-            // The process exited between the check and the kill.
-        }
-        catch (NotSupportedException)
-        {
-            // Process tree kill is unavailable on this platform; the direct
-            // process was already covered by the check above.
-        }
-    }
-
     private static SigningResult Failure(
         string filePath,
         SigningErrorCode errorCode,
@@ -390,10 +344,4 @@ public class JsignSigningTool : ISigningTool
         }
     }
 
-    private readonly record struct ProcessResult(bool Success, string StdOut, string StdErr)
-    {
-        public string CombinedOutput => string.IsNullOrWhiteSpace(StdErr)
-            ? StdOut
-            : $"{StdErr}\n{StdOut}";
-    }
 }

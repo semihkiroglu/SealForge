@@ -479,6 +479,39 @@ public class JsignSigningToolExecutionTests
     }
 
     [UnixFact]
+    public async Task SignAsync_WhenChildProcessExceedsTimeout_KillsItAndReturnsFailure()
+    {
+        var directory = Directory.CreateTempSubdirectory("sealforge-jsign-timeout-");
+        var executablePath = Path.Combine(directory.FullName, "jsign-hang.sh");
+        await File.WriteAllTextAsync(executablePath, "#!/bin/sh\nsleep 60\nexit 0\n");
+        File.SetUnixFileMode(
+            executablePath,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        try
+        {
+            var tool = await CreateToolAsync(new JsignOptions
+            {
+                ExecutablePath = executablePath,
+                Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+                Pkcs11Slot = "0",
+                TimestampUrl = "http://timestamp.example.test",
+                ProcessTimeout = TimeSpan.FromMilliseconds(300)
+            });
+
+            var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, Target());
+
+            Assert.False(result.Success);
+            Assert.Equal("TOOL_EXECUTION_FAILED", result.ErrorCode?.ToString());
+            Assert.Contains("timed out", result.Message, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            Directory.Delete(directory.FullName, recursive: true);
+        }
+    }
+
+    [UnixFact]
     public async Task SignAsync_WhenJsignWritesTokenPinToStandardOutput_RedactsMessage()
     {
         var directory = Directory.CreateTempSubdirectory("sealforge-jsign-output-");

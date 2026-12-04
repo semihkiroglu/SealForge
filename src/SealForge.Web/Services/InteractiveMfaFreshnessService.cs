@@ -43,6 +43,9 @@ public class InteractiveMfaFreshnessService
 
         var now = DateTimeOffset.UtcNow;
         var elapsed = now - mfaVerifiedAt;
+        if (elapsed < TimeSpan.Zero)
+            return new MfaFreshnessResult(false, mfaVerifiedAt, elapsed);
+
         var freshnessWindow = _runtimeConfiguration?.Current.MfaFreshnessWindow
             ?? RuntimeConfigurationDefaults.DefaultSnapshot.MfaFreshnessWindow;
 

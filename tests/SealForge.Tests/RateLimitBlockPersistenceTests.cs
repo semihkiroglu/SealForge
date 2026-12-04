@@ -68,7 +68,7 @@ public sealed class RateLimitBlockPersistenceTests : IAsyncLifetime
 
         for (var attempt = 0; attempt < 5; attempt++)
         {
-            await service.LoginWithPasswordAsync(realm.Id, "alice", "wrong-password");
+            await service.LoginWithPasswordAsync(realm.Id, "alice", "wrong-password", clientIp: "198.51.100.20");
         }
 
         // No maintenance cycle has run: the rows are already durable.
@@ -80,7 +80,7 @@ public sealed class RateLimitBlockPersistenceTests : IAsyncLifetime
         var fresh = CreateHarness();
         await fresh.Service.HydrateAsync();
 
-        Assert.True(fresh.Login.GetRemainingIpBlockTime("unknown") > TimeSpan.Zero);
+        Assert.True(fresh.Login.GetRemainingIpBlockTime("198.51.100.20") > TimeSpan.Zero);
         Assert.True(fresh.Login.GetRemainingUsernameBlockTime("alice") > TimeSpan.Zero);
     }
 

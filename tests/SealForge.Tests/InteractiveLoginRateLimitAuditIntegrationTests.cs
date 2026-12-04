@@ -134,7 +134,7 @@ public sealed class InteractiveLoginRateLimitAuditIntegrationTests
     // ── Normalization ──────────────────────────────────────────────
 
     [Fact]
-    public async Task LoginWithPasswordAsync_NullClientIp_TreatsAsUnknown()
+    public async Task LoginWithPasswordAsync_NullClientIp_DoesNotUseSharedUnknownBucket()
     {
         await using var db = CreateDbContext();
         var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
@@ -161,11 +161,11 @@ public sealed class InteractiveLoginRateLimitAuditIntegrationTests
 
         Assert.False(result.Success);
         var auditEvent = Assert.Single(publisher.Events);
-        Assert.Equal("unknown", auditEvent.IP);
+        Assert.Null(auditEvent.IP);
     }
 
     [Fact]
-    public async Task LoginWithPasswordAsync_EmptyClientIp_TreatsAsUnknown()
+    public async Task LoginWithPasswordAsync_EmptyClientIp_DoesNotUseSharedUnknownBucket()
     {
         await using var db = CreateDbContext();
         var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
@@ -192,7 +192,7 @@ public sealed class InteractiveLoginRateLimitAuditIntegrationTests
 
         Assert.False(result.Success);
         var auditEvent = Assert.Single(publisher.Events);
-        Assert.Equal("unknown", auditEvent.IP);
+        Assert.Null(auditEvent.IP);
     }
 
     [Fact]

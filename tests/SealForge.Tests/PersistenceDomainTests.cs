@@ -146,6 +146,20 @@ public class SigningJobStatusTests
     }
 
     [Fact]
+    public void SigningJob_RecoverVerifiedOutput_AllowsNullLeaseProcessingState()
+    {
+        var job = new SigningJob("test-file.exe", ArtifactType.Exe);
+        job.Enqueue();
+        job.StartProcessing();
+
+        job.RecoverVerifiedOutput("ref/artifacts/recovered.signed");
+
+        Assert.Equal(SigningJobStatus.ReadyForDownload, job.Status);
+        Assert.Null(job.LeasedBy);
+        Assert.Null(job.LeaseExpiresAt);
+    }
+
+    [Fact]
     public void SigningJob_Expire_SetsExpired()
     {
         var job = new SigningJob("test-file.exe", ArtifactType.Exe);
@@ -226,6 +240,17 @@ public class KeyAccessStateTests
         var state = new KeyAccessState("key-instance-1", "Test Key");
         state.SoftLock("PKCS#11 session error: CKR_SESSION_HANDLE_INVALID");
         Assert.Null(state.RawDetails);
+    }
+
+    [Fact]
+    public void KeyAccessState_SoftLockRotatesConcurrencyToken()
+    {
+        var state = new KeyAccessState("key-instance-1", "Test Key");
+        var initial = state.ConcurrencyToken;
+
+        state.SoftLock("CKR_PIN_LOCKED");
+
+        Assert.NotEqual(initial, state.ConcurrencyToken);
     }
 
     [Fact]

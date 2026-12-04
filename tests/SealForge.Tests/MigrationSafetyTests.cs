@@ -949,6 +949,24 @@ public sealed class MigrationSafetyTestsPostgreSql : IAsyncLifetime
         Assert.Equal(1, await ScalarAsync($"SELECT (to_regclass('public.token_certificates') IS NOT NULL)::int AS \"Value\""));
         Assert.Equal(1, await ScalarAsync($"SELECT (to_regclass('public.signing_assignments') IS NULL)::int AS \"Value\""));
 
+        // Rollback shadow: an older image can still read/write the legacy
+        // display column, and rows created by this image get a non-null value.
+        Assert.Equal(1, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM information_schema.columns
+            WHERE table_name = 'signing_jobs' AND column_name = 'ExternalJobId'
+            """));
+        var shadowJobId = Guid.NewGuid();
+        await ExecuteSqlAsync($"""
+            INSERT INTO signing_jobs
+                ("Id", "FileName", "ArtifactType", "Status", "CreatedAt",
+                 "AttemptCount", "RequiresAdminApproval", "NupkgInnerArtifactTypes")
+            VALUES ({shadowJobId}, 'shadow.exe', 'Exe', 'Queued', now(), 0, false, 0)
+            """);
+        Assert.Equal(1, await ScalarAsync($"""
+            SELECT CASE WHEN "ExternalJobId" IS NOT NULL THEN 1 ELSE 0 END AS "Value"
+            FROM signing_jobs WHERE "Id" = {shadowJobId}
+            """));
+
         // New signing_jobs ownership/certificate columns were added.
         Assert.Equal(4, await ScalarAsync($"""
             SELECT COUNT(*)::int AS "Value" FROM information_schema.columns

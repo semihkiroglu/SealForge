@@ -37,6 +37,79 @@ public sealed class AdminUserManagementServiceTests
     }
 
     [Fact]
+    public async Task SetEnabledAsync_RefusesWhenOnlyOtherAdminHasNoUsableIdentity()
+    {
+        await using var db = CreateDbContext();
+        var actor = new User("Actor Admin", isAdmin: true);
+        var target = new User("Target Admin", isAdmin: true);
+        var local = new AuthRealm("Local", AuthRealmProviderType.Local);
+        var disabledLdap = CreateLdapRealm();
+        disabledLdap.SetEnabled(false);
+        actor.AddIdentity(new UserIdentity(
+            "actor.admin", disabledLdap, "CN=Actor Admin,DC=corp,DC=test", isLdap: true));
+        target.AddIdentity(new UserIdentity("target.admin", local, "local-hash"));
+        db.Users.AddRange(actor, target);
+        db.AuthRealms.AddRange(local, disabledLdap);
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(actor.Id), audit);
+
+        var result = await service.SetEnabledAsync(target.Id, enabled: false);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("last enabled administrator", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.True(target.Enabled);
+        Assert.Empty(audit.Records);
+    }
+
+    [Fact]
+    public async Task SetEnabledAsync_AllowsAdminWithUsableIdentityInAnotherEnabledRealm()
+    {
+        await using var db = CreateDbContext();
+        var actor = new User("Actor Admin", isAdmin: true);
+        var target = new User("Target Admin", isAdmin: true);
+        var local = new AuthRealm("Local", AuthRealmProviderType.Local);
+        actor.AddIdentity(new UserIdentity("actor.admin", local, "actor-hash"));
+        target.AddIdentity(new UserIdentity("target.admin", local, "target-hash"));
+        db.Users.AddRange(actor, target);
+        db.AuthRealms.Add(local);
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(actor.Id), audit);
+
+        var result = await service.SetEnabledAsync(target.Id, enabled: false);
+
+        Assert.True(result.Succeeded);
+        Assert.False(target.Enabled);
+        Assert.Contains(audit.Records, record => record.EventType == AuditEventTypes.UserDisabled);
+    }
+
+    [Fact]
+    public async Task SetAdminRoleAsync_RefusesWhenOnlyOtherAdminHasNoUsableIdentity()
+    {
+        await using var db = CreateDbContext();
+        var actor = new User("Actor Admin", isAdmin: true);
+        var target = new User("Target Admin", isAdmin: true);
+        var local = new AuthRealm("Local", AuthRealmProviderType.Local);
+        var disabledLdap = CreateLdapRealm();
+        disabledLdap.SetEnabled(false);
+        actor.AddIdentity(new UserIdentity(
+            "actor.admin", disabledLdap, "CN=Actor Admin,DC=corp,DC=test", isLdap: true));
+        target.AddIdentity(new UserIdentity("target.admin", local, "local-hash"));
+        db.Users.AddRange(actor, target);
+        db.AuthRealms.AddRange(local, disabledLdap);
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(actor.Id), audit);
+
+        var result = await service.SetAdminRoleAsync(target.Id, isAdmin: false);
+
+        Assert.False(result.Succeeded);
+        Assert.True(target.IsAdmin);
+        Assert.Empty(audit.Records);
+    }
+
+    [Fact]
     public async Task DeleteAsync_CannotDeleteSelf()
     {
         await using var db = CreateDbContext();
@@ -61,11 +134,21 @@ public sealed class AdminUserManagementServiceTests
         await using var db = CreateDbContext();
         var admin = new User("Admin", isAdmin: true);
         var realm = ldap ? CreateLdapRealm() : new AuthRealm("Local", AuthRealmProviderType.Local);
+        var adminIdentity = ldap
+            ? new UserIdentity("admin", realm, "CN=Admin,DC=corp,DC=test", isLdap: true)
+            : new UserIdentity("admin", realm, "admin-hash");
+        admin.AddIdentity(adminIdentity);
         db.Users.Add(admin);
         db.AuthRealms.Add(realm);
+        db.UserIdentities.Add(adminIdentity);
         await db.SaveChangesAsync();
         var audit = new StubAuditService();
-        var service = CreateService(db, FreshAdmin(admin.Id), audit);
+        var resolver = new StubLdapDirectoryService
+        {
+            ResolveResult = new LdapDirectoryResult(
+                true, null, "CN=Same User,DC=corp,DC=test")
+        };
+        var service = CreateService(db, FreshAdmin(admin.Id), audit, ldap ? resolver : null);
         var created = await service.CreateUserAsync("Old User", "same.user", null, true, realm.Id,
             ldap ? "CN=Same User,DC=corp,DC=test" : null);
         var oldUser = Assert.IsType<User>(created.User);
@@ -463,6 +546,37 @@ public sealed class AdminUserManagementServiceTests
     }
 
     [Fact]
+    public async Task CreateUserAsync_LdapRealmRejectsMismatchedSuppliedDistinguishedName()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var ldapRealm = CreateLdapRealm();
+        db.Users.Add(admin);
+        db.AuthRealms.Add(ldapRealm);
+        await db.SaveChangesAsync();
+        var resolver = new StubLdapDirectoryService
+        {
+            ResolveResult = new LdapDirectoryResult(
+                true, null, "CN=Directory User,OU=People,DC=corp,DC=test")
+        };
+        var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService(), resolver);
+
+        var result = await service.CreateUserAsync(
+            "Directory User",
+            "directory.user",
+            initialPassword: null,
+            isAdmin: false,
+            realmId: ldapRealm.Id,
+            distinguishedName: "CN=Other User,OU=People,DC=corp,DC=test");
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("does not match", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, resolver.ResolveCalls);
+        Assert.Equal(1, await db.Users.CountAsync());
+        Assert.Empty(await db.UserIdentities.ToListAsync());
+    }
+
+    [Fact]
     public async Task CreateUserAsync_WithoutUsernameIsRejected()
     {
         await using var db = CreateDbContext();
@@ -554,7 +668,7 @@ public sealed class AdminUserManagementServiceTests
     }
 
     [Fact]
-    public async Task SetAdminRoleAsync_LastEnabledAdminCannotBeDemoted()
+    public async Task SetAdminRoleAsync_SelfDemotionIsRejected()
     {
         await using var db = CreateDbContext();
         var admin = new User("Admin", isAdmin: true);
@@ -570,7 +684,7 @@ public sealed class AdminUserManagementServiceTests
         Assert.False(result.Changed);
         Assert.True(admin.IsAdmin);
         Assert.Equal(originalStamp, admin.SecurityStamp);
-        Assert.Contains("last enabled administrator", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("own", result.Error, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(audit.Records);
     }
 

@@ -21,13 +21,9 @@ namespace SealForge.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<string>(
-                name: "ExternalJobId",
-                table: "signing_jobs",
-                type: "character varying(255)",
-                maxLength: 255,
-                nullable: false,
-                defaultValue: "");
+            // Forward-only: the LEGACY001 shadow keeps this column present so
+            // an old image remains safe during image rollback. Re-adding it
+            // here would collide with that retained shadow.
         }
     }
 }

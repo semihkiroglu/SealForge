@@ -106,13 +106,20 @@ public sealed class AdminSigningAssignmentManagementService(
             .SingleOrDefaultAsync(c => c.Id == change.TokenCertificateId, ct);
         if (certificate is null)
             return SigningAssignmentManagementResult.Failure("Select an enrolled certificate.");
-        // Revocation remains possible even when the token/PIN/certificate is unavailable.
-        if (change.Enabled)
+        // A disabled permission may be created to stage access, but its bound
+        // certificate/token material must already be usable. Existing enabled
+        // permissions can still be disabled for revocation even when the token
+        // or certificate has since become unavailable.
+        var validateMaterial = !id.HasValue || change.Enabled;
+        if (validateMaterial)
         {
             if (!certificate.RegisteredToken.Enabled || string.IsNullOrWhiteSpace(certificate.Label) || string.IsNullOrWhiteSpace(certificate.KeyId))
                 return SigningAssignmentManagementResult.Failure("The certificate has no usable enrolled token/key identity.");
             var eligibility = CodeSigningCertificatePolicy.Validate(certificate.Der, DateTimeOffset.UtcNow);
             if (eligibility is not null) return SigningAssignmentManagementResult.Failure(eligibility);
+        }
+        if (change.Enabled)
+        {
             var key = await keyVerifier.VerifyAsync(SigningPermissionDecision.ToTarget(certificate), ct);
             if (!key.Success || key.KeyId != certificate.KeyId || key.CertificateLabel != certificate.Label)
                 return SigningAssignmentManagementResult.Failure(key.Message ?? "The matching private key could not be verified.");

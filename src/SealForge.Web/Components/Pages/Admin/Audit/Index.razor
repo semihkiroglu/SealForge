@@ -13,6 +13,7 @@
 @inject SealForgeDbContext Db
 @inject NavigationManager Navigation
 @inject DisplayTimeZoneFormatter DisplayTimeZone
+@inject SealForge.Application.Interfaces.IAdminActionAuthorizationService AdminAuthorization
 
 <MudText Typo="Typo.h4" GutterBottom="true">Audit Log</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
@@ -170,6 +171,12 @@ else
     </MudOverlay>
 }
 
+<MfaReVerificationModal Visible="@_showMfaReVerification"
+                         VisibleChanged="@(visible => _showMfaReVerification = visible)"
+                         ActionDescription="@_mfaActionDescription"
+                         OnVerified="HandleMfaVerified"
+                         OnCancelled="HandleMfaCancelled" />
+
 @if (_selectedEvent is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
@@ -237,6 +244,8 @@ else
     private List<AuditEvent>? events;
     private bool _showFilters;
     private bool _showExportModal;
+    private bool _showMfaReVerification;
+    private string _mfaActionDescription = string.Empty;
     private AuditEvent? _selectedEvent;
     private DateTime? fromDate;
     private DateTime? toDate;
@@ -376,7 +385,7 @@ else
         _showExportModal = true;
     }
 
-    private void ConfirmExport()
+    private async Task ConfirmExport()
     {
         _exportError = null;
         if (!TryGetDateRange(out _, out _))
@@ -386,8 +395,39 @@ else
             return;
         }
 
+        var authorization = await AdminAuthorization.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+        {
+            _exportError = "An MFA-authenticated administrator session is required to export the audit log.";
+            return;
+        }
+
+        if (!authorization.IsMfaFresh)
+        {
+            _mfaActionDescription = "exporting the audit log";
+            _showMfaReVerification = true;
+            return;
+        }
+
+        NavigateToExport();
+    }
+
+    private void NavigateToExport()
+    {
         _showExportModal = false;
         Navigation.NavigateTo(BuildExportUrl(exportFormat), forceLoad: true);
+    }
+
+    private async Task HandleMfaVerified()
+    {
+        _showMfaReVerification = false;
+        await ConfirmExport();
+    }
+
+    private Task HandleMfaCancelled()
+    {
+        _showMfaReVerification = false;
+        return Task.CompletedTask;
     }
 
     // Test seam: a subclass can hold a query open to prove the latest-wins guard.

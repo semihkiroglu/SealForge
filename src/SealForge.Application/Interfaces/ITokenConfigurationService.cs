@@ -27,4 +27,6 @@ public interface ITokenConfigurationService
         CancellationToken cancellationToken = default);
     Task<TokenConfigurationResult> RemoveAsync(Guid expectedRegistrationId,
         CancellationToken cancellationToken = default);
+    Task<TokenConfigurationResult> ReEnableKeyAccessAsync(Guid keyAccessStateId,
+        string confirmationPhrase, CancellationToken cancellationToken = default);
 }

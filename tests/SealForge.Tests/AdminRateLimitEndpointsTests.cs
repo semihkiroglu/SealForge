@@ -303,6 +303,7 @@ public sealed class AdminRateLimitEndpointsTests
         var factory = new WebApplicationFactory<Program>()
             .WithWebHostBuilder(builder =>
             {
+                builder.UseSetting("environment", "IntegrationTest");
                 builder.ConfigureServices(services =>
                 {
                     // Remove DataProtection persistence to avoid /var/lib/sealforge access errors.

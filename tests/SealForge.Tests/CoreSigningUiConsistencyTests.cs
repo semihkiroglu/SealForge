@@ -566,6 +566,9 @@ public sealed class CoreSigningUiConsistencyTests
             CancellationToken cancellationToken = default) => Task.FromResult(TokenConfigurationResult.Success());
         public Task<TokenConfigurationResult> RemoveAsync(Guid expectedRegistrationId, CancellationToken cancellationToken = default)
             => Task.FromResult(TokenConfigurationResult.Success());
+        public Task<TokenConfigurationResult> ReEnableKeyAccessAsync(Guid keyAccessStateId,
+            string confirmationPhrase, CancellationToken cancellationToken = default)
+            => Task.FromResult(TokenConfigurationResult.Success());
     }
 
     // ── helpers ─────────────────────────────────────────────
@@ -835,6 +838,9 @@ public sealed class CoreSigningUiConsistencyTests
         public Task<TokenConfigurationResult> ReplacePinAsync(Guid expectedRegistrationId, EncryptedPinBlob encryptedPin,
             CancellationToken cancellationToken = default) => Task.FromResult(TokenConfigurationResult.Success());
         public Task<TokenConfigurationResult> RemoveAsync(Guid expectedRegistrationId, CancellationToken cancellationToken = default)
+            => Task.FromResult(TokenConfigurationResult.Success());
+        public Task<TokenConfigurationResult> ReEnableKeyAccessAsync(Guid keyAccessStateId,
+            string confirmationPhrase, CancellationToken cancellationToken = default)
             => Task.FromResult(TokenConfigurationResult.Success());
     }
 

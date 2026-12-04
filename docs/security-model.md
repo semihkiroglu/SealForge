@@ -288,6 +288,15 @@ exists.
   deletes the TOTP credential and the recovery code, revokes sessions, and
   permits only re-enrollment after password validation; re-enrollment then
   issues a new TOTP secret and a new recovery code.
+- The login handoff uses a short-lived single-use nonce (30 seconds), bound to
+  the initiating client, and accepts only local post-login destinations.
+  Sign-out and global session revocation rotate the security stamp so a
+  still-valid cookie cannot be revived from a stale in-memory session entry.
+- Token/key soft-lock state is unique per token instance and protected by an
+  optimistic concurrency token. Re-enable requires fresh MFA and the exact
+  confirmation phrase through the guarded token service.
+- Recovery-code use forces MFA re-enrollment and clears the TOTP secret; the
+  user must complete the limited enrollment session before normal sign-in.
 - Administrators cannot disable, delete, or revoke their own administrator role.
   User deletion is soft: the user and identities are disabled and archived,
   sessions and recovery/reset credentials are invalidated, and the username

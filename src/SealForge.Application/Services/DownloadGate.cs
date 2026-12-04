@@ -1,18 +1,25 @@
 using SealForge.Application.Dtos;
+using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
 
 namespace SealForge.Application.Services;
 
 /// <summary>
-/// Policy gate for download access. Only allows download when status is ReadyForDownload.
+/// Policy gate for download access. Only allows download when the job is
+/// ReadyForDownload and its artifact has not passed its expiry.
 /// </summary>
 public class DownloadGate
 {
-    public DownloadResult CanDownload(SigningJobStatus status)
+    public DownloadResult CanDownload(SigningJob job, DateTimeOffset now)
     {
-        if (status == SigningJobStatus.ReadyForDownload)
-            return new DownloadResult(true, null);
+        ArgumentNullException.ThrowIfNull(job);
 
-        return new DownloadResult(false, $"Download not available. Job status is {status}.");
+        if (job.Status != SigningJobStatus.ReadyForDownload)
+            return new DownloadResult(false, $"Download not available. Job status is {job.Status}.");
+
+        if (job.ArtifactExpiresAt is { } expiresAt && expiresAt <= now)
+            return new DownloadResult(false, "Download not available. The artifact has expired.");
+
+        return new DownloadResult(true, null);
     }
 }

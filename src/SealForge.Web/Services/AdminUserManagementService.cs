@@ -46,6 +46,8 @@ public sealed class AdminUserManagementService : IUserManagementService
         if (authorizationFailure != null)
             return authorizationFailure;
 
+        await using var adminGuard = await BeginAdminMutationGuardAsync(cancellationToken);
+
         var target = await _db.Users
             .SingleOrDefaultAsync(user => user.Id == targetUserId && user.DeletedAt == null, cancellationToken);
         if (target == null)
@@ -54,16 +56,16 @@ public sealed class AdminUserManagementService : IUserManagementService
         if (target.Enabled == enabled)
             return UserManagementResult.Success(changed: false);
 
+        var adminUserId = await GetAdminUserIdAsync();
+        if (!enabled && targetUserId == adminUserId)
+            return UserManagementResult.Failure("You cannot disable your own account.");
+
         if (!enabled && target.IsAdmin &&
             !await HasAnotherEnabledAdminAsync(target.Id, cancellationToken))
         {
             return UserManagementResult.Failure(
                 "The last enabled administrator cannot be disabled.");
         }
-
-        var adminUserId = await GetAdminUserIdAsync();
-        if (!enabled && targetUserId == adminUserId)
-            return UserManagementResult.Failure("You cannot disable your own account.");
 
         if (enabled)
             target.Enable();
@@ -85,6 +87,8 @@ public sealed class AdminUserManagementService : IUserManagementService
         if (!enabled)
             _sessionStore.RevokeAllForUser(targetUserId, "user-disabled");
 
+        if (adminGuard is not null)
+            await adminGuard.CommitAsync(cancellationToken);
         return UserManagementResult.Success(changed: true);
     }
 
@@ -97,6 +101,8 @@ public sealed class AdminUserManagementService : IUserManagementService
         if (authorizationFailure != null)
             return authorizationFailure;
 
+        await using var adminGuard = await BeginAdminMutationGuardAsync(cancellationToken);
+
         var target = await _db.Users
             .SingleOrDefaultAsync(user => user.Id == targetUserId && user.DeletedAt == null, cancellationToken);
         if (target == null)
@@ -105,16 +111,16 @@ public sealed class AdminUserManagementService : IUserManagementService
         if (target.IsAdmin == isAdmin)
             return UserManagementResult.Success(changed: false);
 
+        var adminUserId = await GetAdminUserIdAsync();
+        if (!isAdmin && targetUserId == adminUserId)
+            return UserManagementResult.Failure("You cannot revoke your own administrator role.");
+
         if (!isAdmin && target.Enabled &&
             !await HasAnotherEnabledAdminAsync(target.Id, cancellationToken))
         {
             return UserManagementResult.Failure(
                 "The last enabled administrator cannot be demoted.");
         }
-
-        var adminUserId = await GetAdminUserIdAsync();
-        if (!isAdmin && targetUserId == adminUserId)
-            return UserManagementResult.Failure("You cannot revoke your own administrator role.");
 
         target.SetIsAdmin(isAdmin);
         await SaveAuditedChangeAsync(new AuditRecord(
@@ -129,6 +135,8 @@ public sealed class AdminUserManagementService : IUserManagementService
             }),
             cancellationToken);
 
+        if (adminGuard is not null)
+            await adminGuard.CommitAsync(cancellationToken);
         return UserManagementResult.Success(changed: true);
     }
 
@@ -139,6 +147,8 @@ public sealed class AdminUserManagementService : IUserManagementService
         var authorizationFailure = await AuthorizeAsync(cancellationToken);
         if (authorizationFailure != null)
             return authorizationFailure;
+
+        await using var adminGuard = await BeginAdminMutationGuardAsync(cancellationToken);
 
         var adminUserId = await GetAdminUserIdAsync();
         if (targetUserId == adminUserId)
@@ -175,6 +185,8 @@ public sealed class AdminUserManagementService : IUserManagementService
             ActorUserId: adminUserId,
             Metadata: new Dictionary<string, object?> { ["TargetUserId"] = targetUserId }),
             cancellationToken);
+        if (adminGuard is not null)
+            await adminGuard.CommitAsync(cancellationToken);
         _sessionStore.RevokeAllForUser(targetUserId, "user-deleted");
         return UserManagementResult.Success(changed: true);
     }
@@ -412,21 +424,27 @@ public sealed class AdminUserManagementService : IUserManagementService
             if (!string.IsNullOrWhiteSpace(initialPassword))
                 return UserManagementResult.Failure("LDAP users do not have a local password.");
 
-            var resolvedDistinguishedName = distinguishedName?.Trim();
-            if (string.IsNullOrEmpty(resolvedDistinguishedName))
+            // The directory is the only authority for the DN. A client-supplied
+            // DN is accepted only as an assertion that must match the live
+            // server-side lookup.
+            if (_ldapDirectoryService is null)
+                return UserManagementResult.Failure("LDAP directory lookups are not available.");
+
+            var lookup = await _ldapDirectoryService.ResolveDistinguishedNameAsync(
+                realm, normalizedUsername, cancellationToken);
+            if (!lookup.Succeeded || string.IsNullOrWhiteSpace(lookup.DistinguishedName))
             {
-                if (_ldapDirectoryService is null)
-                    return UserManagementResult.Failure("LDAP directory lookups are not available.");
+                return UserManagementResult.Failure(
+                    lookup.FailureReason ?? "The LDAP directory account could not be resolved.");
+            }
 
-                var lookup = await _ldapDirectoryService.ResolveDistinguishedNameAsync(
-                    realm, normalizedUsername, cancellationToken);
-                if (!lookup.Succeeded || string.IsNullOrWhiteSpace(lookup.DistinguishedName))
-                {
-                    return UserManagementResult.Failure(
-                        lookup.FailureReason ?? "The LDAP directory account could not be resolved.");
-                }
-
-                resolvedDistinguishedName = lookup.DistinguishedName;
+            var resolvedDistinguishedName = lookup.DistinguishedName.Trim();
+            var suppliedDistinguishedName = distinguishedName?.Trim();
+            if (!string.IsNullOrEmpty(suppliedDistinguishedName) &&
+                !string.Equals(suppliedDistinguishedName, resolvedDistinguishedName, StringComparison.OrdinalIgnoreCase))
+            {
+                return UserManagementResult.Failure(
+                    "The supplied LDAP distinguished name does not match the directory lookup.");
             }
 
             identity = new UserIdentity(
@@ -528,8 +546,40 @@ public sealed class AdminUserManagementService : IUserManagementService
         Guid targetUserId,
         CancellationToken cancellationToken) =>
         _db.Users.AsNoTracking().AnyAsync(
-            user => user.Id != targetUserId && user.Enabled && user.IsAdmin && user.DeletedAt == null,
+            user => user.Id != targetUserId &&
+                user.Enabled &&
+                user.IsAdmin &&
+                user.DeletedAt == null &&
+                _db.UserIdentities
+                    .Where(AdminRealmAccessPolicy.UsableIdentity)
+                    .Any(identity => identity.UserId == user.Id),
             cancellationToken);
+
+    /// <summary>
+    /// Serializes the last-admin check with the write. The advisory lock is
+    /// transaction-scoped, so the count re-read after it sees every committed
+    /// disable/demote/delete that entered this critical section first.
+    /// </summary>
+    private async Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction?> BeginAdminMutationGuardAsync(
+        CancellationToken cancellationToken)
+    {
+        if (!_db.Database.IsRelational())
+            return null;
+
+        var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            await _db.Database.ExecuteSqlRawAsync(
+                "SELECT pg_advisory_xact_lock(hashtext('sealforge:admin-user-management'))",
+                cancellationToken);
+            return transaction;
+        }
+        catch
+        {
+            await transaction.DisposeAsync();
+            throw;
+        }
+    }
 
     private Task SaveAuditedChangeAsync(AuditRecord record, CancellationToken cancellationToken) =>
         SaveAuditedChangesAsync([record], cancellationToken);
@@ -538,7 +588,7 @@ public sealed class AdminUserManagementService : IUserManagementService
         IReadOnlyCollection<AuditRecord> records,
         CancellationToken cancellationToken)
     {
-        await using var transaction = _db.Database.IsRelational()
+        await using var transaction = _db.Database.IsRelational() && _db.Database.CurrentTransaction is null
             ? await _db.Database.BeginTransactionAsync(cancellationToken)
             : null;
         try

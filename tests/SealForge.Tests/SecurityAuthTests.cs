@@ -1252,6 +1252,23 @@ public class InteractiveMfaFreshnessServiceTests
     }
 
     [Fact]
+    public void CheckFreshness_FutureVerifiedAt_ReturnsStale()
+    {
+        var service = new InteractiveMfaFreshnessService();
+        var future = DateTimeOffset.UtcNow.AddMinutes(5);
+        var identity = new ClaimsIdentity(new List<Claim>
+        {
+            new(AuthConstants.MfaVerifiedAtClaim, future.ToString("O")),
+        }, "test");
+        var principal = new ClaimsPrincipal(identity);
+
+        var result = service.CheckFreshness(principal);
+
+        Assert.False(result.IsFresh);
+        Assert.True(result.Elapsed < TimeSpan.Zero);
+    }
+
+    [Fact]
     public void CheckFreshness_JustOutsideWindow_ReturnsStale()
     {
         var service = new InteractiveMfaFreshnessService();
