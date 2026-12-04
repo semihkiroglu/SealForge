@@ -11,7 +11,6 @@ public class SigningJobConfiguration : IEntityTypeConfiguration<SigningJob>
     {
         builder.ToTable("signing_jobs");
         builder.HasKey(e => e.Id);
-        builder.Property(e => e.ExternalJobId).HasMaxLength(255).IsRequired();
         builder.Property(e => e.FileName).HasMaxLength(1024).IsRequired();
         builder.Property(e => e.ArtifactType).HasConversion<string>().HasMaxLength(50);
         // A lease and a competing cancellation or approval must not both commit.

@@ -44,7 +44,7 @@ public sealed class ModalLayoutTests
         var provider = context.Render<MudDialogProvider>();
         var parameters = health
             ? new DialogParameters { ["Title"] = "Worker" }
-            : new DialogParameters { ["Job"] = new SigningJob("modal-job", "test.exe", SealForge.Domain.Enums.ArtifactType.Exe) };
+            : new DialogParameters { ["Job"] = new SigningJob("test.exe", SealForge.Domain.Enums.ArtifactType.Exe) };
         await provider.InvokeAsync(() => context.Services.GetRequiredService<IDialogService>()
             .ShowAsync(health ? typeof(HealthDialog) : typeof(JobDialog), "Details", parameters,
                 new DialogOptions { CloseButton = true }));

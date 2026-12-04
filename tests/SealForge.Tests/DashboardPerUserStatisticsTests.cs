@@ -52,7 +52,7 @@ public sealed class DashboardPerUserStatisticsTests
     [Fact]
     public void SigningJob_AssignToUserRejectsEmptyIdAndStoresOwner()
     {
-        var job = new SigningJob("external-1", "sample.exe", ArtifactType.Exe);
+        var job = new SigningJob("sample.exe", ArtifactType.Exe);
         var userId = Guid.NewGuid();
 
         job.AssignToUser(userId);

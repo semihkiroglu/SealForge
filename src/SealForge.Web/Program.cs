@@ -1071,7 +1071,6 @@ v1Api.MapPost("/signing-jobs", async (
         return Results.Forbid();
     }
     var job = new SigningJob(
-        Guid.NewGuid().ToString("N"),
         file.FileName,
         artifactType,
         clientCorrelationId);

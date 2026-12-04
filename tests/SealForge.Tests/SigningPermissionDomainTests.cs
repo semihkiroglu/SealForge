@@ -29,7 +29,7 @@ public sealed class SigningPermissionDomainTests
         var certificate = new TokenCertificate(token.Id, "release", x509.RawData, "01");
         var permission = new SigningAssignment("Release");
         permission.Configure("Release", Guid.NewGuid(), null, certificate.Id, true);
-        var job = new SigningJob("release-1", "app.exe", ArtifactType.Exe);
+        var job = new SigningJob("app.exe", ArtifactType.Exe);
         job.BindPermission(permission, certificate, token);
         var revision = job.PermissionRevision;
         Assert.Equal(permission.UserId, job.UserId);
@@ -48,7 +48,7 @@ public sealed class SigningPermissionDomainTests
         var token = SigningTestInventory.Token();
         var certificate = SigningTestInventory.Certificate(token);
         var permission = SigningTestInventory.Permission(certificate, userId: Guid.NewGuid());
-        var job = new SigningJob("owner-check", "app.exe", ArtifactType.Exe);
+        var job = new SigningJob("app.exe", ArtifactType.Exe);
         var owner = Guid.NewGuid();
         job.AssignToUser(owner);
         Assert.Throws<InvalidOperationException>(() => job.BindPermission(permission, certificate, token));

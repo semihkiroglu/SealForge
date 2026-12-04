@@ -58,7 +58,7 @@ public sealed class SigningPermissionAuthorizationTests
         var token = SigningTestInventory.Token();
         var cert = SigningTestInventory.Certificate(token);
         var permission = SigningTestInventory.Permission(cert, user.Id);
-        var job = new SigningJob("queued", "app.exe", ArtifactType.Exe);
+        var job = new SigningJob("app.exe", ArtifactType.Exe);
         job.BindPermission(permission, cert, token);
         job.Enqueue();
         db.AddRange(user, token, cert, permission, job);

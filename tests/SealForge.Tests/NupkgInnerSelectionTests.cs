@@ -10,7 +10,7 @@ namespace SealForge.Tests;
 public class NupkgInnerSelectionTests
 {
     private static SigningJob NupkgJob() =>
-        new("nupkg-job", "package.nupkg", ArtifactType.Nupkg);
+        new("package.nupkg", ArtifactType.Nupkg);
 
     [Fact]
     public void Default_IsPackageOnly()
@@ -33,7 +33,7 @@ public class NupkgInnerSelectionTests
     [Fact]
     public void Select_OnNonNupkgJob_IsRejected()
     {
-        var job = new SigningJob("exe-job", "tool.exe", ArtifactType.Exe);
+        var job = new SigningJob("tool.exe", ArtifactType.Exe);
 
         Assert.Throws<InvalidOperationException>(
             () => job.SelectNupkgInnerArtifacts(ArtifactType.Exe));

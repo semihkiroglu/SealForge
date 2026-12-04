@@ -120,7 +120,7 @@ public class SigningJobProcessorTests
     public async Task ProcessJob_WhenScannerSkippedSignSucceedsTimestampSucceedsVerifySucceeds_MarksReadyForDownload()
     {
         // Arrange
-        var job = new SigningJob("ext-1", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/fake-ref");
         job.Enqueue();
         job.StartProcessing();
@@ -151,7 +151,7 @@ public class SigningJobProcessorTests
     public async Task ProcessJob_WhenPipelineSucceeds_CreatesSigningLifecycleAuditEvents()
     {
         // Arrange
-        var job = new SigningJob("ext-audit-success", "test.exe", ArtifactType.Exe, "corr-success");
+        var job = new SigningJob("test.exe", ArtifactType.Exe, "corr-success");
         job.SetInputArtifactReference("input/fake-audit-success");
         job.Enqueue();
         job.StartProcessing();
@@ -210,7 +210,7 @@ public class SigningJobProcessorTests
     public async Task ProcessJob_WhenTimestampFails_MarksFailedAndNotDownloadable()
     {
         // Arrange
-        var job = new SigningJob("ext-2", "test.dll", ArtifactType.Dll);
+        var job = new SigningJob("test.dll", ArtifactType.Dll);
         job.SetInputArtifactReference("input/fake-ref2");
         job.Enqueue();
         job.StartProcessing();
@@ -239,7 +239,7 @@ public class SigningJobProcessorTests
     public async Task ProcessJob_WhenSigningFails_CreatesSigningFailureAuditEvent()
     {
         // Arrange
-        var job = new SigningJob("ext-audit-sign-fail", "test.exe", ArtifactType.Exe, "corr-sign-fail");
+        var job = new SigningJob("test.exe", ArtifactType.Exe, "corr-sign-fail");
         job.SetInputArtifactReference("input/fake-audit-sign-fail");
         job.Enqueue();
         job.StartProcessing();
@@ -274,7 +274,7 @@ public class SigningJobProcessorTests
     [Fact]
     public async Task ProcessJob_WhenSigningFails_PersistsFailureDetailAndSignFailedEventPayload()
     {
-        var job = new SigningJob("ext-sign-detail", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/sign-detail");
         job.Enqueue();
         job.StartProcessing();
@@ -309,7 +309,7 @@ public class SigningJobProcessorTests
     [Fact]
     public async Task ProcessJob_WhenVerificationFails_PersistsFailureDetailAndVerifyFailedEventPayload()
     {
-        var job = new SigningJob("ext-verify-detail", "test.msi", ArtifactType.Msi);
+        var job = new SigningJob("test.msi", ArtifactType.Msi);
         job.SetInputArtifactReference("input/verify-detail");
         job.Enqueue();
         job.StartProcessing();
@@ -344,7 +344,7 @@ public class SigningJobProcessorTests
     public async Task ProcessJob_WhenTimestampFails_CreatesTimestampFailureAuditEvent()
     {
         // Arrange
-        var job = new SigningJob("ext-audit-timestamp", "test.dll", ArtifactType.Dll, "corr-timestamp");
+        var job = new SigningJob("test.dll", ArtifactType.Dll, "corr-timestamp");
         job.SetInputArtifactReference("input/fake-audit-timestamp");
         job.Enqueue();
         job.StartProcessing();
@@ -380,7 +380,7 @@ public class SigningJobProcessorTests
     public async Task ProcessJob_WhenVerifyFails_MarksFailedAndNotDownloadable()
     {
         // Arrange
-        var job = new SigningJob("ext-3", "test.msi", ArtifactType.Msi);
+        var job = new SigningJob("test.msi", ArtifactType.Msi);
         job.SetInputArtifactReference("input/fake-ref3");
         job.Enqueue();
         job.StartProcessing();
@@ -409,7 +409,7 @@ public class SigningJobProcessorTests
     public async Task ProcessJob_WhenVerifyFails_CreatesVerificationFailureAuditEvent()
     {
         // Arrange
-        var job = new SigningJob("ext-audit-verify", "test.msi", ArtifactType.Msi, "corr-verify");
+        var job = new SigningJob("test.msi", ArtifactType.Msi, "corr-verify");
         job.SetInputArtifactReference("input/fake-audit-verify");
         job.Enqueue();
         job.StartProcessing();
@@ -442,7 +442,7 @@ public class SigningJobProcessorTests
     public async Task ProcessJob_KeyAccessError_SoftLocksKeyAccessState()
     {
         // Arrange
-        var job = new SigningJob("ext-4", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/fake-ref4");
         job.Enqueue();
         job.StartProcessing();
@@ -472,7 +472,7 @@ public class SigningJobProcessorTests
     public async Task ProcessJob_KeyAccessError_CreatesTokenSoftLockAndBlockedAuditEvents()
     {
         // Arrange
-        var job = new SigningJob("ext-audit-token", "test.exe", ArtifactType.Exe, "corr-token");
+        var job = new SigningJob("test.exe", ArtifactType.Exe, "corr-token");
         job.SetInputArtifactReference("input/fake-audit-token");
         job.Enqueue();
         job.StartProcessing();
@@ -515,7 +515,7 @@ public class SigningJobProcessorTests
     public async Task ProcessJob_KeyAccessError_NoAutomaticRetry()
     {
         // Arrange — prove the processor does NOT attempt retry loops
-        var job = new SigningJob("ext-5", "test.dll", ArtifactType.Dll);
+        var job = new SigningJob("test.dll", ArtifactType.Dll);
         job.SetInputArtifactReference("input/fake-ref5");
         job.Enqueue();
         job.StartProcessing();
@@ -545,7 +545,7 @@ public class SigningJobProcessorTests
     [Fact]
     public async Task ProcessJob_ExistingSoftLock_BlocksWithoutOpeningAnotherTokenSession()
     {
-        var job = new SigningJob("ext-existing-lock", "test.exe", ArtifactType.Exe, "corr-existing-lock");
+        var job = new SigningJob("test.exe", ArtifactType.Exe, "corr-existing-lock");
         job.SetInputArtifactReference("input/existing-lock");
         job.Enqueue();
         job.StartProcessing();
@@ -584,7 +584,7 @@ public class SigningJobProcessorTests
     [Fact]
     public async Task ProcessJob_SigningFailureFollowedByTokenSessionFailure_SoftLocksKey()
     {
-        var job = new SigningJob("ext-post-sign-token", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/post-sign-token");
         job.Enqueue();
         job.StartProcessing();
@@ -621,7 +621,7 @@ public class SigningJobProcessorTests
     [Fact]
     public async Task ProcessJob_JsignTokenProviderFailure_SoftLocksWithoutRecheckingToken()
     {
-        var job = new SigningJob("ext-jsign-token", "test.exe", ArtifactType.Exe, "corr-jsign-token");
+        var job = new SigningJob("test.exe", ArtifactType.Exe, "corr-jsign-token");
         job.SetInputArtifactReference("input/jsign-token");
         job.Enqueue();
         job.StartProcessing();
@@ -669,7 +669,7 @@ public class SigningJobProcessorTests
     [InlineData("Certificate slot was not available.")]
     public async Task ProcessJob_JsignGenericTokenSessionOrSlotFailure_DoesNotSoftLockToken(string errorMessage)
     {
-        var job = new SigningJob("ext-jsign-timestamp", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/jsign-timestamp");
         job.Enqueue();
         job.StartProcessing();
@@ -703,7 +703,7 @@ public class SigningJobProcessorTests
     public async Task ProcessJob_JsignExplicitSecretAuthenticationFailure_SoftLocksWithoutRecheckingToken(
         string errorMessage)
     {
-        var job = new SigningJob("ext-jsign-secret", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/jsign-secret");
         job.Enqueue();
         job.StartProcessing();
@@ -735,7 +735,7 @@ public class SigningJobProcessorTests
     public async Task ProcessJob_UsesAuthorizedTargetAndRejectsSigningCertificateMismatch()
     {
         // Arrange — the authorized permission target is the only signing identity
-        var job = new SigningJob("ext-selector", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/fake-selector");
         job.Enqueue();
         job.StartProcessing();
@@ -765,7 +765,7 @@ public class SigningJobProcessorTests
             verificationTool.LastExpectedCertificateFingerprint);
 
         // A tool result that does not echo the authorized certificate must fail the job
-        var mismatchJob = new SigningJob("ext-selector-mismatch", "test.exe", ArtifactType.Exe);
+        var mismatchJob = new SigningJob("test.exe", ArtifactType.Exe);
         mismatchJob.SetInputArtifactReference("input/fake-selector-mismatch");
         mismatchJob.Enqueue();
         mismatchJob.StartProcessing();
@@ -806,7 +806,7 @@ public class SigningJobQueueServiceTests
         await using var context = await CreateDbContext();
         var service = new SigningJobQueueService(context);
 
-        var job = new SigningJob("ext-lease-1", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.Enqueue();
         context.SigningJobs.Add(job);
         await context.SaveChangesAsync();
@@ -826,7 +826,7 @@ public class SigningJobQueueServiceTests
         await using var context = await CreateDbContext();
         var service = new SigningJobQueueService(context);
 
-        var job = new SigningJob("ext-lease-2", "test.dll", ArtifactType.Dll);
+        var job = new SigningJob("test.dll", ArtifactType.Dll);
         job.Enqueue();
         context.SigningJobs.Add(job);
         await context.SaveChangesAsync();
@@ -854,7 +854,7 @@ public class SigningJobQueueServiceTests
         await using var context = await CreateDbContext();
         var service = new SigningJobQueueService(context);
 
-        var job = new SigningJob("ext-lease-3", "test.msi", ArtifactType.Msi);
+        var job = new SigningJob("test.msi", ArtifactType.Msi);
         job.Enqueue();
         context.SigningJobs.Add(job);
         await context.SaveChangesAsync();
@@ -877,7 +877,7 @@ public class SigningJobQueueServiceTests
         await using var context = await CreateDbContext();
         var service = new SigningJobQueueService(context);
 
-        var job = new SigningJob("ext-lease-4", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.Enqueue();
         context.SigningJobs.Add(job);
         await context.SaveChangesAsync();
@@ -901,7 +901,7 @@ public class SigningJobQueueServiceTests
         await using var context = await CreateDbContext();
         var service = new SigningJobQueueService(context);
 
-        var job = new SigningJob("ext-lease-5", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.Enqueue();
         context.SigningJobs.Add(job);
         await context.SaveChangesAsync();
@@ -920,7 +920,7 @@ public class SigningJobQueueServiceTests
         var service = new SigningJobQueueService(context);
 
         // A job in Created status (not enqueued) should not be leasable
-        var job = new SigningJob("ext-lease-6", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         context.SigningJobs.Add(job); // Not enqueued — status is Created
         await context.SaveChangesAsync();
 
@@ -944,7 +944,7 @@ public class SigningJobQueueServiceTests
         await using var context = await CreateDbContext();
         var service = new SigningJobQueueService(context);
 
-        var job = new SigningJob("ext-next-1", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.Enqueue();
         context.SigningJobs.Add(job);
         await context.SaveChangesAsync();
@@ -962,11 +962,11 @@ public class SigningJobQueueServiceTests
         await using var context = await CreateDbContext();
         var service = new SigningJobQueueService(context);
 
-        var job1 = new SigningJob("ext-next-2a", "test.exe", ArtifactType.Exe);
+        var job1 = new SigningJob("test.exe", ArtifactType.Exe);
         job1.Enqueue();
         context.SigningJobs.Add(job1);
 
-        var job2 = new SigningJob("ext-next-2b", "test.dll", ArtifactType.Dll);
+        var job2 = new SigningJob("test.dll", ArtifactType.Dll);
         job2.Enqueue();
         context.SigningJobs.Add(job2);
         await context.SaveChangesAsync();
@@ -986,7 +986,7 @@ public class SigningJobQueueServiceTests
         await using var context = await CreateDbContext();
         var service = new SigningJobQueueService(context);
 
-        var job = new SigningJob("ext-next-3", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.Enqueue();
         context.SigningJobs.Add(job);
         await context.SaveChangesAsync();
@@ -1314,21 +1314,21 @@ public class SigningJobArtifactReferenceTests
     [Fact]
     public void SigningJob_ConstructorAcceptsClientCorrelationId()
     {
-        var job = new SigningJob("ext-cc-1", "test.exe", ArtifactType.Exe, "my-correlation-id");
+        var job = new SigningJob("test.exe", ArtifactType.Exe, "my-correlation-id");
         Assert.Equal("my-correlation-id", job.ClientCorrelationId);
     }
 
     [Fact]
     public void SigningJob_ConstructorDefaultsClientCorrelationIdToNull()
     {
-        var job = new SigningJob("ext-cc-2", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         Assert.Null(job.ClientCorrelationId);
     }
 
     [Fact]
     public void SetInputArtifactReference_ThrowsOnEmpty()
     {
-        var job = new SigningJob("ext-ref-1", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         Assert.Throws<ArgumentException>(() => job.SetInputArtifactReference(""));
         Assert.Throws<ArgumentException>(() => job.SetInputArtifactReference(null!));
     }
@@ -1336,7 +1336,7 @@ public class SigningJobArtifactReferenceTests
     [Fact]
     public void SetInputArtifactReference_SetsReference()
     {
-        var job = new SigningJob("ext-ref-2", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/abc123");
         Assert.Equal("input/abc123", job.InputArtifactReference);
     }
@@ -1355,7 +1355,7 @@ public class RetentionCleanupTests
         var storage = new FakeArtifactStorage();
         var service = CreateRetentionService(context, storage);
 
-        var job = new SigningJob("ret-1", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/ref");
         job.Enqueue();
         job.StartProcessing();
@@ -1378,7 +1378,7 @@ public class RetentionCleanupTests
         var storage = new FakeArtifactStorage();
         var service = CreateRetentionService(context, storage);
 
-        var job = new SigningJob("ret-2", "test.dll", ArtifactType.Dll);
+        var job = new SigningJob("test.dll", ArtifactType.Dll);
         job.SetInputArtifactReference("input/ref");
         job.Enqueue();
         job.Cancel();
@@ -1399,7 +1399,7 @@ public class RetentionCleanupTests
         var storage = new FakeArtifactStorage();
         var service = CreateRetentionService(context, storage);
 
-        var job = new SigningJob("ret-3", "test.msi", ArtifactType.Msi);
+        var job = new SigningJob("test.msi", ArtifactType.Msi);
         job.SetInputArtifactReference("input/ref");
         job.Enqueue();
         job.BlockByTokenState();
@@ -1420,7 +1420,7 @@ public class RetentionCleanupTests
         var storage = new FakeArtifactStorage();
         var service = CreateRetentionService(context, storage);
 
-        var job = new SigningJob("ret-4", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/ref");
         job.Enqueue();
         job.StartProcessing();
@@ -1447,7 +1447,7 @@ public class RetentionCleanupTests
         var storage = new FakeArtifactStorage();
         var service = CreateRetentionService(context, storage);
 
-        var job = new SigningJob("ret-5", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/ref");
         job.Enqueue();
         job.StartProcessing();
@@ -1478,7 +1478,7 @@ public class RetentionCleanupTests
             new RuntimeConfiguration("artifacts.debug_retention", "true"));
         await context.SaveChangesAsync();
 
-        var job = new SigningJob("ret-6", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/ref");
         job.Enqueue();
         job.StartProcessing();
@@ -1513,7 +1513,7 @@ public class RetentionCleanupTests
         var service = CreateRetentionService(context, storage, auditService);
 
         // Add a failed job with output
-        var job = new SigningJob("ret-audit", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/ref");
         job.Enqueue();
         job.StartProcessing();
@@ -1545,7 +1545,7 @@ public class RetentionCleanupTests
         var storage = new FakeArtifactStorage();
         var service = CreateRetentionService(context, storage);
 
-        var job = new SigningJob("ret-in-1", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/failed-ref");
         job.Enqueue();
         job.StartProcessing();
@@ -1569,7 +1569,7 @@ public class RetentionCleanupTests
         var storage = new FakeArtifactStorage();
         var service = CreateRetentionService(context, storage);
 
-        var job = new SigningJob("ret-in-2", "test.dll", ArtifactType.Dll);
+        var job = new SigningJob("test.dll", ArtifactType.Dll);
         job.SetInputArtifactReference("input/cancelled-ref");
         job.Enqueue();
         job.Cancel();
@@ -1592,7 +1592,7 @@ public class RetentionCleanupTests
         var storage = new FakeArtifactStorage();
         var service = CreateRetentionService(context, storage);
 
-        var job = new SigningJob("ret-in-3", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/fresh-ref");
         job.Enqueue();
         job.StartProcessing();
@@ -1616,7 +1616,7 @@ public class RetentionCleanupTests
         var storage = new FakeArtifactStorage();
         var service = CreateRetentionService(context, storage, auditService);
 
-        var job = new SigningJob("ret-in-audit", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/audit-ref");
         job.Enqueue();
         job.StartProcessing();
@@ -1651,7 +1651,7 @@ public class RetentionCleanupTests
             new RuntimeConfiguration("artifacts.debug_retention", "true"));
         await context.SaveChangesAsync();
 
-        var job = new SigningJob("ret-in-debug", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/debug-input-ref");
         job.Enqueue();
         job.StartProcessing();
@@ -1676,7 +1676,7 @@ public class RetentionCleanupTests
         var service = CreateRetentionService(context, storage, auditService);
 
         // Add a failed job with input past TTL
-        var job = new SigningJob("ret-in-meta", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/meta-ref");
         job.Enqueue();
         job.StartProcessing();
@@ -1733,7 +1733,7 @@ public class DownloadTrackingTests
     [Fact]
     public void MarkDownloaded_SetsDownloadedAtAndPostDownloadTtl()
     {
-        var job = new SigningJob("dl-1", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/ref");
         job.Enqueue();
         job.StartProcessing();
@@ -1753,7 +1753,7 @@ public class DownloadTrackingTests
     [Fact]
     public void MarkDownloaded_ThrowsWhenNotReadyForDownload()
     {
-        var job = new SigningJob("dl-2", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
 
         var ex = Assert.Throws<InvalidOperationException>(() =>
             job.MarkDownloaded(TimeSpan.FromMinutes(60)));
@@ -1764,7 +1764,7 @@ public class DownloadTrackingTests
     [Fact]
     public void DownloadTracking_JobNotDownloadableAfterExpired()
     {
-        var job = new SigningJob("dl-3", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/ref");
         job.Enqueue();
         job.StartProcessing();

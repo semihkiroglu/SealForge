@@ -1481,7 +1481,7 @@ public sealed class HealthDashboardUiTests
         Guid? userId,
         Action<SigningJob>? transition)
     {
-        var job = new SigningJob(id, $"{id}.exe", ArtifactType.Exe);
+        var job = new SigningJob($"{id}.exe", ArtifactType.Exe);
         if (userId.HasValue)
             job.AssignToUser(userId.Value);
         transition?.Invoke(job);

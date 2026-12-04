@@ -204,9 +204,9 @@ public sealed class AdminListUiConsistencyTests
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
         var options = UiRenderTestHelpers.AddDatabase(context);
-        var job = new SigningJob("job-admin-001", "sample.exe", ArtifactType.Exe);
+        var job = new SigningJob("sample.exe", ArtifactType.Exe);
         job.Enqueue();
-        var other = new SigningJob("job-other-002", "other.msi", ArtifactType.Msi);
+        var other = new SigningJob("other.msi", ArtifactType.Msi);
         other.Enqueue();
         using (var db = new SealForgeDbContext(options))
         {
@@ -216,27 +216,27 @@ public sealed class AdminListUiConsistencyTests
 
         var provider = context.Render<MudDialogProvider>();
         var cut = context.Render<JobsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("job-other-002", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("other.msi", cut.Markup));
 
         await cut.FindAll("button")
             .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
             .ClickAsync(new MouseEventArgs());
         var search = cut.FindComponents<MudTextField<string>>().Single(field => field.Instance.Label == "Search");
-        await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("job-admin-001"));
-        cut.WaitForAssertion(() => Assert.DoesNotContain("job-other-002", cut.Markup));
+        await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync(job.Id.ToString()));
+        cut.WaitForAssertion(() => Assert.DoesNotContain("other.msi", cut.Markup));
 
         var jobRow = cut.FindAll("tbody tr")
-            .Single(row => row.TextContent.Contains("job-admin-001", StringComparison.Ordinal));
+            .Single(row => row.TextContent.Contains(job.Id.ToString(), StringComparison.Ordinal));
         await jobRow.QuerySelectorAll("button")
             .Single(button => button.TextContent.Trim() == "Details")
             .ClickAsync(new MouseEventArgs());
         provider.WaitForAssertion(() => Assert.Contains("Signing Job Details", provider.Markup));
-        Assert.Contains("job-admin-001", provider.Markup);
+        Assert.Contains(job.Id.ToString(), provider.Markup);
 
         await cut.FindAll("button")
             .Single(button => button.TextContent.Trim() == "Clear")
             .ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("job-other-002", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("other.msi", cut.Markup));
     }
 
     [Fact]

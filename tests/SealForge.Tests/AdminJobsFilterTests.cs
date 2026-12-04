@@ -56,7 +56,7 @@ public sealed class AdminJobsFilterTests
         var options = UiRenderTestHelpers.AddDatabase(context);
         using (var db = new SealForgeDbContext(options))
         {
-            var job = new SigningJob("job-awaiting-old", "held.exe", ArtifactType.Exe);
+            var job = new SigningJob("held.exe", ArtifactType.Exe);
             db.SigningJobs.Add(job);
             db.Entry(job).Property(item => item.Status).CurrentValue = SigningJobStatus.PendingApproval;
             db.Entry(job).Property(item => item.CreatedAt).CurrentValue = DateTimeOffset.UtcNow.AddDays(-10);
@@ -235,12 +235,12 @@ public sealed class AdminJobsFilterTests
 
     private static void SeedJob(
         SealForgeDbContext db,
-        string externalJobId,
+        string fileStem,
         Guid? userId,
         Guid? apiClientId,
         DateTimeOffset createdAt)
     {
-        var job = new SigningJob(externalJobId, $"{externalJobId}.exe", ArtifactType.Exe);
+        var job = new SigningJob($"{fileStem}.exe", ArtifactType.Exe);
         job.Enqueue();
         db.SigningJobs.Add(job);
         db.Entry(job).Property(item => item.UserId).CurrentValue = userId;

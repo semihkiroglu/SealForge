@@ -107,7 +107,7 @@ else
                 <RowTemplate Context="job">
                     <MudTd DataLabel="File / Job ID">
                         <MudText Typo="Typo.body2">@job.FileName</MudText>
-                        <MudText Typo="Typo.caption" Class="mud-text-secondary font-monospace">@job.ExternalJobId</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary font-monospace">@job.Id</MudText>
                     </MudTd>
                     <MudTd DataLabel="Owner">
                         <MudText Typo="Typo.body2">@JobOwner(job)</MudText>
@@ -181,7 +181,7 @@ else
             {
                 var search = searchText.Trim();
                 filtered = filtered.Where(job =>
-                    job.ExternalJobId.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                    job.Id.ToString().Contains(search, StringComparison.OrdinalIgnoreCase) ||
                     job.FileName.Contains(search, StringComparison.OrdinalIgnoreCase));
             }
 
@@ -385,7 +385,7 @@ else
         };
 
         await DialogService.ShowAsync<SigningJobDetailsDialog>(
-            $"Signing job {job.ExternalJobId}",
+            $"Signing job {job.Id}",
             parameters,
             options);
     }

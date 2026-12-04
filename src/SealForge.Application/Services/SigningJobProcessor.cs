@@ -798,7 +798,7 @@ public class SigningJobProcessor
             ["stage"] = stage,
             ["status"] = job.Status.ToString(),
             ["artifactType"] = job.ArtifactType.ToString(),
-            ["externalJobId"] = job.ExternalJobId,
+            ["jobId"] = job.Id,
             ["assignmentId"] = job.SigningAssignmentId,
             ["registeredTokenId"] = job.RegisteredTokenId,
             ["certificateId"] = job.TokenCertificateId,

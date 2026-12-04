@@ -16,11 +16,11 @@ public sealed class SigningJobAccessTests
 
         var visible = await db.SigningJobs.AsNoTracking()
             .VisibleToInteractiveUser(db, fixture.Owner.Id)
-            .Select(job => job.ExternalJobId)
+            .Select(job => job.FileName)
             .ToListAsync();
 
         Assert.Equal(
-            new[] { "own-job", "owned-client-job" },
+            new[] { "own-job.exe", "owned-client-job.exe" },
             visible.OrderBy(value => value, StringComparer.Ordinal));
     }
 
@@ -32,11 +32,11 @@ public sealed class SigningJobAccessTests
 
         var visible = await db.SigningJobs.AsNoTracking()
             .VisibleToInteractiveUser(db, fixture.Owner.Id)
-            .Select(job => job.ExternalJobId)
+            .Select(job => job.FileName)
             .ToListAsync();
 
-        Assert.DoesNotContain("deleted-client-job", visible);
-        Assert.Contains("owned-client-job", visible);
+        Assert.DoesNotContain("deleted-client-job.exe", visible);
+        Assert.Contains("owned-client-job.exe", visible);
     }
 
     [Fact]
@@ -47,11 +47,11 @@ public sealed class SigningJobAccessTests
 
         var visible = await db.SigningJobs.AsNoTracking()
             .VisibleToInteractiveUser(db, fixture.Owner.Id)
-            .Select(job => job.ExternalJobId)
+            .Select(job => job.FileName)
             .ToListAsync();
 
-        Assert.DoesNotContain("unowned-job", visible);
-        Assert.DoesNotContain("ambiguous-job", visible);
+        Assert.DoesNotContain("unowned-job.exe", visible);
+        Assert.DoesNotContain("ambiguous-job.exe", visible);
     }
 
     private static SealForgeDbContext NewDb() =>
@@ -78,15 +78,15 @@ public sealed class SigningJobAccessTests
         var foreignPermission = SigningTestInventory.Permission(certificate, apiClientId: foreignClient.Id);
         var deletedPermission = SigningTestInventory.Permission(certificate, apiClientId: deletedClient.Id);
 
-        var ownJob = CreateUserJob("own-job", owner.Id);
-        var foreignUserJob = CreateUserJob("foreign-user-job", other.Id);
-        var unownedJob = CreateUnownedJob("unowned-job");
-        var ownedClientJob = CreateClientJob("owned-client-job", ownedPermission, certificate, token);
-        var foreignClientJob = CreateClientJob("foreign-client-job", foreignPermission, certificate, token);
-        var deletedClientJob = CreateClientJob("deleted-client-job", deletedPermission, certificate, token);
+        var ownJob = CreateUserJob("own-job.exe", owner.Id);
+        var foreignUserJob = CreateUserJob("foreign-user-job.exe", other.Id);
+        var unownedJob = CreateUnownedJob("unowned-job.exe");
+        var ownedClientJob = CreateClientJob("owned-client-job.exe", ownedPermission, certificate, token);
+        var foreignClientJob = CreateClientJob("foreign-client-job.exe", foreignPermission, certificate, token);
+        var deletedClientJob = CreateClientJob("deleted-client-job.exe", deletedPermission, certificate, token);
 
         // Force ambiguous ownership without going through the domain API.
-        var ambiguousJob = CreateUserJob("ambiguous-job", owner.Id);
+        var ambiguousJob = CreateUserJob("ambiguous-job.exe", owner.Id);
 
         db.AddRange(owner, other, token, certificate, ownedClient, foreignClient, deletedClient,
             ownedPermission, foreignPermission, deletedPermission,
@@ -100,28 +100,28 @@ public sealed class SigningJobAccessTests
         return new Fixture(owner, deletedClient);
     }
 
-    private static SigningJob CreateUserJob(string externalJobId, Guid userId)
+    private static SigningJob CreateUserJob(string fileName, Guid userId)
     {
-        var job = new SigningJob(externalJobId, $"{externalJobId}.exe", ArtifactType.Exe);
+        var job = new SigningJob(fileName, ArtifactType.Exe);
         job.AssignToUser(userId);
         job.Enqueue();
         return job;
     }
 
-    private static SigningJob CreateUnownedJob(string externalJobId)
+    private static SigningJob CreateUnownedJob(string fileName)
     {
-        var job = new SigningJob(externalJobId, $"{externalJobId}.exe", ArtifactType.Exe);
+        var job = new SigningJob(fileName, ArtifactType.Exe);
         job.Enqueue();
         return job;
     }
 
     private static SigningJob CreateClientJob(
-        string externalJobId,
+        string fileName,
         SigningAssignment permission,
         TokenCertificate certificate,
         RegisteredToken token)
     {
-        var job = new SigningJob(externalJobId, $"{externalJobId}.exe", ArtifactType.Exe);
+        var job = new SigningJob(fileName, ArtifactType.Exe);
         job.BindPermission(permission, certificate, token);
         job.Enqueue();
         return job;

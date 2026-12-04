@@ -92,7 +92,7 @@ public class PostgreSqlPersistenceTests : IAsyncLifetime
     public async Task SigningJob_PersistsStateTransitionsWithJobEvents()
     {
         // Arrange
-        var job = new SigningJob("pg-ext-001", "test.exe", ArtifactType.Exe, "corr-pg-001");
+        var job = new SigningJob("test.exe", ArtifactType.Exe, "corr-pg-001");
         job.SetInputArtifactReference("input/test.exe");
         job.Enqueue();
         job.StartProcessing();
@@ -122,7 +122,7 @@ public class PostgreSqlPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task SigningJob_PersistsFailureDetailAndDetailedFailureEvents()
     {
-        var job = new SigningJob("pg-failure-detail", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/failure-detail.exe");
         job.Enqueue();
         job.StartProcessing();
@@ -150,7 +150,7 @@ public class PostgreSqlPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task SigningJob_PersistsNupkgInnerSelection()
     {
-        var job = new SigningJob("pg-inner-selection", "package.nupkg", ArtifactType.Nupkg);
+        var job = new SigningJob("package.nupkg", ArtifactType.Nupkg);
         job.SelectNupkgInnerArtifacts(ArtifactType.Exe | ArtifactType.Dll);
         job.SetInputArtifactReference("input/package.nupkg");
         job.Enqueue();
@@ -166,7 +166,7 @@ public class PostgreSqlPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task SigningJob_PackageOnlyJobPersistsZeroInnerSelection()
     {
-        var job = new SigningJob("pg-package-only", "package.nupkg", ArtifactType.Nupkg);
+        var job = new SigningJob("package.nupkg", ArtifactType.Nupkg);
         job.SetInputArtifactReference("input/package-only.nupkg");
         job.Enqueue();
         _db.SigningJobs.Add(job);

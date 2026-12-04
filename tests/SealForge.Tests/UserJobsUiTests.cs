@@ -31,9 +31,9 @@ public sealed class UserJobsUiTests
         using (var db = new SealForgeDbContext(options))
         {
             db.SigningJobs.AddRange(
-                CreateJob("own-job", "my-installer.exe", CurrentUserId),
-                CreateJob("foreign-job", "other-user.exe", Guid.NewGuid()),
-                CreateJob("unowned-job", "legacy-unowned.exe", null));
+                CreateJob("my-installer.exe", CurrentUserId),
+                CreateJob("other-user.exe", Guid.NewGuid()),
+                CreateJob("legacy-unowned.exe", null));
             db.SaveChanges();
         }
 
@@ -61,7 +61,7 @@ public sealed class UserJobsUiTests
                 "foreign-client-job", "foreign-installer.exe", foreign, token, certificate);
 
             db.AddRange(token, certificate, owned, foreign, ownedPermission, foreignPermission,
-                ownedJob, foreignJob, CreateJob("own-job", "my-installer.exe", CurrentUserId));
+                ownedJob, foreignJob, CreateJob("my-installer.exe", CurrentUserId));
             db.SaveChanges();
         }
 
@@ -94,7 +94,7 @@ public sealed class UserJobsUiTests
                 "deleted-client-job", "deleted-installer.exe", deleted, token, certificate);
 
             db.AddRange(token, certificate, owned, deleted, ownedPermission, deletedPermission,
-                ownedJob, deletedJob, CreateJob("own-job", "my-installer.exe", CurrentUserId));
+                ownedJob, deletedJob, CreateJob("my-installer.exe", CurrentUserId));
             db.SaveChanges();
         }
 
@@ -260,10 +260,10 @@ public sealed class UserJobsUiTests
         await using var context = CreateContext(false, out var options);
         using (var db = new SealForgeDbContext(options))
         {
-            var failed = CreateJob("failed-job", "failed-library.dll", CurrentUserId);
+            var failed = CreateJob("failed-library.dll", CurrentUserId);
             failed.StartProcessing();
             failed.RecordSignFailure("Test signing failure");
-            db.SigningJobs.AddRange(CreateJob("queued-job", "queued-installer.exe", CurrentUserId), failed);
+            db.SigningJobs.AddRange(CreateJob("queued-installer.exe", CurrentUserId), failed);
             db.SaveChanges();
         }
         var cut = context.Render<JobsPage>();
@@ -291,7 +291,7 @@ public sealed class UserJobsUiTests
     public async Task JobsPage_DetailsAreReadFromTheOwnerScopedJob_WithoutAdminDiagnostics()
     {
         await using var context = CreateContext(false, out var options);
-        var job = CreateJob("failed-job", "failed-library.dll", CurrentUserId);
+        var job = CreateJob("failed-library.dll", CurrentUserId);
         job.StartProcessing();
         job.RecordSignFailure("Safe failure reason", "Admin-only diagnostic detail", "SIGN_TOOL_FAILED");
         using (var db = new SealForgeDbContext(options))
@@ -328,7 +328,7 @@ public sealed class UserJobsUiTests
     public async Task JobsPage_ReadyDetailsPlacesCloseBesideDownloadOnTheRightWithoutIcon()
     {
         await using var context = CreateContext(false, out var options);
-        var job = new SigningJob("ready-job", "ready-installer.exe", ArtifactType.Exe);
+        var job = new SigningJob("ready-installer.exe", ArtifactType.Exe);
         job.AssignToUser(CurrentUserId);
         job.Enqueue();
         job.StartProcessing();
@@ -364,7 +364,7 @@ public sealed class UserJobsUiTests
     public async Task JobsPage_RefreshesJobStatusWithoutReopeningTheCreationModal()
     {
         await using var context = CreateContext(false, out var options);
-        var job = CreateJob("queued-job", "queued-installer.exe", CurrentUserId);
+        var job = CreateJob("queued-installer.exe", CurrentUserId);
         using (var db = new SealForgeDbContext(options))
         {
             db.SigningJobs.Add(job);
@@ -388,7 +388,7 @@ public sealed class UserJobsUiTests
         await using var context = CreateContext(false, out var options, missingIdentity: true);
         using (var db = new SealForgeDbContext(options))
         {
-            db.SigningJobs.Add(CreateJob("unowned-job", "unowned-secret.exe", null));
+            db.SigningJobs.Add(CreateJob("unowned-secret.exe", null));
             db.SaveChanges();
         }
         var cut = context.Render<JobsPage>();
@@ -400,7 +400,7 @@ public sealed class UserJobsUiTests
     public async Task JobsPage_DetailsRecheckOwnershipAfterTheListWasRendered()
     {
         await using var context = CreateContext(false, out var options);
-        var job = CreateJob("owner-snapshot", "owner-snapshot.exe", CurrentUserId);
+        var job = CreateJob("owner-snapshot.exe", CurrentUserId);
         using (var db = new SealForgeDbContext(options))
         {
             db.SigningJobs.Add(job);
@@ -426,7 +426,7 @@ public sealed class UserJobsUiTests
     public async Task JobsPage_OwnerCanCancelQueuedJobFromDetails()
     {
         await using var context = CreateContext(false, out var options);
-        var job = CreateJob("owner-cancel", "cancel.exe", CurrentUserId);
+        var job = CreateJob("cancel.exe", CurrentUserId);
         using (var db = new SealForgeDbContext(options))
         {
             db.SigningJobs.Add(job);
@@ -845,15 +845,15 @@ public sealed class UserJobsUiTests
         TokenCertificate certificate)
     {
         var permission = SigningTestInventory.Permission(certificate, apiClientId: client.Id);
-        var job = new SigningJob(externalId, fileName, ArtifactType.Exe);
+        var job = new SigningJob(fileName, ArtifactType.Exe);
         job.BindPermission(permission, certificate, token);
         job.Enqueue();
         return (job, permission);
     }
 
-    private static SigningJob CreateJob(string externalId, string fileName, Guid? userId)
+    private static SigningJob CreateJob(string fileName, Guid? userId)
     {
-        var job = new SigningJob(externalId, fileName, ArtifactType.Exe);
+        var job = new SigningJob(fileName, ArtifactType.Exe);
         if (userId.HasValue)
             job.AssignToUser(userId.Value);
         job.Enqueue();

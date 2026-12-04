@@ -92,7 +92,7 @@ else
         <RowTemplate Context="job">
             <MudTd DataLabel="File / Job ID">
                 <MudText Typo="Typo.body2">@job.FileName</MudText>
-                <MudText Typo="Typo.caption" Class="mud-text-secondary font-monospace">@job.ExternalJobId</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary font-monospace">@job.Id</MudText>
             </MudTd>
             <MudTd DataLabel="Owner">
                 <MudText Typo="Typo.body2">@JobOwnerName(job)</MudText>
@@ -954,7 +954,6 @@ else
             }
 
             var job = new SigningJob(
-                Guid.NewGuid().ToString("N"),
                 fileName,
                 detection.DetectedType!.Value);
             job.BindPermission(

@@ -105,7 +105,7 @@ public class DetailedHealthCheckTests
 
     private static SigningJob CreateLeasedJob(TimeSpan leaseDuration)
     {
-        var job = new SigningJob("health-check-job", "artifact.exe", ArtifactType.Exe);
+        var job = new SigningJob("artifact.exe", ArtifactType.Exe);
         job.Enqueue();
         Assert.True(job.TryAcquireLease("worker-health-check", leaseDuration));
         job.StartProcessing();

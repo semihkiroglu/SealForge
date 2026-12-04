@@ -311,19 +311,19 @@ public class UiLayoutSeparationTests
         context.Services.Add(ServiceDescriptor.Singleton<ILogger<DashboardPage>>(NullLogger<DashboardPage>.Instance));
 
         var userId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
-        var queued = new SigningJob("queued", "queued.exe", ArtifactType.Exe);
+        var queued = new SigningJob("queued.exe", ArtifactType.Exe);
         queued.AssignToUser(userId);
         queued.Enqueue();
-        var processing = new SigningJob("processing", "processing.exe", ArtifactType.Exe);
+        var processing = new SigningJob("processing.exe", ArtifactType.Exe);
         processing.AssignToUser(userId);
         processing.Enqueue();
         processing.StartProcessing();
-        var failed = new SigningJob("failed", "failed.exe", ArtifactType.Exe);
+        var failed = new SigningJob("failed.exe", ArtifactType.Exe);
         failed.AssignToUser(userId);
         failed.Enqueue();
         failed.StartProcessing();
         failed.RecordSignFailure("sign failed");
-        var ready = new SigningJob("ready", "ready.exe", ArtifactType.Exe);
+        var ready = new SigningJob("ready.exe", ArtifactType.Exe);
         ready.AssignToUser(userId);
         ready.Enqueue();
         ready.StartProcessing();
@@ -444,7 +444,7 @@ public class UiLayoutSeparationTests
     {
         await using var context = CreateRequestsRenderContext(isAdmin: true);
         var options = UiRenderTestHelpers.AddDatabase(context);
-        var job = new SigningJob("admin-job-001", "admin.exe", ArtifactType.Exe);
+        var job = new SigningJob("admin.exe", ArtifactType.Exe);
         job.AssignToUser(Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
         job.Enqueue();
         using (var db = new SealForgeDbContext(options))
@@ -454,7 +454,7 @@ public class UiLayoutSeparationTests
         }
 
         var cut = context.Render<RequestsPage>();
-        cut.WaitForAssertion(() => Assert.Contains(job.ExternalJobId, cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains(job.Id.ToString(), cut.Markup));
         Assert.Contains("File / Job ID", cut.Markup);
     }
 
@@ -473,7 +473,7 @@ public class UiLayoutSeparationTests
     {
         await using var context = CreateRequestsRenderContext(isAdmin: false);
         var options = UiRenderTestHelpers.AddDatabase(context);
-        var job = new SigningJob("admin-only-job", "admin-only.exe", ArtifactType.Exe);
+        var job = new SigningJob("admin-only.exe", ArtifactType.Exe);
         job.Enqueue();
         using (var db = new SealForgeDbContext(options))
         {
@@ -484,7 +484,7 @@ public class UiLayoutSeparationTests
         var cut = context.Render<RequestsPage>();
         cut.WaitForAssertion(() => Assert.Contains("You have no signing jobs yet.", cut.Markup,
             StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain("admin-only-job", cut.Markup);
+        Assert.DoesNotContain("admin-only.exe", cut.Markup);
     }
 
     // ── Login redirects to /dashboard ───────────────────────

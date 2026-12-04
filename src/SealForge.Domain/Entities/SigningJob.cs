@@ -11,7 +11,6 @@ public class SigningJob
     private readonly List<ValueObjects.JobEvent> _events = new();
 
     public Guid Id { get; private set; }
-    public string ExternalJobId { get; private set; } = null!;
     public string FileName { get; private set; } = null!;
     public ArtifactType ArtifactType { get; private set; }
     public SigningJobStatus Status { get; private set; }
@@ -76,10 +75,9 @@ public class SigningJob
 
     private SigningJob() { } // EF Core
 
-    public SigningJob(string externalJobId, string fileName, ArtifactType artifactType, string? clientCorrelationId = null)
+    public SigningJob(string fileName, ArtifactType artifactType, string? clientCorrelationId = null)
     {
         Id = Guid.NewGuid();
-        ExternalJobId = externalJobId;
         FileName = fileName;
         ArtifactType = artifactType;
         Status = SigningJobStatus.Created;

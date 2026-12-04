@@ -34,7 +34,7 @@ public sealed class JobDownloadEndpointIntegrationTests
             out var audit);
         var readyJob = CreateReadyJob(OwnerId, "ready.exe", "output/ready.exe");
         var foreignJob = CreateReadyJob(OtherOwnerId, "foreign.exe", "output/foreign.exe");
-        var queuedJob = new SigningJob("queued-download", "queued.exe", ArtifactType.Exe);
+        var queuedJob = new SigningJob("queued.exe", ArtifactType.Exe);
         queuedJob.AssignToUser(OwnerId);
         queuedJob.Enqueue();
         using (var scope = factory.Services.CreateScope())
@@ -255,7 +255,7 @@ public sealed class JobDownloadEndpointIntegrationTests
 
     private static SigningJob CreateReadyJob(Guid ownerId, string fileName, string outputReference)
     {
-        var job = new SigningJob($"download-{Guid.NewGuid():N}", fileName, ArtifactType.Exe);
+        var job = new SigningJob(fileName, ArtifactType.Exe);
         job.AssignToUser(ownerId);
         job.Enqueue();
         job.StartProcessing();
@@ -273,7 +273,7 @@ public sealed class JobDownloadEndpointIntegrationTests
         string fileName,
         string outputReference)
     {
-        var job = new SigningJob($"download-{Guid.NewGuid():N}", fileName, ArtifactType.Exe);
+        var job = new SigningJob(fileName, ArtifactType.Exe);
         job.BindPermission(permission, certificate, token);
         job.Enqueue();
         job.StartProcessing();

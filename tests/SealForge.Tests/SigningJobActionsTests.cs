@@ -247,9 +247,9 @@ public sealed class SigningJobActionsTests
     }
 
     private static SigningJob CreateClientJob(
-        string externalJobId, SigningAssignment permission, TokenCertificate certificate, RegisteredToken token)
+        string fileStem, SigningAssignment permission, TokenCertificate certificate, RegisteredToken token)
     {
-        var job = new SigningJob(externalJobId, $"{externalJobId}.exe", ArtifactType.Exe);
+        var job = new SigningJob($"{fileStem}.exe", ArtifactType.Exe);
         job.BindPermission(permission, certificate, token);
         job.Enqueue();
         return job;
@@ -272,7 +272,7 @@ public sealed class SigningJobActionsTests
         var certificate = SigningTestInventory.Certificate(token);
         var permission = new SigningAssignment("Release");
         permission.Configure("Release", owner.Id, null, certificate.Id, true, requireApproval);
-        var job = new SigningJob("job", "app.exe", ArtifactType.Exe);
+        var job = new SigningJob("app.exe", ArtifactType.Exe);
         job.BindPermission(permission, certificate, token);
         job.Enqueue();
         db.AddRange(owner, admin, token, certificate, permission, job);

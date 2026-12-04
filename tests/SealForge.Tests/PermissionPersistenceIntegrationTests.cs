@@ -100,7 +100,7 @@ public sealed class PermissionPersistenceIntegrationTests : IAsyncLifetime
         await using var admin = Context();
         await admin.Database.MigrateAsync();
         var (token, certificate, _, _, permission, _) = await SeedAsync(admin);
-        var job = new SigningJob("inner-selection-job", "package.nupkg", ArtifactType.Nupkg);
+        var job = new SigningJob("package.nupkg", ArtifactType.Nupkg);
         job.SelectNupkgInnerArtifacts(ArtifactType.Exe);
         job.BindPermission(permission, certificate, token);
         job.SetInputArtifactReference("input/package.nupkg");
@@ -151,7 +151,7 @@ public sealed class PermissionPersistenceIntegrationTests : IAsyncLifetime
             """);
         await migrator.MigrateAsync();
         var preserved = await db.SigningJobs.SingleAsync(j => j.Id == id);
-        Assert.Equal("historical-terminal-job", preserved.ExternalJobId);
+        Assert.Equal(id, preserved.Id);
         Assert.Equal(SigningJobStatus.Failed, preserved.Status);
         Assert.Null(preserved.SigningAssignmentId);
         Assert.Null(preserved.TokenCertificateId);
@@ -179,7 +179,7 @@ public sealed class PermissionPersistenceIntegrationTests : IAsyncLifetime
         var user = new User("Owner");
         var client = new ApiClient("Pipeline", "test-prefix", "fixture-hash", "submit;status;download");
         var permission = SigningTestInventory.Permission(certificate, userId: user.Id);
-        var job = new SigningJob("owned-job", "artifact.exe", ArtifactType.Exe);
+        var job = new SigningJob("artifact.exe", ArtifactType.Exe);
         job.BindPermission(permission, certificate, token);
         job.Enqueue();
         db.AddRange(token, certificate, user, client, permission, job);

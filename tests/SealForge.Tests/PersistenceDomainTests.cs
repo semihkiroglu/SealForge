@@ -18,14 +18,14 @@ public class SigningJobStatusTests
     [Fact]
     public void SigningJob_StartsWithCreatedStatus()
     {
-        var job = new SigningJob("job-1", "test-file.exe", ArtifactType.Exe);
+        var job = new SigningJob("test-file.exe", ArtifactType.Exe);
         Assert.Equal(SigningJobStatus.Created, job.Status);
     }
 
     [Fact]
     public void SigningJob_CanTransitionFromCreatedToQueued()
     {
-        var job = new SigningJob("job-1", "test-file.exe", ArtifactType.Exe);
+        var job = new SigningJob("test-file.exe", ArtifactType.Exe);
         job.Enqueue();
         Assert.Equal(SigningJobStatus.Queued, job.Status);
     }
@@ -33,7 +33,7 @@ public class SigningJobStatusTests
     [Fact]
     public void SigningJob_CanTransitionFromQueuedToProcessing()
     {
-        var job = new SigningJob("job-1", "test-file.exe", ArtifactType.Exe);
+        var job = new SigningJob("test-file.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
         Assert.Equal(SigningJobStatus.Processing, job.Status);
@@ -42,7 +42,7 @@ public class SigningJobStatusTests
     [Fact]
     public void SigningJob_CanTransitionToReadyForDownloadAfterSignTimestampAndVerify()
     {
-        var job = new SigningJob("job-1", "test-file.exe", ArtifactType.Exe);
+        var job = new SigningJob("test-file.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
         job.RecordSignSuccess();
@@ -55,7 +55,7 @@ public class SigningJobStatusTests
     [Fact]
     public void SigningJob_ReadyForDownloadNotReachableWithoutSignSuccess()
     {
-        var job = new SigningJob("job-1", "test-file.exe", ArtifactType.Exe);
+        var job = new SigningJob("test-file.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
         job.RecordTimestampSuccess();
@@ -67,7 +67,7 @@ public class SigningJobStatusTests
     [Fact]
     public void SigningJob_ReadyForDownloadNotReachableWithoutTimestampSuccess()
     {
-        var job = new SigningJob("job-1", "test-file.exe", ArtifactType.Exe);
+        var job = new SigningJob("test-file.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
         job.RecordSignSuccess();
@@ -79,7 +79,7 @@ public class SigningJobStatusTests
     [Fact]
     public void SigningJob_ReadyForDownloadNotReachableWithoutVerifySuccess()
     {
-        var job = new SigningJob("job-1", "test-file.exe", ArtifactType.Exe);
+        var job = new SigningJob("test-file.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
         job.RecordSignSuccess();
@@ -91,7 +91,7 @@ public class SigningJobStatusTests
     [Fact]
     public void SigningJob_TimestampFailureMovesToFailed()
     {
-        var job = new SigningJob("job-1", "test-file.exe", ArtifactType.Exe);
+        var job = new SigningJob("test-file.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
         job.RecordTimestampFailure("Timestamp server unreachable");
@@ -101,7 +101,7 @@ public class SigningJobStatusTests
     [Fact]
     public void SigningJob_VerificationFailureMovesToFailed()
     {
-        var job = new SigningJob("job-1", "test-file.exe", ArtifactType.Exe);
+        var job = new SigningJob("test-file.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
         job.RecordSignSuccess();
@@ -113,7 +113,7 @@ public class SigningJobStatusTests
     [Fact]
     public void SigningJob_OutputNotDownloadableWhenFailed()
     {
-        var job = new SigningJob("job-1", "test-file.exe", ArtifactType.Exe);
+        var job = new SigningJob("test-file.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
         job.RecordTimestampFailure("Timeout");
@@ -123,7 +123,7 @@ public class SigningJobStatusTests
     [Fact]
     public void SigningJob_OutputDownloadableOnlyWhenReadyForDownload()
     {
-        var job = new SigningJob("job-1", "test-file.exe", ArtifactType.Exe);
+        var job = new SigningJob("test-file.exe", ArtifactType.Exe);
         Assert.False(job.IsDownloadable);
         job.Enqueue();
         Assert.False(job.IsDownloadable);
@@ -139,7 +139,7 @@ public class SigningJobStatusTests
     [Fact]
     public void SigningJob_Cancel_SetsCancelled()
     {
-        var job = new SigningJob("job-1", "test-file.exe", ArtifactType.Exe);
+        var job = new SigningJob("test-file.exe", ArtifactType.Exe);
         job.Enqueue();
         job.Cancel();
         Assert.Equal(SigningJobStatus.Cancelled, job.Status);
@@ -148,7 +148,7 @@ public class SigningJobStatusTests
     [Fact]
     public void SigningJob_Expire_SetsExpired()
     {
-        var job = new SigningJob("job-1", "test-file.exe", ArtifactType.Exe);
+        var job = new SigningJob("test-file.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
         job.RecordSignSuccess();
@@ -520,7 +520,7 @@ public class SigningJobOutputArtifactTests
     [Fact]
     public void MarkReadyForDownload_ThrowsOnEmptyOutputArtifactReference()
     {
-        var job = new SigningJob("job-1", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
         job.RecordSignSuccess();
@@ -537,7 +537,7 @@ public class SigningJobOutputArtifactTests
     [Fact]
     public void MarkReadyForDownload_SetsOutputArtifactReference()
     {
-        var job = new SigningJob("job-1", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
         job.RecordSignSuccess();
@@ -591,21 +591,21 @@ public class SigningJobInputReferenceTests
     [Fact]
     public void SigningJob_ConstructorStoresClientCorrelationId()
     {
-        var job = new SigningJob("ext-cc", "test.exe", ArtifactType.Exe, "correlation-42");
+        var job = new SigningJob("test.exe", ArtifactType.Exe, "correlation-42");
         Assert.Equal("correlation-42", job.ClientCorrelationId);
     }
 
     [Fact]
     public void SigningJob_DefaultClientCorrelationIdIsNull()
     {
-        var job = new SigningJob("ext-nocc", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         Assert.Null(job.ClientCorrelationId);
     }
 
     [Fact]
     public void SetInputArtifactReference_SetsProperty()
     {
-        var job = new SigningJob("ext-ref", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/abc-123");
         Assert.Equal("input/abc-123", job.InputArtifactReference);
     }
@@ -613,7 +613,7 @@ public class SigningJobInputReferenceTests
     [Fact]
     public void SetInputArtifactReference_ThrowsOnNullOrEmpty()
     {
-        var job = new SigningJob("ext-ref2", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         Assert.Throws<ArgumentException>(() => job.SetInputArtifactReference(""));
         Assert.Throws<ArgumentException>(() => job.SetInputArtifactReference("   "));
         Assert.Throws<ArgumentException>(() => job.SetInputArtifactReference(null!));
@@ -889,7 +889,7 @@ public class SigningJobFailureSanitizationTests
     [Fact]
     public void RecordSignFailure_RedactsPinEquals()
     {
-        var job = new SigningJob("job-1", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
         job.RecordSignFailure("Signing failed: pin=1234, token error");
@@ -900,7 +900,7 @@ public class SigningJobFailureSanitizationTests
     [Fact]
     public void RecordSignFailure_RedactsSecretEquals()
     {
-        var job = new SigningJob("job-1", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
         job.RecordSignFailure("Sign failed secret=my-secret-value");
@@ -910,7 +910,7 @@ public class SigningJobFailureSanitizationTests
     [Fact]
     public void RecordTimestampFailure_RedactsStorepass()
     {
-        var job = new SigningJob("job-1", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
         job.RecordTimestampFailure("exec failed: --storepass supersecret");
@@ -921,7 +921,7 @@ public class SigningJobFailureSanitizationTests
     [Fact]
     public void RecordVerifyFailure_RedactsSensitiveContent()
     {
-        var job = new SigningJob("job-1", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
         job.RecordVerifyFailure("verify error privateKey=abc fileContent=xyz");
@@ -956,7 +956,7 @@ public class SigningJobFailureSanitizationTests
     [Fact]
     public void SigningJob_FailureReasonRedactsSensitiveDataInJobEvents()
     {
-        var job = new SigningJob("job-1", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
         job.RecordSignFailure("pin=9999 --storepass mypass");
@@ -973,7 +973,7 @@ public class SigningJobFailureSanitizationTests
     [Fact]
     public void RecordSignFailure_StoresL1ReasonAndSanitizedL2DetailInEvent()
     {
-        var job = new SigningJob("job-sign-detail", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
 
@@ -990,7 +990,7 @@ public class SigningJobFailureSanitizationTests
     [Fact]
     public void RecordVerifyFailure_StoresL1ReasonAndSanitizedL2DetailInEvent()
     {
-        var job = new SigningJob("job-verify-detail", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
 
@@ -1007,7 +1007,7 @@ public class SigningJobFailureSanitizationTests
     [Fact]
     public void FailureDetail_RedactsSecretsAndAbsolutePaths()
     {
-        var job = new SigningJob("job-detail-redaction", "test.exe", ArtifactType.Exe);
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
 

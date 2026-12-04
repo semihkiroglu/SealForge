@@ -719,11 +719,6 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
-                    b.Property<string>("ExternalJobId")
-                        .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)");
-
                     b.Property<string>("FailureDetail")
                         .HasMaxLength(4000)
                         .HasColumnType("character varying(4000)");

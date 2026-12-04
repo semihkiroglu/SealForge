@@ -19,7 +19,7 @@ public sealed class AdminJobsDetailsUiContractTests
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
         var options = UiRenderTestHelpers.AddDatabase(context);
-        var job = new SigningJob("job-admin-001", "sample.exe", ArtifactType.Exe);
+        var job = new SigningJob("sample.exe", ArtifactType.Exe);
         job.Enqueue();
         using (var db = new SealForgeDbContext(options))
         {
@@ -29,9 +29,9 @@ public sealed class AdminJobsDetailsUiContractTests
 
         var provider = context.Render<MudDialogProvider>();
         var cut = context.Render<JobsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("job-admin-001", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains(job.Id.ToString(), cut.Markup));
 
-        var row = cut.FindAll("tbody tr").Single(item => item.TextContent.Contains("job-admin-001", StringComparison.Ordinal));
+        var row = cut.FindAll("tbody tr").Single(item => item.TextContent.Contains(job.Id.ToString(), StringComparison.Ordinal));
         await row.ClickAsync(new MouseEventArgs());
         Assert.DoesNotContain("Signing Job Details", provider.Markup);
 
@@ -39,7 +39,7 @@ public sealed class AdminJobsDetailsUiContractTests
             .Single(button => button.TextContent.Trim() == "Details")
             .ClickAsync(new MouseEventArgs());
         provider.WaitForAssertion(() => Assert.Contains("Signing Job Details", provider.Markup));
-        Assert.Contains("job-admin-001", provider.Markup);
+        Assert.Contains(job.Id.ToString(), provider.Markup);
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class AdminJobsDetailsUiContractTests
 
     private static SigningJob CreateFailureJob()
     {
-        var job = new SigningJob("job-failure-001", "failed.exe", ArtifactType.Exe);
+        var job = new SigningJob("failed.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
         job.RecordSignFailure("Signing failed", "sanitized diagnostic detail", "SIGN_TOOL_FAILED");

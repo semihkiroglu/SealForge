@@ -27,7 +27,7 @@ public sealed class NupkgInnerSigningProcessorTests : IDisposable
 
     private static SigningJob NupkgJob(ArtifactType inner, TimeSpan? lease = null)
     {
-        var job = new SigningJob("nupkg-job", "package.nupkg", ArtifactType.Nupkg);
+        var job = new SigningJob("package.nupkg", ArtifactType.Nupkg);
         job.SelectNupkgInnerArtifacts(inner);
         job.SetInputArtifactReference("input/package.nupkg");
         job.Enqueue();
@@ -242,7 +242,7 @@ public sealed class NupkgInnerSigningProcessorTests : IDisposable
             NupkgFixture.Nuspec(),
             ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: true)));
 
-        var job = new SigningJob("package-only", "package.nupkg", ArtifactType.Nupkg);
+        var job = new SigningJob("package.nupkg", ArtifactType.Nupkg);
         job.SetInputArtifactReference("input/package.nupkg");
         job.Enqueue();
         job.StartProcessing();

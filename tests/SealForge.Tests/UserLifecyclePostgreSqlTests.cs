@@ -48,7 +48,7 @@ public sealed class UserLifecyclePostgreSqlTests : IAsyncLifetime
         var token = SigningTestInventory.Token();
         var certificate = SigningTestInventory.Certificate(token);
         var permission = SigningTestInventory.Permission(certificate, oldUser.Id);
-        var job = new SigningJob("old-job", "app.exe", ArtifactType.Exe);
+        var job = new SigningJob("app.exe", ArtifactType.Exe);
         job.BindPermission(permission, certificate, token);
         job.Enqueue();
         _db.AddRange(token, certificate, permission, job);

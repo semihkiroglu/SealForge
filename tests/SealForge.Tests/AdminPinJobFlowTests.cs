@@ -8,7 +8,7 @@ public sealed class AdminPinJobFlowTests
     [Fact]
     public void MissingPin_HoldsJobAndRequeuesAfterPinRecovery()
     {
-        var job = new SigningJob("job-1", "artifact.exe", ArtifactType.Exe);
+        var job = new SigningJob("artifact.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
         job.AwaitPin("PIN required — administrator PIN re-entry is required.");
@@ -27,7 +27,7 @@ public sealed class AdminPinJobFlowTests
     [Fact]
     public void TokenFailureZeroize_UsesPinHoldWithoutAutoRetry()
     {
-        var job = new SigningJob("job-2", "artifact.exe", ArtifactType.Exe);
+        var job = new SigningJob("artifact.exe", ArtifactType.Exe);
         job.Enqueue();
         job.StartProcessing();
         job.AwaitPin("PIN zeroized after token access failure; administrator PIN re-entry is required.");

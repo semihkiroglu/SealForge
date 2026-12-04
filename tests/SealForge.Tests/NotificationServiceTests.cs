@@ -438,7 +438,7 @@ public sealed class NotificationServiceTests
 
     private static SigningJob CreateQueuedJob(Guid userId, string fileName)
     {
-        var job = new SigningJob(Guid.NewGuid().ToString("N"), fileName, ArtifactType.Exe);
+        var job = new SigningJob(fileName, ArtifactType.Exe);
         job.AssignToUser(userId);
         job.Enqueue();
         return job;

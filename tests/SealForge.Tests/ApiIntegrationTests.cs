@@ -999,7 +999,7 @@ public class ApiIntegrationTests : IAsyncLifetime
             var permission = db.SigningAssignments.Single(p => p.Id == _primaryPermissionId);
             var certificate = db.TokenCertificates.Single(c => c.Id == _primaryCertificateId);
             var job = new SigningJob(
-                "owner-" + Guid.NewGuid().ToString("N")[..8], "owner.exe", ArtifactType.Exe);
+                "owner.exe", ArtifactType.Exe);
             job.BindPermission(permission, certificate, db.RegisteredTokens.Single());
             job.SetInputArtifactReference("input/owner-reference");
             job.Enqueue();

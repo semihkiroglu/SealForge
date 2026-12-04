@@ -34,7 +34,7 @@ public sealed class RecoveryCodeGeneratorTests
     {
         var codes = RecoveryCodeGenerator.GenerateBatch();
 
-        Assert.Equal(1, codes.Count);
+        Assert.Single(codes);
     }
 
     [Fact]
