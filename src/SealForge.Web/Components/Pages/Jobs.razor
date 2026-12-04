@@ -204,6 +204,10 @@ else
                                                                OnClick="@(() => RemovePendingUpload(upload))"
                                                                aria-label="@($"Remove {upload.File.Name}")" />
                                             }
+                                            else if (upload.State is UploadState.Queued or UploadState.AwaitingApproval)
+                                            {
+                                                <MudText Typo="Typo.body2" Color="Color.Success">Success</MudText>
+                                            }
                                         </div>
                                         @if (upload.State == UploadState.Pending && !string.IsNullOrWhiteSpace(upload.ValidationError))
                                         {
@@ -219,18 +223,6 @@ else
                                                     @($"{GetUploadPercentage(upload):0}% ({FormatBytes(upload.BytesRead)} / {FormatBytes(upload.File.Size)})")
                                                 </MudText>
                                             </div>
-                                        }
-                                        else if (upload.State == UploadState.Queued)
-                                        {
-                                            <MudText Typo="Typo.caption" Color="Color.Success">
-                                                Signing job queued · @upload.JobId
-                                            </MudText>
-                                        }
-                                        else if (upload.State == UploadState.AwaitingApproval)
-                                        {
-                                            <MudText Typo="Typo.caption" Color="Color.Warning">
-                                                Awaiting administrator approval · @upload.JobId
-                                            </MudText>
                                         }
                                         else if (upload.State == UploadState.Failed)
                                         {
@@ -919,7 +911,6 @@ else
             await Db.SaveChangesAsync(_lifetimeCts.Token);
             inputArtifactReference = null;
             pendingJob = null;
-            upload.JobId = job.Id;
             upload.State = job.Status == SigningJobStatus.PendingApproval ? UploadState.AwaitingApproval : UploadState.Queued;
             await RecordAccessSafeAsync(
                 AuditOutcomes.Success,
@@ -1206,7 +1197,6 @@ else
         public long LastProgressTimestamp { get; set; }
         public string? ValidationError { get; set; }
         public string? Error { get; set; }
-        public Guid? JobId { get; set; }
     }
 
     private sealed class ProgressReadStream : Stream
