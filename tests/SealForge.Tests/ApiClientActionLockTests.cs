@@ -465,7 +465,7 @@ public sealed class ApiClientActionLockTests
     }
 
     [Fact]
-    public async Task ManageClient_AssignsOwnerSelectedFromSearchableAutocomplete()
+    public async Task ManageClient_SavesNameAndOwnerFromSearchableAutocomplete()
     {
         var fixture = CreateFixture(seedClient: true);
         var selectedOwner = new User("Selected Owner");
@@ -499,11 +499,18 @@ public sealed class ApiClientActionLockTests
             (Guid?)selectedOwner.Id,
             searchTask is null ? Enumerable.Empty<Guid?>() : await searchTask);
         await cut.InvokeAsync(() => ownerAutocomplete.Instance.ValueChanged.InvokeAsync(selectedOwner.Id));
-        await cut.Find("button[aria-label='Save owner']").ClickAsync(new MouseEventArgs());
+        var nameField = cut.FindComponents<MudTextField<string>>()
+            .Single(component => component.Instance.Label == "Client Name");
+        await cut.InvokeAsync(() => nameField.Instance.ValueChanged.InvokeAsync("Renamed Pipeline"));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Save Settings")
+            .ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Contains("Owner assigned successfully.", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Client settings updated successfully.", cut.Markup));
         using var verifyDb = new SealForgeDbContext(fixture.Options);
-        Assert.Equal(selectedOwner.Id, verifyDb.ApiClients.Single().OwnerUserId);
+        var savedClient = verifyDb.ApiClients.Single();
+        Assert.Equal(selectedOwner.Id, savedClient.OwnerUserId);
+        Assert.Equal("Renamed Pipeline", savedClient.Name);
     }
 
     private static (BunitContext Context, GatedAdminAuthorizationService Authorization,

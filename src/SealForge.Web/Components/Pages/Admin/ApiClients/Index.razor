@@ -288,37 +288,29 @@ else
                     </MudTabPanel>
 
                     <MudTabPanel Text="Settings">
-                        <MudTextField @bind-Value="_editClientName" Label="Client Name"
-                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      Required="true" RequiredError="Client name is required." />
-                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-1 mb-4">
-                            Used in lists, audit records, and signing-permission summaries.
-                        </MudText>
-
-                        <MudText Typo="Typo.h6">Ownership</MudText>
-                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
-                            Accountability metadata only. It grants no signing authority and does not affect the client when the owner is disabled.
-                        </MudText>
-                        <div class="sf-input-action-group mb-2">
-                            <MudAutocomplete T="Guid?" @bind-Value="manageOwnerUserId" Label="Owner"
-                                             Variant="Variant.Outlined" Class="sf-field-grow"
-                                             SearchFunc="SearchOwnerIds"
-                                             ToStringFunc="OwnerLabelForId" />
-                            <MudButton Variant="Variant.Outlined" Color="Color.Primary"
-                                       Disabled="@(_manageActionBusy || !CanAssignOwner)"
-                                       OnClick="AssignOwner"
-                                       aria-label="Save owner"
-                                       Class="sf-field-icon-button">
-                                <MudIcon Icon="@Icons.Material.Filled.Save" />
-                            </MudButton>
-                        </div>
-
-                        <MudDivider Class="my-4" />
                         <MudText Typo="Typo.h6">Runtime access</MudText>
-                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
-                            Changes apply to the existing key immediately. Unknown scopes and malformed IP addresses are rejected.
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-3">
+                            Changes apply to the existing key immediately. The owner is accountability metadata only and does not affect the client when disabled. Unknown scopes and malformed IP addresses are rejected.
                         </MudText>
                         <MudGrid Spacing="2">
+                            <MudItem xs="12" md="6">
+                                <MudTextField @bind-Value="_editClientName" Label="Client Name"
+                                              Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                              Required="true" RequiredError="Client name is required." />
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-1">
+                                    Used in lists, audit records, and signing-permission summaries.
+                                </MudText>
+                            </MudItem>
+                            <MudItem xs="12" md="6">
+                                <MudAutocomplete T="Guid?" @bind-Value="manageOwnerUserId" Label="Owner"
+                                                 Variant="Variant.Outlined" FullWidth="true"
+                                                 Clearable="false"
+                                                 SearchFunc="SearchOwnerIds"
+                                                 ToStringFunc="OwnerLabelForId" />
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-1">
+                                    The accountable user for this machine credential.
+                                </MudText>
+                            </MudItem>
                             <MudItem xs="12" md="6">
                                 <MudSelect T="ApiScope" MultiSelection="true" @bind-SelectedValues="_editScopes"
                                            Variant="Variant.Outlined" FullWidth="true" Label="Scopes"
@@ -584,11 +576,6 @@ else
         selectedClientPermissions.Count == 0
             ? "None"
             : $"{selectedClientPermissions.Count} certificate permission{(selectedClientPermissions.Count == 1 ? string.Empty : "s")}";
-
-    private bool CanAssignOwner =>
-        manageOwnerUserId is Guid ownerId &&
-        ownerId != Guid.Empty &&
-        _selectedClient?.OwnerUserId != ownerId;
 
     private bool IsSelectedClientEligibleForPermission =>
         _selectedClient is { Enabled: true } && !_selectedClient.IsExpired();
@@ -1016,72 +1003,6 @@ else
         }
     }
 
-    // ── Owner ───────────────────────────────────────────────────
-
-    private async Task AssignOwner()
-    {
-        if (_manageActionBusy || !showManageDialog || showKeyDialog || _selectedClient is null || !CanAssignOwner)
-            return;
-
-        _manageActionBusy = true;
-        var keepLocked = false;
-        try
-        {
-            if (!await EnsureFreshMfaAsync(AssignOwnerCore, "changing this client owner"))
-            {
-                keepLocked = _showMfaReVerification;
-                return;
-            }
-
-            await AssignOwnerCore();
-        }
-        finally
-        {
-            if (!keepLocked)
-                _manageActionBusy = false;
-        }
-    }
-
-    private async Task AssignOwnerCore()
-    {
-        StatusMessage = null;
-        _manageActionBusy = true;
-
-        try
-        {
-            if (_selectedClient is null ||
-                manageOwnerUserId is not Guid ownerUserId ||
-                ownerUserId == Guid.Empty)
-            {
-                StatusMessage = "Select an enabled owner.";
-                StatusMessageIsError = true;
-                return;
-            }
-
-            var changed = await ApiClientService.AssignOwnerAsync(_selectedClient.Id, ownerUserId);
-            if (changed)
-            {
-                StatusMessage = "Owner assigned successfully.";
-                StatusMessageIsError = false;
-                await RefreshClients();
-            }
-            else
-            {
-                StatusMessage = "Client not found, owner is not enabled, or the owner is unchanged.";
-                StatusMessageIsError = true;
-            }
-        }
-        catch (Exception ex)
-        {
-            StatusMessage = $"Failed to assign owner: {ex.Message}";
-            StatusMessageIsError = true;
-        }
-        finally
-        {
-            _manageActionBusy = false;
-        }
-    }
-
     private void GrantSigningPermission()
     {
         if (_selectedClient is null || _manageActionBusy || showKeyDialog ||
@@ -1141,13 +1062,31 @@ else
             DateTimeOffset? expiry = _editExpiry.HasValue
                 ? DisplayTimeZone.ConvertLocalToUtc(_editExpiry.Value)
                 : null;
+            var ipAllowlist = string.IsNullOrWhiteSpace(_editIpAllowlist) ? null : _editIpAllowlist.Trim();
+            if (!IsValidIpAllowlist(ipAllowlist))
+            {
+                StatusMessage = "IP allowlist entries must be individual IPv4 or IPv6 addresses separated by semicolons.";
+                StatusMessageIsError = true;
+                return;
+            }
+
+            var ownerChanged = manageOwnerUserId is Guid ownerId &&
+                ownerId != Guid.Empty &&
+                _selectedClient.OwnerUserId != ownerId;
+            if (ownerChanged &&
+                !await ApiClientService.AssignOwnerAsync(_selectedClient.Id, manageOwnerUserId!.Value))
+            {
+                StatusMessage = "Owner could not be assigned. Select an enabled owner and try again.";
+                StatusMessageIsError = true;
+                return;
+            }
 
             var result = await ApiClientService.UpdateSettingsAsync(
                 _selectedClient.Id,
                 clientName,
                 scopes,
                 expiry,
-                string.IsNullOrWhiteSpace(_editIpAllowlist) ? null : _editIpAllowlist);
+                ipAllowlist);
             if (!result.Succeeded)
             {
                 StatusMessage = result.Error ?? "Settings could not be updated.";
@@ -1155,7 +1094,7 @@ else
                 return;
             }
 
-            StatusMessage = result.Changed
+            StatusMessage = ownerChanged || result.Changed
                 ? "Client settings updated successfully."
                 : "No changes detected.";
             StatusMessageIsError = false;

@@ -315,9 +315,12 @@ public sealed class AdminManagementUiContractTests
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Runtime access", cut.Markup));
         Assert.Contains("Save Settings", cut.Markup);
+        Assert.DoesNotContain("Save owner", cut.Markup);
         Assert.Contains("Client Details", cut.Markup);
         cut.FindComponents<MudTextField<string>>()
             .Single(field => field.Instance.Label == "Client Name");
+        cut.FindComponents<MudAutocomplete<Guid?>>()
+            .Single(field => field.Instance.Label == "Owner");
         cut.FindComponents<MudSelect<ApiScope>>()
             .Single(select => select.Instance.Label == "Scopes");
         cut.FindComponents<MudTextField<string>>()
