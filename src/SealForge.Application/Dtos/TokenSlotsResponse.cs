@@ -50,7 +50,8 @@ public sealed record TokenCertificateInfo(
     string? Label,
     byte[]? Der = null,
     string? KeyId = null,
-    string? Error = null);
+    string? Error = null,
+    Guid? Id = null);
 
 /// <summary>
 /// Sanitized metadata for one token-present PKCS#11 slot. There is deliberately

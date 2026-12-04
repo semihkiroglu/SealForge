@@ -232,6 +232,7 @@ builder.Services.AddScoped<AdminApiClientService>();
 builder.Services.AddScoped<RateLimitAdminService>();
 builder.Services.AddScoped<AdminRuntimeConfigurationService>();
 builder.Services.AddScoped<ITokenConfigurationService, AdminTokenConfigurationService>();
+builder.Services.AddScoped<ITokenLifecycleService, AdminTokenConfigurationService>();
 
 // ── Worker internal API auth handler ───────────────────────────
 // Every Web→worker HTTP call must carry the shared secret. The handler

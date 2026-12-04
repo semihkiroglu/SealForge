@@ -384,7 +384,11 @@ else
                 .Where(user => assignedUserIds.Contains(user.Id))
                 .ToDictionaryAsync(user => user.Id, user => user.DisplayName);
 
-        availableCertificates = await Db.TokenCertificates.Include(c => c.RegisteredToken).OrderBy(c => c.Label).ToListAsync();
+        availableCertificates = await Db.TokenCertificates
+            .Include(c => c.RegisteredToken)
+            .Where(c => c.RetiredAt == null && c.RegisteredToken.Enabled)
+            .OrderBy(c => c.Label)
+            .ToListAsync();
         availableTokens = await Db.RegisteredTokens
             .Where(token => token.Enabled)
             .OrderBy(token => token.Label)

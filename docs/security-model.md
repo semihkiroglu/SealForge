@@ -150,6 +150,11 @@ exists.
   MFA-fresh re-enable UI that requires the exact confirmation phrase. An
   already-locked state blocks the next job before artifact preparation or a
   new token session.
+- Certificate inventory refresh retires missing certificates instead of deleting
+  them. Authorization denies a retired certificate even when its permission row
+  is still enabled. Token replacement permission migration is explicit,
+  label-unique, transactional and revision-bumping; it never transfers authority
+  silently.
 - PIN zeroization is fail-closed. If the worker cannot delete the encrypted
   blob, it tries to truncate the file, reports failure if both operations fail,
   keeps the in-memory zeroized barrier closed, and refuses new leases until a

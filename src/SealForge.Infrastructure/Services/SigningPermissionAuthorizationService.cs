@@ -19,7 +19,8 @@ public sealed class SigningPermissionAuthorizationService(SealForgeDbContext db)
             .Include(p => p.TokenCertificate).ThenInclude(c => c.RegisteredToken)
             .SingleOrDefaultAsync(p => p.Id == assignmentId && p.Enabled && p.UserId == userId && p.ApiClientId == apiClientId,
                 cancellationToken);
-        if (assignment is null || !assignment.TokenCertificate.RegisteredToken.Enabled)
+        if (assignment is null || !assignment.TokenCertificate.RegisteredToken.Enabled ||
+            assignment.TokenCertificate.IsRetired)
             return SigningPermissionDecision.Denied();
         if (userId.HasValue && !await db.Users.AsNoTracking().AnyAsync(u => u.Id == userId && u.Enabled, cancellationToken))
             return SigningPermissionDecision.Denied();

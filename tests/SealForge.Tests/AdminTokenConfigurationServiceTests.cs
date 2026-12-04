@@ -57,6 +57,117 @@ public sealed class AdminTokenConfigurationServiceTests
     }
 
     [Fact]
+    public async Task RefreshInventory_AddsAndRetiresCertificatesWithoutChangingRegistrationId()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var first = CertificateInfo("First");
+        var second = CertificateInfo("Second");
+        var initial = TokenSlot(first);
+        await CreateService(db, FreshAdmin(admin.Id), new StubAuditService(), SlotResponse(initial))
+            .RegisterAsync(initial, Settings(), Pin());
+
+        var registration = await db.RegisteredTokens.Include(item => item.Certificates).SingleAsync();
+        var registrationId = registration.Id;
+        var refreshed = TokenSlot(first, second);
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit, SlotResponse(refreshed));
+
+        var result = await service.RefreshInventoryAsync(registrationId, refreshed);
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(registrationId, (await service.GetRegistrationAsync())!.Id);
+        var active = await db.TokenCertificates.Where(item => item.RetiredAt == null).ToListAsync();
+        Assert.Equal(2, active.Count);
+        Assert.Contains(audit.Records, record => record.EventType == "TokenInventoryRefreshed");
+
+        var retiredResponse = SlotResponse(TokenSlot(first));
+        var retireService = CreateService(db, FreshAdmin(admin.Id), new StubAuditService(), retiredResponse);
+        var retireResult = await retireService.RefreshInventoryAsync(registrationId, TokenSlot(first));
+
+        Assert.True(retireResult.Succeeded, retireResult.Error);
+        var persisted = await db.TokenCertificates.OrderBy(item => item.Label).ToListAsync();
+        Assert.Single(persisted, item => item.Label == "First" && item.RetiredAt == null);
+        Assert.Single(persisted, item => item.Label == "Second" && item.RetiredAt != null);
+    }
+
+    [Fact]
+    public async Task RefreshInventory_RejectsDifferentPhysicalTokenIdentity()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var first = CertificateInfo("First");
+        var initial = TokenSlot(first);
+        await CreateService(db, FreshAdmin(admin.Id), new StubAuditService(), SlotResponse(initial))
+            .RegisterAsync(initial, Settings(), Pin());
+        var registration = await db.RegisteredTokens.SingleAsync();
+        var different = TokenSlot(first) with { Serial = "DIFFERENT" };
+        var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService(), SlotResponse(different));
+
+        var result = await service.RefreshInventoryAsync(registration.Id, different);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("does not match", result.Error);
+        Assert.Empty(await db.TokenCertificates.Where(item => item.RetiredAt != null).ToListAsync());
+    }
+
+    [Fact]
+    public async Task MigratePermissions_MapsByUniqueLabelAndPreservesPermissionId()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var user = new User("Permission Owner");
+        var oldToken = new RegisteredToken(1, "/usr/lib/pkcs11/old.so", "Old Token", "OLD", "Vendor");
+        oldToken.Retire();
+        var oldCertificate = new TokenCertificate(oldToken.Id, "Code Signing",
+            SigningTestInventory.Certificate(SigningTestInventory.Token(), "Old Release").Der, "A1");
+        oldToken.Certificates.Add(oldCertificate);
+        var newToken = new RegisteredToken(2, "/usr/lib/pkcs11/new.so", "New Token", "NEW", "Vendor");
+        var newCertificate = new TokenCertificate(newToken.Id, "Code Signing",
+            SigningTestInventory.Certificate(SigningTestInventory.Token(), "New Release").Der, "B2");
+        newToken.Certificates.Add(newCertificate);
+        var assignment = new SigningAssignment("Release signing");
+        assignment.Configure("Release signing", user.Id, null, oldCertificate.Id, enabled: true);
+        db.AddRange(user, oldToken, newToken, assignment);
+        await db.SaveChangesAsync();
+        var revision = assignment.Revision;
+
+        var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService());
+        var result = await service.MigratePermissionsFromPreviousAsync(newToken.Id);
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(newCertificate.Id, assignment.TokenCertificateId);
+        Assert.NotEqual(revision, assignment.Revision);
+        Assert.True(assignment.Enabled);
+        Assert.Contains("1 updated", result.Warning);
+    }
+
+    [Fact]
+    public async Task MigratePermissions_AbortsWhenLabelMatchIsAmbiguous()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var oldToken = new RegisteredToken(1, "/usr/lib/pkcs11/old.so", "Old Token", "OLD", "Vendor");
+        oldToken.Retire();
+        var oldCertificate = new TokenCertificate(oldToken.Id, "Shared",
+            SigningTestInventory.Certificate(SigningTestInventory.Token(), "Old Shared").Der, "A1");
+        oldToken.Certificates.Add(oldCertificate);
+        var newToken = new RegisteredToken(2, "/usr/lib/pkcs11/new.so", "New Token", "NEW", "Vendor");
+        newToken.Certificates.Add(new TokenCertificate(newToken.Id, "Shared",
+            SigningTestInventory.Certificate(SigningTestInventory.Token(), "New Shared 1").Der, "B1"));
+        newToken.Certificates.Add(new TokenCertificate(newToken.Id, "Shared",
+            SigningTestInventory.Certificate(SigningTestInventory.Token(), "New Shared 2").Der, "B2"));
+        db.AddRange(oldToken, newToken);
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService());
+        var result = await service.MigratePermissionsFromPreviousAsync(newToken.Id);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("exactly one match", result.Error);
+    }
+
+    [Fact]
     public async Task RegisterAsync_RejectsTokenWithoutCertificateInventory()
     {
         await using var db = CreateDbContext();
@@ -418,6 +529,7 @@ public sealed class AdminTokenConfigurationServiceTests
             new StubSessionAuthorizationGuard(),
             inventory,
             pinSecrets,
+            new StubCertificateKeyVerifier(),
             new TestScopeFactory(db, auditService));
     }
 
@@ -460,4 +572,11 @@ public sealed class AdminTokenConfigurationServiceTests
         IsMfaFresh = false,
         AdminUserId = adminId.ToString()
     };
+}
+
+
+internal sealed class StubCertificateKeyVerifier : ICertificateKeyVerifier
+{
+    public Task<KeyAccessResult> VerifyAsync(SigningTarget target, CancellationToken cancellationToken = default)
+        => Task.FromResult(new KeyAccessResult(true, target.KeyId, CertificateLabel: target.CertificateLabel));
 }

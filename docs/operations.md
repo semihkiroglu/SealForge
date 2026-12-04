@@ -12,6 +12,22 @@ curl --cacert /path/to/https-ca.pem https://sealforge.example.com/health
 
 Healthy status does not grant a signing permission or prove physical-token E2E success. There is no global signing certificate. Do not put a PIN/API key in command arguments, logs, or support output. The [API contract](api.md) is authoritative.
 
+## Certificate renewal and token replacement
+
+For a certificate renewal on the same physical token, open Admin → Tokens →
+Token Details and choose **Refresh certificate inventory**. The registration ID
+and unchanged certificate IDs are preserved. Missing certificates are retired;
+new certificates receive no permission until an admin creates one. Signing jobs
+bound to a retired certificate fail closed.
+
+For a new physical token, prepare a maintenance window. Record the current
+token/permission inventory, remove the old token, enroll the new token, then use
+**Migrate permissions**. Migration matches old and new certificates by exact,
+unique label; it preserves permission IDs and bumps revisions. API clients keep
+their `assignmentId`. Ambiguous labels abort the whole operation. Review the
+result and run a test signature before resuming production traffic. A failed
+migration never silently transfers authority.
+
 ## Startup
 
 1. Verify PostgreSQL and migrations. If a migration fails on an old signing schema, do not delete data; follow the [upgrade procedure](signing-permissions-upgrade.md).

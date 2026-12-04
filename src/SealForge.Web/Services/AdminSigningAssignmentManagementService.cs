@@ -113,7 +113,8 @@ public sealed class AdminSigningAssignmentManagementService(
         var validateMaterial = !id.HasValue || change.Enabled;
         if (validateMaterial)
         {
-            if (!certificate.RegisteredToken.Enabled || string.IsNullOrWhiteSpace(certificate.Label) || string.IsNullOrWhiteSpace(certificate.KeyId))
+            if (!certificate.RegisteredToken.Enabled || certificate.IsRetired ||
+                string.IsNullOrWhiteSpace(certificate.Label) || string.IsNullOrWhiteSpace(certificate.KeyId))
                 return SigningAssignmentManagementResult.Failure("The certificate has no usable enrolled token/key identity.");
             var eligibility = CodeSigningCertificatePolicy.Validate(certificate.Der, DateTimeOffset.UtcNow);
             if (eligibility is not null) return SigningAssignmentManagementResult.Failure(eligibility);

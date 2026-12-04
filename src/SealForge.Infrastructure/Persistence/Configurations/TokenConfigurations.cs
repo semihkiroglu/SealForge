@@ -34,6 +34,8 @@ public sealed class TokenCertificateConfiguration : IEntityTypeConfiguration<Tok
         builder.Property(e => e.Fingerprint).HasMaxLength(64).IsRequired();
         builder.Property(e => e.KeyId).HasMaxLength(2048).IsRequired();
         builder.Property(e => e.Der).IsRequired();
+        builder.Property(e => e.RetiredAt);
+        builder.Ignore(e => e.IsRetired);
         builder.HasIndex(e => new { e.RegisteredTokenId, e.Fingerprint }).IsUnique();
     }
 }

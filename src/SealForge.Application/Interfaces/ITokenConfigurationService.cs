@@ -15,6 +15,31 @@ public sealed record TokenConfigurationResult(bool Succeeded, string? Error = nu
     public static TokenConfigurationResult Failure(string error) => new(false, error);
 }
 
+public interface ITokenLifecycleService
+{
+    /// <summary>
+    /// Refreshes the certificate inventory of the current physical registration
+    /// by module/slot/serial/manufacturer. Existing fingerprints keep their IDs;
+    /// new certificates are added; missing certificates are retired, not deleted.
+    /// </summary>
+    Task<TokenConfigurationResult> RefreshInventoryAsync(
+        Guid expectedRegistrationId,
+        TokenSlotInfo requested,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Returns the most recently retired token registration, if any.</summary>
+    Task<TokenRegistration?> GetPreviousRegistrationAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Migrates permissions from the previous retired registration to the current
+    /// one by exact, unique certificate label. Permission IDs are preserved and
+    /// their revision is bumped; unmatched permissions are disabled.
+    /// </summary>
+    Task<TokenConfigurationResult> MigratePermissionsFromPreviousAsync(
+        Guid currentRegistrationId,
+        CancellationToken cancellationToken = default);
+}
+
 public interface ITokenConfigurationService
 {
     Task<TokenRegistration?> GetRegistrationAsync(CancellationToken cancellationToken = default);

@@ -27,6 +27,16 @@ The details modal displays physical registration identity, slot/module, complete
 
 Token retirement does not transfer certificates/permissions to another physical token. Permissions targeting a retired registration fail closed at runtime. Historical audit/jobs remain; re-enrollment creates a new persistent identity.
 
+## Certificate inventory refresh
+
+The details view offers **Refresh certificate inventory**. The service re-reads the authenticated inventory for the same physical identity (module, slot, serial and manufacturer). Existing certificate fingerprints keep their IDs and permissions; new fingerprints are added without implicit authority; missing fingerprints are retired, not deleted. Permissions targeting a retired certificate fail closed. A reappearing fingerprint is reactivated with its original durable ID.
+
+This is the certificate-renewal path for a token that is still present. A different physical token still follows the removal/re-enrollment path.
+
+## Permission migration after token replacement
+
+After a token replacement, **Migrate permissions** can map permissions from the most recently retired registration to the current one. The mapping is exact and unique by certificate label; ambiguous labels abort the whole operation. Permission IDs are preserved and their revisions are bumped, so API clients keep their `assignmentId`. Before any row changes, every mapped new certificate must pass live private-key validation through the Worker; missing PIN or a failed challenge aborts the whole migration. In-flight jobs bound to the old revision fail closed and must be resubmitted. Permissions whose old certificate has no unique match are disabled. No permission authority is inherited silently.
+
 ## Security acceptance
 
 - Browser-visible controls alone do not enforce fresh-MFA mutations; services and Worker boundaries also verify authorization/identity.

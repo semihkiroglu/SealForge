@@ -41,6 +41,26 @@ internal sealed class UiHealthWarningService : IHealthWarningService
     public Task<List<HealthWarning>> GetWarningsAsync() => Task.FromResult(new List<HealthWarning>());
 }
 
+internal sealed class UiTokenLifecycleService : ITokenLifecycleService
+{
+    public TokenConfigurationResult Result { get; set; } = TokenConfigurationResult.Success();
+
+    public Task<TokenConfigurationResult> RefreshInventoryAsync(
+        Guid expectedRegistrationId,
+        TokenSlotInfo requested,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(Result);
+
+    public Task<TokenRegistration?> GetPreviousRegistrationAsync(
+        CancellationToken cancellationToken = default)
+        => Task.FromResult<TokenRegistration?>(null);
+
+    public Task<TokenConfigurationResult> MigratePermissionsFromPreviousAsync(
+        Guid currentRegistrationId,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(Result);
+}
+
 internal sealed class UiTokenConfigurationService : ITokenConfigurationService
 {
     public TokenRegistration? Registration { get; set; }
