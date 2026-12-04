@@ -97,8 +97,8 @@ The USB menu manages only the shared host chain. It shows the USB overlay,
 chain and service state, the configured project and whether `systemd`/`udev`
 are available. **Install / repair** writes the helper, udev rule and systemd
 unit; **Remove** deletes them; **Rescan** starts the hotplug service; **Restart
-pcscd sidecar** re-enumerates readers; **Show hotplug logs** reads the systemd
-journal.
+pcscd sidecar** restarts only that container directly, without Compose
+dependency propagation; **Show hotplug logs** reads the systemd journal.
 
 Installation remains limited to the default Compose project name `sealforge`.
 For another project name or a host without `systemd`/`udev`, the USB overlay

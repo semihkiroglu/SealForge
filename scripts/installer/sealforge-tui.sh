@@ -285,7 +285,7 @@ version_ge() {
 
 compose_version() {
     local version=""
-    version="$(docker compose version --short 2>/dev/null || true)"
+    version="$(docker_local compose version --short 2>/dev/null || true)"
     version="${version#v}"
     printf '%s' "$version"
 }
@@ -319,7 +319,7 @@ repository and run this installer again."; then
         command -v docker >/dev/null 2>&1 || die "Docker Engine installation failed. Install it from https://docs.docker.com/engine/install/ and retry."
     fi
 
-    if ! docker info >/dev/null 2>&1; then
+    if ! docker_local info >/dev/null 2>&1; then
         if [[ "$DRY_RUN" == "true" ]]; then
             warn "Dry run: Docker Engine is not running; skipping service start."
             return 0
@@ -331,7 +331,7 @@ repository and run this installer again."; then
             rc-service docker start >/dev/null 2>&1 || true
         fi
     fi
-    docker info >/dev/null 2>&1 || die "Docker Engine is not running or is not accessible to root."
+    docker_local info >/dev/null 2>&1 || die "Docker Engine is not running or is not accessible to root."
 
     local version
     version="$(compose_version)"
@@ -377,7 +377,7 @@ Run the TUI from a SealForge checkout or an extracted release bundle."
     done
     ((${#missing[@]} == 0)) || die "Missing required command(s): ${missing[*]}"
     ok "Host: $DISTRO_NAME ($ARCH)"
-    ok "Docker: $(docker version --format '{{.Server.Version}}' 2>/dev/null || echo unknown)"
+    ok "Docker: $(docker_local version --format '{{.Server.Version}}' 2>/dev/null || echo unknown)"
     ok "Compose: v$(compose_version)"
 }
 
@@ -1004,6 +1004,11 @@ write_env_file() {
     umask "$old_umask"
 }
 
+docker_local() {
+    env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH \
+        docker --host unix:///var/run/docker.sock "$@"
+}
+
 compose_args() {
     local -a files=(-f "$DEPLOY_DIR/docker-compose.yml")
     if [[ "$SOURCE" == "hub" ]]; then
@@ -1017,16 +1022,11 @@ compose_args() {
 
 compose() {
     local -a args=()
-    local -a scrub=()
     local line key
     while IFS= read -r line; do
         args+=("$line")
     done < <(compose_args)
-    for key in "${ENV_KEYS[@]}" COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES \
-        DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH; do
-        scrub+=(-u "$key")
-    done
-    env "${scrub[@]}" docker --host unix:///var/run/docker.sock compose --project-directory "$DEPLOY_DIR" -p "$PROJECT_NAME" "${args[@]}" "$@"
+    docker_local compose --project-directory "$DEPLOY_DIR" -p "$PROJECT_NAME" "${args[@]}" "$@"
 }
 
 run() {
@@ -1691,18 +1691,31 @@ cmd_usb_restart_sidecar() {
         warn "The USB overlay is disabled."
         return 0
     fi
-    if [[ -z "$(compose ps -q sealforge-pcscd 2>/dev/null | head -n 1)" ]]; then
+    local sidecar_id
+    sidecar_id="$(compose ps -q sealforge-pcscd 2>/dev/null | head -n 1)"
+    if [[ -z "$sidecar_id" ]]; then
         warn "The pcscd sidecar is not running. Use Service control to start the stack."
         return 0
     fi
-    tui_yesno "Restart pcscd sidecar" "Restart the pcscd sidecar to re-enumerate USB readers?
+    tui_yesno "Restart pcscd sidecar" "Restart only the pcscd sidecar to re-enumerate USB readers?
 
-The signing worker may need the PIN again after the sidecar restarts." || return 0
-    if ! run compose restart sealforge-pcscd; then
+Compose dependency restart would also restart the signing worker; this action
+restarts the sidecar container directly. The signing worker may need the PIN
+again after the reader is re-enumerated." || return 0
+    if ! run docker_local restart "$sidecar_id"; then
         warn "pcscd restart failed. Check the service logs from this menu."
         return 1
     fi
-    ok "pcscd sidecar restarted."
+    if [[ "$DRY_RUN" != "true" ]]; then
+        local reachability
+        reachability="$(compose exec -T sealforge-worker-jsign \
+            /app/SealForge.Worker.Jsign --pcsc-reachability-child /run/pcscd/pcscd.comm 2>/dev/null || true)"
+        case "$reachability" in
+            Reachable) ;;
+            *) warn "pcscd restarted, but PC/SC reachability was not confirmed: ${reachability:-no response}." ;;
+        esac
+    fi
+    ok "pcscd sidecar restarted without restarting the worker."
 }
 
 cmd_usb_logs() {
@@ -1935,16 +1948,16 @@ The backup includes the PKCS#11 files you supplied. Proceed only if you may copy
 }
 
 project_volumes() {
-    docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT_NAME" 2>/dev/null || true
+    docker_local volume ls -q --filter "label=com.docker.compose.project=$PROJECT_NAME" 2>/dev/null || true
 }
 
 remove_volumes() {
     local mode="$1"
     local volume label
     for volume in $(project_volumes); do
-        label="$(docker volume inspect "$volume" --format '{{index .Labels "com.docker.compose.volume"}}' 2>/dev/null || true)"
+        label="$(docker_local volume inspect "$volume" --format '{{index .Labels "com.docker.compose.volume"}}' 2>/dev/null || true)"
         if [[ "$mode" == "all" || ( "$mode" == "db" && "$label" == "pgdata" ) ]]; then
-            if run docker volume rm "$volume"; then
+            if run docker_local volume rm "$volume"; then
                 ok "Removed volume: $volume"
             else
                 warn "Could not remove volume: $volume"
@@ -1963,7 +1976,7 @@ cmd_uninstall() {
     fi
     assert_deploy_trust
     if [[ "$DRY_RUN" != "true" ]]; then
-        docker info >/dev/null 2>&1 || die "Docker Engine is not running; refusing to report a partial uninstall."
+        docker_local info >/dev/null 2>&1 || die "Docker Engine is not running; refusing to report a partial uninstall."
     fi
     tui_yesno "Uninstall" "Stop and remove the SealForge containers for project '$PROJECT_NAME'?
 
@@ -1992,7 +2005,7 @@ Use System backup / restore first if you need to keep an encrypted copy." || ret
 
     if [[ "$DRY_RUN" != "true" ]]; then
         local remaining
-        remaining="$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT_NAME" 2>/dev/null || true)"
+        remaining="$(docker_local ps -aq --filter "label=com.docker.compose.project=$PROJECT_NAME" 2>/dev/null || true)"
         if [[ -n "$remaining" ]]; then
             die "Containers remain after compose down. Refusing to remove volumes.
 Inspect: docker ps -a --filter label=com.docker.compose.project=$PROJECT_NAME"
