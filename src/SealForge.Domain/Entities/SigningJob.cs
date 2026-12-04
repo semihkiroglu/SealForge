@@ -257,6 +257,7 @@ public class SigningJob
         Status = SigningJobStatus.ReadyForDownload;
         CompletedAt = DateTimeOffset.UtcNow;
         ReleaseLease();
+        _events.Add(new ValueObjects.JobEvent(Id, "Verified"));
         _events.Add(new ValueObjects.JobEvent(Id, "RecoveredAfterLeaseExpiry"));
         _events.Add(new ValueObjects.JobEvent(Id, "ReadyForDownload"));
     }

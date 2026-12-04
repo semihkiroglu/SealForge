@@ -119,6 +119,24 @@ public sealed class StaleProcessingJobRecoveryService(
         job.RecoverVerifiedOutput(outputReference);
         await db.SaveChangesAsync(cancellationToken);
 
+        var evidenceMetadata = new Dictionary<string, object?>
+        {
+            ["recoveredAfterLeaseExpiry"] = true,
+            ["certificateFingerprint"] = job.CertificateFingerprint,
+            ["fileHash"] = fileHash
+        };
+
+        await audit.RecordAuditAsync(
+            new AuditRecord(
+                "SigningLifecycle",
+                AuditEventTypes.VerificationSucceeded,
+                AuditOutcomes.Success,
+                AuditActorTypes.Worker,
+                JobId: job.Id,
+                ClientCorrelationId: job.ClientCorrelationId,
+                Metadata: evidenceMetadata),
+            cancellationToken);
+
         try
         {
             await storage.DeleteInputAsync(inputPath, cancellationToken);
@@ -139,12 +157,7 @@ public sealed class StaleProcessingJobRecoveryService(
                 AuditActorTypes.Worker,
                 JobId: job.Id,
                 ClientCorrelationId: job.ClientCorrelationId,
-                Metadata: new Dictionary<string, object?>
-                {
-                    ["recoveredAfterLeaseExpiry"] = true,
-                    ["certificateFingerprint"] = job.CertificateFingerprint,
-                    ["fileHash"] = fileHash
-                }),
+                Metadata: evidenceMetadata),
             cancellationToken);
 
         logger.LogInformation(
