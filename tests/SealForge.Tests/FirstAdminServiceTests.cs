@@ -126,30 +126,3 @@ public sealed class FirstAdminServiceTests
         return new SealForgeDbContext(options);
     }
 }
-
-public sealed class FirstAdminCommandTests
-{
-    [Fact]
-    public void Command_RequiresAnInteractiveTerminal()
-    {
-        // Console redirection is process-wide; this test documents the guard
-        // without mutating the test host's streams.
-        var source = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "src", "SealForge.Web", "Auth", "FirstAdminCommand.cs"));
-        Assert.Contains("Console.IsInputRedirected", source, StringComparison.Ordinal);
-        Assert.Contains("Console.ReadKey(intercept: true)", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("args[1]", source, StringComparison.Ordinal);
-        Assert.Contains("MFA IS NOT ENROLLED YET", source, StringComparison.Ordinal);
-    }
-
-    private static string FindRepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory != null)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "SealForge.sln")))
-                return directory.FullName;
-            directory = directory.Parent;
-        }
-        throw new DirectoryNotFoundException("Could not locate SealForge.sln.");
-    }
-}

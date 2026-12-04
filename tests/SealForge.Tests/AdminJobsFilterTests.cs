@@ -67,13 +67,13 @@ public sealed class AdminJobsFilterTests
 
         var cut = context.Render<JobsPage>();
         cut.WaitForAssertion(() => Assert.Contains("job-recent-000", cut.Markup));
-        Assert.DoesNotContain("job-awaiting-old", cut.Markup);
+        Assert.DoesNotContain("held.exe", cut.Markup);
         Assert.DoesNotContain("Pending approvals", cut.Markup);
         await FilterToggle(cut).ClickAsync(new MouseEventArgs());
         var statusSelect = cut.FindComponents<MudSelect<SigningJobStatus?>>()
             .Single(select => select.Instance.Label == "Status");
         await cut.InvokeAsync(() => statusSelect.Instance.ValueChanged.InvokeAsync(SigningJobStatus.PendingApproval));
-        cut.WaitForAssertion(() => Assert.Contains("job-awaiting-old", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("held.exe", cut.Markup));
         Assert.DoesNotContain("job-recent-000", cut.Markup);
     }
 

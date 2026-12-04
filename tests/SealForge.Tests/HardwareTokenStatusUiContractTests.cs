@@ -63,16 +63,6 @@ public sealed class HardwareTokenStatusUiContractTests
     }
 
     [Fact]
-    public void WorkerProgram_MapsTokenStatusEndpoint()
-    {
-        var program = File.ReadAllText(FindRepoFile(
-            "src", "SealForge.Worker.Jsign", "Program.cs"));
-
-        Assert.Contains("/api/v1/token-status", program);
-        Assert.Contains("HardwareTokenStatusProbe", program);
-    }
-
-    [Fact]
     public async Task AdminHealthTokenModal_UsesStructuredStatesAndRequiredRows()
     {
         await using var context = UiRenderTestHelpers.CreateContext();

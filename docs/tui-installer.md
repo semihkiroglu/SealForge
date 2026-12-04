@@ -12,9 +12,8 @@ bundle, then launches this TUI.
 ## Requirements
 
 - Linux on `x86_64`, `aarch64` or `arm64`.
-- RAM: minimum **4 GB** for the default 1 GiB upload limit; recommended
-  **8 GB**. Add at least 1 GB minimum (2 GB recommended) for every additional
-  1 GiB of upload limit. The signing service does not swap.
+- Host RAM and upload sizing: see [system requirements](installation.md#system-requirements).
+  The signing service does not swap.
 - `bash` 4+, Docker Engine, Docker Compose 2.24.4+, and `flock`.
 - `curl`, `openssl`, `tar`, `grep`, `sed`, `awk`, `sort`, `mktemp`.
 - `python3` (required for both the bootstrap and direct TUI runs).
@@ -260,7 +259,6 @@ The overlay order is the same as the manual deployment guide:
 | Path | Purpose |
 | --- | --- |
 | `/opt/sealforge` | Default deployment directory. |
-| `/opt/sealforge` | Default deployment directory. |
 | `<deployment>/.env` | Managed environment file, mode `600`, root-owned. |
 | `<deployment>/tls/` | Host-managed TLS store: `active/`, optional `pending/` and `previous/`, mode `0700`; private keys `0600`. |
 | `<deployment>/.sealforge-tui-state` | Project name, image source, USB and hotplug state, mode `600`. No secrets. |
@@ -292,7 +290,7 @@ name under **Advanced settings** to start clean.
 1. Preflight: Linux, architecture, Docker, Compose, required commands.
 2. Image source, TLS certificate choice, public URL, PostgreSQL user, passwords and USB
    overlay. Docker Hub mode additionally asks for the release tag and digests.
-3. Optional **Advanced settings** review of all 17 values.
+3. Optional **Advanced settings** review of all deployment settings.
 4. Confirmation and a review screen; secrets are never printed.
 5. Deployment files copied to the deployment directory; ownership fixed and
    group write removed.

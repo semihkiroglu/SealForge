@@ -88,92 +88,6 @@ public class UiLayoutSeparationTests
         "Components/Pages/Admin/Tokens/Index.razor"
     };
 
-    [Theory]
-    [MemberData(nameof(ListPagesWithActionsColumn))]
-    public void EveryListActionsHeaderAndCell_UsesSharedCompactCellClass(string relativePath)
-    {
-        var content = ReadFileFromWeb(relativePath);
-
-        var headers = Regex.Matches(content, "<MudTh\\b[^>]*>\\s*Actions\\s*</MudTh>");
-        var header = Assert.Single(headers.Cast<Match>());
-        Assert.Contains("sf-table-actions-cell", ClassTokens(header.Value), StringComparer.Ordinal);
-
-        var cells = Regex.Matches(content, "<MudTd\\b[^>]*DataLabel=\"Actions\"[^>]*>");
-        var cell = Assert.Single(cells.Cast<Match>());
-        Assert.Contains("sf-table-actions-cell", ClassTokens(cell.Value), StringComparer.Ordinal);
-    }
-
-    [Fact]
-    public void SharedInputActionGroup_AlignsActionWithFieldBorderBox()
-    {
-        var css = ReadFileFromWeb("wwwroot/app.css");
-        var group = Regex.Match(css, "\\.sf-input-action-group\\s*\\{([^}]*)\\}");
-        Assert.True(group.Success, "Expected a .sf-input-action-group rule in app.css");
-
-        var declarations = group.Groups[1].Value;
-        Assert.Matches("align-items\\s*:\\s*flex-start\\s*;", declarations);
-        // MudBlazor's outlined field reserves label room with asymmetric
-        // margins; the group owns that room so the button matches the border.
-        Assert.Matches("padding-top\\s*:\\s*8px\\s*;", declarations);
-        Assert.Matches("padding-bottom\\s*:\\s*4px\\s*;", declarations);
-        Assert.Matches(
-            @"\.sf-input-action-group\s+\.mud-input-control\.mud-input-outlined-with-label\s*\{[^}]*margin-top\s*:\s*0\s*;[^}]*margin-bottom\s*:\s*0\s*;",
-            css);
-        Assert.Matches(
-            @"\.sf-input-action-group\s+\.mud-tooltip-root\s*\{[^}]*display\s*:\s*flex\s*;",
-            css);
-    }
-
-    [Fact]
-    public void SharedActionsCellCss_StaysNarrowRightAlignedAndNonWrapping()
-    {
-        var css = ReadFileFromWeb("wwwroot/app.css");
-        var rule = Regex.Match(css, "\\.sf-table-actions-cell\\s*\\{([^}]*)\\}");
-        Assert.True(rule.Success, "Expected a .sf-table-actions-cell rule in app.css");
-
-        var declarations = rule.Groups[1].Value;
-        Assert.Matches("white-space\\s*:\\s*nowrap\\s*;", declarations);
-        Assert.Matches("width\\s*:\\s*1%\\s*;", declarations);
-        Assert.Matches("text-align\\s*:\\s*right\\s*;", declarations);
-    }
-
-    [Fact]
-    public void MainLayout_FooterStaysInsideMainContentAndUsesProductSlogan()
-    {
-        var layout = ReadFileFromWeb("Components/Layout/MainLayout.razor");
-        var mainStart = layout.IndexOf("<MudMainContent", StringComparison.Ordinal);
-        var footerStart = layout.IndexOf("<footer class=\"sf-footer\">", StringComparison.Ordinal);
-        var mainEnd = layout.IndexOf("</MudMainContent>", StringComparison.Ordinal);
-
-        Assert.True(mainStart >= 0, "Expected MudMainContent in MainLayout.razor");
-        Assert.True(footerStart > mainStart, "Expected the footer inside MudMainContent so the drawer offset applies");
-        Assert.True(footerStart < mainEnd, "Expected the footer before the closing MudMainContent tag");
-        var footer = layout[footerStart..mainEnd];
-        var sloganStart = footer.IndexOf("<div class=\"sf-footer__meta\">", StringComparison.Ordinal);
-        var brandStart = footer.IndexOf("<div class=\"sf-footer__brand\">", StringComparison.Ordinal);
-        Assert.True(sloganStart >= 0 && brandStart > sloganStart, "Expected the slogan before right-side brand and copyright");
-
-        var slogan = footer[sloganStart..brandStart];
-        var brand = footer[brandStart..];
-        Assert.Contains("Sign code, keep your keys.", slogan);
-        Assert.Equal("Sign code, keep your keys.", Regex.Replace(slogan, "<[^>]+>", string.Empty).Trim());
-        Assert.DoesNotContain("·", footer);
-        Assert.DoesNotContain("SealForge", slogan);
-        Assert.DoesNotContain("&copy;", slogan);
-        Assert.Contains("SealForge", brand);
-        Assert.Contains("ToString(3)", brand);
-        Assert.Contains("&copy;", brand);
-        Assert.DoesNotContain("sf-footer__sep", footer);
-        var css = ReadFileFromWeb("wwwroot/app.css");
-        Assert.Matches(
-            @"\.sf-footer__inner\s*\{[^}]*flex-wrap\s*:\s*wrap\s*;",
-            css);
-        Assert.Matches(
-            @"@media\s*\(max-width:\s*600px\)\s*\{[\s\S]*?\.sf-footer__inner,\s*\.sf-footer__brand,\s*\.sf-footer__meta\s*\{[^}]*justify-content\s*:\s*center\s*;",
-            css);
-        Assert.DoesNotContain("Self-hosted code signing", layout);
-    }
-
     private static string[] ClassTokens(string tag)
     {
         var classAttribute = Regex.Match(tag, "\\bClass=\"([^\"]*)\"");
@@ -235,19 +149,6 @@ public class UiLayoutSeparationTests
     }
 
     [Fact]
-    public void BackupAndRestoreHaveNoWebEntryPoints()
-    {
-        var program = ReadFileFromWeb("Program.cs");
-        Assert.DoesNotContain("/admin/backup", program);
-        Assert.DoesNotContain("/admin/db-restore", program);
-        Assert.DoesNotContain("/admin/restore", program);
-        Assert.DoesNotContain("MapInitialSetupRestoreEndpoint", program);
-        Assert.False(File.Exists(Path.Combine(WebProjectDir, "Components", "Pages", "Setup.razor")));
-        Assert.DoesNotContain(typeof(Program).Assembly.GetTypes(), type =>
-            type.GetCustomAttributes<RouteAttribute>().Any(route => route.Template == "/admin/backup"));
-    }
-
-    [Fact]
     public async Task SignPage_ProvidesInteractiveUploadAndKeepsApiDocumentation()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
@@ -270,19 +171,6 @@ public class UiLayoutSeparationTests
             .Single(button => button.TextContent.Trim() == "New")
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("input[type='file']")));
-    }
-
-    [Fact]
-    public void HomePage_IsRedirectOnly()
-    {
-        var path = Path.Combine(WebProjectDir, "Components", "Pages", "Home.razor");
-        Assert.True(File.Exists(path), "Home.razor not found");
-        var content = File.ReadAllText(path);
-
-        Assert.DoesNotContain("/setup", content);
-        Assert.Contains("NavigateTo(\"/login\"", content);
-        Assert.Contains("NavigateTo(\"/dashboard\"", content);
-        Assert.Contains("Loading SealForge...", content);
     }
 
     // ── Dashboard page ──────────────────────────────────────
@@ -362,13 +250,6 @@ public class UiLayoutSeparationTests
         Assert.Contains("/auth/signout", cut.Markup);
         Assert.DoesNotContain("mud-text-secondary", cut.Find(".sf-account-username").ClassList);
         Assert.Equal(2, cut.FindAll(".sf-account-popover .mud-menu-item-icon").Count);
-    }
-
-    [Fact]
-    public void AccountMenuTargetsHaveRoutedPages()
-    {
-        Assert.Contains("@page \"/profile\"", ReadFileFromWeb("Components/Pages/Profile.razor"));
-        Assert.Contains("MapGet(\"/auth/signout\"", ReadFileFromWeb("Program.cs"));
     }
 
     // ── ApiDocs page ────────────────────────────────────────
@@ -488,20 +369,6 @@ public class UiLayoutSeparationTests
     }
 
     // ── Login redirects to /dashboard ───────────────────────
-
-    [Fact]
-    public void Login_PasswordSuccessRedirectsToDashboard()
-    {
-        var content = ReadFileFromWeb("Components/Pages/Login.razor");
-        Assert.Contains("TryRedirectAfterLogin(result, \"/dashboard\"", content);
-    }
-
-    [Fact]
-    public void Login_RecoveryCodeRedirectsToMfaReenroll()
-    {
-        var content = ReadFileFromWeb("Components/Pages/Login.razor");
-        Assert.Contains("TryRedirectAfterLogin(result, \"/mfa-reenroll\"", content);
-    }
 
     [Theory]
     [InlineData("Login.razor", 2)]
@@ -675,26 +542,6 @@ public class UiLayoutSeparationTests
         Assert.Equal(expectedBytes, Convert.FromBase64String(base64));
     }
 
-    [Fact]
-    public void MfaReenroll_ContinueRequiresANormalSignIn()
-    {
-        var content = ReadFileFromWeb("Components/Pages/MfaReenroll.razor");
-
-        Assert.Contains("/auth/signout", content);
-        Assert.DoesNotContain("/auth/mfa-reenroll-complete", content);
-        Assert.Contains("Sign in again", content);
-    }
-
-    [Fact]
-    public void Program_HasNoBootstrapOrEnrollmentUpgradeEndpoint()
-    {
-        var content = File.ReadAllText(Path.Combine(RepoRoot, "src", "SealForge.Web", "Program.cs"));
-
-        Assert.DoesNotContain("MapGet(\"/auth/mfa-reenroll-complete\"", content);
-        Assert.DoesNotContain("MapInitialSetupRestoreEndpoint", content);
-        Assert.DoesNotContain("SEALFORGE INITIAL SETUP CODE", content);
-    }
-
     // ── Blazor reconnect UI ──────────────────────────────────
 
     [Fact]
@@ -707,31 +554,6 @@ public class UiLayoutSeparationTests
         var cut = context.Render<App>();
         Assert.Contains("components-reconnect-modal", cut.Markup);
         Assert.Contains("Server connection status", cut.Markup);
-    }
-
-    [Fact]
-    public void ReconnectModal_CoversEveryDotNet10ReconnectState()
-    {
-        var markup = ReadFileFromWeb("Components/Layout/ReconnectModal.razor");
-        var styles = ReadFileFromWeb("Components/Layout/ReconnectModal.razor.css");
-        var script = ReadFileFromWeb("Components/Layout/ReconnectModal.razor.js");
-
-        Assert.Contains("<dialog id=\"components-reconnect-modal\"", markup);
-        Assert.Contains("components-reconnect-first-attempt-visible", markup);
-        Assert.Contains("components-reconnect-repeated-attempt-visible", markup);
-        Assert.Contains("components-reconnect-failed-visible", markup);
-        Assert.Contains("components-pause-visible", markup);
-        Assert.Contains("components-resume-failed-visible", markup);
-
-        Assert.Contains("components-reconnect-show", styles);
-        Assert.Contains("components-reconnect-retrying", styles);
-        Assert.Contains("components-reconnect-failed", styles);
-        Assert.Contains("components-reconnect-paused", styles);
-        Assert.Contains("components-reconnect-resume-failed", styles);
-
-        Assert.Contains("Blazor.reconnect()", script);
-        Assert.Contains("Blazor.resumeCircuit()", script);
-        Assert.Contains("visibilitychange", script);
     }
 
     [Fact]

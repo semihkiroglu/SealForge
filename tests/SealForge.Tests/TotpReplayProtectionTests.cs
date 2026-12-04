@@ -245,33 +245,3 @@ public sealed class AdminMfaStepUpRateLimiterTests
         Assert.True(limiter.GetStatus(firstAdmin, "session-c").IsBlocked);
     }
 }
-
-public sealed class TotpVerificationPolicySourceTests
-{
-    [Theory]
-    [InlineData("Auth/InteractiveLoginService.cs", "ITotpVerificationService")]
-    [InlineData("Components/Pages/MfaReenroll.razor", "ITotpVerificationService")]
-    public void TotpEntryPoint_UsesCentralVerificationPolicy(string relativePath, string expectedService)
-    {
-        var content = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "src", "SealForge.Web", relativePath));
-
-        Assert.Contains(expectedService, content, StringComparison.Ordinal);
-        Assert.DoesNotContain(".VerifyTotp(", content, StringComparison.Ordinal);
-    }
-
-    private static string FindRepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory != null)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "SealForge.sln")))
-            {
-                return directory.FullName;
-            }
-
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException("Could not locate SealForge.sln from the test output directory.");
-    }
-}

@@ -93,27 +93,6 @@ public sealed class MfaSharedComponentRenderTests
     }
 
     [Fact]
-    public void Imports_RootIncludesSharedComponentsNamespace()
-    {
-        // Regression guard: razor silently treats unresolved component tags as raw HTML
-        // (e.g. "<MfaTotpCodeInput>" rendered as an empty <mfatotpcodeinput> element).
-        // Shared components must be resolvable via _Imports.razor.
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null)
-        {
-            if (Directory.Exists(Path.Combine(dir.FullName, "src", "SealForge.Web")))
-                break;
-            dir = dir.Parent;
-        }
-
-        Assert.NotNull(dir);
-        var imports = File.ReadAllText(
-            Path.Combine(dir!.FullName, "src", "SealForge.Web", "Components", "_Imports.razor"));
-
-        Assert.Contains("@using SealForge.Web.Components.Shared", imports);
-    }
-
-    [Fact]
     public async Task EnrollmentPanel_WithRecoveryCodes_RendersRecoverySection()
     {
         await using var ctx = CreateContext();

@@ -1,6 +1,6 @@
 # Admin User Edits and Password Reset Hardening Plan
 
-Design: `docs/superpowers/specs/2026-12-02-admin-user-edits-and-password-reset-hardening-design.md`
+Design: `docs/archive/superpowers/specs/2026-12-02-admin-user-edits-and-password-reset-hardening-design.md`
 
 ## Acceptance criteria
 

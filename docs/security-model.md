@@ -50,7 +50,7 @@ exists.
 - In physical USB deployments, `sealforge-pcscd` is also part of the signing
   trust chain: token APDUs, including the PIN verification traffic produced
   by the PKCS#11 middleware, pass through its Unix socket. It does not mount
-  the sidecar PIN file; however, a compromised PC/SC process can observe
+  plaintext PIN material; however, a compromised PC/SC process can observe
   APDU data. The networkless, secretless, read-only, zero-capability
   boundary reduces this risk but does not eliminate it.
 - Every CA certificate successfully imported from the CA-init trust mount is
@@ -83,7 +83,7 @@ exists.
 | `nginx` | Public HTTPS traffic and in-transit uploads; the host-managed `tls/active` certificate store (read-only) | Token PIN, PKCS#11 module, Jsign, signing private keys, PostgreSQL credentials, worker-only trust files |
 | `sealforge-web` | REST/Admin UI; PostgreSQL; SecretProtector key; DataProtection keys; shared artifact storage for upload, type detection, retention, and gated download | Token PIN, PKCS#11 module, Jsign, TLS private key, TLS metadata, signing private keys |
 | `sealforge-worker-ca-init` | Reviewed public CA input; the generated CA store | PIN (plaintext), PKCS#11 module, token, artifacts, network |
-| `sealforge-pcscd` (USB only) | USB/CCID device; trusted PC/SC APDU path; socket volume | PIN file mount, vendor PKCS#11 module, artifacts, network |
+| `sealforge-pcscd` (USB only) | USB/CCID device; trusted PC/SC APDU path; socket volume | Plaintext PIN material, vendor PKCS#11 module, artifacts, network |
 | `sealforge-worker-jsign` | PostgreSQL queue/audit state; Jsign; PKCS#11 middleware; encrypted PIN envelope and short-lived PIN lease; worker trust store; shared artifact storage; signing operations through the token | Public network ports, interactive session secrets, API-key creation, SecretProtector key, DataProtection keys, TLS private key |
 | `postgres` | Jobs, leases, audit/access events, users, API clients, protected MFA/LDAP data, signing permissions, and runtime config | Plaintext PIN, TLS/signing private keys, SecretProtector/DataProtection keys, artifact bytes, plaintext passwords/API keys/MFA or LDAP secrets |
 
@@ -412,8 +412,8 @@ exists.
   disproportionate cost for the residual risk it would reduce. Shared-secret
   authentication and the bridge-only deployment invariant are the accepted
   level of protection for V1.
-- The Web container **must not mount** the PIN file, the PKCS#11 module, the
-  token device, or Jsign.
+- The Web container **must not mount** plaintext PIN material or the encrypted
+  PIN store, the PKCS#11 module, the token device, or Jsign.
 - No service uses `privileged: true`; this is not an accepted token access
   fallback.
 - Physical USB access is isolated to the dedicated `sealforge-pcscd`

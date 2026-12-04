@@ -818,21 +818,6 @@ public class PageAccessProtectionTests
             a => a.GetType().Name.Contains("Authorize"));
     }
 
-    [Fact]
-    public void Program_DoesNotGloballyRequireAuthorization()
-    {
-        // The app.MapRazorComponents<App>() must NOT use RequireAuthorization()
-        // so login page is reachable. Verify by scanning Program.cs source.
-        var srcPath = FindRepoRoot();
-        var programCs = Path.Combine(srcPath, "src", "SealForge.Web", "Program.cs");
-        Assert.True(File.Exists(programCs));
-        var content = File.ReadAllText(programCs);
-
-        // MapRazorComponents should NOT have .RequireAuthorization()
-        // Admin pages use [Authorize] per-page instead
-        Assert.DoesNotContain(".RequireAuthorization()", content);
-    }
-
     private static string FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

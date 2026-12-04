@@ -16,26 +16,6 @@ namespace SealForge.Tests;
 public sealed class AdminManagementUiContractTests
 {
     [Fact]
-    public void Program_RegistersAdminManagementServices()
-    {
-        var content = File.ReadAllText(Path.Combine(FindRepoRoot(), "src", "SealForge.Web", "Program.cs"));
-
-        Assert.Contains("AddScoped<IUserManagementService, AdminUserManagementService>", content);
-        Assert.Contains("AddScoped<ISigningAssignmentManagementService, AdminSigningAssignmentManagementService>", content);
-        Assert.Contains("AddMemoryCache", content);
-        Assert.Contains("AddSingleton<MfaReVerificationTicketStore>", content);
-        Assert.Contains("ticketStore.MarkVerified(refreshedPrincipal, verifiedAt)", content);
-        Assert.Contains("ticketStore.Remove(httpContext.User)", content);
-
-        foreach (var pageName in new[] { "Users", "ApiClients", "SigningAssignments", "Tokens" })
-        {
-            var page = ReadAdminPage(pageName);
-            Assert.Contains("@inject IAdminActionAuthorizationService AdminAuth", page);
-            Assert.Contains("<MfaReVerificationModal", page);
-        }
-    }
-
-    [Fact]
     public async Task UsersPage_UsesManagementServiceForEnableAndRoleMutations()
     {
         await using var context = UiRenderTestHelpers.CreateContext();

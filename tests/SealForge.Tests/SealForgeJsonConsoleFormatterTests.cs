@@ -151,16 +151,6 @@ public sealed class SealForgeJsonConsoleFormatterTests
         Assert.Contains(LogLevel.Information, logger.LogLevels);
     }
 
-    [Fact]
-    public void ComposeFiles_UseRotatingJsonFileLogDriver()
-    {
-        var repoRoot = FindRepoRoot();
-        var content = File.ReadAllText(Path.Combine(repoRoot, "docker-compose.yml"));
-        Assert.Contains("driver: \"json-file\"", content, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("max-size: \"10m\"", content, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("max-file: \"3\"", content, StringComparison.OrdinalIgnoreCase);
-    }
-
     private static string FindRepoRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

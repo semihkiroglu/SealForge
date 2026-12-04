@@ -2,7 +2,7 @@
 
 ## Outcome
 
-Implement the approved design in `docs/superpowers/specs/2026-11-30-health-forms-and-status-contract-design.md`.
+Implement the approved design in `docs/archive/superpowers/specs/2026-11-30-health-forms-and-status-contract-design.md`.
 Keep ASP.NET health statuses internal, publish `Warning` for `Degraded`, treat an unenrolled token as neutral `NotConfigured`, clarify required fields, and group searchable Signing Permission principals.
 
 ## Exclusions

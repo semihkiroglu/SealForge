@@ -58,7 +58,7 @@ PostgreSQL; there is no ENV override.
 
 The web and worker share the same PostgreSQL database. The web app queues
 signing jobs; the worker picks them up, signs with the PKCS#11 token, and
-stores the result. Both read/write the same `jobs` table — there is no HTTP
+stores the result. Both read/write the same `signing_jobs` table — there is no HTTP
 communication between them.
 
 ---

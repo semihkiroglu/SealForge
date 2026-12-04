@@ -18,6 +18,8 @@ reference for operators and developers.
   configuration
 - [Operations](operations.md) — Health checks, backup/restore, uninstall, admin
   recovery, and troubleshooting
+- [Upgrading incompatible installations](signing-permissions-upgrade.md) —
+  Backup, migration prerequisites, and explicit reset procedure
 - [Release signing and bootstrap trust](release-signing.md) — Signed TUI bundle,
   offline image publication, and the protected release register
 - [Physical token end-to-end test](physical-token-smoke-test.md) — Real
@@ -40,17 +42,21 @@ reference for operators and developers.
 - [Docker Hub repository descriptions](docker-hub/README.md) — Public image
   descriptions, version policy, and links
 
+## UI and interaction contracts
+
+- [Tokens UI contract](tokens-page-design.md) — Token inventory and enrollment
+  behavior
+- [Modal layout](modal-layout.md) — Shared dialog regions, destructive-action
+  confirmations, and styling contract
+
 ## Development
 
 - [Local development](development.md) — Build, debug, SoftHSM fixtures, and
   development troubleshooting
 - [Tests](testing.md) — Unit, PostgreSQL integration, security, regression, and
   SoftHSM coverage
-- [Tokens UI contract](tokens-page-design.md) — Token inventory and enrollment
-  behavior
-- [Modal layout](modal-layout.md) — Shared dialog regions and styling contract
-- [Upgrading incompatible installations](signing-permissions-upgrade.md) —
-  Backup, migration prerequisites, and explicit reset procedure
+- [Historical design notes](archive/README.md) — Archived plans and specs; not
+  current documentation
 
 ## Quick links
 

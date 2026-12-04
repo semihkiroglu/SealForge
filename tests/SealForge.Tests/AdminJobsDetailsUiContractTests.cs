@@ -35,9 +35,11 @@ public sealed class AdminJobsDetailsUiContractTests
         await row.ClickAsync(new MouseEventArgs());
         Assert.DoesNotContain("Signing Job Details", provider.Markup);
 
-        await row.QuerySelectorAll("button")
-            .Single(button => button.TextContent.Trim() == "Details")
-            .ClickAsync(new MouseEventArgs());
+        var detailsButton = cut.FindAll("tbody tr")
+            .Single(item => item.TextContent.Contains(job.Id.ToString(), StringComparison.Ordinal))
+            .QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Details");
+        await detailsButton.ClickAsync(new MouseEventArgs());
         provider.WaitForAssertion(() => Assert.Contains("Signing Job Details", provider.Markup));
         Assert.Contains(job.Id.ToString(), provider.Markup);
     }

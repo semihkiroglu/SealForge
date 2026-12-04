@@ -5,50 +5,6 @@ namespace SealForge.Tests;
 
 public sealed class DashboardPerUserStatisticsTests
 {
-    private static readonly string WebProjectDir = FindWebProjectDir();
-
-    [Fact]
-    public void Dashboard_QueriesOnlyCurrentUsersJobsForPersonalScope()
-    {
-        var content = ReadWebFile("Components/Pages/Dashboard.razor");
-
-        Assert.Contains("Where(job => job.UserId == _userId.Value)", content, StringComparison.Ordinal);
-        Assert.Contains("Your signing activity", content, StringComparison.Ordinal);
-        Assert.Contains("ScopeStatistics Personal", content, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Dashboard_SeparatesAdminSystemScopeFromPersonalScope()
-    {
-        var content = ReadWebFile("Components/Pages/Dashboard.razor");
-
-        Assert.Contains("if (IsAdmin)", content, StringComparison.Ordinal);
-        Assert.Contains("LoadScopeStatisticsAsync(Db.SigningJobs.AsNoTracking(), cutoff)", content, StringComparison.Ordinal);
-        Assert.Contains("aria-label=\"All users — Total jobs\"", content, StringComparison.Ordinal);
-        Assert.Contains("aria-label=\"System health\"", content, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void InteractiveSign_AssignsCreatedJobToAuthenticatedUser()
-    {
-        var content = ReadWebFile("Components/Pages/Jobs.razor");
-
-        // The interactive job gets its owner from the authenticated principal through the
-        // explicit permission binding; there is no anonymous or default owner path.
-        var submitFileStart = content.IndexOf("private async Task<bool> SubmitFileAsync(", StringComparison.Ordinal);
-        Assert.True(submitFileStart >= 0);
-        var submitFileEnd = content.IndexOf("private void ReportUploadProgress(", submitFileStart, StringComparison.Ordinal);
-        Assert.True(submitFileEnd > submitFileStart);
-        var submitFile = content[submitFileStart..submitFileEnd];
-
-        Assert.Contains("userId = await GetCurrentUserIdAsync();", submitFile, StringComparison.Ordinal);
-        Assert.Contains("if (!userId.HasValue)", submitFile, StringComparison.Ordinal);
-        Assert.Contains("The authenticated user identity could not be resolved.", submitFile, StringComparison.Ordinal);
-        Assert.Contains("job.BindPermission(", submitFile, StringComparison.Ordinal);
-        Assert.Contains("currentPermission.Assignment!", submitFile, StringComparison.Ordinal);
-        Assert.Contains("currentPermission.Certificate!.RegisteredToken", submitFile, StringComparison.Ordinal);
-    }
-
     [Fact]
     public void SigningJob_AssignToUserRejectsEmptyIdAndStoresOwner()
     {
@@ -59,26 +15,5 @@ public sealed class DashboardPerUserStatisticsTests
 
         Assert.Equal(userId, job.UserId);
         Assert.Throws<ArgumentException>(() => job.AssignToUser(Guid.Empty));
-    }
-
-    private static string ReadWebFile(string relativePath)
-    {
-        var fullPath = Path.Combine(WebProjectDir, relativePath);
-        Assert.True(File.Exists(fullPath), $"Expected file not found: {fullPath}");
-        return File.ReadAllText(fullPath);
-    }
-
-    private static string FindWebProjectDir()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            var candidate = Path.Combine(dir.FullName, "src", "SealForge.Web");
-            if (Directory.Exists(candidate))
-                return candidate;
-            dir = dir.Parent;
-        }
-
-        throw new DirectoryNotFoundException("Could not locate src/SealForge.Web/");
     }
 }

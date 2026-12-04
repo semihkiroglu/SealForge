@@ -2,8 +2,8 @@
 
 ## Outcome
 
-Implement the approved design in `docs/superpowers/specs/2026-11-30-searchable-principals-health-timezone-permissions-design.md`.
-The Turkish design copy is `docs/superpowers/specs/2026-11-30-searchable-principals-health-timezone-permissions-design.tr.md`.
+Implement the approved design in `docs/archive/superpowers/specs/2026-11-30-searchable-principals-health-timezone-permissions-design.md`.
+The Turkish design copy is `docs/archive/superpowers/specs/2026-11-30-searchable-principals-health-timezone-permissions-design.tr.md`.
 
 Use one application-wide IANA time zone for user-visible UI and export timestamps. Keep persisted and raw API timestamps in UTC. Name exported timestamp field `OccurredAt` and include its offset. Improve Health status presentation, make user/client selection searchable, and simplify Signing Permission creation.
 

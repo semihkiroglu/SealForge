@@ -1,6 +1,6 @@
 # Client Owner Job Visibility and Cancellation — Implementation Plan
 
-Status: Ready for execution after design approval. Design: `docs/superpowers/specs/2026-12-02-client-owner-jobs-design.md`. Base: `b5ff96b`.
+Status: Ready for execution after design approval. Design: `docs/archive/superpowers/specs/2026-12-02-client-owner-jobs-design.md`. Base: `b5ff96b`.
 
 ## Outcome
 

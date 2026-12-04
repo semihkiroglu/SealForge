@@ -1029,8 +1029,8 @@ public sealed class MigrationSafetyTestsPostgreSql : IAsyncLifetime
             Assert.Null(notice.ResolvedAt);
         }
         await ExecuteSqlAsync($"""
-            INSERT INTO signing_jobs ("Id", "ExternalJobId", "FileName", "ArtifactType", "Status", "CreatedAt", "RequiresAdminApproval")
-            VALUES ({pendingId}, 'pending', 'pending.exe', 'Exe', 'PendingApproval', now(), true);
+            INSERT INTO signing_jobs ("Id", "FileName", "ArtifactType", "Status", "CreatedAt", "RequiresAdminApproval")
+            VALUES ({pendingId}, 'pending.exe', 'Exe', 'PendingApproval', now(), true);
             """);
         await MigrateToAsync(previous);
 

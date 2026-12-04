@@ -71,10 +71,14 @@ tests/SealForge.Tests/
 ├── HealthEndpointIntegrationTests.cs    # GET /health (stub dependencies)
 ├── AdminManagementTests.cs             # User/signing domain + auth
 ├── AdminRateLimitEndpointsTests.cs     # Admin rate-limit endpoints
-├── DeploymentAndDocsTests.cs           # Compose, CI, and documentation integrity
+├── ReleaseBuilderContractTests.cs      # Release-builder signed-mode script regression
 ├── WorkerRegistrationAndJsignSafeguardsTests.cs  # Worker safeguards
 └── ...
 ```
+
+Tests should exercise runtime behavior. Source-text, Markdown, Compose, and
+design-document assertions are not part of the unit suite; deployment and
+release checks live in `tests/ci/` and the release scripts.
 
 Test totals and duration are not hardcoded in this document. Read current results
 from each verification run's own output and delivery report.

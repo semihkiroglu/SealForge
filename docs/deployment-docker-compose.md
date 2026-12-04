@@ -77,11 +77,10 @@ Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) i
 5. **SecretProtector key** — auto-provisioned (see below).
 6. **Trust certificates** — CA certificates for certificate chain setup.
 7. **HTTPS certificate** for the reverse proxy — see [TLS/HTTPS Configuration](#tlshttps-configuration).
-8. **System requirements** — minimum **4 GB RAM** for the default 1 GiB upload
-   limit; **8 GB recommended**. Add at least 1 GB minimum (2 GB recommended)
-   for every additional 1 GiB of upload limit. The signing service is
-   memory-capped and does not swap; an exceeded limit interrupts the job, and
-   the worker recovers or closes it on restart.
+8. **System requirements** — host RAM and upload sizing are defined in
+   [installation system requirements](installation.md#system-requirements).
+   The signing service is memory-capped and does not swap; an exceeded limit
+   interrupts the job, and the worker recovers or closes it on restart.
 
 > **PIN management:** production does **not** require a PIN file. The PIN is
 > entered once in the Admin → Tokens UI and stored in the worker's `pin-store`
@@ -857,7 +856,7 @@ whose SAN matches the new hostname.
 
 ## Important Notes
 
-- The web container **must not** mount the PIN file, PKCS#11 module, or Jsign.
+- The web container **must not** mount plaintext PIN material or the encrypted PIN store, PKCS#11 module, or Jsign.
 - The worker publishes **no public port**.
 - The reverse proxy is the only public-facing service.
 - Upload size is configured via `SEALFORGE_MAX_UPLOAD_SIZE` as a bare MiB integer (default `1024`, upper bound `4096`). Compose passes the value to the Web service with an `m` suffix. The host TLS helper adds a 5 MiB margin for multipart headers and writes `client_max_body_size` into `tls/active/instance.conf`. Invalid values, suffixes, or values above the upper bound cause the web container to exit on startup.

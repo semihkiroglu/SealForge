@@ -23,5 +23,7 @@ padding so the tab bar spans the dialog, and the tab panels supply the content
 padding. Other dialogs keep the default body padding.
 
 Keep loading locks, disabled conditions, confirmation steps, and callback
-handlers unchanged when adjusting layout. User Details remains content-height;
-do not assign a fixed dialog height.
+handlers unchanged when adjusting layout. Destructive admin actions open a
+separate confirmation dialog; the parent detail dialog stays open until the
+action succeeds. Do not morph the action button into an inline confirmation.
+User Details remains content-height; do not assign a fixed dialog height.

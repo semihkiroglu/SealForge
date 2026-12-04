@@ -7,40 +7,6 @@ namespace SealForge.Tests;
 
 public sealed class SessionDialogTransitionLockTests
 {
-    /// <summary>
-    /// The Continue action must be decided in-process. A loopback
-    /// <c>HttpClient</c> call from the circuit carries no browser cookie, so
-    /// the request is anonymous, gets rejected, and the dialog signs the user
-    /// out without extending the session. That was the "Continue still logs
-    /// me out" bug.
-    /// </summary>
-    [Fact]
-    public void ContinueActionUsesInProcessSessionService()
-    {
-        var source = File.ReadAllText(Path.Combine(
-            FindRepoRoot(), "src", "SealForge.Web", "Components", "Layout", "SessionStatusButton.razor"));
-
-        Assert.Contains("SessionManagement.TryContinue(", source);
-        Assert.DoesNotContain("/auth/session-continue", source);
-        Assert.DoesNotContain("ClientFactory", source);
-    }
-
-    /// <summary>
-    /// The idle dialog countdown must be the effective remaining time
-    /// (min of idle and absolute). Continue never extends the absolute
-    /// deadline, so a raw-idle countdown can promise a session that the
-    /// absolute limit kills seconds later.
-    /// </summary>
-    [Fact]
-    public void IdleDialogCountdownIsCappedByAbsoluteDeadline()
-    {
-        var source = File.ReadAllText(Path.Combine(
-            FindRepoRoot(), "src", "SealForge.Web", "Components", "Layout", "SessionStatusButton.razor"));
-
-        Assert.Contains("Math.Min(idleRemaining, absoluteRemaining)", source);
-        Assert.Contains("ShowIdleDialogAsync(effectiveIdleRemaining)", source);
-    }
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

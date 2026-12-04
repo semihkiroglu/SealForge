@@ -55,7 +55,7 @@ There is **no synchronous endpoint**. Clients must poll status after submission.
 | `AwaitingPin` | The job is on hold until an administrator provisions a usable PIN. This is not a job approval request |
 | `Processing` | Worker has claimed the job |
 | `ReadyForDownload` | Signing, timestamping, and verification succeeded |
-| `Failed` | Signing, timestamping, or verification failed |
+| `Failed` | Signing, timestamping, or verification failed; `WORKER_INTERRUPTED` means a worker stopped before completion |
 | `Cancelled` | The owner or an administrator cancelled the job |
 | `Rejected` | An administrator rejected the job before processing |
 | `Expired` | Output TTL expired before download |
