@@ -287,6 +287,7 @@ public sealed class UserActionLockTests
     public async Task GenerateResetCode_KeepsLockUntilOneTimeCodeDialogIsDismissed()
     {
         await using var page = await PageFixture.CreateAsync();
+        await page.OpenMfaTabAsync();
 
         await page.Button("Reset Password").ClickAsync(new MouseEventArgs());
         page.Cut.WaitForAssertion(() => Assert.Contains("Password Reset Code Generated", page.Cut.Markup));
@@ -324,6 +325,7 @@ public sealed class UserActionLockTests
             Assert.False(page.CloseButton.HasAttribute("disabled"));
         });
 
+        await page.OpenUserInfoTabAsync();
         await page.Cut.InvokeAsync(() => page.Button("Make Admin").ClickAsync(new MouseEventArgs()));
         page.Cut.WaitForAssertion(() => Assert.Contains("Admin role granted successfully.", page.Cut.Markup));
         await page.Cut.InvokeAsync(() => staleDone.InvokeAsync(new MouseEventArgs()));
@@ -336,6 +338,7 @@ public sealed class UserActionLockTests
         await using var page = await PageFixture.CreateAsync();
         var copy = page.Context.JSInterop.Setup<bool>("SealForge.copyToClipboard", _ => true);
         copy.SetResult(true);
+        await page.OpenMfaTabAsync();
 
         await page.Button("Reset Password").ClickAsync(new MouseEventArgs());
         page.Cut.WaitForAssertion(() => Assert.Contains("Password Reset Code Generated", page.Cut.Markup));
@@ -356,6 +359,7 @@ public sealed class UserActionLockTests
     public async Task GenerateResetCode_IsNotOfferedForDirectoryBackedRealm()
     {
         await using var page = await PageFixture.CreateAsync(seedLocalIdentity: false);
+        await page.OpenMfaTabAsync();
 
         // A directory-backed identity cannot be reset here, so the control is not
         // rendered at all — the panel explains who owns the password instead.
@@ -363,6 +367,17 @@ public sealed class UserActionLockTests
             page.Cut.FindAll("button"),
             button => button.TextContent.Trim() == "Reset Password");
         Assert.Contains("Managed by the directory for this realm.", page.Cut.Markup);
+    }
+
+    [Fact]
+    public async Task OwnDetails_PasswordTabShowsResetDisabledForSelf()
+    {
+        await using var page = await PageFixture.CreateAsync(openDetails: false);
+        await page.OpenOwnDetailsAsync();
+        await page.OpenMfaTabAsync();
+
+        Assert.True(page.Button("Reset Password").HasAttribute("disabled"));
+        Assert.Contains("cannot issue a password reset code for your own account", page.Cut.Markup);
     }
 
     [Fact]
@@ -813,6 +828,7 @@ public sealed class UserActionLockTests
                 {
                     var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
                     db.AuthRealms.Add(realm);
+                    admin.AddIdentity(new UserIdentity("admin-user", realm, "password-hash"));
                     target.AddIdentity(new UserIdentity("target-user", realm, "password-hash"));
                 }
                 else
@@ -917,9 +933,17 @@ public sealed class UserActionLockTests
         public async Task OpenMfaTabAsync()
         {
             await Cut.FindAll(".mud-tab")
-                .Single(tab => tab.TextContent.Contains("MFA Management", StringComparison.Ordinal))
+                .Single(tab => tab.TextContent.Contains("Password & MFA", StringComparison.Ordinal))
                 .ClickAsync(new MouseEventArgs());
             Cut.WaitForAssertion(() => Assert.Contains("Reset MFA", Cut.Markup));
+        }
+
+        public async Task OpenUserInfoTabAsync()
+        {
+            await Cut.FindAll(".mud-tab")
+                .Single(tab => tab.TextContent.Contains("User Info", StringComparison.Ordinal))
+                .ClickAsync(new MouseEventArgs());
+            Cut.WaitForAssertion(() => Assert.Contains("Edit User", Cut.Markup));
         }
 
         public async Task OpenOwnDetailsAsync()
