@@ -805,21 +805,11 @@
                             <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                        Color="Color.Error"
                                        StartIcon="@Icons.Material.Filled.Delete"
-                                       OnClick="RemoveTokenAsync"
+                                       OnClick="BeginRemoveToken"
                                        Disabled="@IsTokenDetailsBusy"
                                        Class="sf-token-remove">
-                                @(_removeArmed ? "Confirm remove" : "Remove token")
+                                Remove token
                             </MudButton>
-                            @if (_removeArmed)
-                            {
-                                <MudButton Variant="Variant.Outlined" Size="Size.Small"
-                                           Color="Color.Default"
-                                           OnClick="CancelRemoveToken"
-                                           Disabled="@IsTokenDetailsBusy"
-                                           Class="sf-token-remove-cancel">
-                                    Cancel
-                                </MudButton>
-                            }
                         </div>
                     </div>
                 </MudTabPanel>
@@ -834,6 +824,20 @@
         </MudPaper>
     </MudOverlay>
 }
+
+<ConfirmActionDialog Visible="@_showRemoveConfirmation"
+                     Title="Remove Token"
+                     ConfirmText="Remove"
+                     BusyText="Removing…"
+                     Busy="@_removing"
+                     OnConfirm="RemoveTokenAsync"
+                     OnCancel="CancelRemoveToken">
+    <MudText>Remove the registered token configuration?</MudText>
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
+        This clears the registered token, revokes its key access and zeroizes the worker PIN.
+        Signing stops until a token is enrolled again.
+    </MudAlert>
+</ConfirmActionDialog>
 
 <MfaReVerificationModal Visible="@_showMfaReVerification"
                          VisibleChanged="@OnMfaVisibilityChanged"
@@ -865,7 +869,7 @@
     private bool _pinEditing;
     private Dictionary<Guid, string> _reEnabledByNames = new();
     private bool _pendingPinProvision;
-    private bool _removeArmed;
+    private bool _showRemoveConfirmation;
     private bool _removing;
     private bool _reEnabling;
     private bool _showAddTokenWizard;
@@ -1180,7 +1184,7 @@
         _keyMessageIsError = false;
         _selectedKeyState = null;
         ConfirmationPhrase = string.Empty;
-        _removeArmed = false;
+        _showRemoveConfirmation = false;
         _message = null;
         _messageHasHardwareTokenLink = false;
         _pendingSettingsSave = false;
@@ -1204,7 +1208,7 @@
         _keyMessage = null;
         _keyMessageIsError = false;
         ConfirmationPhrase = string.Empty;
-        _removeArmed = false;
+        _showRemoveConfirmation = false;
         _pendingSettingsSave = false;
         _settingsSaving = false;
         _pinEditing = false;
@@ -1644,32 +1648,36 @@
         string.Equals(_wizardSelectedToken.SourceLib, token.SourceLib, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(_wizardSelectedToken.Serial, token.Serial, StringComparison.OrdinalIgnoreCase);
 
+    private void BeginRemoveToken()
+    {
+        if (_persistedSelection is null || _selectedTokenRow is null || IsTokenDetailsBusy)
+            return;
+
+        _detailsMessageTabIndex = 2;
+        _detailsMessage = null;
+        _detailsMessageIsError = false;
+        _showRemoveConfirmation = true;
+    }
+
     private void CancelRemoveToken()
     {
         if (IsTokenDetailsBusy)
             return;
 
-        _removeArmed = false;
+        _showRemoveConfirmation = false;
         _detailsMessage = null;
         _detailsMessageIsError = false;
     }
 
     private async Task RemoveTokenAsync()
     {
-        if (_persistedSelection is null || _selectedTokenRow is null || IsTokenDetailsBusy)
+        if (_persistedSelection is null || _selectedTokenRow is null || IsTokenDetailsBusy ||
+            !_showRemoveConfirmation)
             return;
 
         _detailsMessageTabIndex = 2;
-        if (!_removeArmed)
-        {
-            _removeArmed = true;
-            _detailsMessage = null;
-            _detailsMessageIsError = false;
-            return;
-        }
-
         _removing = true;
-        _removeArmed = false;
+        _showRemoveConfirmation = false;
         await RemoveTokenCoreAsync();
     }
 

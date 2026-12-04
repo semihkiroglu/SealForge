@@ -355,31 +355,7 @@ else
                 </MudAlert>
             }
 
-            @if (_deleteConfirmMode)
-            {
-                @if (_deleteError is not null)
-                {
-                    <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">
-                        @(_deleteError)
-                    </MudAlert>
-                }
-
-                <MudPaper Class="pa-4 mb-4" Style="background-color:var(--mud-palette-error-lighter-opacity); border:1px solid var(--mud-palette-error);">
-                    <MudText Typo="Typo.subtitle1" Class="mud-text-error mb-2">
-                        <MudIcon Icon="@Icons.Material.Filled.Warning" Class="me-1" /> Warning: this action cannot be undone.
-                    </MudText>
-                    <MudText Typo="Typo.body1" Class="mb-2">
-                        Remove <strong>@_deleteImpact?.AccountsToDelete</strong> SealForge accounts.
-                    </MudText>
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
-                        <strong>@_deleteImpact?.AccountsLosingIdentity</strong> accounts will keep their SealForge account but will lose this sign-in method.
-                    </MudText>
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                        Directory accounts in the LDAP server are not changed.
-                    </MudText>
-                </MudPaper>
-            }
-            else if (_editMode)
+            @if (_editMode)
             {
                 @if (!string.IsNullOrWhiteSpace(_editError))
                 {
@@ -464,13 +440,13 @@ else
                             @(_testBusy ? "Testing…" : "Test")
                         </MudButton>
                     }
-                    else if (!_deleteConfirmMode && _selectedRealm.IsLdap)
+                    else if (_selectedRealm.IsLdap)
                     {
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                    Color="@(_selectedRealm.Enabled ? Color.Error : Color.Success)"
                                    StartIcon="@(_selectedRealm.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
                                    Disabled="@(_realmStateBusy || _createBusy)"
-                                   OnClick="@(() => ToggleRealmEnabledAsync())">
+                                   OnClick="@ToggleRealmEnabled">
                             @(_selectedRealm.Enabled ? "Disable" : "Enable")
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
@@ -490,27 +466,7 @@ else
                     }
                 </div>
                 <div class="sf-modal__primary-actions">
-                    @if (_deleteConfirmMode)
-                    {
-                        <MudButton Variant="Variant.Text" Color="Color.Default"
-                                   OnClick="@CancelDeleteAsync">
-                            Cancel
-                        </MudButton>
-                        <MudButton Variant="Variant.Filled" Color="Color.Error"
-                                   Disabled="@(_realmStateBusy || _createBusy)"
-                                   OnClick="@ConfirmDeleteAsync">
-                            @if (_realmStateBusy || _createBusy)
-                            {
-                                <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
-                                <span>Deleting…</span>
-                            }
-                            else
-                            {
-                                <span>Delete</span>
-                            }
-                        </MudButton>
-                    }
-                    else if (_editMode)
+                    @if (_editMode)
                     {
                         <MudButton Variant="Variant.Text" Color="Color.Default"
                                    Disabled="@_realmStateBusy"
@@ -532,6 +488,45 @@ else
         </MudPaper>
     </MudOverlay>
 }
+
+<ConfirmActionDialog Visible="@_showDeleteConfirmation"
+                     Title="Delete Realm"
+                     ConfirmText="Delete"
+                     BusyText="Deleting…"
+                     Busy="@_realmStateBusy"
+                     OnConfirm="ConfirmDeleteAsync"
+                     OnCancel="CancelDeleteAsync">
+    @if (_deleteError is not null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">@_deleteError</MudAlert>
+    }
+    <MudText Typo="Typo.subtitle1" Class="mud-text-error mb-2">
+        <MudIcon Icon="@Icons.Material.Filled.Warning" Class="me-1" /> Warning: this action cannot be undone.
+    </MudText>
+    <MudText Typo="Typo.body1" Class="mb-2">
+        Remove <strong>@_deleteImpact?.AccountsToDelete</strong> SealForge accounts.
+    </MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+        <strong>@_deleteImpact?.AccountsLosingIdentity</strong> accounts will keep their SealForge account but will lose this sign-in method.
+    </MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+        Directory accounts in the LDAP server are not changed.
+    </MudText>
+</ConfirmActionDialog>
+
+<ConfirmActionDialog Visible="@_showDisableConfirmation"
+                     Title="Disable Realm"
+                     ConfirmText="Disable"
+                     BusyText="Disabling…"
+                     Busy="@_realmStateBusy"
+                     OnConfirm="ConfirmDisableRealm"
+                     OnCancel="CancelDisableRealm">
+    <MudText>Disable <strong>@_selectedRealm?.Name</strong>?</MudText>
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
+        Users cannot sign in through this realm until it is enabled again.
+        Accounts, permissions and audit history are preserved.
+    </MudAlert>
+</ConfirmActionDialog>
 
 @code {
     private const string DefaultCreateFilter = "(sAMAccountName={0})";
@@ -591,7 +586,8 @@ else
     private string? _editBindSecretError;
     private string? _editFilterError;
 
-    private bool _deleteConfirmMode;
+    private bool _showDeleteConfirmation;
+    private bool _showDisableConfirmation;
     private LdapRealmDeletionImpact? _deleteImpact;
     private string? _deleteError;
 
@@ -1228,6 +1224,10 @@ else
             showDetailsDialog = false;
             _selectedRealm = null;
         }
+        else if (refreshedRealm != null)
+        {
+            _selectedRealm = refreshedRealm;
+        }
 
         StatusMessageIsError = !result.Succeeded;
         StatusMessage = result.Succeeded
@@ -1251,16 +1251,49 @@ else
         StatusMessage = null;
         _selectedRealm = null;
         _editMode = false;
-        _deleteConfirmMode = false;
+        _showDeleteConfirmation = false;
+        _showDisableConfirmation = false;
         _deleteImpact = null;
         _deleteError = null;
     }
 
     private void CancelDeleteAsync()
     {
-        _deleteConfirmMode = false;
+        _showDeleteConfirmation = false;
         _deleteImpact = null;
         _deleteError = null;
+    }
+
+    private async Task ToggleRealmEnabled()
+    {
+        if (_selectedRealm is not { IsLdap: true } realm || _realmStateBusy || _createBusy)
+            return;
+
+        if (!realm.Enabled)
+        {
+            await ToggleRealmEnabledAsync();
+            return;
+        }
+
+        StatusMessage = null;
+        _showDisableConfirmation = true;
+    }
+
+    private void CancelDisableRealm()
+    {
+        if (_realmStateBusy)
+            return;
+
+        _showDisableConfirmation = false;
+    }
+
+    private async Task ConfirmDisableRealm()
+    {
+        if (_selectedRealm is null || _realmStateBusy || _createBusy || !_showDisableConfirmation)
+            return;
+
+        _showDisableConfirmation = false;
+        await ToggleRealmEnabledAsync();
     }
 
     private async Task BeginDeleteAsync()
@@ -1272,7 +1305,7 @@ else
         _realmStateBusy = true;
         StatusMessage = null;
         _deleteError = null;
-        _deleteConfirmMode = false;
+        _showDeleteConfirmation = false;
         _deleteImpact = null;
 
         try
@@ -1318,27 +1351,27 @@ else
             {
                 StatusMessage = impact.Error ?? "Failed to load deletion impact. Please try again.";
                 StatusMessageIsError = true;
-                _deleteConfirmMode = false;
+                _showDeleteConfirmation = false;
                 _deleteImpact = null;
                 return;
             }
 
             _deleteImpact = impact;
-            _deleteConfirmMode = true;
+            _showDeleteConfirmation = true;
             _deleteError = null;
         }
         catch (Exception)
         {
             StatusMessage = "Failed to load deletion impact. Please try again.";
             StatusMessageIsError = true;
-            _deleteConfirmMode = false;
+            _showDeleteConfirmation = false;
             _deleteImpact = null;
         }
     }
 
     private async Task ConfirmDeleteAsync()
     {
-        if (_realmStateBusy || _createBusy || _deleteImpact is null)
+        if (_realmStateBusy || _createBusy || _deleteImpact is null || !_showDeleteConfirmation)
             return;
 
         var realmId = _selectedRealm?.Id;
@@ -1348,6 +1381,7 @@ else
         var accountsDeleted = _deleteImpact.AccountsToDelete;
         var accountsKept = _deleteImpact.AccountsLosingIdentity;
 
+        _showDeleteConfirmation = false;
         _realmStateBusy = true;
         _deleteError = null;
 
@@ -1359,7 +1393,7 @@ else
             {
                 showDetailsDialog = false;
                 _editMode = false;
-                _deleteConfirmMode = false;
+                _showDeleteConfirmation = false;
                 _deleteImpact = null;
                 _deleteError = null;
                 _selectedRealm = null;
@@ -1369,7 +1403,7 @@ else
             }
             else
             {
-                _deleteConfirmMode = false;
+                _showDeleteConfirmation = false;
                 _deleteImpact = null;
                 _deleteError = null;
                 StatusMessage = result.Error ?? "Realm deletion failed.";
@@ -1382,7 +1416,7 @@ else
         }
         catch (Exception)
         {
-            _deleteConfirmMode = false;
+            _showDeleteConfirmation = false;
             _deleteImpact = null;
             _deleteError = null;
             StatusMessage = "An unexpected error occurred during realm deletion.";

@@ -548,6 +548,12 @@ public sealed class LdapRealmsUiTests
             .Single(button => button.TextContent.Trim() == "Disable");
 
         await disableButton.ClickAsync(new MouseEventArgs());
+        page.Cut.WaitForAssertion(() =>
+            Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='Disable Realm']")));
+        await page.Cut.Find("[role='dialog'][aria-label='Disable Realm']")
+            .QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Disable")
+            .ClickAsync(new MouseEventArgs());
 
         page.Cut.WaitForAssertion(() =>
             Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
@@ -584,6 +590,49 @@ public sealed class LdapRealmsUiTests
         await page.CancelMfaAsync();
         page.Cut.WaitForAssertion(() =>
             Assert.Contains("Enable", page.Cut.Find(".sf-modal[role='dialog']").TextContent));
+    }
+
+    [Fact]
+    public async Task DetailsDialog_Delete_RequiresSeparateConfirmationAndClosesDetailsOnSuccess()
+    {
+        await using var page = await PageFixture.CreateAsync(seedLdapRealm: true);
+        await page.OpenDetailsDialogAsync();
+
+        await FindButton(page.Cut, "Delete").ClickAsync(new MouseEventArgs());
+        page.Cut.WaitForAssertion(() =>
+            Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='Delete Realm']")));
+        Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label^='Realm details']"));
+        Assert.Equal(1, await page.CountLdapRealmsAsync());
+
+        await page.Cut.Find("[role='dialog'][aria-label='Delete Realm']")
+            .QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Cancel")
+            .ClickAsync(new MouseEventArgs());
+        page.Cut.WaitForAssertion(() =>
+            Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Delete Realm']")));
+        var details = page.Cut.Find("[role='dialog'][aria-label^='Realm details']");
+        Assert.Contains("Delete", details.TextContent);
+
+        await details.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Delete")
+            .ClickAsync(new MouseEventArgs());
+        page.Cut.WaitForAssertion(() =>
+            Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='Delete Realm']")));
+        await page.Cut.Find("[role='dialog'][aria-label='Delete Realm']")
+            .QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Delete")
+            .ClickAsync(new MouseEventArgs());
+
+        page.Cut.WaitForAssertion(() =>
+        {
+            Assert.Empty(page.Cut.FindAll("[role='dialog']"));
+            Assert.Contains("Realm deleted.", page.Cut.Markup);
+        });
+        Assert.Equal(0, page.Cut.FindAll("tbody tr").Count(row =>
+            row.TextContent.Contains("Corporate EU", StringComparison.Ordinal)));
+        await using var db = new SealForgeDbContext(page.DbOptions);
+        var archived = await db.AuthRealms.SingleAsync(realm => realm.Name == "Corporate EU");
+        Assert.NotNull(archived.DeletedAt);
     }
 
     [Fact]

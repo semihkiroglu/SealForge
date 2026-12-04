@@ -200,6 +200,10 @@ public sealed class CoreSigningUiConsistencyTests
         await cut.FindAll(".sf-modal__footer button")
             .Single(button => button.TextContent.Trim() == "Disable")
             .ClickAsync(new MouseEventArgs());
+        await cut.Find("[role='dialog'][aria-label='Disable Permission']")
+            .QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Disable")
+            .ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => Assert.Contains("Permission disabled successfully.", cut.Markup));
         Assert.Equal((seed.AssignmentId, false), Assert.Single(service.EnabledChanges));

@@ -347,29 +347,12 @@ else
                             Audit, signing permission and job history are preserved.
                         </MudText>
                         <div class="sf-detail-actions mt-3">
-                            @if (!_deleteArmed)
-                            {
-                                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error"
-                                           StartIcon="@Icons.Material.Filled.Delete"
-                                           Disabled="@_manageActionBusy"
-                                           OnClick="ArmDeleteClient">
-                                    Delete Client
-                                </MudButton>
-                            }
-                            else
-                            {
-                                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error"
-                                           StartIcon="@Icons.Material.Filled.DeleteForever"
-                                           Disabled="@_manageActionBusy"
-                                           OnClick="DeleteClient">
-                                    Confirm delete
-                                </MudButton>
-                                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Default"
-                                           Disabled="@_manageActionBusy"
-                                           OnClick="CancelDeleteClient">
-                                    Cancel
-                                </MudButton>
-                            }
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error"
+                                       StartIcon="@Icons.Material.Filled.Delete"
+                                       Disabled="@_manageActionBusy"
+                                       OnClick="BeginDeleteClient">
+                                Delete Client
+                            </MudButton>
                         </div>
                     </MudTabPanel>
                 </MudTabs>
@@ -381,7 +364,7 @@ else
                                Color="@(_selectedClient.Enabled ? Color.Error : Color.Success)"
                                StartIcon="@(_selectedClient.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
                                Disabled="@_manageActionBusy"
-                               OnClick="@(() => ToggleEnable(_selectedClient.Id, !_selectedClient.Enabled))">
+                               OnClick="ToggleClientEnabled">
                         @(_selectedClient.Enabled ? "Disable" : "Enable")
                     </MudButton>
                     <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
@@ -399,6 +382,34 @@ else
         </MudPaper>
     </MudOverlay>
 }
+
+<ConfirmActionDialog Visible="_showDeleteConfirmation"
+                     Title="Delete Client"
+                     ConfirmText="Delete"
+                     BusyText="Deleting…"
+                     Busy="@_manageActionBusy"
+                     OnConfirm="DeleteClient"
+                     OnCancel="CancelDeleteClient">
+    <MudText>Delete <strong>@_selectedClient?.Name</strong>?</MudText>
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
+        Deleting revokes the key, disables the client and removes it from the list.
+        Audit, signing permission and job history are preserved.
+    </MudAlert>
+</ConfirmActionDialog>
+
+<ConfirmActionDialog Visible="_showDisableConfirmation"
+                     Title="Disable Client"
+                     ConfirmText="Disable"
+                     BusyText="Disabling…"
+                     Busy="@_manageActionBusy"
+                     OnConfirm="ConfirmDisableClient"
+                     OnCancel="CancelDisableClient">
+    <MudText>Disable <strong>@_selectedClient?.Name</strong>?</MudText>
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
+        Its key stops working immediately. The client stays listed and can be enabled again.
+        Audit and signing history are preserved.
+    </MudAlert>
+</ConfirmActionDialog>
 
 @* ── Key Display Dialog (shown once after Create or Rotate) ── *@
 @if (showKeyDialog)
@@ -487,7 +498,8 @@ else
     private IReadOnlyCollection<ApiScope> _editScopes = new HashSet<ApiScope>();
     private DateTime? _editExpiry;
     private string _editIpAllowlist = string.Empty;
-    private bool _deleteArmed;
+    private bool _showDeleteConfirmation;
+    private bool _showDisableConfirmation;
 
     // Key display dialog state
     private bool showKeyDialog;
@@ -537,7 +549,8 @@ else
             ? DisplayTimeZone.ToLocalDate(client.ExpiresAt.Value)
             : null;
         _editIpAllowlist = client.IpAllowlist ?? string.Empty;
-        _deleteArmed = false;
+        _showDeleteConfirmation = false;
+        _showDisableConfirmation = false;
     }
 
     private static bool IsValidIpAllowlist(string? value)
@@ -790,7 +803,8 @@ else
         _editScopes = new HashSet<ApiScope>();
         _editExpiry = null;
         _editIpAllowlist = string.Empty;
-        _deleteArmed = false;
+        _showDeleteConfirmation = false;
+        _showDisableConfirmation = false;
         StatusMessage = null;
         StatusMessageIsError = false;
     }
@@ -1113,25 +1127,30 @@ else
 
     // ── Delete ──────────────────────────────────────────────────
 
-    private void ArmDeleteClient()
+    private void BeginDeleteClient()
     {
-        if (_manageActionBusy)
+        if (_manageActionBusy || !showManageDialog || _selectedClient is null)
             return;
 
         StatusMessage = null;
-        _deleteArmed = true;
+        _showDeleteConfirmation = true;
     }
 
     private void CancelDeleteClient()
     {
-        _deleteArmed = false;
+        if (_manageActionBusy)
+            return;
+
+        _showDeleteConfirmation = false;
     }
 
     private async Task DeleteClient()
     {
-        if (_manageActionBusy || !showManageDialog || showKeyDialog || _selectedClient is null || !_deleteArmed)
+        if (_manageActionBusy || !showManageDialog || showKeyDialog || _selectedClient is null ||
+            !_showDeleteConfirmation)
             return;
 
+        _showDeleteConfirmation = false;
         _manageActionBusy = true;
         var keepLocked = false;
         try
@@ -1149,6 +1168,39 @@ else
             if (!keepLocked)
                 _manageActionBusy = false;
         }
+    }
+
+    private async Task ToggleClientEnabled()
+    {
+        if (_manageActionBusy || _selectedClient is null)
+            return;
+
+        if (_selectedClient.Enabled)
+        {
+            StatusMessage = null;
+            _showDisableConfirmation = true;
+            return;
+        }
+
+        await ToggleEnable(_selectedClient.Id, true);
+    }
+
+    private void CancelDisableClient()
+    {
+        if (_manageActionBusy)
+            return;
+
+        _showDisableConfirmation = false;
+    }
+
+    private async Task ConfirmDisableClient()
+    {
+        if (_manageActionBusy || _selectedClient is null || !_showDisableConfirmation)
+            return;
+
+        var clientId = _selectedClient.Id;
+        _showDisableConfirmation = false;
+        await ToggleEnable(clientId, false);
     }
 
     private async Task DeleteClientCore()
@@ -1172,7 +1224,7 @@ else
 
             showManageDialog = false;
             _selectedClient = null;
-            _deleteArmed = false;
+            _showDeleteConfirmation = false;
             selectedClientPermissions = new List<SigningAssignment>();
             await RefreshClients();
             StatusMessage = $"Client \"{clientName}\" deleted. Its key is revoked and history is preserved.";

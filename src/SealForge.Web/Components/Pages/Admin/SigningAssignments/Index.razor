@@ -172,15 +172,15 @@
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                    Color="@(formEnabled ? Color.Error : Color.Success)"
                                    StartIcon="@(formEnabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
-                                   OnClick="@(() => SetAssignmentEnabledAsync(!formEnabled))"
+                                   OnClick="BeginToggleAssignmentEnabled"
                                    Disabled="@_saving">
                             @(formEnabled ? "Disable" : "Enable")
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error"
-                                   StartIcon="@(_deleteArmed ? Icons.Material.Filled.DeleteForever : Icons.Material.Filled.Delete)"
-                                   OnClick="HandleDeleteButtonClick"
+                                   StartIcon="@Icons.Material.Filled.Delete"
+                                   OnClick="BeginDeleteAssignment"
                                    Disabled="@_saving">
-                            @(_deleteArmed ? "Confirm" : "Delete")
+                            Delete
                         </MudButton>
                     </div>
                 }
@@ -195,6 +195,33 @@
         </MudPaper>
     </MudOverlay>
 }
+
+<ConfirmActionDialog Visible="@_showDeleteConfirmation"
+                     Title="Delete Permission"
+                     ConfirmText="Delete"
+                     BusyText="Deleting…"
+                     Busy="@_saving"
+                     OnConfirm="DeleteAssignment"
+                     OnCancel="CancelDeleteAssignment">
+    <MudText>Delete <strong>@formName</strong>?</MudText>
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
+        The principal loses signing access through this permission. Audit and job history are preserved.
+    </MudAlert>
+</ConfirmActionDialog>
+
+<ConfirmActionDialog Visible="@_showDisableConfirmation"
+                     Title="Disable Permission"
+                     ConfirmText="Disable"
+                     BusyText="Disabling…"
+                     Busy="@_saving"
+                     OnConfirm="ConfirmDisableAssignment"
+                     OnCancel="CancelDisableAssignment">
+    <MudText>Disable <strong>@formName</strong>?</MudText>
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
+        Signing through this permission stops until it is enabled again.
+        The permission and its history are preserved.
+    </MudAlert>
+</ConfirmActionDialog>
 
 @* ── Assignment List ── *@
 @if (assignments is null)
@@ -284,7 +311,8 @@ else
     private Func<Task>? _pendingMfaAction;
     private bool _showPermissionDialog;
     private bool _saving;
-    private bool _deleteArmed;
+    private bool _showDeleteConfirmation;
+    private bool _showDisableConfirmation;
 
     // Filter state
     private bool _showFilters;
@@ -578,7 +606,8 @@ else
 
         StatusMessage = null;
         editingAssignmentId = null;
-        _deleteArmed = false;
+        _showDeleteConfirmation = false;
+        _showDisableConfirmation = false;
         ClearForm();
         _showPermissionDialog = true;
     }
@@ -596,7 +625,8 @@ else
         formCertificateId = assignment.TokenCertificateId;
         formEnabled = assignment.Enabled;
         formRequiresAdminApproval = assignment.RequiresAdminApproval;
-        _deleteArmed = false;
+        _showDeleteConfirmation = false;
+        _showDisableConfirmation = false;
         _showPermissionDialog = true;
     }
 
@@ -609,7 +639,8 @@ else
         _showPermissionDialog = false;
         StatusMessage = null;
         editingAssignmentId = null;
-        _deleteArmed = false;
+        _showDeleteConfirmation = false;
+        _showDisableConfirmation = false;
         ClearForm();
     }
 
@@ -621,7 +652,8 @@ else
         formCertificateId = null;
         formEnabled = true;
         formRequiresAdminApproval = false;
-        _deleteArmed = false;
+        _showDeleteConfirmation = false;
+        _showDisableConfirmation = false;
     }
 
     private Task SaveAssignment() =>
@@ -759,29 +791,59 @@ else
         }
     }
 
-    private void ArmDeleteAssignment()
+    private Task BeginToggleAssignmentEnabled()
+    {
+        if (_saving || !_showPermissionDialog || !editingAssignmentId.HasValue)
+            return Task.CompletedTask;
+
+        if (!formEnabled)
+            return SetAssignmentEnabledAsync(true);
+
+        StatusMessage = null;
+        _showDisableConfirmation = true;
+        return Task.CompletedTask;
+    }
+
+    private void CancelDisableAssignment()
+    {
+        if (_saving)
+            return;
+
+        _showDisableConfirmation = false;
+    }
+
+    private Task ConfirmDisableAssignment()
+    {
+        if (_saving || !_showDisableConfirmation)
+            return Task.CompletedTask;
+
+        _showDisableConfirmation = false;
+        return SetAssignmentEnabledAsync(false);
+    }
+
+    private void BeginDeleteAssignment()
     {
         if (_saving || !_showPermissionDialog || !editingAssignmentId.HasValue)
             return;
 
         StatusMessage = null;
-        _deleteArmed = true;
+        _showDeleteConfirmation = true;
     }
 
-    private Task HandleDeleteButtonClick()
+    private void CancelDeleteAssignment()
     {
-        if (_deleteArmed)
-            return DeleteAssignment();
+        if (_saving)
+            return;
 
-        ArmDeleteAssignment();
-        return Task.CompletedTask;
+        _showDeleteConfirmation = false;
     }
 
     private Task DeleteAssignment()
     {
-        if (editingAssignmentId is not Guid assignmentId || !_deleteArmed)
+        if (editingAssignmentId is not Guid assignmentId || !_showDeleteConfirmation)
             return Task.CompletedTask;
 
+        _showDeleteConfirmation = false;
         return RunPermissionMutationAsync(
             () => DeleteAssignmentCore(assignmentId),
             "deleting this signing permission");
@@ -805,7 +867,8 @@ else
             StatusMessage = $"Permission \"{assignmentName}\" deleted successfully.";
             StatusMessageIsError = false;
             editingAssignmentId = null;
-            _deleteArmed = false;
+            _showDeleteConfirmation = false;
+            _showDisableConfirmation = false;
             ClearForm();
             _showPermissionDialog = false;
             await LoadData();

@@ -182,7 +182,9 @@ public sealed class ApiClientActionLockTests
         await FindButton(cut, "Details").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Disable", cut.Markup));
 
-        var toggleClick = FindButton(cut, "Disable").ClickAsync(new MouseEventArgs());
+        await FindButton(cut, "Disable").ClickAsync(new MouseEventArgs());
+        var toggleClick = FindConfirmButton(cut, "Disable Client", "Disable")
+            .ClickAsync(new MouseEventArgs());
         await fixture.Guard.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         cut.WaitForAssertion(() =>
         {
@@ -241,12 +243,53 @@ public sealed class ApiClientActionLockTests
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button"), button => button.TextContent.Trim() == "Details"));
         await cut.InvokeAsync(() => FindButton(cut, "Details").ClickAsync(new MouseEventArgs()));
         await cut.InvokeAsync(() => FindButton(cut, "Disable").ClickAsync(new MouseEventArgs()));
+        await cut.InvokeAsync(() => FindConfirmButton(cut, "Disable Client", "Disable")
+            .ClickAsync(new MouseEventArgs()));
 
         cut.WaitForAssertion(() =>
         {
             Assert.Empty(cut.FindAll("[role='dialog']"));
             Assert.Contains("Client disabled successfully.", cut.Markup);
         });
+    }
+
+    [Fact]
+    public async Task DeleteClient_ConfirmedInSeparateDialog_ClosesDetailsAndRemovesClient()
+    {
+        var fixture = CreateFixture(seedClient: true);
+
+        await using var context = fixture.Context;
+        var cut = context.Render<ApiClientsPage>();
+        await FindButton(cut, "Details").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() =>
+            Assert.Single(cut.FindAll("[role='dialog'][aria-label='Client — CI Pipeline']")));
+        await cut.FindAll(".mud-tab")
+            .Single(tab => tab.TextContent.Contains("Settings", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() =>
+            Assert.Contains("Delete Client", cut.Find("[role='dialog'][aria-label='Client — CI Pipeline']").TextContent));
+
+        await cut.Find("[role='dialog'][aria-label='Client — CI Pipeline']")
+            .QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Delete Client")
+            .ClickAsync(new MouseEventArgs());
+        using (var before = new SealForgeDbContext(fixture.Options))
+            Assert.False((await before.ApiClients.SingleAsync()).IsDeleted);
+
+        cut.WaitForAssertion(() =>
+            Assert.Single(cut.FindAll("[role='dialog'][aria-label='Delete Client']")));
+        await FindConfirmButton(cut, "Delete Client", "Delete")
+            .ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Empty(cut.FindAll("[role='dialog']"));
+            Assert.Contains("Client \"CI Pipeline\" deleted.", cut.Markup);
+        });
+        using var db = new SealForgeDbContext(fixture.Options);
+        var stored = await db.ApiClients.SingleAsync();
+        Assert.True(stored.IsDeleted);
+        Assert.False(stored.Enabled);
     }
 
     [Fact]
@@ -570,6 +613,14 @@ public sealed class ApiClientActionLockTests
 
     private static AngleSharp.Dom.IElement FindMfaButton(IRenderedComponent<ApiClientsPage> cut, string text)
         => cut.FindAll(".sf-mfa-modal button").Single(button => button.TextContent.Trim() == text);
+
+    private static AngleSharp.Dom.IElement FindConfirmButton(
+        IRenderedComponent<ApiClientsPage> cut,
+        string dialogLabel,
+        string text)
+        => cut.Find($"[role='dialog'][aria-label='{dialogLabel}']")
+            .QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == text);
 
     private static AngleSharp.Dom.IElement FindCloseManageButton(IRenderedComponent<ApiClientsPage> cut)
         => cut.Find("button[aria-label='Close client details']");

@@ -145,10 +145,9 @@ public sealed class TokenActionLockTests
 
         await OpenRemoveActionsAsync(page.Cut);
         await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
-        page.Cut.WaitForAssertion(() => Assert.Contains("Confirm remove", page.Cut.Markup));
 
         var gate = page.Auth.HoldNext();
-        var firstClick = page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
+        var firstClick = ConfirmRemoveTokenAsync(page.Cut);
         await WaitUntilAsync(() => page.Auth.Calls == 2);
 
         // Queued confirm replay: the lock is held before the auth await, so
@@ -160,7 +159,7 @@ public sealed class TokenActionLockTests
         page.Cut.WaitForAssertion(() =>
         {
             Assert.True(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
-            Assert.Empty(page.Cut.FindAll(".sf-token-remove-cancel"));
+            Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Remove Token']"));
         });
 
         gate.SetResult(FreshAuthorization());
@@ -180,8 +179,7 @@ public sealed class TokenActionLockTests
 
         await OpenRemoveActionsAsync(page.Cut);
         await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
-        page.Cut.WaitForAssertion(() => Assert.Contains("Confirm remove", page.Cut.Markup));
-        await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
+        await ConfirmRemoveTokenAsync(page.Cut);
 
         page.Cut.WaitForAssertion(() => Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
         Assert.True(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
@@ -199,7 +197,7 @@ public sealed class TokenActionLockTests
         // The details view accepts a fresh confirmation after the cancel.
         page.Auth.Current = FreshAuthorization();
         await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
-        await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
+        await ConfirmRemoveTokenAsync(page.Cut);
         page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']")));
         Assert.Equal(1, page.TokenConfig.RemoveCalls);
         Assert.Equal(1, page.PinHandler.ZeroizeCalls);
@@ -213,7 +211,7 @@ public sealed class TokenActionLockTests
 
         await OpenRemoveActionsAsync(page.Cut);
         await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
-        await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
+        await ConfirmRemoveTokenAsync(page.Cut);
 
         page.Cut.WaitForAssertion(() => Assert.Contains("Registration store unavailable.", page.Cut.Markup));
         Assert.False(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
@@ -223,7 +221,7 @@ public sealed class TokenActionLockTests
 
         page.TokenConfig.RemoveResult = TokenConfigurationResult.Success();
         await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
-        await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
+        await ConfirmRemoveTokenAsync(page.Cut);
         page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']")));
         Assert.Equal(2, page.TokenConfig.RemoveCalls);
         Assert.Equal(1, page.PinHandler.ZeroizeCalls);
@@ -287,14 +285,14 @@ public sealed class TokenActionLockTests
         var staleRemove = CaptureButtonClick(page.Cut, "sf-token-remove");
         await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
         if (resumeAfterMfa)
-            await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
+            await ConfirmRemoveTokenAsync(page.Cut);
 
         page.Auth.Current = FreshAuthorization();
         var expectedCalls = page.Auth.Calls + 1;
         var gate = page.Auth.HoldNext();
         var action = resumeAfterMfa
             ? ReplayVerifiedCallbackAsync(page.Cut)
-            : page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
+            : ConfirmRemoveTokenAsync(page.Cut);
         try
         {
             await WaitUntilAsync(() => page.Auth.Calls == expectedCalls);
@@ -330,7 +328,7 @@ public sealed class TokenActionLockTests
         {
             await OpenRemoveActionsAsync(page.Cut);
             await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
-            await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
+            await ConfirmRemoveTokenAsync(page.Cut);
         }
         else
         {
@@ -420,8 +418,7 @@ public sealed class TokenActionLockTests
         {
             await OpenSecurityTabAsync(page.Cut);
             await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
-            page.Cut.WaitForAssertion(() => Assert.Contains("Confirm remove", page.Cut.Markup));
-            await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
+            await ConfirmRemoveTokenAsync(page.Cut);
         }
         else
         {
@@ -714,6 +711,15 @@ public sealed class TokenActionLockTests
         await ButtonWithText(cut, "Details").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Token Details']")));
         await OpenSecurityTabAsync(cut);
+    }
+
+    private static async Task ConfirmRemoveTokenAsync(IRenderedComponent<TokensPage> cut)
+    {
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Remove Token']")));
+        await cut.Find("[role='dialog'][aria-label='Remove Token']")
+            .QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Remove")
+            .ClickAsync(new MouseEventArgs());
     }
 
     private static async Task OpenSecurityTabAsync(IRenderedComponent<TokensPage> cut)

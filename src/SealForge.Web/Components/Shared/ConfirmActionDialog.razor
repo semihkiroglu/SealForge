@@ -1,0 +1,49 @@
+@if (Visible)
+{
+    <MudOverlay Visible="true" DarkBackground="true">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@Title">
+            <div class="sf-modal__header">
+                <MudText Typo="Typo.h5">@Title</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               Disabled="@Busy"
+                               OnClick="@OnCancel"
+                               aria-label="@($"Close {Title} dialog")" />
+            </div>
+            <div class="sf-modal__body">
+                @ChildContent
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
+                    <MudButton Variant="Variant.Text" Color="Color.Default"
+                               Disabled="@Busy"
+                               OnClick="@OnCancel">Cancel</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="@ConfirmColor"
+                               Disabled="@Busy"
+                               OnClick="@OnConfirm">
+                        @if (Busy)
+                        {
+                            <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
+                            <span>@BusyText</span>
+                        }
+                        else
+                        {
+                            <span>@ConfirmText</span>
+                        }
+                    </MudButton>
+                </div>
+            </div>
+        </MudPaper>
+    </MudOverlay>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public string Title { get; set; } = "Confirm action";
+    [Parameter] public string ConfirmText { get; set; } = "Confirm";
+    [Parameter] public string BusyText { get; set; } = "Working…";
+    [Parameter] public Color ConfirmColor { get; set; } = Color.Error;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback OnConfirm { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

@@ -470,20 +470,24 @@ public sealed class HardwareTokenStatusUiContractTests
         cut.WaitForAssertion(() => Assert.Single(tokenConfig.SettingsUpdates));
         Assert.True(tokenConfig.SettingsUpdates[0].PinPersist);
 
-        // Click Remove → arms (two-step confirm)
+        // Click Remove → opens a separate confirmation dialog.
         await cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Security"))
             .ClickAsync(new MouseEventArgs());
         await cut.FindAll(".sf-token-details-key-access button")
             .Single(b => b.TextContent.Trim() == "Remove token")
             .ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("Confirm remove", cut.Markup));
-        Assert.Single(cut.FindAll(".sf-token-details-key-access button"),
-            b => b.TextContent.Trim() == "Cancel");
+        cut.WaitForAssertion(() =>
+            Assert.Single(cut.FindAll("[role='dialog'][aria-label='Remove Token']")));
+        Assert.Single(cut.FindAll("[role='dialog'][aria-label='Token Details']"));
 
-        // Click Cancel → unarms
-        await cut.FindAll(".sf-token-details-key-access button").Single(b => b.TextContent.Trim() == "Cancel")
+        // Click Cancel → confirmation closes, details stay open.
+        await cut.Find("[role='dialog'][aria-label='Remove Token']")
+            .QuerySelectorAll("button")
+            .Single(b => b.TextContent.Trim() == "Cancel")
             .ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.DoesNotContain("Confirm remove", cut.Markup));
+        cut.WaitForAssertion(() =>
+            Assert.Empty(cut.FindAll("[role='dialog'][aria-label='Remove Token']")));
+        Assert.Single(cut.FindAll("[role='dialog'][aria-label='Token Details']"));
     }
 
     [Fact]

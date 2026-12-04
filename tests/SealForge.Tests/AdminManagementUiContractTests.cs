@@ -156,6 +156,10 @@ public sealed class AdminManagementUiContractTests
         await dialog.QuerySelectorAll("button")
             .Single(button => button.TextContent.Trim() == "Disable")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        await cut.Find("[role='dialog'][aria-label='Disable Permission']")
+            .QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Disable")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         Assert.Contains((assignment.Id, false), management.EnabledChanges);
         cut.WaitForAssertion(() =>
             Assert.Contains("Enable", cut.Find("[role='dialog'][aria-label='Edit Permission']").TextContent));
@@ -165,8 +169,8 @@ public sealed class AdminManagementUiContractTests
             .Single(button => button.TextContent.Trim() == "Delete")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         Assert.Empty(management.DeletedAssignments);
-        await cut.Find("[role='dialog'][aria-label='Edit Permission']").QuerySelectorAll("button")
-            .Single(button => button.TextContent.Trim() == "Confirm")
+        await cut.Find("[role='dialog'][aria-label='Delete Permission']").QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Delete")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
 
         Assert.Equal(new[] { assignment.Id }, management.DeletedAssignments);
@@ -330,13 +334,13 @@ public sealed class AdminManagementUiContractTests
         await dialog.QuerySelectorAll("button")
             .Single(button => button.TextContent.Trim() == "Delete Client")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(dialog.QuerySelectorAll("button"),
-            button => button.TextContent.Trim() == "Confirm delete"));
-        await dialog.QuerySelectorAll("button")
+        var confirmation = cut.Find("[role='dialog'][aria-label='Delete Client']");
+        await confirmation.QuerySelectorAll("button")
             .Single(button => button.TextContent.Trim() == "Cancel")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(dialog.QuerySelectorAll("button"),
-            button => button.TextContent.Trim() == "Delete Client"));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label='Delete Client']")));
+        Assert.Single(dialog.QuerySelectorAll("button"),
+            button => button.TextContent.Trim() == "Delete Client");
     }
 
     [Fact]
