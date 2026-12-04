@@ -25,4 +25,5 @@
     min-width: 3.5rem;
     text-align: end;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }

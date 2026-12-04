@@ -216,7 +216,7 @@ else
                                                                    Class="flex-grow-1"
                                                                    aria-label="@($"Uploading {upload.File.Name}")" />
                                                 <MudText Typo="Typo.body2" Class="sf-upload-queue__percent">
-                                                    @($"{GetUploadPercentage(upload):0}%")
+                                                    @($"{GetUploadPercentage(upload):0}% ({FormatBytes(upload.BytesRead)} / {FormatBytes(upload.File.Size)})")
                                                 </MudText>
                                             </div>
                                         }

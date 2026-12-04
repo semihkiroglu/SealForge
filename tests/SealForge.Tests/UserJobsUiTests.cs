@@ -517,7 +517,8 @@ public sealed class UserJobsUiTests
             var dialog = cut.Find("[role='dialog'][aria-label='New Job']");
             var percent = dialog.QuerySelector(".sf-upload-queue__percent");
             Assert.NotNull(percent);
-            Assert.Equal("67%", percent.TextContent.Trim());
+            Assert.StartsWith("67% (", percent.TextContent.Trim(), StringComparison.Ordinal);
+            Assert.Contains(" / 3 bytes)", percent.TextContent, StringComparison.Ordinal);
             Assert.DoesNotContain("bytes of", dialog.TextContent, StringComparison.Ordinal);
         });
         progressStream.ReleaseFinalChunk();
