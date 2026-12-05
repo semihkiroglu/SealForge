@@ -35,7 +35,7 @@ This is the certificate-renewal path for a token that is still present. A differ
 
 ## Permission migration after token replacement
 
-After a token replacement, **Migrate permissions** can map permissions from the most recently retired registration to the current one. The mapping is exact and unique by certificate label; ambiguous labels abort the whole operation. Permission IDs are preserved and their revisions are bumped, so API clients keep their `assignmentId`. Before any row changes, every mapped new certificate must pass live private-key validation through the Worker; missing PIN or a failed challenge aborts the whole migration. In-flight jobs bound to the old revision fail closed and must be resubmitted. Permissions whose old certificate has no unique match are disabled. No permission authority is inherited silently.
+After a token replacement, **Migrate permissions** can map permissions from the most recently retired registration to the current one. The mapping is exact and unique by certificate label; ambiguous labels abort the whole operation. Permission IDs are preserved and their revisions are bumped, so API clients keep their `assignmentId`. A missing or ambiguous certificate label aborts the whole migration. Before any row changes, every mapped new certificate must pass live private-key validation through the Worker; missing PIN or a failed challenge also aborts the whole migration. In-flight jobs bound to the old revision fail closed and must be resubmitted. No permission authority is inherited silently; permissions on retired certificates already fail closed.
 
 ## Security acceptance
 
