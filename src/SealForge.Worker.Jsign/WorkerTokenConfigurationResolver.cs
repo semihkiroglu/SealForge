@@ -22,7 +22,7 @@ public sealed class WorkerTokenConfigurationResolver(JsignOptions options, IServ
             options.Pkcs11ModulePath =
                 !string.IsNullOrWhiteSpace(configuredModulePath) &&
                 Pkcs11ModuleCatalog.IsTrustedModulePath(configuredModulePath)
-                    ? configuredModulePath
+                    ? Pkcs11ModuleCatalog.ResolveTrustedModulePath(configuredModulePath)
                     : null;
             options.Pkcs11Slot = token?.SlotId.ToString(CultureInfo.InvariantCulture);
             options.TimestampUrl = TimestampAuthorityUrl.TryNormalize(token?.TimestampUrl, out var timestampUrl, out _) &&

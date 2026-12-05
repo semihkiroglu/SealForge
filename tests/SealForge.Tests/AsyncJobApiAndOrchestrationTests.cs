@@ -161,8 +161,9 @@ public class SigningJobProcessorTests
         Assert.Equal(SigningJobStatus.ReadyForDownload, job.Status);
         Assert.NotNull(job.OutputArtifactReference);
         Assert.True(job.IsDownloadable);
-        // Input should be deleted after successful completion
-        Assert.Contains(storage.PreparedPaths[0], storage.DeletedInputPaths);
+        // Input deletion belongs to the worker after the terminal DB write;
+        // deleting it in the processor would make crash recovery lose input.
+        Assert.DoesNotContain(storage.PreparedPaths[0], storage.DeletedInputPaths);
     }
 
     [Fact]
@@ -229,8 +230,7 @@ public class SigningJobProcessorTests
                 AuditEventTypes.SigningAttempt,
                 AuditEventTypes.SigningSucceeded,
                 AuditEventTypes.TimestampSucceeded,
-                AuditEventTypes.VerificationSucceeded,
-                AuditEventTypes.SigningPipelineCompleted
+                AuditEventTypes.VerificationSucceeded
             },
             audit.AuditRecords.Select(r => r.EventType));
         Assert.All(audit.AuditRecords, record =>
@@ -241,15 +241,14 @@ public class SigningJobProcessorTests
             Assert.Equal("corr-success", record.ClientCorrelationId);
         });
 
-        // Verify certificate evidence metadata on SigningPipelineCompleted
-        var completed = Assert.Single(audit.AuditRecords,
-            r => r.EventType == AuditEventTypes.SigningPipelineCompleted);
-        Assert.NotNull(completed.Metadata);
-        Assert.Contains(completed.Metadata, kv =>
+        // Completion evidence is handed to the worker, which persists the
+        // completion audit in the same transaction as ReadyForDownload.
+        Assert.NotNull(job.CompletionMetadata);
+        Assert.Contains(job.CompletionMetadata, kv =>
             kv.Key == "certificateThumbprint" && kv.Value is string tp && tp == permissions.Target.CertificateThumbprint);
-        Assert.Contains(completed.Metadata, kv =>
+        Assert.Contains(job.CompletionMetadata, kv =>
             kv.Key == "timestampUrl" && kv.Value is string tu && tu == "http://tsa.example.com");
-        Assert.Contains(completed.Metadata, kv =>
+        Assert.Contains(job.CompletionMetadata, kv =>
             kv.Key == "fileHash" && kv.Value is string fh && fh.Length == 64);
     }
 
@@ -1302,6 +1301,58 @@ public class LocalArtifactStorageTests
         {
             if (Directory.Exists(baseDir))
                 Directory.Delete(baseDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task StoreAsync_RejectsPathTraversalCategory()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        var sourcePath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".exe");
+        try
+        {
+            await File.WriteAllTextAsync(sourcePath, "data");
+            var storage = new LocalArtifactStorage(baseDir);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                storage.StoreAsync(sourcePath, "../escape", CancellationToken.None));
+        }
+        finally
+        {
+            if (Directory.Exists(baseDir))
+                Directory.Delete(baseDir, recursive: true);
+            if (File.Exists(sourcePath))
+                File.Delete(sourcePath);
+        }
+    }
+
+    [Fact]
+    public async Task StoreAsync_RejectsSymlinkedCategoryDirectory()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+            return;
+
+        var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        var outside = Path.Combine(Path.GetTempPath(), $"sealforge-outside-{Guid.NewGuid():N}");
+        try
+        {
+            Directory.CreateDirectory(baseDir);
+            Directory.CreateDirectory(outside);
+            Directory.CreateSymbolicLink(Path.Combine(baseDir, "output"), outside);
+            var sourcePath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".exe");
+            await File.WriteAllTextAsync(sourcePath, "binary-content");
+            var storage = new LocalArtifactStorage(baseDir);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                storage.StoreAsync(sourcePath, "output", CancellationToken.None));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(outside));
+        }
+        finally
+        {
+            if (Directory.Exists(baseDir))
+                Directory.Delete(baseDir, recursive: true);
+            if (Directory.Exists(outside))
+                Directory.Delete(outside, recursive: true);
         }
     }
 

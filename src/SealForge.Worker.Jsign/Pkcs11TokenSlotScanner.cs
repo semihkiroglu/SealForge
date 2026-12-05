@@ -112,6 +112,14 @@ public sealed class Pkcs11TokenSlotScanner
             var inventories = new List<Pkcs11LibraryInventory>(modulePaths.Count + rejectedPaths.Count);
             var discoveredTokens = new List<TokenSlotInfo>();
 
+            foreach (var modulePath in modulePaths)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var scan = await ScanModuleAsync(modulePath, cancellationToken);
+                inventories.Add(scan.Inventory);
+                discoveredTokens.AddRange(scan.Tokens);
+            }
+
             foreach (var rejectedPath in rejectedPaths)
             {
                 inventories.Add(new Pkcs11LibraryInventory(
@@ -119,14 +127,6 @@ public sealed class Pkcs11TokenSlotScanner
                     Pkcs11LibraryLoadStatus.LoadFailed,
                     Pkcs11ModuleFailureCode.UnknownLoadFailure,
                     "Configured PKCS#11 module path is outside the trusted directories."));
-            }
-
-            foreach (var modulePath in modulePaths)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var scan = await ScanModuleAsync(modulePath, cancellationToken);
-                inventories.Add(scan.Inventory);
-                discoveredTokens.AddRange(scan.Tokens);
             }
 
             var pcscDiagnostic = await DeterminePcscDiagnosticAsync(
@@ -197,10 +197,30 @@ public sealed class Pkcs11TokenSlotScanner
             .Select(NormalizeModulePath)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
-        var allowed = normalized
-            .Where(path => Pkcs11ModuleCatalog.IsTrustedModulePath(path, _allowedModuleRoots))
-            .ToArray();
-        var rejected = normalized.Except(allowed, StringComparer.Ordinal).ToArray();
+        var allowed = new List<string>(normalized.Length);
+        var rejected = new List<string>();
+        foreach (var path in normalized)
+        {
+            if (Pkcs11ModuleCatalog.TryResolveTrustedModulePath(
+                    path,
+                    out var resolvedPath,
+                    _allowedModuleRoots))
+            {
+                allowed.Add(resolvedPath);
+            }
+            else if (!File.Exists(path) &&
+                     Pkcs11ModuleCatalog.IsTrustedModulePath(path, _allowedModuleRoots))
+            {
+                // Keep a missing bundled/default path visible as Missing, not
+                // as an untrusted module. It cannot be loaded.
+                allowed.Add(path);
+            }
+            else
+            {
+                rejected.Add(path);
+            }
+        }
+
         return (allowed, rejected);
     }
 

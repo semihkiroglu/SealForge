@@ -152,7 +152,9 @@ exists.
   new token session.
 - The worker persists `Processing` before signing, not only after completion.
   A crash therefore cannot leave the row `Queued` with a live lease and let the
-  same job be signed again.
+  same job be signed again. `ReadyForDownload`, its completion audit event and
+  the key-access changes are saved in one transaction; uploaded input deletion
+  follows that commit.
 - A token refresh or permission migration re-checks the acting administrator
   immediately before saving. A role or session revoked while the worker was
   responding aborts the change.
@@ -313,9 +315,11 @@ exists.
 - The login handoff uses a short-lived single-use nonce (30 seconds), bound to
   the initiating client, and accepts only local post-login destinations.
   Normal sign-out persists a per-session revocation without rotating the
-  global security stamp; global revocation, user disable and realm disable also
-  rotate the stamp so a still-valid cookie cannot be revived from a stale
-  in-memory session entry.
+  global security stamp. If that durable write fails, the server rotates the
+  user's security stamp before clearing the cookie; if both writes fail, the
+  sign-out fails with 503 and the cookie is not cleared. Global revocation,
+  user disable and realm disable also rotate the stamp so a still-valid cookie
+  cannot be revived from a stale in-memory session entry.
 - Token/key soft-lock state is unique per token instance and protected by an
   optimistic concurrency token. Re-enable requires fresh MFA and the exact
   confirmation phrase through the guarded token service.
@@ -415,11 +419,13 @@ exists.
   browser encrypts the PIN with the worker's RSA public key using WebCrypto,
   and the server only carries the encrypted envelope.
 - Runtime settings are managed from the Admin UI: the PKCS#11 module list
-  (`pkcs11.modules`) in Admin → Settings → PKCS#11 Modules. Entries must resolve
-  under `/usr/lib/pkcs11`; the worker also rejects any module path outside that
-  fixed mount or the bundled OpenSC layouts before loading it. Startup also
-  refuses to run when an enabled registered token row points outside those
-  trusted directories.
+  (`pkcs11.modules`) in Admin → Settings → PKCS#11 Modules. Every path
+  component, including parent directories, must resolve under `/usr/lib/pkcs11`;
+  the worker also rejects any module path outside that fixed mount or the
+  bundled OpenSC layouts before loading it. Status, inventory, startup and
+  signing use the resolved physical path, so a swapped parent symlink cannot
+  redirect the load. Startup also refuses an enabled registered token row that
+  points outside those trusted directories.
   token/slot/certificate inventory, the RFC 3161 timestamp URL and PIN
   persistence in Admin → Tokens; certificate-use permissions in Admin →
   Signing Permissions. Token/slot/certificate selection is not an environment
@@ -498,8 +504,9 @@ chain:
   container (exit 75).
 - **Installation:** all artifacts live in root-owned, world-non-writable
   directories (`/usr/local/libexec/sealforge/`, `/etc/udev/rules.d/`,
-  `/etc/systemd/system/`). Installation rejects symlink targets and
-  world-writable parent chains.
+  `/etc/systemd/system/`). The installer rejects symlink targets,
+  group/world-writable parent chains, and helper/rule/unit sources that are
+  not root-owned or are writable by another user.
 - **Worker/Web isolation:** neither `sealforge-web` nor
   `sealforge-worker-jsign` receives a USB device mapping, Docker socket
   access, or udev event subscription. The signing worker only consumes the
@@ -529,6 +536,7 @@ access:
 | Application secrets (automatic) | `app-secrets` (named volume, written by the one-shot `sealforge-secret-init`) | web + worker | `/run/sealforge-secrets/` | init `rw`; web/worker `ro` |
 | DataProtection key ring | `dataprotection-keys` (named volume) | web only | `/var/lib/sealforge/dataprotection-keys/` | `rw`, files `0600` |
 | Encrypted PIN store | `pin-store` (named volume) | worker only | `/var/lib/sealforge/pin/` | `rw` |
+| PIN zeroization marker | `pin-state` (named volume, separate from `pin-store`) | worker only | `/var/lib/sealforge/pin-state/` | `rw` |
 | PIN lease tmpfs | tmpfs (in-memory) | worker only | `/dev/shm/sealforge-leases` | owner-only 0400 |
 | PKCS#11 middleware | `${PKCS11_DIR:-./pkcs11}` | worker only | `/usr/lib/pkcs11/` | `ro` |
 | Trust input | `${TRUST_DIR:-./trust}` | CA init only | `/etc/ssl/certs/sealforge/` | `ro` |
@@ -543,8 +551,10 @@ automatically provisioned into the `app-secrets` named volume
 (`/run/sealforge-secrets`) by the one-shot `sealforge-secret-init` service
 and mounted read-only into Web and worker. The PIN is never a plaintext
 file: production deployments use the browser-encrypted envelope in the
-`pin-store` volume; the legacy `PIN_FILE` path and its fallback have been
-removed. Trust input accepts only reviewed CA material. See the
+`pin-store` volume; a separate `pin-state` volume keeps the zeroization marker
+durable if the PIN volume itself cannot be written. The legacy `PIN_FILE` path
+and its fallback have been removed. Trust input accepts only reviewed CA
+material. See the
 [Trust Store guide](trust-store-guide.md) for the one-shot `.crt` import
 contract and the
 [Deployment guide](deployment-docker-compose.md#physical-usb-token-passthrough)
@@ -562,10 +572,11 @@ Artifact storage crosses the Web/worker boundary by design:
 Both services resolve artifact references through the same `artifacts`
 volume at the `/var/lib/sealforge/artifacts` path; artifact storage must not
 be defined as a worker-specific secret mount. References are relative,
-canonicalized, confined to the storage root, and rejected when any resolved
-path component is a symbolic link. A client-supplied upload name is never
-used as a physical path; the server keeps only a validated short extension on
-a generated name.
+canonicalized and confined to the storage root. Linux reads, creates and
+deletes walk each directory component relative to its parent with
+`O_NOFOLLOW`, so a swapped parent symlink cannot escape the root. A
+client-supplied upload name is never used as a physical path; the server keeps
+only a validated short extension on a generated name.
 
 ## TLS private key boundary
 

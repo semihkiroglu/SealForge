@@ -209,6 +209,7 @@ public class SigningAssignmentConfiguration : IEntityTypeConfiguration<SigningAs
             "CK_signing_permissions_principal", "(\"UserId\" IS NOT NULL) <> (\"ApiClientId\" IS NOT NULL)"));
         builder.HasKey(e => e.Id);
         builder.Property(e => e.Name).HasMaxLength(255).IsRequired();
+        builder.Property(e => e.Revision).IsConcurrencyToken();
         builder.Property(e => e.RequiresAdminApproval).HasDefaultValue(false);
         builder.HasOne(e => e.TokenCertificate).WithMany().HasForeignKey(e => e.TokenCertificateId)
             .OnDelete(DeleteBehavior.Restrict);

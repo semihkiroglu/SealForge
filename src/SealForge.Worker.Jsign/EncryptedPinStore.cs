@@ -14,6 +14,13 @@ public sealed class EncryptedPinStoreOptions
 {
     public string BlobPath { get; init; } = "/var/lib/sealforge/pin/encrypted-pin.blob";
 
+    /// <summary>
+    /// Durable zeroization marker. Production points this at a volume separate
+    /// from the PIN blob so a failed delete/truncate on the PIN volume cannot
+    /// also lose the fail-closed marker.
+    /// </summary>
+    public string? ZeroizedMarkerPath { get; init; }
+
     public string? KeyPath { get; init; }
 
     public string LeaseDirectory { get; init; } = "/dev/shm/sealforge-leases";
@@ -76,7 +83,18 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             throw new ArgumentException("A secret lease directory is required.", nameof(options));
 
         _blobPath = Path.GetFullPath(options.BlobPath);
-        _zeroizedMarkerPath = _blobPath + ".zeroized";
+        _zeroizedMarkerPath = Path.GetFullPath(
+            string.IsNullOrWhiteSpace(options.ZeroizedMarkerPath)
+                ? _blobPath + ".zeroized"
+                : options.ZeroizedMarkerPath);
+        if (string.Equals(_zeroizedMarkerPath, _blobPath, StringComparison.Ordinal))
+            throw new ArgumentException(
+                "The zeroization marker must use a path separate from the PIN blob.",
+                nameof(options));
+        var markerDirectory = Path.GetDirectoryName(_zeroizedMarkerPath)
+            ?? throw new ArgumentException(
+                "The zeroization marker path must include a directory.",
+                nameof(options));
         _blobDirectory = Path.GetDirectoryName(_blobPath)
             ?? throw new ArgumentException("The encrypted PIN blob path must include a directory.", nameof(options));
         _keyPath = Path.GetFullPath(
@@ -90,6 +108,10 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         Directory.CreateDirectory(_blobDirectory);
         EnsureUnixMode(
             _blobDirectory,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        Directory.CreateDirectory(markerDirectory);
+        EnsureUnixMode(
+            markerDirectory,
             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         Directory.CreateDirectory(_keyDirectory);
         EnsureUnixMode(
@@ -633,19 +655,38 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         return File.Exists(_zeroizedMarkerPath);
     }
 
-    private void TryWriteZeroizedMarker()
+    private bool TryWriteZeroizedMarker()
     {
+        var directory = Path.GetDirectoryName(_zeroizedMarkerPath)!;
+        var temporaryPath = Path.Combine(directory, $".zeroized-{Guid.NewGuid():N}.tmp");
         try
         {
-            File.WriteAllText(_zeroizedMarkerPath, "zeroized");
-            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
-                File.SetUnixFileMode(_zeroizedMarkerPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            using (var stream = new FileStream(
+                       temporaryPath,
+                       FileMode.CreateNew,
+                       FileAccess.Write,
+                       FileShare.None))
+            {
+                stream.Write("zeroized"u8);
+                stream.Flush(flushToDisk: true);
+            }
+
+            EnsureUnixMode(temporaryPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            File.Move(temporaryPath, _zeroizedMarkerPath, overwrite: true);
+            EnsureUnixMode(_zeroizedMarkerPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            return true;
         }
         catch (IOException)
         {
+            return false;
         }
         catch (UnauthorizedAccessException)
         {
+            return false;
+        }
+        finally
+        {
+            TryDelete(temporaryPath);
         }
     }
 

@@ -128,6 +128,8 @@ var encryptedPinStoreOptions = new EncryptedPinStoreOptions
 {
     BlobPath = builder.Configuration["Worker:EncryptedPinStorePath"]
         ?? "/var/lib/sealforge/pin/encrypted-pin.blob",
+    ZeroizedMarkerPath = builder.Configuration["Worker:PinZeroizedMarkerPath"]
+        ?? "/var/lib/sealforge/pin-state/zeroized",
     LeaseDirectory = builder.Configuration["Worker:SecretLeaseDirectory"]
         ?? "/dev/shm/sealforge-leases"
 };
@@ -247,14 +249,16 @@ app.MapPost(
     if (requested is null)
         return Results.BadRequest(new TokenConfigurationResult(false, "The token enrollment inventory request is invalid."));
 
-    var activeTokenId = await db.RegisteredTokens.AsNoTracking()
+    var activeCandidates = await db.RegisteredTokens.AsNoTracking()
         .Where(token => token.Enabled &&
             token.SlotId == requested.SlotId &&
             token.ModulePath == requested.SourceLib &&
-            token.Serial == requested.Serial &&
-            token.Manufacturer == requested.Manufacturer)
-        .Select(token => (Guid?)token.Id)
-        .SingleOrDefaultAsync(cancellationToken);
+            token.Serial == requested.Serial)
+        .Select(token => new { token.Id, token.Manufacturer })
+        .ToListAsync(cancellationToken);
+    var activeTokenId = RegisteredTokenIdentityMatcher.Find(
+        activeCandidates.Select(token => new RegisteredTokenIdentity(token.Id, token.Manufacturer)),
+        requested.Manufacturer);
     if (activeTokenId is { } tokenId)
     {
         var keyState = await db.KeyAccessStates.AsNoTracking()

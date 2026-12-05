@@ -161,10 +161,11 @@ RUN chmod +x /usr/local/bin/sealforge-import-trust.sh
 COPY deploy/docker/worker/sealforge-bootstrap-secrets.sh /usr/local/bin/sealforge-bootstrap-secrets.sh
 RUN chmod +x /usr/local/bin/sealforge-bootstrap-secrets.sh
 
-# Create worker-owned writable directories for artifacts and the encrypted PIN
-# blob. The compose named volume inherits this UID/GID on first mount.
-RUN mkdir -p /var/lib/sealforge/artifacts /var/lib/sealforge/pin \
-    && chown $APP_UID:$APP_UID /var/lib/sealforge/artifacts /var/lib/sealforge/pin
+# Create worker-owned writable directories for artifacts, the encrypted PIN
+# blob, and the separate zeroization-marker volume. The compose named volumes
+# inherit this UID/GID on first mount.
+RUN mkdir -p /var/lib/sealforge/artifacts /var/lib/sealforge/pin /var/lib/sealforge/pin-state \
+    && chown $APP_UID:$APP_UID /var/lib/sealforge/artifacts /var/lib/sealforge/pin /var/lib/sealforge/pin-state
 
 WORKDIR /app
 COPY --from=build /app/publish .

@@ -49,6 +49,45 @@ public static class Pkcs11ModuleCatalog
         string path,
         IReadOnlyList<string>? allowedRoots = null)
     {
+        if (TryResolveTrustedModulePath(path, out _, allowedRoots))
+            return true;
+
+        // The catalogue also accepts a not-yet-present path under a trusted
+        // root for preflight/status. Anything that exists but could not be
+        // resolved (including a symlinked parent) stays rejected.
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(path.Trim());
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+
+        if (File.Exists(fullPath) || Directory.Exists(fullPath))
+            return false;
+
+        return IsUnderTrustedRoot(fullPath, allowedRoots) ||
+            BundledModuleCandidates
+                .Select(Path.GetFullPath)
+                .Contains(fullPath, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Resolves every component of the module path before checking the trusted
+    /// roots. The returned physical path is the only path callers may load:
+    /// checking the original path and loading it later would leave a symlinked
+    /// parent directory available for a swap.
+    /// </summary>
+    public static bool TryResolveTrustedModulePath(
+        string path,
+        out string resolvedPath,
+        IReadOnlyList<string>? allowedRoots = null)
+    {
+        resolvedPath = string.Empty;
         if (string.IsNullOrWhiteSpace(path))
             return false;
 
@@ -62,15 +101,88 @@ public static class Pkcs11ModuleCatalog
             return false;
         }
 
-        // Resolve a symlink before the root check so a link inside the vendor
-        // mount cannot point at an arbitrary library outside it.
-        if (File.Exists(fullPath))
+        if (!File.Exists(fullPath) || !TryResolvePhysicalPath(fullPath, out var physicalPath))
+            return false;
+
+        if (IsUnderTrustedRoot(physicalPath, allowedRoots))
         {
+            resolvedPath = physicalPath;
+            return true;
+        }
+
+        foreach (var candidate in BundledModuleCandidates)
+        {
+            if (!TryResolvePhysicalPath(Path.GetFullPath(candidate), out var candidatePath))
+                continue;
+            if (physicalPath.Equals(candidatePath, StringComparison.Ordinal))
+            {
+                resolvedPath = physicalPath;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns the physical, trusted module path or throws.</summary>
+    public static string ResolveTrustedModulePath(
+        string path,
+        IReadOnlyList<string>? allowedRoots = null)
+    {
+        if (TryResolveTrustedModulePath(path, out var resolvedPath, allowedRoots))
+            return resolvedPath;
+
+        // A missing module under a trusted root is not a path-escape risk: the
+        // loader will fail, but status/config validation must still report it.
+        if (IsTrustedModulePath(path, allowedRoots))
+            return Path.GetFullPath(path.Trim());
+
+        throw new InvalidOperationException(
+            "The PKCS#11 module path is unavailable or outside the trusted directories.");
+    }
+
+    private static bool IsUnderTrustedRoot(
+        string physicalPath,
+        IReadOnlyList<string>? allowedRoots)
+    {
+        var effectiveRoots = allowedRoots ?? [VendorModuleDirectory, .. ExtraTrustedRoots];
+        foreach (var root in effectiveRoots)
+        {
+            var rootPath = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
+            if (rootPath.Length == 0)
+                continue;
+            if (physicalPath.Equals(rootPath, StringComparison.Ordinal) ||
+                physicalPath.StartsWith(rootPath + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryResolvePhysicalPath(string fullPath, out string resolvedPath)
+    {
+        resolvedPath = string.Empty;
+        var root = Path.GetPathRoot(fullPath);
+        if (string.IsNullOrEmpty(root))
+            return false;
+
+        var current = root;
+        foreach (var segment in fullPath[root.Length..].Split(
+                     [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+                     StringSplitOptions.RemoveEmptyEntries))
+        {
+            var next = Path.Combine(current, segment);
+            FileSystemInfo info = Directory.Exists(next)
+                ? new DirectoryInfo(next)
+                : new FileInfo(next);
+            if (!info.Exists)
+                return false;
+
             try
             {
-                var resolved = new FileInfo(fullPath).ResolveLinkTarget(returnFinalTarget: true);
-                if (resolved is not null)
-                    fullPath = Path.GetFullPath(resolved.FullName);
+                var target = info.ResolveLinkTarget(returnFinalTarget: true);
+                if (target is not null)
+                    next = Path.GetFullPath(target.FullName);
             }
             catch (IOException)
             {
@@ -80,20 +192,12 @@ public static class Pkcs11ModuleCatalog
             {
                 return false;
             }
+
+            current = next;
         }
 
-        var effectiveRoots = allowedRoots ?? [VendorModuleDirectory, .. ExtraTrustedRoots];
-        foreach (var root in effectiveRoots)
-        {
-            var rootPath = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
-            if (fullPath.Equals(rootPath, StringComparison.Ordinal) ||
-                fullPath.StartsWith(rootPath + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-                return true;
-        }
-
-        return BundledModuleCandidates
-            .Select(Path.GetFullPath)
-            .Contains(fullPath, StringComparer.Ordinal);
+        resolvedPath = Path.GetFullPath(current);
+        return true;
     }
 
     public static IReadOnlyList<string> DiscoverCandidates(string? directory = null)

@@ -879,7 +879,7 @@ assert_separate_dirs() {
 assert_deploy_file_trust() {
     [[ "$DRY_RUN" != "true" ]] || return 0
     local path="$1" current owner group mode
-    [[ -n "$path" && "$path" == "$DEPLOY_DIR"/* ]] \
+    [[ -n "$path" && ( "$path" == "$DEPLOY_DIR" || "$path" == "$DEPLOY_DIR"/* ) ]] \
         || die "Refusing a file outside the deployment directory: $path"
     current="$path"
     while :; do
@@ -889,13 +889,11 @@ assert_deploy_file_trust() {
         group="$(stat -c '%g' "$current" 2>/dev/null || true)"
         mode="$(stat -c '%a' "$current" 2>/dev/null || true)"
         [[ "$owner" == "0" && "$group" == "0" ]] \
-            || die "Refusing a deployment file not owned by root: $current"
+            || die "Refusing a deployment path not owned by root: $current"
         [[ "$mode" =~ ^[0-7]+$ ]] && (((8#$mode & 0022) == 0)) \
-            || die "Refusing a deployment file writable by group or other: $current"
-        [[ "$current" == "$DEPLOY_DIR" ]] && break
+            || die "Refusing a deployment path writable by group or other: $current"
+        [[ "$current" == "/" ]] && break
         current="$(dirname "$current")"
-        [[ "$current" == "$DEPLOY_DIR" || "$current" == "$DEPLOY_DIR"/* ]] \
-            || die "Deployment path escaped its root: $path"
     done
 }
 
@@ -903,8 +901,9 @@ assert_deploy_trust() {
     [[ "$DRY_RUN" != "true" ]] || return 0
     ((EUID == 0)) || return 0
     [[ -d "$DEPLOY_DIR" ]] || return 0
+    assert_deploy_file_trust "$DEPLOY_DIR"
     local path owner group mode
-    for path in "$DEPLOY_DIR" "$DEPLOY_DIR/docker-compose.yml" \
+    for path in "$DEPLOY_DIR/docker-compose.yml" \
         "$DEPLOY_DIR/docker-compose.prod.yml" "$DEPLOY_DIR/docker-compose.usb.yml" \
         "$DEPLOY_DIR/.env" "$DEPLOY_DIR/$STATE_FILE_NAME"; do
         [[ -e "$path" ]] || continue

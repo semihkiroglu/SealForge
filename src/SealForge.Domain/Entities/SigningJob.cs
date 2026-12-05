@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using SealForge.Domain.Enums;
 using SealForge.Domain.Security;
 
@@ -28,6 +29,12 @@ public class SigningJob
     public string? FailureDetail { get; private set; }
     public string? InputArtifactReference { get; private set; }
     public string? OutputArtifactReference { get; private set; }
+    /// <summary>
+    /// Ephemeral metadata for the worker to persist the completion audit in the
+    /// same transaction as ReadyForDownload. It is never stored on the job row.
+    /// </summary>
+    [NotMapped]
+    public IReadOnlyDictionary<string, object?>? CompletionMetadata { get; private set; }
     public string? ClientCorrelationId { get; private set; }
     /// <summary>
     /// Interactive user who submitted the job. API-client jobs intentionally keep
@@ -229,6 +236,18 @@ public class SigningJob
         Status = SigningJobStatus.ReadyForDownload;
         CompletedAt = DateTimeOffset.UtcNow;
         _events.Add(new ValueObjects.JobEvent(Id, "ReadyForDownload"));
+    }
+
+    /// <summary>
+    /// Attaches the completion evidence for the worker's atomic final write.
+    /// The metadata is intentionally not persisted on the job row.
+    /// </summary>
+    public void RecordCompletionMetadata(IReadOnlyDictionary<string, object?> metadata)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+        if (Status != SigningJobStatus.ReadyForDownload)
+            throw new InvalidOperationException("Completion metadata requires ReadyForDownload.");
+        CompletionMetadata = metadata;
     }
 
     /// <summary>

@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 STATE = ".sealforge-tui-state"
 COMPOSE = "docker-compose.yml"
 HOST_DIRS = ("pkcs11", "trust")
-VOLUMES = ("artifacts", "app-secrets", "dataprotection-keys", "pin-store")
+VOLUMES = ("artifacts", "app-secrets", "dataprotection-keys", "pin-store", "pin-state")
 WRITERS = ("nginx", "sealforge-web", "sealforge-worker-jsign")
 DATA_MOUNTS = {
     "sealforge-web": {"/var/lib/sealforge/artifacts": "volumes/artifacts",
@@ -35,6 +35,7 @@ DATA_MOUNTS = {
     "sealforge-worker-jsign": {"/var/lib/sealforge/artifacts": "volumes/artifacts",
                                "/run/sealforge-secrets": "volumes/app-secrets",
                                "/var/lib/sealforge/pin": "volumes/pin-store",
+                               "/var/lib/sealforge/pin-state": "volumes/pin-state",
                                "/usr/lib/pkcs11": "host/pkcs11"},
     "sealforge-worker-ca-init": {"/etc/ssl/certs/sealforge": "host/trust"},
 }

@@ -18,16 +18,21 @@ public class LocalArtifactStorage : IArtifactStorage
 
     public async Task<string> StoreAsync(string sourcePath, string category, CancellationToken cancellationToken = default)
     {
+        GuardAgainstTraversal(category);
+        if (category.Contains('/') || category.Contains('\\') ||
+            category is "." or "..")
+            throw new InvalidOperationException($"Artifact category must be a single path segment: {category}");
+
         var fileName = $"{Guid.NewGuid():N}_{Path.GetFileName(sourcePath)}";
         var subDir = Path.Combine(_baseDirectory, category);
         Directory.CreateDirectory(subDir);
 
-        var destPath = Path.Combine(subDir, fileName);
+        var relativePath = Path.Combine(category, fileName);
         await using var sourceStream = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        await CopyToNewFileAsync(sourceStream, destPath, cancellationToken);
+        await CopyToNewFileAsync(sourceStream, relativePath, cancellationToken);
 
         // Return relative path as artifact reference
-        return Path.Combine(category, fileName);
+        return relativePath;
     }
 
     public async Task<string> StoreInputAsync(Stream stream, string fileName, CancellationToken cancellationToken = default)
@@ -43,13 +48,12 @@ public class LocalArtifactStorage : IArtifactStorage
         }
 
         var storedName = $"{Guid.NewGuid():N}{extension}";
-        var subDir = Path.Combine(_baseDirectory, "input");
-        Directory.CreateDirectory(subDir);
+        Directory.CreateDirectory(Path.Combine(_baseDirectory, "input"));
 
-        var destPath = Path.Combine(subDir, storedName);
-        await CopyToNewFileAsync(stream, destPath, cancellationToken);
+        var relativePath = Path.Combine("input", storedName);
+        await CopyToNewFileAsync(stream, relativePath, cancellationToken);
 
-        return Path.Combine("input", storedName);
+        return relativePath;
     }
 
     public Task<string> PrepareForProcessingAsync(string artifactReference, CancellationToken cancellationToken = default)
@@ -58,6 +62,9 @@ public class LocalArtifactStorage : IArtifactStorage
         if (!File.Exists(fullPath))
             throw new FileNotFoundException($"Artifact not found: {artifactReference}", fullPath);
 
+        // Validate the complete path with a no-follow open before handing the
+        // physical path to the scanner/signing tools.
+        using var ignored = SafeArtifactFile.OpenRead(_baseDirectory, NormalizeReference(artifactReference));
         return Task.FromResult(fullPath);
     }
 
@@ -67,22 +74,35 @@ public class LocalArtifactStorage : IArtifactStorage
         if (!File.Exists(fullPath))
             throw new FileNotFoundException($"Artifact not found: {artifactReference}", fullPath);
 
-        return Task.FromResult<Stream>(new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read));
+        return Task.FromResult<Stream>(
+            SafeArtifactFile.OpenRead(_baseDirectory, NormalizeReference(artifactReference)));
     }
 
     public Task DeleteAsync(string artifactReference, CancellationToken cancellationToken = default)
     {
         var fullPath = ResolveArtifactPath(artifactReference);
         if (File.Exists(fullPath))
-            File.Delete(fullPath);
+            SafeArtifactFile.Delete(_baseDirectory, NormalizeReference(artifactReference));
 
         return Task.CompletedTask;
     }
 
     public Task DeleteInputAsync(string inputPath, CancellationToken cancellationToken = default)
     {
-        if (File.Exists(inputPath))
-            File.Delete(inputPath);
+        var root = Path.GetFullPath(_baseDirectory);
+        var candidate = Path.GetFullPath(inputPath);
+        var relative = Path.GetRelativePath(root, candidate);
+        if (!Path.IsPathRooted(relative) &&
+            relative != ".." &&
+            !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            if (File.Exists(candidate))
+                SafeArtifactFile.Delete(root, relative);
+        }
+        else if (File.Exists(candidate))
+        {
+            File.Delete(candidate);
+        }
 
         return Task.CompletedTask;
     }
@@ -104,18 +124,17 @@ public class LocalArtifactStorage : IArtifactStorage
         }
     }
 
-    private static async Task CopyToNewFileAsync(
+    private async Task CopyToNewFileAsync(
         Stream sourceStream,
-        string destinationPath,
+        string relativePath,
         CancellationToken cancellationToken)
     {
         var destinationCreated = false;
         try
         {
-            await using var destinationStream = new FileStream(
-                destinationPath,
-                FileMode.CreateNew,
-                FileAccess.Write);
+            await using var destinationStream = SafeArtifactFile.CreateNew(
+                _baseDirectory,
+                NormalizeReference(relativePath));
             destinationCreated = true;
             await sourceStream.CopyToAsync(destinationStream, cancellationToken);
         }
@@ -123,7 +142,7 @@ public class LocalArtifactStorage : IArtifactStorage
         {
             try
             {
-                File.Delete(destinationPath);
+                SafeArtifactFile.Delete(_baseDirectory, NormalizeReference(relativePath));
             }
             catch (Exception cleanupException)
             {
@@ -136,6 +155,9 @@ public class LocalArtifactStorage : IArtifactStorage
             throw;
         }
     }
+
+    private static string NormalizeReference(string reference)
+        => reference.Replace('\\', '/');
 
     private string ResolveArtifactPath(string artifactReference)
     {

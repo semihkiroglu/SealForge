@@ -76,9 +76,11 @@ public sealed class EncryptedPinStoreTests
         try
         {
             var blobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob");
+            var markerPath = Path.Combine(root.FullName, "state", "zeroized");
             using var store = new EncryptedPinStore(new EncryptedPinStoreOptions
             {
                 BlobPath = blobPath,
+                ZeroizedMarkerPath = markerPath,
                 LeaseDirectory = Path.Combine(root.FullName, "leases")
             });
             await store.StoreEncryptedBlobAsync(
@@ -92,6 +94,7 @@ public sealed class EncryptedPinStoreTests
 
             Assert.False(removed);
             Assert.True(File.Exists(backing));
+            Assert.True(File.Exists(markerPath));
             Assert.Null(await store.AcquireLeaseAsync("token_pin"));
             var status = await store.GetStatusAsync("token_pin");
             Assert.True(status.IsZeroized);
@@ -102,6 +105,7 @@ public sealed class EncryptedPinStoreTests
             using var restarted = new EncryptedPinStore(new EncryptedPinStoreOptions
             {
                 BlobPath = blobPath,
+                ZeroizedMarkerPath = markerPath,
                 LeaseDirectory = Path.Combine(root.FullName, "restarted-leases")
             });
             Assert.Null(await restarted.AcquireLeaseAsync("token_pin"));

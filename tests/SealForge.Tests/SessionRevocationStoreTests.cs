@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Application.Interfaces;
+using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Services;
 using SealForge.Web.Auth;
@@ -48,6 +49,29 @@ public sealed class SessionRevocationStoreTests
 
         Assert.False(result.IsValid);
         Assert.Equal(SessionExpiryReason.SessionTimeout, result.ExpiryReason);
+    }
+
+    [Fact]
+    public async Task SecurityStampFallback_RotatesTheUsersDurableStamp()
+    {
+        var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseInMemoryDatabase($"SecurityStampFallback-{Guid.NewGuid()}")
+            .Options;
+        await using var db = new SealForgeDbContext(options);
+        var user = new User("Fallback User");
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        var originalStamp = user.SecurityStamp;
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new Claim(AuthConstants.SessionIdClaim, "fallback-session")
+        ], "Test"));
+
+        var rotated = await new SecurityStampRevocationFallback(db).TryRotateAsync(principal);
+
+        Assert.True(rotated);
+        Assert.NotEqual(originalStamp, user.SecurityStamp);
     }
 
     private sealed class NoOpAuditService : IAuditService

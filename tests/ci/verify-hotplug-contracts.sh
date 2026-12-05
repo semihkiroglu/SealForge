@@ -661,6 +661,7 @@ else
                 -e '/^require_root()/,/^}/p' \
                 -e '/^check_directory_chain()/,/^}/p' \
                 -e '/^check_target()/,/^}/p' \
+                -e '/^check_source()/,/^}/p' \
                 "$INSTALLER"
         )"
     }
@@ -800,6 +801,24 @@ else
     run_installer_func check_directory_chain "/" \
         "root filesystem root (/) chain" "false"
 
+    # ── 5c-ext. check_source: ownership and symlink fixtures ──
+
+    echo ""
+    echo "--- Installer: check_source rejection fixtures ---"
+
+    NONROOT_SOURCE="$INSTALLER_TMP/nonroot-source"
+    printf 'fixture\n' >"$NONROOT_SOURCE"
+    run_installer_func check_source "$NONROOT_SOURCE" \
+        "non-root-owned source artifact" "true"
+
+    SYMLINK_SOURCE="$INSTALLER_TMP/symlink-source"
+    ln -s /usr/bin/stat "$SYMLINK_SOURCE"
+    run_installer_func check_source "$SYMLINK_SOURCE" \
+        "symlinked source artifact" "true"
+
+    run_installer_func check_source "/usr/bin/stat" \
+        "root-owned source artifact under root chain" "false"
+
     # ── 5d. Structural invariants (static grep for production contract) ──
 
     echo ""
@@ -928,9 +947,10 @@ with open(broken_path, 'w') as f:
 PYEOF
         chmod +x "$MODE_BROKEN_INSTALLER"
 
-        # Verify sabotage: 0022 must be gone, owner check must still be present
-        if ! grep -q '0022' "$MODE_BROKEN_INSTALLER" && \
-           grep -q "root-owned" "$MODE_BROKEN_INSTALLER"; then
+        # Verify sabotage: the mode check must be gone from the validator
+        # function, while the owner check remains.
+        if ! sed -n '/^check_directory_chain()/,/^}/p' "$MODE_BROKEN_INSTALLER" | grep -q '0022' && \
+           sed -n '/^check_directory_chain()/,/^}/p' "$MODE_BROKEN_INSTALLER" | grep -q "root-owned"; then
             # Run the mode-broken validator inside docker against a root-owned
             # world-writable fixture.  The parent chain (/) is root-owned,
             # owner check passes.  With mode check removed, the validator

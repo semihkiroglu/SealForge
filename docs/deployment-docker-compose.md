@@ -396,6 +396,7 @@ importer, the long-lived non-root worker, and the dedicated pcscd sidecar:
 | `./deploy/nginx/conf.d` (checked-in proxy config) | `nginx` only | `/etc/nginx/conf.d` | `ro` |
 | `dataprotection-keys` (cookie/antiforgery key ring) | web only | `/var/lib/sealforge/dataprotection-keys` | `rw` |
 | `pin-store` (encrypted PIN envelope) | `sealforge-worker-jsign` only | `/var/lib/sealforge/pin` | `rw` |
+| `pin-state` (PIN zeroization marker) | `sealforge-worker-jsign` only | `/var/lib/sealforge/pin-state` | `rw` |
 | `${PKCS11_DIR:-./pkcs11}` | `sealforge-worker-jsign` only | `/usr/lib/pkcs11` | `ro` |
 | `${TRUST_DIR:-./trust}` | `sealforge-worker-ca-init` only | `/etc/ssl/certs/sealforge` | `ro` |
 | `ca-store` | CA init / worker | `/etc/ssl/certs` | init `rw`; worker `ro` |

@@ -35,6 +35,58 @@ public sealed class Pkcs11ModuleCatalogTests
             Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}")));
 
     [Fact]
+    public void TrustedPath_RejectsIntermediateSymlinkOutsideAllowedRoot()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+            return;
+
+        var root = Path.Combine(Path.GetTempPath(), $"sealforge-pkcs11-link-{Guid.NewGuid():N}");
+        var trusted = Path.Combine(root, "trusted");
+        var outside = Path.Combine(root, "outside");
+        Directory.CreateDirectory(trusted);
+        Directory.CreateDirectory(outside);
+        File.WriteAllText(Path.Combine(outside, "module.so"), "fixture");
+        var link = Path.Combine(trusted, "linked");
+        Directory.CreateSymbolicLink(link, outside);
+
+        try
+        {
+            Assert.False(Pkcs11ModuleCatalog.IsTrustedModulePath(
+                Path.Combine(link, "module.so"), [trusted]));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void TrustedPath_ResolvesParentSymlinkToPhysicalPath()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+            return;
+
+        var root = Path.Combine(Path.GetTempPath(), $"sealforge-pkcs11-link-{Guid.NewGuid():N}");
+        var trusted = Path.Combine(root, "trusted");
+        var real = Path.Combine(trusted, "real");
+        Directory.CreateDirectory(real);
+        File.WriteAllText(Path.Combine(real, "module.so"), "fixture");
+        var link = Path.Combine(trusted, "linked");
+        Directory.CreateSymbolicLink(link, real);
+
+        try
+        {
+            Assert.True(Pkcs11ModuleCatalog.TryResolveTrustedModulePath(
+                Path.Combine(link, "module.so"), out var resolved, [trusted]));
+            Assert.Equal(Path.GetFullPath(Path.Combine(real, "module.so")), resolved);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void DiscoverBundledCandidates_ReturnsOnlyExistingPaths()
     {
         var root = Path.Combine(Path.GetTempPath(), $"sealforge-pkcs11-bundled-{Guid.NewGuid():N}");

@@ -12,7 +12,7 @@ namespace SealForge.Infrastructure.Services;
 /// Shared so atomic transactions can add an audit row to an existing DbContext
 /// without duplicating serialization or sanitization rules.
 /// </summary>
-internal static class AuditEventFactory
+public static class AuditEventFactory
 {
     public static AuditEvent Create(AuditRecord record) => new(
         record.Category,

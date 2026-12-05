@@ -1053,6 +1053,40 @@ public class SigningJobFailureSanitizationTests
 // 13. AuditEvent --storepass redaction
 // ──────────────────────────────────────────────────────────────
 
+public class SigningAssignmentConcurrencyModelTests
+{
+    [Fact]
+    public async Task Revision_IsAConcurrencyToken()
+    {
+        var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseInMemoryDatabase($"SigningAssignmentConcurrency-{Guid.NewGuid()}")
+            .Options;
+        await using var context = new SealForgeDbContext(options);
+
+        var revision = context.Model
+            .FindEntityType(typeof(SigningAssignment))!
+            .FindProperty(nameof(SigningAssignment.Revision));
+
+        Assert.NotNull(revision);
+        Assert.True(revision!.IsConcurrencyToken);
+    }
+
+    [Fact]
+    public async Task SigningJobCompletionMetadata_IsNotPersisted()
+    {
+        var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseInMemoryDatabase($"SigningJobCompletion-{Guid.NewGuid()}")
+            .Options;
+        await using var context = new SealForgeDbContext(options);
+
+        var job = context.Model.FindEntityType(typeof(SigningJob))!;
+
+        Assert.DoesNotContain(
+            job.GetProperties(),
+            property => property.Name == nameof(SigningJob.CompletionMetadata));
+    }
+}
+
 public class AuditEventStorepassRedactionTests
 {
     [Fact]

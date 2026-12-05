@@ -179,10 +179,30 @@ public class Worker : BackgroundService
             if (await heartbeat)
                 return;
 
-            // 5. Save changes (job status update, key access state updates).
+            // 5. Save the job state, completion audit and key-access changes in
+            // one transaction. The audit must not become durable before the
+            // ReadyForDownload state it records.
+            if (finalStatus == SigningJobStatus.ReadyForDownload &&
+                job.CompletionMetadata is { } completionMetadata)
+            {
+                dbContext.AuditEvents.Add(AuditEventFactory.Create(new AuditRecord(
+                    "SigningLifecycle",
+                    AuditEventTypes.SigningPipelineCompleted,
+                    AuditOutcomes.Success,
+                    AuditActorTypes.Worker,
+                    JobId: job.Id,
+                    ClientCorrelationId: job.ClientCorrelationId,
+                    Metadata: completionMetadata)));
+            }
+
             await AlignLeaseConcurrencyValuesAsync(dbContext, job, CancellationToken.None);
             await dbContext.SaveChangesAsync(CancellationToken.None);
             releaseAllowed = true;
+
+            // Delete the uploaded input only after the terminal DB state is
+            // durable. A crash between signing and this point must leave the
+            // input recoverable.
+            await TryDeleteInputAfterFinalizationAsync(job, finalStatus);
 
             _logger.LogInformation(
                 "Job {JobId} finished with status {Status}. WorkerId: {WorkerId}",
@@ -262,6 +282,30 @@ public class Worker : BackgroundService
                     "Left lease for job {JobId} for stale recovery. LeaseLost: {LeaseLost}, ReleaseAllowed: {ReleaseAllowed}. WorkerId: {WorkerId}",
                     job.Id, leaseLost, releaseAllowed, _workerId);
             }
+        }
+    }
+
+    private async Task TryDeleteInputAfterFinalizationAsync(
+        SigningJob job,
+        SigningJobStatus finalStatus)
+    {
+        if (finalStatus != SigningJobStatus.ReadyForDownload ||
+            string.IsNullOrWhiteSpace(job.InputArtifactReference))
+            return;
+
+        try
+        {
+            var storage = _serviceProvider.GetRequiredService<IArtifactStorage>();
+            await storage.DeleteAsync(job.InputArtifactReference, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            // The signed output and ReadyForDownload state are already durable.
+            // A leftover input is harmless and retention can remove it.
+            _logger.LogWarning(
+                ex,
+                "Could not delete finalized input for job {JobId}; retention will clean it up.",
+                job.Id);
         }
     }
 

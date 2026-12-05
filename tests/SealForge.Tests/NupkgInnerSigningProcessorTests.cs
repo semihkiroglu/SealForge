@@ -98,7 +98,7 @@ public sealed class NupkgInnerSigningProcessorTests : IDisposable
     }
 
     [Fact]
-    public async Task UploadedInput_IsDeletedAfterInnerSigningSucceeds()
+    public async Task UploadedInput_IsNotDeletedBeforeTheWorkerPersistsTheJob()
     {
         var package = NupkgFixture.WritePackage(_root,
             NupkgFixture.Nuspec(),
@@ -112,7 +112,7 @@ public sealed class NupkgInnerSigningProcessorTests : IDisposable
             .ProcessAsync(job, new KeyAccessState("key-input-cleanup", "Test Key"), CancellationToken.None);
 
         Assert.Equal(SigningJobStatus.ReadyForDownload, result);
-        Assert.Contains(package, storage.DeletedInputPaths);
+        Assert.DoesNotContain(package, storage.DeletedInputPaths);
         Assert.DoesNotContain(storage.StoredSourcePath!, storage.DeletedInputPaths);
     }
 

@@ -334,18 +334,14 @@ public class SigningJobProcessor
             evidenceMetadata["fileHash"] = fileHash;
             evidenceMetadata["timestampUrl"] = signResult.TimestampUrl;
 
-            await _auditService.RecordAuditAsync(new AuditRecord(
-                AuditCategory,
-                AuditEventTypes.SigningPipelineCompleted,
-                AuditOutcomes.Success,
-                AuditActorTypes.Worker,
-                JobId: job.Id,
-                ClientCorrelationId: job.ClientCorrelationId,
-                Metadata: evidenceMetadata), cancellationToken);
+            // The worker persists this completion audit in the same transaction
+            // as ReadyForDownload. Writing it here would make the audit durable
+            // before the job state that it describes.
+            job.RecordCompletionMetadata(evidenceMetadata);
 
-            // 8. Delete the uploaded input after successful completion
-            await _storage.DeleteInputAsync(uploadedArtifactPath, cancellationToken);
-
+            // Input deletion is deliberately deferred until the worker has
+            // persisted ReadyForDownload. Deleting it here could remove the
+            // only recovery input when the final DB write fails.
             return job.Status;
         }
         catch (Exception ex)

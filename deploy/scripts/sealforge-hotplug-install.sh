@@ -77,8 +77,16 @@ check_target() {
 }
 
 check_source() {
-    local source=$1
+    local source=$1 owner group mode parent
     [[ -f "$source" && ! -L "$source" ]] || fail 'deployment source artifact is missing or a symlink'
+    owner=$($stat -c '%u' "$source")
+    group=$($stat -c '%g' "$source")
+    mode=$($stat -c '%a' "$source")
+    [[ "$owner" == 0 && "$group" == 0 ]] || fail 'deployment source artifact is not root-owned'
+    (( (8#$mode & 0022) == 0 )) || fail 'deployment source artifact is writable by group or other'
+    parent=${source%/*}
+    [[ -n "$parent" ]] || parent=/
+    check_directory_chain "$parent"
 }
 
 reload_host_services() {

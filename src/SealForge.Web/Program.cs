@@ -218,6 +218,7 @@ builder.Services.AddScoped<AuthenticationStateProvider>(sp =>
 // Per-action guard — closes the ≤30 s revalidation window for mutating ops.
 builder.Services.AddScoped<ISessionAuthorizationGuard, SessionAuthorizationGuard>();
 builder.Services.AddScoped<ISessionRevocationStore, EfSessionRevocationStore>();
+builder.Services.AddScoped<SecurityStampRevocationFallback>();
 
 // Circuit handler — defense-in-depth reconnect validation + observability.
 builder.Services.AddScoped<CircuitHandler, SessionCircuitHandler>();
@@ -1579,6 +1580,7 @@ app.MapPost("/auth/mfa-reverify", async (
     SessionManagementService sessionManagement,
     IRuntimeConfigurationService runtimeConfiguration,
     ISessionRevocationStore revocationStore,
+    SecurityStampRevocationFallback securityStampFallback,
     ILoggerFactory loggerFactory,
     MfaReVerificationRequest request,
     CancellationToken cancellationToken) =>
@@ -1617,26 +1619,13 @@ app.MapPost("/auth/mfa-reverify", async (
 
     if (result.ShouldTerminateSession)
     {
-        ticketStore.Remove(httpContext.User);
-        RevokeSessionIfAuthenticated(httpContext.User,
-            httpContext.RequestServices.GetRequiredService<ISessionActivityStore>(),
-            "mfa-reverify-rate-limited");
-        var revocationPersisted = true;
-        try
-        {
-            await PersistSessionRevocationAsync(
-                httpContext.User,
-                revocationStore,
-                "mfa-reverify-rate-limited",
-                cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            revocationPersisted = false;
-            loggerFactory.CreateLogger("MfaReVerification")
-                .LogError(ex, "Could not persist MFA rate-limit session revocation.");
-        }
-        await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        var revocationPersisted = await TryPersistSessionRevocationWithFallbackAsync(
+            httpContext.User,
+            revocationStore,
+            securityStampFallback,
+            "mfa-reverify-rate-limited",
+            loggerFactory.CreateLogger("MfaReVerification"),
+            cancellationToken);
         if (!revocationPersisted)
         {
             return Results.Json(
@@ -1645,9 +1634,15 @@ app.MapPost("/auth/mfa-reverify", async (
                     Terminated: false,
                     Attempt: result.AttemptCount,
                     AttemptsRemaining: 0,
-                    Message: "Session terminated locally, but durable revocation failed; sign in again."),
+                    Message: "Session could not be terminated durably; retry when the database is available."),
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
+
+        ticketStore.Remove(httpContext.User);
+        RevokeSessionIfAuthenticated(httpContext.User,
+            httpContext.RequestServices.GetRequiredService<ISessionActivityStore>(),
+            "mfa-reverify-rate-limited");
+        await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         return Results.Json(
             new MfaReVerificationClientResult(
                 Success: false,
@@ -1690,26 +1685,27 @@ app.MapGet("/auth/signout", async (
     MfaReVerificationTicketStore ticketStore,
     ISessionActivityStore sessionStore,
     ISessionRevocationStore revocationStore,
+    SecurityStampRevocationFallback securityStampFallback,
     ILoggerFactory loggerFactory,
     CancellationToken cancellationToken) =>
 {
-    try
+    var revocationPersisted = await TryPersistSessionRevocationWithFallbackAsync(
+        httpContext.User,
+        revocationStore,
+        securityStampFallback,
+        "signout",
+        loggerFactory.CreateLogger("SignOut"),
+        cancellationToken);
+    if (!revocationPersisted)
     {
-        ticketStore.Remove(httpContext.User);
-        RevokeSessionIfAuthenticated(httpContext.User, sessionStore, "signout");
-        await PersistSessionRevocationAsync(
-            httpContext.User, revocationStore, "signout", cancellationToken);
-    }
-    catch (Exception ex)
-    {
-        loggerFactory.CreateLogger("SignOut")
-            .LogError(ex, "Could not persist session revocation; clearing the cookie anyway.");
-    }
-    finally
-    {
-        await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        return Results.Json(
+            new { error = "Sign-out could not be completed durably. Retry when the database is available." },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 
+    ticketStore.Remove(httpContext.User);
+    RevokeSessionIfAuthenticated(httpContext.User, sessionStore, "signout");
+    await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     return Results.Redirect("/login");
 });
 
@@ -1722,26 +1718,28 @@ app.MapGet("/auth/session-ended", async (
     MfaReVerificationTicketStore ticketStore,
     ISessionActivityStore sessionStore,
     ISessionRevocationStore revocationStore,
+    SecurityStampRevocationFallback securityStampFallback,
     ILoggerFactory loggerFactory,
     [FromQuery] string? reason,
     CancellationToken cancellationToken) =>
 {
-    try
+    var revocationPersisted = await TryPersistSessionRevocationWithFallbackAsync(
+        httpContext.User,
+        revocationStore,
+        securityStampFallback,
+        "session-ended",
+        loggerFactory.CreateLogger("SessionEnded"),
+        cancellationToken);
+    if (!revocationPersisted)
     {
-        ticketStore.Remove(httpContext.User);
-        RevokeSessionIfAuthenticated(httpContext.User, sessionStore, "session-ended");
-        await PersistSessionRevocationAsync(
-            httpContext.User, revocationStore, "session-ended", cancellationToken);
+        return Results.Json(
+            new { error = "Session revocation could not be persisted durably. Retry when the database is available." },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
     }
-    catch (Exception ex)
-    {
-        loggerFactory.CreateLogger("SessionEnded")
-            .LogError(ex, "Could not persist session revocation; clearing the cookie anyway.");
-    }
-    finally
-    {
-        await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-    }
+
+    ticketStore.Remove(httpContext.User);
+    RevokeSessionIfAuthenticated(httpContext.User, sessionStore, "session-ended");
+    await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
 
     var redirectReason = !string.IsNullOrWhiteSpace(reason)
         ? Uri.EscapeDataString(reason)
@@ -1904,6 +1902,36 @@ static void RevokeSessionIfAuthenticated(
     if (!string.IsNullOrWhiteSpace(sid))
     {
         sessionStore.Revoke(sid, reason);
+    }
+}
+
+static async Task<bool> TryPersistSessionRevocationWithFallbackAsync(
+    ClaimsPrincipal? principal,
+    ISessionRevocationStore revocationStore,
+    SecurityStampRevocationFallback securityStampFallback,
+    string reason,
+    ILogger logger,
+    CancellationToken cancellationToken)
+{
+    try
+    {
+        await PersistSessionRevocationAsync(
+            principal, revocationStore, reason, cancellationToken);
+        return true;
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "Could not persist per-session revocation; trying security-stamp rotation.");
+    }
+
+    try
+    {
+        return await securityStampFallback.TryRotateAsync(principal, cancellationToken);
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "Could not rotate the security stamp after session revocation failed.");
+        return false;
     }
 }
 
