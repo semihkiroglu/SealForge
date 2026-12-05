@@ -35,6 +35,15 @@ public sealed class Pkcs11ModuleCatalogTests
             Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}")));
 
     [Fact]
+    public void SoftHsmDistributionSymlink_IsTrustedForTests()
+    {
+        if (!File.Exists("/usr/lib/softhsm/libsofthsm2.so"))
+            return;
+
+        Assert.True(Pkcs11ModuleCatalog.IsTrustedModulePath("/usr/lib/softhsm/libsofthsm2.so"));
+    }
+
+    [Fact]
     public void TrustedPath_RejectsIntermediateSymlinkOutsideAllowedRoot()
     {
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
