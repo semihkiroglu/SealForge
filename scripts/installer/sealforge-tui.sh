@@ -766,11 +766,8 @@ choose_source() {
         local "Build from this source tree (amd64 / arm64)" \
         hub "Pull digest-pinned images from Docker Hub") || return 1
     if [[ "$choice" == "hub" ]]; then
-        if [[ "$ARCH" != "aarch64" && "$ARCH" != "arm64" ]]; then
-            tui_msg "Docker Hub platform" "The current protected register contains linux/arm64 manifests only.
-
-An amd64 deployment will fail its image preflight until an amd64 manifest is published and registered. You can continue to review the flow, or use the local build source."
-        fi
+        # The protected register must include the host platform; the preflight
+        # below fails closed if the selected tag does not publish it.
         prompt_hub_inputs || return 1
     fi
     SOURCE="$choice"
@@ -1077,7 +1074,7 @@ verify_hub_images() {
         cd "$DEPLOY_DIR"
         bash "$script"
     ); then
-        warn "Docker Hub image preflight failed. Check the release tag/digests, docker login and arm64 host, or use the local build source."
+        warn "Docker Hub image preflight failed. Check the release tag/digests, docker login and the host platform, or use the local build source."
         return 1
     fi
 }
