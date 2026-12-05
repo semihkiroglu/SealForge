@@ -6,10 +6,13 @@ using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
+using SealForge.Tests.Infrastructure.SoftHsm;
 using SealForge.Web.Services;
+using SealForge.Worker.Jsign;
 
 namespace SealForge.Tests;
 
+[Collection("SoftHsmColl")]
 public sealed class AdminTokenConfigurationServiceTests
 {
     [Fact]
@@ -140,6 +143,81 @@ public sealed class AdminTokenConfigurationServiceTests
         Assert.NotEqual(revision, assignment.Revision);
         Assert.True(assignment.Enabled);
         Assert.Contains("1 updated", result.Warning);
+    }
+
+    [SoftHsmFact]
+    public async Task MigratePermissions_WithRealSoftHsmTokenReplacement_ValidatesNewPrivateKey()
+    {
+        if (!SoftHsmPkcs11TestToken.IsAvailable())
+            return;
+
+        var root = Directory.CreateTempSubdirectory("sealforge-replacement-").FullName;
+        try
+        {
+            SoftHsmTestCertificate oldCertificateData;
+            ulong oldSlot;
+            string oldModulePath;
+            string oldSerial;
+            string oldManufacturer;
+            await using (var oldToken = await SoftHsmPkcs11TestToken.CreateAsync("replacement-old"))
+            {
+                oldCertificateData = oldToken.AddCertificate(
+                    "Code Signing", [0xA1, 0xB2], "Replacement Old");
+                oldSlot = oldToken.SlotId;
+                oldModulePath = oldToken.ModulePath;
+                oldSerial = oldToken.TokenSerial;
+                oldManufacturer = oldToken.TokenManufacturer;
+            }
+
+            await using var newToken = await SoftHsmPkcs11TestToken.CreateAsync("replacement-new");
+            var newCertificateData = newToken.AddCertificate(
+                "Code Signing", [0xC3, 0xD4], "Replacement New");
+
+            await using var db = CreateDbContext();
+            var admin = await AddAdminAsync(db);
+            var user = new User("Permission Owner");
+            var oldTokenRow = new RegisteredToken(
+                oldSlot, oldModulePath, "Old Token", oldSerial, oldManufacturer);
+            oldTokenRow.Retire();
+            var oldCertificate = new TokenCertificate(
+                oldTokenRow.Id, "Code Signing", oldCertificateData.Der, oldCertificateData.CkaIdHex);
+            oldTokenRow.Certificates.Add(oldCertificate);
+            var newTokenRow = new RegisteredToken(
+                newToken.SlotId, newToken.ModulePath, "New Token",
+                newToken.TokenSerial, newToken.TokenManufacturer);
+            var newCertificate = new TokenCertificate(
+                newTokenRow.Id, "Code Signing", newCertificateData.Der, newCertificateData.CkaIdHex);
+            newTokenRow.Certificates.Add(newCertificate);
+            var assignment = new SigningAssignment("Release signing");
+            assignment.Configure("Release signing", user.Id, null, oldCertificate.Id, enabled: true);
+            db.AddRange(user, oldTokenRow, newTokenRow, assignment);
+            await db.SaveChangesAsync();
+            var revision = assignment.Revision;
+
+            using var pinStore = Pkcs11ExactTargetValidationTests.CreatePinStore(root, newToken.TokenPin);
+            var service = CreateService(
+                db, FreshAdmin(admin.Id), new StubAuditService(),
+                keyVerifier: new SoftHsmKeyVerifier(new Pkcs11KeyAccessProvider(pinStore)));
+
+            var result = await service.MigratePermissionsFromPreviousAsync(newTokenRow.Id);
+
+            Assert.True(result.Succeeded, result.Error);
+            Assert.Equal(newCertificate.Id, assignment.TokenCertificateId);
+            Assert.NotEqual(revision, assignment.Revision);
+            Assert.True(assignment.Enabled);
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); }
+            catch (IOException) { }
+        }
+    }
+
+    private sealed class SoftHsmKeyVerifier(Pkcs11KeyAccessProvider provider) : ICertificateKeyVerifier
+    {
+        public Task<KeyAccessResult> VerifyAsync(
+            SigningTarget target, CancellationToken cancellationToken = default)
+            => provider.SelectKeyAsync(target, cancellationToken);
     }
 
     [Fact]
