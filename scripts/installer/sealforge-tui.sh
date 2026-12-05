@@ -1353,6 +1353,7 @@ install_hotplug() {
     if [[ "$USB" != "true" ]]; then
         if [[ "$HOTPLUG_INSTALLED" == "true" && -f "$script" ]]; then
             if tui_yesno "USB hotplug" "The USB overlay is disabled but the hotplug chain installed by this TUI is still present. Remove it?"; then
+                assert_deploy_file_trust "$script"
                 run bash "$script" uninstall || warn "Hotplug removal failed."
                 HOTPLUG_INSTALLED=false
             fi

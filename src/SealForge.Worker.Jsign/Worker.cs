@@ -139,12 +139,19 @@ public class Worker : BackgroundService
         using var _ = _logger.BeginScope(scopeState);
 
         using var jobCancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        var heartbeat = RunLeaseHeartbeatAsync(job.Id, jobCancellation);
+        var heartbeat = Task.FromResult(false);
         var releaseAllowed = false;
         try
         {
             var jobToken = jobCancellation.Token;
             job.StartProcessing();
+            // Persist Processing before the signing pipeline starts. The lease
+            // row must never stay Queued while a signing operation is running:
+            // a crash would otherwise let the job be leased and signed again.
+            await AlignLeaseConcurrencyValuesAsync(dbContext, job, CancellationToken.None);
+            await dbContext.SaveChangesAsync(stoppingToken);
+            heartbeat = RunLeaseHeartbeatAsync(job.Id, jobCancellation);
+
             var authorization = services.GetRequiredService<ISigningPermissionAuthorizationService>();
             var decision = await authorization.AuthorizeJobAsync(job, jobToken);
             if (!decision.IsAuthorized)

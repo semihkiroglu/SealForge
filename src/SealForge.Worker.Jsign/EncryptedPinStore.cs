@@ -51,6 +51,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
     private readonly WorkerTokenConfigurationResolver? _configurationResolver;
     private readonly string _blobPath;
     private readonly string _blobDirectory;
+    private readonly string _zeroizedMarkerPath;
     private readonly string _keyPath;
     private readonly string _keyDirectory;
     private readonly bool _defaultPersistKey;
@@ -75,6 +76,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             throw new ArgumentException("A secret lease directory is required.", nameof(options));
 
         _blobPath = Path.GetFullPath(options.BlobPath);
+        _zeroizedMarkerPath = _blobPath + ".zeroized";
         _blobDirectory = Path.GetDirectoryName(_blobPath)
             ?? throw new ArgumentException("The encrypted PIN blob path must include a directory.", nameof(options));
         _keyPath = Path.GetFullPath(
@@ -129,6 +131,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
                 CryptographicOperations.ZeroMemory(serialized);
             }
 
+            TryDelete(_zeroizedMarkerPath);
             lock (_sync)
             {
                 _zeroized = false;
@@ -150,20 +153,14 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         if (!string.Equals(secretName, SecretName, StringComparison.Ordinal))
             return null;
 
-        lock (_sync)
-        {
-            if (_zeroized)
-                return null;
-        }
+        if (IsZeroized())
+            return null;
 
         if (!TryReadStoredBlob(out var blob))
             return null;
 
-        lock (_sync)
-        {
-            if (_zeroized)
-                return null;
-        }
+        if (IsZeroized())
+            return null;
 
         var plaintext = DecryptEnvelope(blob);
         try
@@ -190,11 +187,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
                 "encrypted-blob", "UNKNOWN_SECRET", _persistKeyEnabled);
         }
 
-        var zeroized = false;
-        lock (_sync)
-        {
-            zeroized = _zeroized;
-        }
+        var zeroized = IsZeroized();
 
         if (!File.Exists(_blobPath))
         {
@@ -326,6 +319,9 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         {
             removed = TryTruncateBlob();
         }
+
+        if (!removed)
+            TryWriteZeroizedMarker();
 
         // Once a zeroize is requested, the in-memory barrier stays closed even
         // if the filesystem delete failed. A new PIN must be stored explicitly.
@@ -623,6 +619,33 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         finally
         {
             CryptographicOperations.ZeroMemory(bytes);
+        }
+    }
+
+    private bool IsZeroized()
+    {
+        lock (_sync)
+        {
+            if (_zeroized)
+                return true;
+        }
+
+        return File.Exists(_zeroizedMarkerPath);
+    }
+
+    private void TryWriteZeroizedMarker()
+    {
+        try
+        {
+            File.WriteAllText(_zeroizedMarkerPath, "zeroized");
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+                File.SetUnixFileMode(_zeroizedMarkerPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
         }
     }
 

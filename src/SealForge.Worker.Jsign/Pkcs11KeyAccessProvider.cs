@@ -70,8 +70,9 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
             return EnrollmentFailure(selected, "The selected token is missing its serial or manufacturer.");
 
         var modulePath = selected.SourceLib?.Trim() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(modulePath) || !File.Exists(modulePath))
-            return EnrollmentFailure(selected, "The selected PKCS#11 module is unavailable.");
+        if (string.IsNullOrWhiteSpace(modulePath) || !File.Exists(modulePath) ||
+            !Pkcs11ModuleCatalog.IsTrustedModulePath(modulePath))
+            return EnrollmentFailure(selected, "The selected PKCS#11 module is unavailable or outside the trusted directories.");
 
         await using var pinLease = await _secretFileLeaseProvider.AcquireLeaseAsync(
             PinSecretName,
@@ -281,8 +282,9 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
         var expectedFingerprint = NormalizeHex(target.CertificateFingerprint);
         var expectedKeyId = NormalizeHex(target.KeyId);
 
-        if (string.IsNullOrWhiteSpace(modulePath) || !File.Exists(modulePath))
-            return Fail("The PKCS#11 module from the signing permission is unavailable.");
+        if (string.IsNullOrWhiteSpace(modulePath) || !File.Exists(modulePath) ||
+            !Pkcs11ModuleCatalog.IsTrustedModulePath(modulePath))
+            return Fail("The PKCS#11 module from the signing permission is unavailable or outside the trusted directories.");
         if (expectedThumbprint.Length != 40)
             return Fail("The signing permission certificate thumbprint (SHA-1) is invalid.");
         if (expectedFingerprint.Length != 64)

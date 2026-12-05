@@ -150,6 +150,12 @@ exists.
   MFA-fresh re-enable UI that requires the exact confirmation phrase. An
   already-locked state blocks the next job before artifact preparation or a
   new token session.
+- The worker persists `Processing` before signing, not only after completion.
+  A crash therefore cannot leave the row `Queued` with a live lease and let the
+  same job be signed again.
+- A token refresh or permission migration re-checks the acting administrator
+  immediately before saving. A role or session revoked while the worker was
+  responding aborts the change.
 - Certificate inventory refresh retires missing certificates instead of deleting
   them. Authorization denies a retired certificate even when its permission row
   is still enabled. Token replacement permission migration is explicit,
@@ -158,7 +164,8 @@ exists.
 - PIN zeroization is fail-closed. If the worker cannot delete the encrypted
   blob, it tries to truncate the file, reports failure if both operations fail,
   keeps the in-memory zeroized barrier closed, and refuses new leases until a
-  new PIN is explicitly stored.
+  new PIN is explicitly stored. If deletion and truncation both fail, a durable
+  zeroized marker continues to block leases after a worker restart.
 - A failed preflight session soft-locks the key. After preflight, a Jsign
   error classified by an explicit PKCS#11/session code, a PIN or password
   authentication term, or a provider identity immediately applies a
@@ -556,7 +563,9 @@ Both services resolve artifact references through the same `artifacts`
 volume at the `/var/lib/sealforge/artifacts` path; artifact storage must not
 be defined as a worker-specific secret mount. References are relative,
 canonicalized, confined to the storage root, and rejected when any resolved
-path component is a symbolic link.
+path component is a symbolic link. A client-supplied upload name is never
+used as a physical path; the server keeps only a validated short extension on
+a generated name.
 
 ## TLS private key boundary
 

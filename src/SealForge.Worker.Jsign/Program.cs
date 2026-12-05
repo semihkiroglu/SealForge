@@ -242,10 +242,46 @@ app.MapGet(
 app.MapPost(
     "/api/v1/token-enrollment-inventory",
     async (TokenSlotInfo? requested, Pkcs11TokenSlotScanner scanner, Pkcs11KeyAccessProvider provider,
-        IAuditService audit, CancellationToken cancellationToken) =>
+        IAuditService audit, SealForgeDbContext db, CancellationToken cancellationToken) =>
 {
     if (requested is null)
         return Results.BadRequest(new TokenConfigurationResult(false, "The token enrollment inventory request is invalid."));
+
+    var activeTokenId = await db.RegisteredTokens.AsNoTracking()
+        .Where(token => token.Enabled &&
+            token.SlotId == requested.SlotId &&
+            token.ModulePath == requested.SourceLib &&
+            token.Serial == requested.Serial &&
+            token.Manufacturer == requested.Manufacturer)
+        .Select(token => (Guid?)token.Id)
+        .SingleOrDefaultAsync(cancellationToken);
+    if (activeTokenId is { } tokenId)
+    {
+        var keyState = await db.KeyAccessStates.AsNoTracking()
+            .SingleOrDefaultAsync(state => state.KeyInstanceId == $"token:{tokenId:N}", cancellationToken);
+        if (keyState is { CanSign: false })
+        {
+            await audit.RecordAuditAsync(new AuditRecord(
+                "TokenEnrollment",
+                "EnrollmentInventoryRead",
+                AuditOutcomes.Denied,
+                AuditActorTypes.Worker,
+                Metadata: new Dictionary<string, object?>
+                {
+                    ["registeredTokenId"] = tokenId,
+                    ["reason"] = "TokenSoftLocked"
+                }), cancellationToken);
+            return Results.Ok(new TokenSlotInfo(
+                requested.SlotId,
+                requested.Label,
+                requested.Serial,
+                requested.Manufacturer,
+                requested.SourceLib,
+                TokenSlotStatus.Error,
+                ErrorCode: "TOKEN_SOFT_LOCKED",
+                Message: "The token is soft-locked; fresh MFA administrator re-enable is required."));
+        }
+    }
 
     var discovery = await scanner.ScanAsync(cancellationToken);
     var matches = discovery.Tokens.Count(token => token.SlotId == requested.SlotId &&
@@ -285,7 +321,8 @@ app.MapPost("/api/v1/certificates/validate", async (SigningTarget target, SealFo
     IKeyAccessProvider provider, ISecretFileLeaseProvider pins, IAuditService audit, CancellationToken ct) =>
 {
     var certificate = await db.TokenCertificates.AsNoTracking().Include(c => c.RegisteredToken)
-        .SingleOrDefaultAsync(c => c.Id == target.TokenCertificateId && c.RegisteredToken.Enabled, ct);
+        .SingleOrDefaultAsync(c => c.Id == target.TokenCertificateId &&
+            c.RegisteredToken.Enabled && c.RetiredAt == null, ct);
     if (certificate is null || SigningPermissionDecision.ToTarget(certificate) != target)
         return Results.Ok(new KeyAccessResult(false, Message: "The enrolled certificate target is invalid."));
     var instanceId = $"token:{target.RegisteredTokenId:N}";

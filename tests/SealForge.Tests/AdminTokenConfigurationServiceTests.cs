@@ -168,6 +168,35 @@ public sealed class AdminTokenConfigurationServiceTests
     }
 
     [Fact]
+    public async Task MigratePermissions_AbortsWhenLiveKeyValidationFails()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var user = new User("Permission Owner");
+        var oldToken = new RegisteredToken(1, "/usr/lib/pkcs11/old.so", "Old Token", "OLD", "Vendor");
+        oldToken.Retire();
+        var oldCertificate = new TokenCertificate(oldToken.Id, "Code Signing",
+            SigningTestInventory.Certificate(SigningTestInventory.Token(), "Old Release").Der, "A1");
+        oldToken.Certificates.Add(oldCertificate);
+        var newToken = new RegisteredToken(2, "/usr/lib/pkcs11/new.so", "New Token", "NEW", "Vendor");
+        var newCertificate = new TokenCertificate(newToken.Id, "Code Signing",
+            SigningTestInventory.Certificate(SigningTestInventory.Token(), "New Release").Der, "B2");
+        newToken.Certificates.Add(newCertificate);
+        var assignment = new SigningAssignment("Release signing");
+        assignment.Configure("Release signing", user.Id, null, oldCertificate.Id, enabled: true);
+        db.AddRange(user, oldToken, newToken, assignment);
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService(),
+            keyVerifier: new FailingCertificateKeyVerifier());
+        var result = await service.MigratePermissionsFromPreviousAsync(newToken.Id);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("live private-key validation", result.Error);
+        Assert.Equal(oldCertificate.Id, assignment.TokenCertificateId);
+    }
+
+    [Fact]
     public async Task RegisterAsync_RejectsTokenWithoutCertificateInventory()
     {
         await using var db = CreateDbContext();
@@ -483,7 +512,8 @@ public sealed class AdminTokenConfigurationServiceTests
         AdminActionAuthorization authorization,
         IAuditService auditService,
         TokenSlotsResponse? workerResponse = null,
-        List<string>? events = null)
+        List<string>? events = null,
+        ICertificateKeyVerifier? keyVerifier = null)
     {
         var authorizationService = new StubAdminActionAuthorizationService(authorization);
         var inventory = new WorkerTokenSlotsService(new HttpClient(new UiHttpMessageHandler(request =>
@@ -529,7 +559,7 @@ public sealed class AdminTokenConfigurationServiceTests
             new StubSessionAuthorizationGuard(),
             inventory,
             pinSecrets,
-            new StubCertificateKeyVerifier(),
+            keyVerifier ?? new StubCertificateKeyVerifier(),
             new TestScopeFactory(db, auditService));
     }
 
@@ -579,4 +609,11 @@ internal sealed class StubCertificateKeyVerifier : ICertificateKeyVerifier
 {
     public Task<KeyAccessResult> VerifyAsync(SigningTarget target, CancellationToken cancellationToken = default)
         => Task.FromResult(new KeyAccessResult(true, target.KeyId, CertificateLabel: target.CertificateLabel));
+}
+
+
+internal sealed class FailingCertificateKeyVerifier : ICertificateKeyVerifier
+{
+    public Task<KeyAccessResult> VerifyAsync(SigningTarget target, CancellationToken cancellationToken = default)
+        => Task.FromResult(new KeyAccessResult(false, Message: "validation failed"));
 }

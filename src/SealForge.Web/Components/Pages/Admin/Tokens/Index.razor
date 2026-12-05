@@ -868,7 +868,8 @@
     <MudText>Migrate permissions from the previous retired token by exact certificate label?</MudText>
     <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
         Permission IDs stay the same and their revision changes. In-flight jobs bound to the old revision
-        fail closed and must be resubmitted. Unmatched permissions on the old token are disabled.
+        fail closed and must be resubmitted. A missing or ambiguous certificate label aborts the whole
+        operation; permissions on retired certificates already fail closed.
     </MudAlert>
 </ConfirmActionDialog>
 

@@ -11,6 +11,19 @@ public static class Pkcs11ModuleCatalog
     public const string VendorModuleDirectory = "/usr/lib/pkcs11";
 
     /// <summary>Bundled OpenSC module layouts supported by the worker image.</summary>
+    private static readonly List<string> ExtraTrustedRoots = new();
+
+    /// <summary>
+    /// Test-only seam for synthetic temporary module trees. Production never
+    /// calls this; the default allowlist remains the fixed vendor mount plus
+    /// the bundled OpenSC layouts.
+    /// </summary>
+    internal static void AddTrustedRootForTests(string root)
+    {
+        if (!string.IsNullOrWhiteSpace(root))
+            ExtraTrustedRoots.Add(Path.GetFullPath(root));
+    }
+
     public static readonly IReadOnlyList<string> BundledModuleCandidates =
     [
         "/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so",
@@ -49,7 +62,28 @@ public static class Pkcs11ModuleCatalog
             return false;
         }
 
-        foreach (var root in allowedRoots ?? [VendorModuleDirectory])
+        // Resolve a symlink before the root check so a link inside the vendor
+        // mount cannot point at an arbitrary library outside it.
+        if (File.Exists(fullPath))
+        {
+            try
+            {
+                var resolved = new FileInfo(fullPath).ResolveLinkTarget(returnFinalTarget: true);
+                if (resolved is not null)
+                    fullPath = Path.GetFullPath(resolved.FullName);
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        var effectiveRoots = allowedRoots ?? [VendorModuleDirectory, .. ExtraTrustedRoots];
+        foreach (var root in effectiveRoots)
         {
             var rootPath = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
             if (fullPath.Equals(rootPath, StringComparison.Ordinal) ||

@@ -1621,6 +1621,7 @@ app.MapPost("/auth/mfa-reverify", async (
         RevokeSessionIfAuthenticated(httpContext.User,
             httpContext.RequestServices.GetRequiredService<ISessionActivityStore>(),
             "mfa-reverify-rate-limited");
+        var revocationPersisted = true;
         try
         {
             await PersistSessionRevocationAsync(
@@ -1631,10 +1632,22 @@ app.MapPost("/auth/mfa-reverify", async (
         }
         catch (Exception ex)
         {
+            revocationPersisted = false;
             loggerFactory.CreateLogger("MfaReVerification")
                 .LogError(ex, "Could not persist MFA rate-limit session revocation.");
         }
         await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        if (!revocationPersisted)
+        {
+            return Results.Json(
+                new MfaReVerificationClientResult(
+                    Success: false,
+                    Terminated: false,
+                    Attempt: result.AttemptCount,
+                    AttemptsRemaining: 0,
+                    Message: "Session terminated locally, but durable revocation failed; sign in again."),
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
         return Results.Json(
             new MfaReVerificationClientResult(
                 Success: false,

@@ -252,6 +252,10 @@ public sealed class AdminTokenConfigurationService(
                 }
             }
 
+            if (await AuthorizeAsync(cancellationToken) != adminId)
+                return TokenConfigurationResult.Failure(
+                    "Administrator authorization changed during inventory refresh. No changes were saved.");
+
             await SaveAuditedAsync(commandDb, commandAudit, "TokenInventoryRefreshed", adminId.Value,
                 registration, cancellationToken);
             return new TokenConfigurationResult(true,
@@ -411,6 +415,10 @@ public sealed class AdminTokenConfigurationService(
                     newCertificateId, assignment.Enabled, assignment.RequiresAdminApproval);
                 migrated++;
             }
+
+            if (await AuthorizeAsync(cancellationToken) != adminId)
+                return TokenConfigurationResult.Failure(
+                    "Administrator authorization changed during permission migration. No permissions were changed.");
 
             await using var transaction = commandDb.Database.IsRelational()
                 ? await commandDb.Database.BeginTransactionAsync(cancellationToken)

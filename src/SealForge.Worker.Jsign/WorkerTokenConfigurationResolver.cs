@@ -18,7 +18,12 @@ public sealed class WorkerTokenConfigurationResolver(JsignOptions options, IServ
         {
             var token = await ReadActiveRegistrationAsync(cancellationToken);
             options.RegisteredTokenId = token?.Id;
-            options.Pkcs11ModulePath = token?.ModulePath;
+            var configuredModulePath = token?.ModulePath;
+            options.Pkcs11ModulePath =
+                !string.IsNullOrWhiteSpace(configuredModulePath) &&
+                Pkcs11ModuleCatalog.IsTrustedModulePath(configuredModulePath)
+                    ? configuredModulePath
+                    : null;
             options.Pkcs11Slot = token?.SlotId.ToString(CultureInfo.InvariantCulture);
             options.TimestampUrl = TimestampAuthorityUrl.TryNormalize(token?.TimestampUrl, out var timestampUrl, out _) &&
                 !string.IsNullOrWhiteSpace(timestampUrl)

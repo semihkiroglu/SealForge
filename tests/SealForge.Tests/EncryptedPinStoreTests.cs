@@ -97,6 +97,15 @@ public sealed class EncryptedPinStoreTests
             Assert.True(status.IsZeroized);
             Assert.False(status.Available);
             Assert.Contains(status.FailureCode, new[] { "PIN_ZEROIZED", "SYMLINK_NOT_ALLOWED" });
+
+            store.Dispose();
+            using var restarted = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = blobPath,
+                LeaseDirectory = Path.Combine(root.FullName, "restarted-leases")
+            });
+            Assert.Null(await restarted.AcquireLeaseAsync("token_pin"));
+            Assert.True((await restarted.GetStatusAsync("token_pin")).IsZeroized);
         }
         finally
         {

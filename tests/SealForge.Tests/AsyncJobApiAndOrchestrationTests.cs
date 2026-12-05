@@ -1204,6 +1204,27 @@ public class LocalArtifactStorageTests
     }
 
     [Fact]
+    public async Task StoreInputAsync_DoesNotUseClientFileNameAsAPath()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        try
+        {
+            var storage = new LocalArtifactStorage(baseDir);
+            await using var stream = new MemoryStream("data"u8.ToArray());
+            var reference = await storage.StoreInputAsync(stream, "../../evil.exe", CancellationToken.None);
+
+            Assert.StartsWith("input/", reference, StringComparison.Ordinal);
+            Assert.DoesNotContain("..", reference, StringComparison.Ordinal);
+            Assert.True(File.Exists(Path.Combine(baseDir, reference)));
+        }
+        finally
+        {
+            if (Directory.Exists(baseDir))
+                Directory.Delete(baseDir, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task StoreInputAsync_RemovesPartialFileWhenCopyFails()
     {
         var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());

@@ -32,7 +32,17 @@ public class LocalArtifactStorage : IArtifactStorage
 
     public async Task<string> StoreInputAsync(Stream stream, string fileName, CancellationToken cancellationToken = default)
     {
-        var storedName = $"{Guid.NewGuid():N}_{fileName}";
+        // The client-supplied display name must never select a physical path.
+        // Keep only a short, safe extension; the stored name is server-generated.
+        var extension = Path.GetExtension(fileName ?? string.Empty);
+        if (extension.Length is 0 or > 32 ||
+            extension.Any(character => char.IsControl(character) ||
+                character is '/' or '\\' || character == Path.DirectorySeparatorChar))
+        {
+            extension = string.Empty;
+        }
+
+        var storedName = $"{Guid.NewGuid():N}{extension}";
         var subDir = Path.Combine(_baseDirectory, "input");
         Directory.CreateDirectory(subDir);
 
