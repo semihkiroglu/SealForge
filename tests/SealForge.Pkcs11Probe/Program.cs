@@ -16,11 +16,28 @@ internal static class Program
 
     private static async Task<int> Main(string[] args)
     {
-        if (args.Length == 3 && string.Equals(args[0], "--status", StringComparison.Ordinal))
-            return await RunStatusProbeAsync(args[1], args[2]);
+        var trustedRoots = new List<string>();
+        var remaining = new List<string>(args.Length);
+        for (var index = 0; index < args.Length; index++)
+        {
+            if (string.Equals(args[index], "--trusted-root", StringComparison.Ordinal) &&
+                index + 1 < args.Length)
+            {
+                trustedRoots.Add(args[++index]);
+                continue;
+            }
 
-        if (args.Length == 3 && string.Equals(args[0], "--target", StringComparison.Ordinal))
-            return await RunTargetValidationAsync(args[1], args[2]);
+            remaining.Add(args[index]);
+        }
+
+        foreach (var root in trustedRoots)
+            Pkcs11ModuleCatalog.AddTrustedRootForTests(root);
+
+        if (remaining.Count == 3 && string.Equals(remaining[0], "--status", StringComparison.Ordinal))
+            return await RunStatusProbeAsync(remaining[1], remaining[2]);
+
+        if (remaining.Count == 3 && string.Equals(remaining[0], "--target", StringComparison.Ordinal))
+            return await RunTargetValidationAsync(remaining[1], remaining[2]);
 
         return 2;
     }

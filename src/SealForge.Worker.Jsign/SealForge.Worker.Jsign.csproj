@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="SealForge.Tests" />
+    <InternalsVisibleTo Include="SealForge.Pkcs11Probe" />
   </ItemGroup>
 
   <ItemGroup>

@@ -270,6 +270,14 @@ public sealed class Pkcs11ExactTargetValidationTests : IAsyncLifetime
             CreateNoWindow = true
         };
         startInfo.ArgumentList.Add(typeof(Pkcs11ProbeMarker).Assembly.Location);
+        var physicalModule = new FileInfo(_token.ModulePath).ResolveLinkTarget(returnFinalTarget: true)?.FullName
+            ?? _token.ModulePath;
+        var physicalModuleDirectory = Path.GetDirectoryName(physicalModule);
+        if (!string.IsNullOrWhiteSpace(physicalModuleDirectory))
+        {
+            startInfo.ArgumentList.Add("--trusted-root");
+            startInfo.ArgumentList.Add(physicalModuleDirectory);
+        }
         startInfo.ArgumentList.Add("--target");
         startInfo.ArgumentList.Add(targetFile);
         startInfo.ArgumentList.Add(_token.TokenPin);
