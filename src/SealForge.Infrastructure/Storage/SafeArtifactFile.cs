@@ -77,6 +77,41 @@ internal static class SafeArtifactFile
         }
     }
 
+    /// <summary>
+    /// Atomically rename a temporary artifact to its final reference through
+    /// the already-opened parent directory, then fsync that directory record.
+    /// </summary>
+    public static void Rename(string root, string fromRelativePath, string toRelativePath)
+    {
+        if (!IsSupported)
+        {
+            File.Move(
+                Path.Combine(root, fromRelativePath),
+                Path.Combine(root, toRelativePath),
+                overwrite: true);
+            return;
+        }
+
+        var fromName = Path.GetFileName(fromRelativePath);
+        if (string.IsNullOrEmpty(fromName) || fromName is "." or "..")
+            throw new InvalidOperationException("Artifact rename source is invalid.");
+
+        var (parent, toName, _) = OpenParent(root, toRelativePath);
+        try
+        {
+            var fd = parent.DangerousGetHandle().ToInt32();
+            if (renameat(fd, fromName, fd, toName) != 0)
+                throw CreateException("rename artifact", root, toRelativePath);
+
+            if (fsync(fd) != 0)
+                throw CreateException("sync artifact directory", root, toRelativePath);
+        }
+        finally
+        {
+            parent.Dispose();
+        }
+    }
+
     public static void Delete(string root, string relativePath)
     {
         if (!IsSupported)
@@ -160,4 +195,10 @@ internal static class SafeArtifactFile
 
     [DllImport("libc", SetLastError = true)]
     private static extern int unlinkat(int dirfd, string pathname, int flags);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int renameat(int olddirfd, string oldpath, int newdirfd, string newpath);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int fsync(int fd);
 }

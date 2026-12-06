@@ -65,13 +65,13 @@ public class LocalArtifactStorage : IArtifactStorage
         var subDir = Path.Combine(_baseDirectory, category);
         Directory.CreateDirectory(subDir);
         var relativePath = Path.Combine(category, fileName);
+        CleanupTemporaryOutputs(subDir, category, jobKey);
 
         // Write a complete temporary file first, then replace the deterministic
         // reference with one atomic rename. A crash cannot expose a partial
         // output or delete the previous completed output before publication.
         var temporaryRelative = Path.Combine(
             category, $".{jobKey}-{Guid.NewGuid():N}.tmp");
-        var destinationFullPath = Path.Combine(_baseDirectory, relativePath);
         try
         {
             await using (var sourceStream = new FileStream(
@@ -83,10 +83,7 @@ public class LocalArtifactStorage : IArtifactStorage
                 destinationStream.Flush(flushToDisk: true);
             }
 
-            File.Move(
-                Path.Combine(_baseDirectory, temporaryRelative),
-                destinationFullPath,
-                overwrite: true);
+            SafeArtifactFile.Rename(_baseDirectory, temporaryRelative, relativePath);
             return relativePath;
         }
         finally
@@ -99,6 +96,32 @@ public class LocalArtifactStorage : IArtifactStorage
             {
                 // Preserve the publish result.
             }
+        }
+    }
+
+    private void CleanupTemporaryOutputs(string directory, string category, string jobKey)
+    {
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(
+                         directory, $".{jobKey}-*.tmp", SearchOption.TopDirectoryOnly))
+            {
+                var relative = Path.Combine(category, Path.GetFileName(file));
+                try
+                {
+                    SafeArtifactFile.Delete(_baseDirectory, NormalizeReference(relative));
+                }
+                catch
+                {
+                    // A concurrent cleanup may have removed it already.
+                }
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
         }
     }
 
