@@ -204,7 +204,8 @@ public sealed class Pkcs11TokenSlotScanner
             if (Pkcs11ModuleCatalog.TryResolveTrustedModulePath(
                     path,
                     out var resolvedPath,
-                    _allowedModuleRoots))
+                    _allowedModuleRoots,
+                    trimInput: false))
             {
                 allowed.Add(resolvedPath);
             }
@@ -254,7 +255,7 @@ public sealed class Pkcs11TokenSlotScanner
         // Re-resolve immediately before the native load. A missing path that
         // appeared after the earlier catalogue pass must not be loaded raw.
         if (!Pkcs11ModuleCatalog.TryResolveTrustedModulePath(
-                modulePath, out var resolvedModulePath, _allowedModuleRoots))
+                modulePath, out var resolvedModulePath, _allowedModuleRoots, trimInput: false))
         {
             return new ModuleScan(
                 new Pkcs11LibraryInventory(

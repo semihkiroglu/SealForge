@@ -23,6 +23,12 @@ public sealed class EncryptedPinStoreOptions
 
     public string? KeyPath { get; init; }
 
+    /// <summary>
+    /// Optional marker in a third, worker-private volume. It keeps a failed
+    /// pin-store/pin-state zeroization durable without trusting either volume.
+    /// </summary>
+    public string? FallbackZeroizedMarkerPath { get; init; }
+
     public string LeaseDirectory { get; init; } = "/dev/shm/sealforge-leases";
 
     public bool PersistKey { get; init; }
@@ -59,6 +65,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
     private readonly string _blobPath;
     private readonly string _blobDirectory;
     private readonly string _zeroizedMarkerPath;
+    private readonly string? _fallbackZeroizedMarkerPath;
     private readonly string _keyPath;
     private readonly string _keyDirectory;
     private readonly bool _defaultPersistKey;
@@ -95,6 +102,25 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             ?? throw new ArgumentException(
                 "The zeroization marker path must include a directory.",
                 nameof(options));
+        _fallbackZeroizedMarkerPath = string.IsNullOrWhiteSpace(options.FallbackZeroizedMarkerPath)
+            ? null
+            : Path.GetFullPath(options.FallbackZeroizedMarkerPath);
+        if (_fallbackZeroizedMarkerPath is not null)
+        {
+            if (string.Equals(_fallbackZeroizedMarkerPath, _blobPath, StringComparison.Ordinal) ||
+                string.Equals(_fallbackZeroizedMarkerPath, _zeroizedMarkerPath, StringComparison.Ordinal))
+                throw new ArgumentException(
+                    "The fallback zeroization marker must use a separate path.",
+                    nameof(options));
+            var fallbackDirectory = Path.GetDirectoryName(_fallbackZeroizedMarkerPath)
+                ?? throw new ArgumentException(
+                    "The fallback zeroization marker path must include a directory.",
+                    nameof(options));
+            Directory.CreateDirectory(fallbackDirectory);
+            EnsureUnixMode(
+                fallbackDirectory,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
         _blobDirectory = Path.GetDirectoryName(_blobPath)
             ?? throw new ArgumentException("The encrypted PIN blob path must include a directory.", nameof(options));
         _keyPath = Path.GetFullPath(
@@ -157,6 +183,16 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             TryDelete(_zeroizedMarkerPath);
             TryDelete(_blobPath + ".zeroized");
             TryDelete(_keyPath + ".zeroized");
+            if (_fallbackZeroizedMarkerPath is not null)
+                TryDelete(_fallbackZeroizedMarkerPath);
+            if (PathExistsOrUnreadable(_zeroizedMarkerPath) ||
+                PathExistsOrUnreadable(_blobPath + ".zeroized") ||
+                PathExistsOrUnreadable(_keyPath + ".zeroized") ||
+                (_fallbackZeroizedMarkerPath is not null &&
+                 PathExistsOrUnreadable(_fallbackZeroizedMarkerPath)))
+                throw new InvalidOperationException(
+                    "PIN zeroization markers could not be cleared; the new PIN was not activated.");
+
             lock (_sync)
             {
                 _zeroized = false;
@@ -310,20 +346,31 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         }
     }
 
-    public async Task<bool> ZeroizeAsync(
+    public Task<bool> ZeroizeAsync(
         string secretName,
         CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
         cancellationToken.ThrowIfCancellationRequested();
-        await EnsureReadyAsync(cancellationToken);
         if (!string.Equals(secretName, SecretName, StringComparison.Ordinal))
-            return true;
+            return Task.FromResult(true);
+
+        // Close the in-memory barrier first. Zeroization must not depend on a
+        // database-backed PIN-persistence lookup or on successful key setup.
+        lock (_sync)
+        {
+            _zeroized = true;
+        }
 
         var removed = true;
-        try
+        if (!TryGetPathState(_blobPath, out var blobExists, out _))
         {
-            if (File.Exists(_blobPath))
+            // Do not report success when the blob's existence cannot be proven.
+            removed = false;
+        }
+        else if (blobExists)
+        {
+            try
             {
                 if (IsSymlink(_blobPath))
                 {
@@ -332,37 +379,38 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
                 else
                 {
                     File.Delete(_blobPath);
-                    removed = !File.Exists(_blobPath);
+                    removed = !TryGetPathState(_blobPath, out var stillExists, out _) || !stillExists;
                 }
             }
-        }
-        catch (IOException)
-        {
-            removed = TryTruncateBlob();
-        }
-        catch (UnauthorizedAccessException)
-        {
-            removed = TryTruncateBlob();
-        }
-
-        if (!removed && !TryWriteZeroizedMarker() &&
-            !TryDestroyPersistedKeyForZeroize())
-        {
-            // The pin-state volume and the key store both refused the primary
-            // zeroization. Leave markers in the blob and key areas; either one
-            // blocks a restart without relying on the pin-state volume.
-            TryWriteLegacyZeroizedMarker();
-            TryWriteKeyZeroizedMarker();
+            catch (IOException)
+            {
+                removed = TryTruncateBlob();
+            }
+            catch (UnauthorizedAccessException)
+            {
+                removed = TryTruncateBlob();
+            }
         }
 
-        // Once a zeroize is requested, the in-memory barrier stays closed even
-        // if the filesystem delete failed. A new PIN must be stored explicitly.
-        lock (_sync)
+        if (!removed && !TryWriteZeroizedMarker())
         {
-            _zeroized = true;
+            var keyDestroyed = TryDestroyPersistedKeyForZeroize();
+            if (keyDestroyed)
+            {
+                InvalidateInMemoryKey();
+            }
+            else
+            {
+                // pin-state and the key store both refused the primary
+                // zeroization. Leave markers in every independent worker area;
+                // the processing volume is not the PIN or pin-state volume.
+                TryWriteLegacyZeroizedMarker();
+                TryWriteKeyZeroizedMarker();
+                TryWriteFallbackZeroizedMarker();
+            }
         }
 
-        return removed;
+        return Task.FromResult(removed);
     }
 
     public Task<SecretFileLease> MaterializeAsync(
@@ -662,9 +710,11 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
                 return true;
         }
 
-        return File.Exists(_zeroizedMarkerPath) ||
-            File.Exists(_blobPath + ".zeroized") ||
-            File.Exists(_keyPath + ".zeroized");
+        return PathExistsOrUnreadable(_zeroizedMarkerPath) ||
+            PathExistsOrUnreadable(_blobPath + ".zeroized") ||
+            PathExistsOrUnreadable(_keyPath + ".zeroized") ||
+            (_fallbackZeroizedMarkerPath is not null &&
+             PathExistsOrUnreadable(_fallbackZeroizedMarkerPath));
     }
 
     private void MigrateLegacyZeroizedMarker()
@@ -692,7 +742,9 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
 
     private bool TryDestroyPersistedKeyForZeroize()
     {
-        if (!File.Exists(_keyPath))
+        if (!TryGetPathState(_keyPath, out var exists, out _))
+            return false;
+        if (!exists)
             return true;
         if (IsSymlink(_keyPath))
             return false;
@@ -708,7 +760,9 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         {
         }
 
-        if (!File.Exists(_keyPath))
+        if (!TryGetPathState(_keyPath, out exists, out _))
+            return false;
+        if (!exists)
             return true;
 
         try
@@ -735,11 +789,73 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         }
     }
 
+    private void InvalidateInMemoryKey()
+    {
+        lock (_sync)
+        {
+            _privateKey?.Dispose();
+            _privateKey = null;
+            _publicKey = null;
+            _initialized = false;
+        }
+    }
+
     private void TryWriteLegacyZeroizedMarker()
         => TryWriteZeroizedMarkerFile(_blobPath + ".zeroized");
 
     private void TryWriteKeyZeroizedMarker()
         => TryWriteZeroizedMarkerFile(_keyPath + ".zeroized");
+
+    private void TryWriteFallbackZeroizedMarker()
+    {
+        if (_fallbackZeroizedMarkerPath is not null)
+            TryWriteZeroizedMarkerFile(_fallbackZeroizedMarkerPath);
+    }
+
+    private static bool PathExistsOrUnreadable(string path)
+        => !TryGetPathState(path, out var exists, out _) || exists;
+
+    private static bool TryGetPathState(string path, out bool exists, out bool inaccessible)
+    {
+        exists = false;
+        inaccessible = false;
+        try
+        {
+            if (File.Exists(path) || Directory.Exists(path))
+            {
+                exists = true;
+                return true;
+            }
+
+            // File.Exists and Directory.Exists swallow access errors. Probe the
+            // attributes to distinguish a genuinely absent path from a denied
+            // stat; a denied path must never be treated as "not there".
+            try
+            {
+                _ = File.GetAttributes(path);
+                exists = true;
+                return true;
+            }
+            catch (FileNotFoundException)
+            {
+                return true;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return true;
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            inaccessible = true;
+            return false;
+        }
+        catch (IOException)
+        {
+            inaccessible = true;
+            return false;
+        }
+    }
 
     private static void TryWriteZeroizedMarkerFile(string path)
     {

@@ -537,7 +537,7 @@ access:
 | DataProtection key ring | `dataprotection-keys` (named volume) | web only | `/var/lib/sealforge/dataprotection-keys/` | `rw`, files `0600` |
 | Encrypted PIN store | `pin-store` (named volume) | worker only | `/var/lib/sealforge/pin/` | `rw` |
 | PIN zeroization marker | `pin-state` (named volume, separate from `pin-store`) | worker only | `/var/lib/sealforge/pin-state/` | `rw` |
-| Worker processing copy | `processing` (named volume) | worker only | `/var/lib/sealforge/processing/` | `rw` |
+| Worker processing copy | `processing` (named volume) | worker only | `/var/lib/sealforge/processing/` | `rw`; also holds the independent PIN-zeroization marker |
 | PIN lease tmpfs | tmpfs (in-memory) | worker only | `/dev/shm/sealforge-leases` | owner-only 0400 |
 | PKCS#11 middleware | `${PKCS11_DIR:-./pkcs11}` | worker only | `/usr/lib/pkcs11/` | `ro` |
 | Trust input | `${TRUST_DIR:-./trust}` | CA init only | `/etc/ssl/certs/sealforge/` | `ro` |
@@ -553,7 +553,8 @@ automatically provisioned into the `app-secrets` named volume
 and mounted read-only into Web and worker. The PIN is never a plaintext
 file: production deployments use the browser-encrypted envelope in the
 `pin-store` volume; a separate `pin-state` volume keeps the zeroization marker
-durable if the PIN volume itself cannot be written. The legacy `PIN_FILE` path
+durable if the PIN volume itself cannot be written, and a marker in the
+worker-private `processing` volume is the third independent barrier. The legacy `PIN_FILE` path
 and its fallback have been removed. Trust input accepts only reviewed CA
 material. See the
 [Trust Store guide](trust-store-guide.md) for the one-shot `.crt` import

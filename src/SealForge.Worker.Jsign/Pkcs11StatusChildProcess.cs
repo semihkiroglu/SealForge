@@ -222,7 +222,7 @@ internal static class Pkcs11StatusChildRunner
         }
 
         if (!Pkcs11ModuleCatalog.TryResolveTrustedModulePath(
-                modulePath, out var resolvedModulePath))
+                modulePath, out var resolvedModulePath, trimInput: false))
         {
             return Failed(
                 Pkcs11ModuleFailureCode.UnknownLoadFailure,

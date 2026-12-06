@@ -50,9 +50,10 @@ public static class Pkcs11ModuleCatalog
     /// </summary>
     public static bool IsTrustedModulePath(
         string path,
-        IReadOnlyList<string>? allowedRoots = null)
+        IReadOnlyList<string>? allowedRoots = null,
+        bool trimInput = true)
     {
-        if (TryResolveTrustedModulePath(path, out _, allowedRoots))
+        if (TryResolveTrustedModulePath(path, out _, allowedRoots, trimInput))
             return true;
 
         // The catalogue also accepts a not-yet-present path under a trusted
@@ -63,7 +64,7 @@ public static class Pkcs11ModuleCatalog
         string fullPath;
         try
         {
-            fullPath = Path.GetFullPath(path.Trim());
+            fullPath = Path.GetFullPath(trimInput ? path.Trim() : path);
         }
         catch (Exception)
         {
@@ -88,7 +89,8 @@ public static class Pkcs11ModuleCatalog
     public static bool TryResolveTrustedModulePath(
         string path,
         out string resolvedPath,
-        IReadOnlyList<string>? allowedRoots = null)
+        IReadOnlyList<string>? allowedRoots = null,
+        bool trimInput = true)
     {
         resolvedPath = string.Empty;
         if (string.IsNullOrWhiteSpace(path))
@@ -97,7 +99,7 @@ public static class Pkcs11ModuleCatalog
         string fullPath;
         try
         {
-            fullPath = Path.GetFullPath(path.Trim());
+            fullPath = Path.GetFullPath(trimInput ? path.Trim() : path);
         }
         catch (Exception)
         {
@@ -134,9 +136,10 @@ public static class Pkcs11ModuleCatalog
     /// </summary>
     public static string ResolveExistingTrustedModulePath(
         string path,
-        IReadOnlyList<string>? allowedRoots = null)
+        IReadOnlyList<string>? allowedRoots = null,
+        bool trimInput = true)
     {
-        if (!TryResolveTrustedModulePath(path, out var resolvedPath, allowedRoots))
+        if (!TryResolveTrustedModulePath(path, out var resolvedPath, allowedRoots, trimInput))
             throw new InvalidOperationException(
                 "The PKCS#11 module path is unavailable or outside the trusted directories.");
         return resolvedPath;
@@ -148,12 +151,13 @@ public static class Pkcs11ModuleCatalog
     /// </summary>
     public static string ResolveTrustedModulePath(
         string path,
-        IReadOnlyList<string>? allowedRoots = null)
+        IReadOnlyList<string>? allowedRoots = null,
+        bool trimInput = true)
     {
-        if (TryResolveTrustedModulePath(path, out var resolvedPath, allowedRoots))
+        if (TryResolveTrustedModulePath(path, out var resolvedPath, allowedRoots, trimInput))
             return resolvedPath;
-        if (IsTrustedModulePath(path, allowedRoots))
-            return Path.GetFullPath(path.Trim());
+        if (IsTrustedModulePath(path, allowedRoots, trimInput))
+            return Path.GetFullPath(trimInput ? path.Trim() : path);
         throw new InvalidOperationException(
             "The PKCS#11 module path is unavailable or outside the trusted directories.");
     }

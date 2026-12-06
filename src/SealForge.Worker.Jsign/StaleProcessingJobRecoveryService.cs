@@ -169,7 +169,11 @@ public sealed class StaleProcessingJobRecoveryService(
         }
 
         var fileHash = await ComputeSha256HashAsync(processingPath, cancellationToken);
-        var outputReference = await storage.StoreAsync(processingPath, "output", cancellationToken);
+        var outputReference = await storage.StoreForJobAsync(
+            processingPath,
+            "output",
+            job.Id.ToString("N"),
+            cancellationToken);
 
         var publishPermission = await ReadPermissionAsync(job, cancellationToken);
         if (!publishPermission.IsAuthorized ||

@@ -41,6 +41,43 @@ public class LocalArtifactStorage : IArtifactStorage
         return relativePath;
     }
 
+    public async Task<string> StoreForJobAsync(
+        string sourcePath,
+        string category,
+        string jobKey,
+        CancellationToken cancellationToken = default)
+    {
+        GuardAgainstTraversal(category);
+        if (category.Contains('/') || category.Contains('\\') ||
+            category is "." or "..")
+            throw new InvalidOperationException($"Artifact category must be a single path segment: {category}");
+        if (string.IsNullOrWhiteSpace(jobKey) ||
+            jobKey.Any(character => !char.IsAsciiHexDigit(character)))
+            throw new InvalidOperationException("The output job key must be hexadecimal.");
+
+        var extension = Path.GetExtension(sourcePath);
+        if (extension.Length is 0 or > 32 ||
+            extension.Any(character => char.IsControl(character) ||
+                character is '/' or '\\'))
+            extension = string.Empty;
+
+        var fileName = $"{jobKey}{extension}";
+        var subDir = Path.Combine(_baseDirectory, category);
+        Directory.CreateDirectory(subDir);
+        var relativePath = Path.Combine(category, fileName);
+
+        // A failed recovery attempt may have left the previous output at this
+        // deterministic reference. Replace it atomically through the same
+        // no-follow storage primitives instead of creating a second file.
+        if (File.Exists(Path.Combine(_baseDirectory, relativePath)))
+            SafeArtifactFile.Delete(_baseDirectory, NormalizeReference(relativePath));
+
+        await using var sourceStream = new FileStream(
+            sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        await CopyToNewFileAsync(sourceStream, relativePath, cancellationToken);
+        return relativePath;
+    }
+
     public async Task<string> StoreInputAsync(Stream stream, string fileName, CancellationToken cancellationToken = default)
     {
         // The client-supplied display name must never select a physical path.

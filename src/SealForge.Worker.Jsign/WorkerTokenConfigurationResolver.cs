@@ -18,7 +18,7 @@ public sealed class WorkerTokenConfigurationResolver(JsignOptions options, IServ
         {
             var token = await ReadActiveRegistrationAsync(cancellationToken);
             options.RegisteredTokenId = token?.Id;
-            var configuredModulePath = token?.ModulePath;
+            var configuredModulePath = token?.ModulePath?.Trim();
             options.Pkcs11ModulePath =
                 !string.IsNullOrWhiteSpace(configuredModulePath) &&
                 Pkcs11ModuleCatalog.IsTrustedModulePath(configuredModulePath)

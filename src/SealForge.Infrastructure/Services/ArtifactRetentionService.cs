@@ -188,7 +188,9 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
 
         foreach (var job in interruptedJobsWithInput)
         {
-            await DeleteInputAsync(storage, job, cancellationToken);
+            // Keep the reference until stale recovery records a terminal state;
+            // the worker may still need it to find the job-keyed signed copy.
+            await DeleteInputAsync(storage, job, cancellationToken, clearReference: false);
             inputCleanedCount++;
         }
 
@@ -309,7 +311,8 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
     private static async Task DeleteInputAsync(
         IArtifactStorage storage,
         SigningJob job,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool clearReference = true)
     {
         if (job.InputArtifactReference == null)
             return;
@@ -317,7 +320,8 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
         try
         {
             await storage.DeleteAsync(job.InputArtifactReference, cancellationToken);
-            job.ClearInputArtifactReference();
+            if (clearReference)
+                job.ClearInputArtifactReference();
         }
         catch
         {

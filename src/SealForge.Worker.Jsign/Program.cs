@@ -134,6 +134,8 @@ var encryptedPinStoreOptions = new EncryptedPinStoreOptions
         ?? "/var/lib/sealforge/pin/encrypted-pin.blob",
     ZeroizedMarkerPath = builder.Configuration["Worker:PinZeroizedMarkerPath"]
         ?? "/var/lib/sealforge/pin-state/zeroized",
+    FallbackZeroizedMarkerPath = builder.Configuration["Worker:PinFallbackZeroizedMarkerPath"]
+        ?? "/var/lib/sealforge/processing/pin-zeroized",
     LeaseDirectory = builder.Configuration["Worker:SecretLeaseDirectory"]
         ?? "/dev/shm/sealforge-leases"
 };

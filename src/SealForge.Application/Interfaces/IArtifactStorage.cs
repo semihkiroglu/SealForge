@@ -11,6 +11,17 @@ public interface IArtifactStorage
     Task<string> StoreAsync(string sourcePath, string category, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Store a final output under a stable job-derived name so a recovery retry
+    /// replaces the same reference instead of accumulating orphan outputs.
+    /// </summary>
+    Task<string> StoreForJobAsync(
+        string sourcePath,
+        string category,
+        string jobKey,
+        CancellationToken cancellationToken = default)
+        => StoreAsync(sourcePath, category, cancellationToken);
+
+    /// <summary>
     /// Store an uploaded input stream, returning a neutral artifact reference.
     /// </summary>
     Task<string> StoreInputAsync(Stream stream, string fileName, CancellationToken cancellationToken = default);

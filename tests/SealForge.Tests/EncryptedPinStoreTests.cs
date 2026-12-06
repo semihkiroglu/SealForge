@@ -214,10 +214,12 @@ public sealed class EncryptedPinStoreTests
         {
             var blobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob");
             var keyPath = Path.Combine(root.FullName, "pin", "private-key.der");
+            var fallbackMarker = Path.Combine(root.FullName, "processing", "pin-zeroized");
             using var store = new EncryptedPinStore(new EncryptedPinStoreOptions
             {
                 BlobPath = blobPath,
                 KeyPath = keyPath,
+                FallbackZeroizedMarkerPath = fallbackMarker,
                 LeaseDirectory = Path.Combine(root.FullName, "leases")
             });
 
@@ -225,12 +227,14 @@ public sealed class EncryptedPinStoreTests
                 Encrypt(store.PublicKey, Convert.ToHexString(RandomNumberGenerator.GetBytes(16))));
             await File.WriteAllTextAsync(blobPath + ".zeroized", "zeroized");
             await File.WriteAllTextAsync(keyPath + ".zeroized", "zeroized");
+            await File.WriteAllTextAsync(fallbackMarker, "zeroized");
 
             await store.StoreEncryptedBlobAsync(
                 Encrypt(store.PublicKey, Convert.ToHexString(RandomNumberGenerator.GetBytes(16))));
 
             Assert.False(File.Exists(blobPath + ".zeroized"));
             Assert.False(File.Exists(keyPath + ".zeroized"));
+            Assert.False(File.Exists(fallbackMarker));
             Assert.NotNull(await store.AcquireLeaseAsync("token_pin"));
         }
         finally

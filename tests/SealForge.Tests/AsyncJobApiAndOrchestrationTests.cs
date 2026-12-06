@@ -1407,6 +1407,35 @@ public class LocalArtifactStorageTests
     }
 
     [Fact]
+    public async Task StoreForJobAsync_ReusesTheSameDeterministicReference()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        try
+        {
+            var storage = new LocalArtifactStorage(baseDir);
+            var first = Path.Combine(baseDir, "first.exe");
+            var second = Path.Combine(baseDir, "second.exe");
+            await File.WriteAllTextAsync(first, "first");
+            await File.WriteAllTextAsync(second, "second");
+            var key = Guid.NewGuid().ToString("N");
+
+            var firstReference = await storage.StoreForJobAsync(
+                first, "output", key, CancellationToken.None);
+            var secondReference = await storage.StoreForJobAsync(
+                second, "output", key, CancellationToken.None);
+
+            Assert.Equal(firstReference, secondReference);
+            Assert.Equal("second", await File.ReadAllTextAsync(
+                Path.Combine(baseDir, secondReference)));
+        }
+        finally
+        {
+            if (Directory.Exists(baseDir))
+                Directory.Delete(baseDir, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task RetrieveAsync_RejectsPathTraversal()
     {
         var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
@@ -2000,7 +2029,8 @@ public class RetentionCleanupTests
         await service.RunRetentionSweepAsync(CancellationToken.None);
 
         Assert.Contains("input/orphan-null-lease", storage.DeletedReferences);
-        Assert.Null(job.InputArtifactReference);
+        // The reference survives until stale recovery records a terminal state.
+        Assert.NotNull(job.InputArtifactReference);
     }
 
     [Fact]

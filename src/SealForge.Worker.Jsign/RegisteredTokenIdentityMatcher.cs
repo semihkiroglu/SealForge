@@ -28,8 +28,10 @@ internal static class RegisteredTokenIdentityMatcher
         // An unresolved path is not an identity. Falling back to the textual
         // path would let two different legacy spellings of the same missing
         // module select a registered token and skip its physical binding.
-        return Pkcs11ModuleCatalog.TryResolveTrustedModulePath(left, out var leftPhysical) &&
-            Pkcs11ModuleCatalog.TryResolveTrustedModulePath(right, out var rightPhysical) &&
+        return Pkcs11ModuleCatalog.TryResolveTrustedModulePath(
+                left, out var leftPhysical, trimInput: false) &&
+            Pkcs11ModuleCatalog.TryResolveTrustedModulePath(
+                right, out var rightPhysical, trimInput: false) &&
             string.Equals(leftPhysical, rightPhysical, StringComparison.Ordinal);
     }
 }

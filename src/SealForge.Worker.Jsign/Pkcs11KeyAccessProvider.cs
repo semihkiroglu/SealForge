@@ -71,7 +71,8 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
 
         if (!Pkcs11ModuleCatalog.TryResolveTrustedModulePath(
                 selected.SourceLib ?? string.Empty,
-                out var modulePath))
+                out var modulePath,
+                trimInput: false))
             return EnrollmentFailure(selected, "The selected PKCS#11 module is unavailable or outside the trusted directories.");
 
         await using var pinLease = await _secretFileLeaseProvider.AcquireLeaseAsync(
