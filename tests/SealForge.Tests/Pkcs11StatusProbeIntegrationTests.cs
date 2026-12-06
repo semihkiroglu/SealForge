@@ -23,7 +23,7 @@ public sealed class Pkcs11StatusProbeIntegrationTests
         var status = await RunStatusProbeAsync(
             workspace,
             workspace.SoftHsmModulePath,
-            Path.GetDirectoryName(workspace.SoftHsmModulePath));
+            PhysicalModuleDirectory(workspace.SoftHsmModulePath));
 
         Assert.Equal(HardwareTokenStatus.NotDetected, status.Status);
         Assert.Equal(Pkcs11ModuleState.Loaded, status.Pkcs11Module?.State);
@@ -43,7 +43,7 @@ public sealed class Pkcs11StatusProbeIntegrationTests
         var status = await RunStatusProbeAsync(
             workspace,
             workspace.SoftHsmModulePath,
-            Path.GetDirectoryName(workspace.SoftHsmModulePath));
+            PhysicalModuleDirectory(workspace.SoftHsmModulePath));
 
         Assert.Equal(HardwareTokenStatus.Detected, status.Status);
         Assert.Equal(Pkcs11ModuleState.Loaded, status.Pkcs11Module?.State);
@@ -148,6 +148,19 @@ public sealed class Pkcs11StatusProbeIntegrationTests
         Assert.Equal(HardwareTokenState.NotQueried, status.Token?.State);
         Assert.Equal(SigningReadinessState.Blocked, status.SigningReadiness?.State);
         Assert.Equal("PKCS11_MODULE_MISSING_UNLOADABLE", status.SigningReadiness?.ReasonCode);
+    }
+
+    private static string? PhysicalModuleDirectory(string modulePath)
+    {
+        try
+        {
+            var target = new FileInfo(modulePath).ResolveLinkTarget(returnFinalTarget: true);
+            return Path.GetDirectoryName(target?.FullName ?? Path.GetFullPath(modulePath));
+        }
+        catch (IOException)
+        {
+            return Path.GetDirectoryName(Path.GetFullPath(modulePath));
+        }
     }
 
     private static async Task<HardwareTokenStatusResponse> RunStatusProbeAsync(
