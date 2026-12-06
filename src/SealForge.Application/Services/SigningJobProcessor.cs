@@ -305,7 +305,11 @@ public class SigningJobProcessor
                 cancellationToken: cancellationToken);
 
             // 6. Store the signed output
-            var artifactReference = await _storage.StoreAsync(processingPath, "output", cancellationToken);
+            var artifactReference = await _storage.StoreForJobAsync(
+                processingPath,
+                "output",
+                job.Id.ToString("N"),
+                cancellationToken);
 
             // 7. Re-authorize immediately before publish. A permission revoked
             // during sign/verify must not leave a downloadable artifact.

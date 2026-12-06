@@ -65,6 +65,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
     private readonly string _blobPath;
     private readonly string _blobDirectory;
     private readonly string _zeroizedMarkerPath;
+    private readonly string _pendingActivationMarkerPath;
     private readonly string? _fallbackZeroizedMarkerPath;
     private readonly string _keyPath;
     private readonly string _keyDirectory;
@@ -94,6 +95,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             string.IsNullOrWhiteSpace(options.ZeroizedMarkerPath)
                 ? _blobPath + ".zeroized"
                 : options.ZeroizedMarkerPath);
+        _pendingActivationMarkerPath = _zeroizedMarkerPath + ".pending";
         if (string.Equals(_zeroizedMarkerPath, _blobPath, StringComparison.Ordinal))
             throw new ArgumentException(
                 "The zeroization marker must use a path separate from the PIN blob.",
@@ -164,43 +166,70 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(blob);
         cancellationToken.ThrowIfCancellationRequested();
-        await EnsureReadyAsync(cancellationToken);
-
-        ValidateEnvelope(blob);
-        var plaintext = DecryptEnvelope(blob);
+        await _stateGate.WaitAsync(cancellationToken);
         try
         {
+            await EnsureReadyCoreAsync(cancellationToken);
+
+            ValidateEnvelope(blob);
+            var plaintext = DecryptEnvelope(blob);
+            try
+            {
             var serialized = JsonSerializer.SerializeToUtf8Bytes(blob, JsonOptions);
             try
             {
-                await WriteAtomicallyAsync(serialized, cancellationToken);
+                // A pending activation record blocks access until the marker
+                // cleanup and the final blob publish both succeed.
+                TryWriteZeroizedMarkerFile(_pendingActivationMarkerPath);
+                if (!TryGetPathState(_pendingActivationMarkerPath, out var pendingMarkerExists, out _) ||
+                    !pendingMarkerExists)
+                    throw new InvalidOperationException(
+                        "The PIN activation marker could not be persisted.");
+
+                var pendingBlobPath = _blobPath + ".pending";
+                await WriteAtomicallyAsync(serialized, pendingBlobPath, cancellationToken);
+
+                TryDelete(_zeroizedMarkerPath);
+                TryDelete(_blobPath + ".zeroized");
+                TryDelete(_keyPath + ".zeroized");
+                if (_fallbackZeroizedMarkerPath is not null)
+                    TryDelete(_fallbackZeroizedMarkerPath);
+                if (PathExistsOrUnreadable(_zeroizedMarkerPath) ||
+                    PathExistsOrUnreadable(_blobPath + ".zeroized") ||
+                    PathExistsOrUnreadable(_keyPath + ".zeroized") ||
+                    (_fallbackZeroizedMarkerPath is not null &&
+                     PathExistsOrUnreadable(_fallbackZeroizedMarkerPath)))
+                    throw new InvalidOperationException(
+                        "PIN zeroization markers could not be cleared; the new PIN was not activated.");
+
+                if (File.Exists(pendingBlobPath) && IsSymlink(pendingBlobPath))
+                    throw new InvalidOperationException("Encrypted PIN blob symlinks are not allowed.");
+                File.Move(pendingBlobPath, _blobPath, overwrite: true);
+                EnsureUnixMode(_blobPath, UnixFileMode.UserRead);
+
+                TryDelete(_pendingActivationMarkerPath);
+                if (PathExistsOrUnreadable(_pendingActivationMarkerPath))
+                    throw new InvalidOperationException(
+                        "The PIN activation marker could not be removed; the new PIN was not activated.");
             }
             finally
             {
                 CryptographicOperations.ZeroMemory(serialized);
             }
 
-            TryDelete(_zeroizedMarkerPath);
-            TryDelete(_blobPath + ".zeroized");
-            TryDelete(_keyPath + ".zeroized");
-            if (_fallbackZeroizedMarkerPath is not null)
-                TryDelete(_fallbackZeroizedMarkerPath);
-            if (PathExistsOrUnreadable(_zeroizedMarkerPath) ||
-                PathExistsOrUnreadable(_blobPath + ".zeroized") ||
-                PathExistsOrUnreadable(_keyPath + ".zeroized") ||
-                (_fallbackZeroizedMarkerPath is not null &&
-                 PathExistsOrUnreadable(_fallbackZeroizedMarkerPath)))
-                throw new InvalidOperationException(
-                    "PIN zeroization markers could not be cleared; the new PIN was not activated.");
-
-            lock (_sync)
+                lock (_sync)
+                {
+                    _zeroized = false;
+                }
+            }
+            finally
             {
-                _zeroized = false;
+                CryptographicOperations.ZeroMemory(plaintext);
             }
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(plaintext);
+            _stateGate.Release();
         }
     }
 
@@ -346,23 +375,27 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         }
     }
 
-    public Task<bool> ZeroizeAsync(
+    public async Task<bool> ZeroizeAsync(
         string secretName,
         CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
         cancellationToken.ThrowIfCancellationRequested();
         if (!string.Equals(secretName, SecretName, StringComparison.Ordinal))
-            return Task.FromResult(true);
+            return true;
 
-        // Close the in-memory barrier first. Zeroization must not depend on a
-        // database-backed PIN-persistence lookup or on successful key setup.
-        lock (_sync)
+        // Serialize against key generation/persistence and close the in-memory
+        // barrier first. Zeroization must not depend on a database-backed
+        // PIN-persistence lookup or on successful key setup.
+        await _stateGate.WaitAsync(cancellationToken);
+        try
         {
-            _zeroized = true;
-        }
+            lock (_sync)
+            {
+                _zeroized = true;
+            }
 
-        var removed = true;
+            var removed = true;
         if (!TryGetPathState(_blobPath, out var blobExists, out _))
         {
             // Do not report success when the blob's existence cannot be proven.
@@ -379,7 +412,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
                 else
                 {
                     File.Delete(_blobPath);
-                    removed = !TryGetPathState(_blobPath, out var stillExists, out _) || !stillExists;
+                    removed = TryGetPathState(_blobPath, out var stillExists, out _) && !stillExists;
                 }
             }
             catch (IOException)
@@ -390,27 +423,36 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             {
                 removed = TryTruncateBlob();
             }
-        }
+            }
 
-        if (!removed && !TryWriteZeroizedMarker())
+            // Remove an unpublished activation blob. The pending marker remains
+            // if the zeroization itself cannot be completed.
+            TryDelete(_blobPath + ".pending");
+
+            if (!removed && !TryWriteZeroizedMarker())
+            {
+                var keyDestroyed = TryDestroyPersistedKeyForZeroize();
+                if (keyDestroyed)
+                {
+                    InvalidateInMemoryKey();
+                }
+                else
+                {
+                    // pin-state and the key store both refused the primary
+                    // zeroization. Leave markers in every independent worker
+                    // area; processing is not the PIN or pin-state volume.
+                    TryWriteLegacyZeroizedMarker();
+                    TryWriteKeyZeroizedMarker();
+                    TryWriteFallbackZeroizedMarker();
+                }
+            }
+
+            return removed;
+        }
+        finally
         {
-            var keyDestroyed = TryDestroyPersistedKeyForZeroize();
-            if (keyDestroyed)
-            {
-                InvalidateInMemoryKey();
-            }
-            else
-            {
-                // pin-state and the key store both refused the primary
-                // zeroization. Leave markers in every independent worker area;
-                // the processing volume is not the PIN or pin-state volume.
-                TryWriteLegacyZeroizedMarker();
-                TryWriteKeyZeroizedMarker();
-                TryWriteFallbackZeroizedMarker();
-            }
+            _stateGate.Release();
         }
-
-        return Task.FromResult(removed);
     }
 
     public Task<SecretFileLease> MaterializeAsync(
@@ -442,22 +484,28 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         await _stateGate.WaitAsync(cancellationToken);
         try
         {
-            // Read and apply policy under the same gate; a stale concurrent read cannot overwrite newer policy.
-            var persistKey = _configurationResolver is null
-                ? _defaultPersistKey
-                : await _configurationResolver.ReadPinPersistencePolicyAsync(cancellationToken);
-            if (!_initialized)
-            {
-                await InitializeKeyAsync(persistKey, cancellationToken);
-            }
-            else if (_persistKeyEnabled != persistKey)
-            {
-                await SetPersistenceModeAsync(persistKey, cancellationToken);
-            }
+            await EnsureReadyCoreAsync(cancellationToken);
         }
         finally
         {
             _stateGate.Release();
+        }
+    }
+
+    private async Task EnsureReadyCoreAsync(CancellationToken cancellationToken)
+    {
+        // Read and apply policy under the same gate; a stale concurrent read
+        // cannot overwrite newer policy.
+        var persistKey = _configurationResolver is null
+            ? _defaultPersistKey
+            : await _configurationResolver.ReadPinPersistencePolicyAsync(cancellationToken);
+        if (!_initialized)
+        {
+            await InitializeKeyAsync(persistKey, cancellationToken);
+        }
+        else if (_persistKeyEnabled != persistKey)
+        {
+            await SetPersistenceModeAsync(persistKey, cancellationToken);
         }
     }
 
@@ -600,6 +648,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
 
     private async Task WriteAtomicallyAsync(
         byte[] serialized,
+        string destinationPath,
         CancellationToken cancellationToken)
     {
         if (serialized.Length > MaxBlobBytes)
@@ -630,10 +679,10 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
 
             // Re-verify after write; belt-and-suspenders.
             EnsureUnixMode(temporaryPath, UnixFileMode.UserRead);
-            if (File.Exists(_blobPath) && IsSymlink(_blobPath))
+            if (File.Exists(destinationPath) && IsSymlink(destinationPath))
                 throw new InvalidOperationException("Encrypted PIN blob symlinks are not allowed.");
-            File.Move(temporaryPath, _blobPath, overwrite: true);
-            EnsureUnixMode(_blobPath, UnixFileMode.UserRead);
+            File.Move(temporaryPath, destinationPath, overwrite: true);
+            EnsureUnixMode(destinationPath, UnixFileMode.UserRead);
         }
         finally
         {
@@ -711,6 +760,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         }
 
         return PathExistsOrUnreadable(_zeroizedMarkerPath) ||
+            PathExistsOrUnreadable(_pendingActivationMarkerPath) ||
             PathExistsOrUnreadable(_blobPath + ".zeroized") ||
             PathExistsOrUnreadable(_keyPath + ".zeroized") ||
             (_fallbackZeroizedMarkerPath is not null &&
@@ -863,7 +913,10 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         {
             if (IsSymlink(path))
                 return;
-            File.WriteAllText(path, "zeroized");
+            using var stream = new FileStream(
+                path, FileMode.Create, FileAccess.Write, FileShare.None);
+            stream.Write("zeroized"u8);
+            stream.Flush(flushToDisk: true);
             EnsureUnixMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
         catch (IOException)
@@ -981,7 +1034,9 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
     {
         if (blob.Version != CurrentBlobVersion)
             throw new InvalidOperationException("Unsupported encrypted PIN blob version.");
-        if (!string.Equals(blob.KeyId, PublicKey.KeyId, StringComparison.Ordinal))
+        var currentKeyId = _publicKey?.KeyId
+            ?? throw new InvalidOperationException("The worker PIN key is not initialized.");
+        if (!string.Equals(blob.KeyId, currentKeyId, StringComparison.Ordinal))
             throw new CryptographicException("Encrypted PIN blob belongs to another worker key.");
 
         // Reject null/empty fields before Convert.FromBase64String so the

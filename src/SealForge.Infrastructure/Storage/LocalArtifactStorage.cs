@@ -66,16 +66,40 @@ public class LocalArtifactStorage : IArtifactStorage
         Directory.CreateDirectory(subDir);
         var relativePath = Path.Combine(category, fileName);
 
-        // A failed recovery attempt may have left the previous output at this
-        // deterministic reference. Replace it atomically through the same
-        // no-follow storage primitives instead of creating a second file.
-        if (File.Exists(Path.Combine(_baseDirectory, relativePath)))
-            SafeArtifactFile.Delete(_baseDirectory, NormalizeReference(relativePath));
+        // Write a complete temporary file first, then replace the deterministic
+        // reference with one atomic rename. A crash cannot expose a partial
+        // output or delete the previous completed output before publication.
+        var temporaryRelative = Path.Combine(
+            category, $".{jobKey}-{Guid.NewGuid():N}.tmp");
+        var destinationFullPath = Path.Combine(_baseDirectory, relativePath);
+        try
+        {
+            await using (var sourceStream = new FileStream(
+                             sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            await using (var destinationStream = SafeArtifactFile.CreateNew(
+                             _baseDirectory, NormalizeReference(temporaryRelative)))
+            {
+                await sourceStream.CopyToAsync(destinationStream, cancellationToken);
+                destinationStream.Flush(flushToDisk: true);
+            }
 
-        await using var sourceStream = new FileStream(
-            sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        await CopyToNewFileAsync(sourceStream, relativePath, cancellationToken);
-        return relativePath;
+            File.Move(
+                Path.Combine(_baseDirectory, temporaryRelative),
+                destinationFullPath,
+                overwrite: true);
+            return relativePath;
+        }
+        finally
+        {
+            try
+            {
+                SafeArtifactFile.Delete(_baseDirectory, NormalizeReference(temporaryRelative));
+            }
+            catch
+            {
+                // Preserve the publish result.
+            }
+        }
     }
 
     public async Task<string> StoreInputAsync(Stream stream, string fileName, CancellationToken cancellationToken = default)

@@ -62,7 +62,7 @@ public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
         // available, and pass only the physical path to the child. A path that
         // appeared after the earlier status poll cannot be loaded raw.
         if (!Pkcs11ModuleCatalog.TryResolveTrustedModulePath(
-                modulePath, out var resolvedModulePath))
+                modulePath, out var resolvedModulePath, trimInput: false))
         {
             return Failed(
                 Pkcs11ModuleFailureCode.UnknownLoadFailure,

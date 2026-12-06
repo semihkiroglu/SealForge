@@ -63,7 +63,7 @@ public sealed class HardwareTokenStatusProbe
 
         var openScEnabled = await IsBundledOpenScEnabledAsync(cancellationToken);
         var resolvedModulePath = !string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath)
-            ? Pkcs11TokenSlotScanner.ResolveConfiguredModulePath(_options.Pkcs11ModulePath)
+            ? _options.Pkcs11ModulePath
             : openScEnabled
                 ? Pkcs11TokenSlotScanner.ResolveConfiguredModulePath(null)
                 : null;
