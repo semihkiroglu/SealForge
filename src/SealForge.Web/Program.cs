@@ -324,6 +324,11 @@ builder.Services
                     context.HttpContext.RequestAborted);
                 if (!sessionResult.IsValid)
                 {
+                    if (sessionResult.ValidationUnavailable)
+                    {
+                        context.HttpContext.Items[AuthConstants.SessionValidationUnavailableItem] = true;
+                    }
+
                     context.RejectPrincipal();
                     return;
                 }
@@ -363,6 +368,7 @@ builder.Services
                 catch (Exception ex) when (ex is NpgsqlException or System.Data.Common.DbException
                     || ex.InnerException is NpgsqlException or System.Data.Common.DbException)
                 {
+                    context.HttpContext.Items[AuthConstants.SessionValidationUnavailableItem] = true;
                     context.RejectPrincipal();
                     return;
                 }
@@ -1619,6 +1625,7 @@ app.MapPost("/auth/mfa-reverify", async (
     if (result.ShouldTerminateSession)
     {
         var revocationPersisted = await TryPersistSessionRevocationWithFallbackAsync(
+            httpContext,
             httpContext.User,
             revocationStore,
             securityStampFallback,
@@ -1695,6 +1702,7 @@ app.MapGet("/auth/signout", async (
     CancellationToken cancellationToken) =>
 {
     var revocationPersisted = await TryPersistSessionRevocationWithFallbackAsync(
+        httpContext,
         httpContext.User,
         revocationStore,
         securityStampFallback,
@@ -1729,6 +1737,7 @@ app.MapGet("/auth/session-ended", async (
     CancellationToken cancellationToken) =>
 {
     var revocationPersisted = await TryPersistSessionRevocationWithFallbackAsync(
+        httpContext,
         httpContext.User,
         revocationStore,
         securityStampFallback,
@@ -1911,6 +1920,7 @@ static void RevokeSessionIfAuthenticated(
 }
 
 static async Task<bool> TryPersistSessionRevocationWithFallbackAsync(
+    HttpContext httpContext,
     ClaimsPrincipal? principal,
     ISessionRevocationStore revocationStore,
     SecurityStampRevocationFallback securityStampFallback,
@@ -1918,6 +1928,9 @@ static async Task<bool> TryPersistSessionRevocationWithFallbackAsync(
     ILogger logger,
     CancellationToken cancellationToken)
 {
+    if (httpContext.Items.ContainsKey(AuthConstants.SessionValidationUnavailableItem))
+        return false;
+
     if (principal?.Identity?.IsAuthenticated == true)
     {
         var sid = principal.FindFirst(AuthConstants.SessionIdClaim)?.Value;

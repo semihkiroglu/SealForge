@@ -85,6 +85,12 @@ public static class AuthConstants
     /// <summary>Claim type for the user security stamp. Used to validate session integrity against the database.</summary>
     public const string SecurityStampClaim = "sealforge:security_stamp";
 
+    /// <summary>
+    /// HttpContext.Items marker set when a cookie was rejected because a
+    /// transient database read prevented revocation or stamp validation.
+    /// </summary>
+    public const string SessionValidationUnavailableItem = "sealforge:session_validation_unavailable";
+
     public const string SessionIdleTimeoutConfigurationKey = RuntimeConfigurationDefaults.SessionIdleTimeoutKey;
     public const string SessionAbsoluteLifetimeConfigurationKey = RuntimeConfigurationDefaults.SessionAbsoluteLifetimeKey;
     public const string MfaFreshnessWindowConfigurationKey = RuntimeConfigurationDefaults.MfaFreshnessWindowKey;

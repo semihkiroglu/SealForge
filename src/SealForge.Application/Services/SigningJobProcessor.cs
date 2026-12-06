@@ -369,14 +369,9 @@ public class SigningJobProcessor
         {
             if (innerWorkspace is not null)
                 await innerWorkspace.DisposeAsync();
-            try
-            {
-                await _storage.DeleteProcessingCopyAsync(processingCopyPath, CancellationToken.None);
-            }
-            catch
-            {
-                // Retention/cleanup must not replace the signing result.
-            }
+            // The job-keyed copy stays until the worker commits the terminal
+            // state. Deleting it here would make stale recovery fall back to
+            // the unsigned upload after a crash before that commit.
         }
     }
 

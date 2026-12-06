@@ -122,6 +122,21 @@ public class LocalArtifactStorage : IArtifactStorage
         }
     }
 
+    public Task DeleteProcessingCopyForJobAsync(
+        string artifactReference,
+        string processingKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(processingKey) ||
+            processingKey.Any(character => !char.IsAsciiHexDigit(character)))
+            throw new InvalidOperationException("The processing key must be hexadecimal.");
+
+        var copyName = $"{processingKey.Trim()}{Path.GetExtension(artifactReference)}";
+        return DeleteProcessingCopyAsync(
+            Path.Combine(_processingDirectory, copyName),
+            cancellationToken);
+    }
+
     public Task DeleteProcessingCopyAsync(
         string processingPath,
         CancellationToken cancellationToken = default)

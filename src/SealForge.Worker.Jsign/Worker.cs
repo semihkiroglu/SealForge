@@ -199,10 +199,11 @@ public class Worker : BackgroundService
             await dbContext.SaveChangesAsync(CancellationToken.None);
             releaseAllowed = true;
 
-            // Delete the uploaded input only after the terminal DB state is
-            // durable. A crash between signing and this point must leave the
-            // input recoverable.
+            // Delete the uploaded input and the job-keyed processing copy only
+            // after the terminal DB state is durable. A crash between signing
+            // and this point must leave both recoverable.
             await TryDeleteInputAfterFinalizationAsync(job, finalStatus);
+            await TryDeleteProcessingCopyAfterFinalizationAsync(job, finalStatus);
 
             _logger.LogInformation(
                 "Job {JobId} finished with status {Status}. WorkerId: {WorkerId}",
@@ -282,6 +283,31 @@ public class Worker : BackgroundService
                     "Left lease for job {JobId} for stale recovery. LeaseLost: {LeaseLost}, ReleaseAllowed: {ReleaseAllowed}. WorkerId: {WorkerId}",
                     job.Id, leaseLost, releaseAllowed, _workerId);
             }
+        }
+    }
+
+    private async Task TryDeleteProcessingCopyAfterFinalizationAsync(
+        SigningJob job,
+        SigningJobStatus finalStatus)
+    {
+        if (finalStatus == SigningJobStatus.Processing ||
+            string.IsNullOrWhiteSpace(job.InputArtifactReference))
+            return;
+
+        try
+        {
+            var storage = _serviceProvider.GetRequiredService<IArtifactStorage>();
+            await storage.DeleteProcessingCopyForJobAsync(
+                job.InputArtifactReference,
+                job.Id.ToString("N"),
+                CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Could not delete the finalized processing copy for job {JobId}; the worker-private volume retains it.",
+                job.Id);
         }
     }
 

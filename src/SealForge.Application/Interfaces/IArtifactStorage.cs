@@ -36,6 +36,16 @@ public interface IArtifactStorage
         => Task.CompletedTask;
 
     /// <summary>
+    /// Delete the job-keyed processing copy after the terminal job state is durable.
+    /// Stale recovery depends on the copy surviving until this point.
+    /// </summary>
+    Task DeleteProcessingCopyForJobAsync(
+        string artifactReference,
+        string processingKey,
+        CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
+    /// <summary>
     /// Retrieve a stored artifact as a stream.
     /// </summary>
     Task<Stream> RetrieveAsync(string artifactReference, CancellationToken cancellationToken = default);

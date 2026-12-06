@@ -53,6 +53,33 @@ public sealed class SessionRevocationStoreTests
     }
 
     [Fact]
+    public async Task RevocationLookupFailure_IsReportedAsValidationUnavailable()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var activity = new SessionActivityStore(
+            new MemoryCache(new MemoryCacheOptions()),
+            TimeProvider.System,
+            NullLogger<SessionActivityStore>.Instance);
+        var service = new SessionManagementService(
+            new NoOpAuditService(),
+            activity,
+            NullLogger<SessionManagementService>.Instance,
+            revocationStore: new ThrowingRevocationStore());
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+            new Claim(AuthConstants.SessionIdClaim, "transient-store-failure"),
+            new Claim(AuthConstants.SessionCreatedAtClaim, now.AddMinutes(-1).ToString("O")),
+            new Claim(AuthConstants.LastActivityAtClaim, now.AddMinutes(-1).ToString("O"))
+        ], "Test"));
+
+        var result = await service.ValidateAsync(principal, now);
+
+        Assert.False(result.IsValid);
+        Assert.True(result.ValidationUnavailable);
+    }
+
+    [Fact]
     public async Task SecurityStampFallback_RotatesTheUsersDurableStamp()
     {
         var options = new DbContextOptionsBuilder<SealForgeDbContext>()
@@ -78,6 +105,22 @@ public sealed class SessionRevocationStoreTests
 
         Assert.True(rotated);
         Assert.NotEqual(originalStamp, user.SecurityStamp);
+    }
+
+    private sealed class ThrowingRevocationStore : ISessionRevocationStore
+    {
+        public Task PersistAsync(
+            string sessionId,
+            Guid userId,
+            string reason,
+            DateTimeOffset expiresAt,
+            CancellationToken cancellationToken = default)
+            => throw new IOException("Transient revocation-store failure.");
+
+        public Task<bool> IsRevokedAsync(
+            string sessionId,
+            CancellationToken cancellationToken = default)
+            => throw new IOException("Transient revocation-store failure.");
     }
 
     private sealed class NoOpAuditService : IAuditService

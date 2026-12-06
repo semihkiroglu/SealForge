@@ -161,9 +161,11 @@ public class SigningJobProcessorTests
         Assert.Equal(SigningJobStatus.ReadyForDownload, job.Status);
         Assert.NotNull(job.OutputArtifactReference);
         Assert.True(job.IsDownloadable);
-        // Input deletion belongs to the worker after the terminal DB write;
-        // deleting it in the processor would make crash recovery lose input.
+        // Input and processing-copy deletion belong to the worker after the
+        // terminal DB write; deleting them in the processor would make crash
+        // recovery lose the signed bytes.
         Assert.DoesNotContain(storage.PreparedPaths[0], storage.DeletedInputPaths);
+        Assert.Empty(storage.DeletedProcessingCopies);
     }
 
     [Fact]
@@ -1346,6 +1348,34 @@ public class LocalArtifactStorageTests
     }
 
     [Fact]
+    public async Task DeleteProcessingCopyForJobAsync_RemovesTheJobKeyedCopy()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        var processingDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        try
+        {
+            var storage = new LocalArtifactStorage(baseDir, processingDir);
+            await using var ms = new MemoryStream("input-data"u8.ToArray());
+            var reference = await storage.StoreInputAsync(ms, "test.exe", CancellationToken.None);
+            var key = Guid.NewGuid().ToString("N");
+            var copyPath = await storage.CreateProcessingCopyAsync(
+                reference, key, CancellationToken.None);
+
+            await storage.DeleteProcessingCopyForJobAsync(
+                reference, key, CancellationToken.None);
+
+            Assert.False(File.Exists(copyPath));
+        }
+        finally
+        {
+            if (Directory.Exists(baseDir))
+                Directory.Delete(baseDir, recursive: true);
+            if (Directory.Exists(processingDir))
+                Directory.Delete(processingDir, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task RetrieveAsync_RejectsPathTraversal()
     {
         var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
@@ -2328,6 +2358,7 @@ internal class FakeArtifactStorage : IArtifactStorage
     public List<string> StoredPaths { get; } = new();
     public List<string> DeletedReferences { get; } = new();
     public List<string> PreparedPaths { get; } = new();
+    public List<string> DeletedProcessingCopies { get; } = new();
 
     public Task<string> StoreAsync(string sourcePath, string category, CancellationToken cancellationToken = default)
     {
@@ -2366,6 +2397,12 @@ internal class FakeArtifactStorage : IArtifactStorage
     public Task DeleteInputAsync(string inputPath, CancellationToken cancellationToken = default)
     {
         DeletedInputPaths.Add(inputPath);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteProcessingCopyAsync(string processingPath, CancellationToken cancellationToken = default)
+    {
+        DeletedProcessingCopies.Add(processingPath);
         return Task.CompletedTask;
     }
 

@@ -21,7 +21,8 @@ public enum SessionExpiryReason
 /// </summary>
 public readonly record struct SessionValidationResult(
     bool IsValid,
-    SessionExpiryReason ExpiryReason);
+    SessionExpiryReason ExpiryReason,
+    bool ValidationUnavailable = false);
 
 /// <summary>
 /// Validates and renews interactive session lifecycle claims.
@@ -156,7 +157,10 @@ public sealed class SessionManagementService
                         AuditEventTypes.SessionTimeout,
                         "SessionRevocationCheckFailed",
                         cancellationToken);
-                    return new SessionValidationResult(false, SessionExpiryReason.SessionTimeout);
+                    return new SessionValidationResult(
+                        false,
+                        SessionExpiryReason.SessionTimeout,
+                        ValidationUnavailable: true);
                 }
             }
 
