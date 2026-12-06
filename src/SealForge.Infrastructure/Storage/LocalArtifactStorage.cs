@@ -76,14 +76,29 @@ public class LocalArtifactStorage : IArtifactStorage
 
     public async Task<string> CreateProcessingCopyAsync(
         string artifactReference,
+        string? processingKey = null,
         CancellationToken cancellationToken = default)
     {
+        var key = string.IsNullOrWhiteSpace(processingKey)
+            ? Guid.NewGuid().ToString("N")
+            : processingKey.Trim();
+        if (key.Any(character => !char.IsAsciiHexDigit(character)))
+            throw new InvalidOperationException("The processing key must be hexadecimal.");
+        var copyName = $"{key}{Path.GetExtension(artifactReference)}";
+        var destinationFullPath = Path.Combine(_processingDirectory, copyName);
+        if (File.Exists(destinationFullPath))
+        {
+            // Recovery may find the already-signed worker copy from a crashed
+            // process. Opening it with no-follow proves it is not a swapped
+            // link; the original input may already be gone.
+            using var existing = SafeArtifactFile.OpenRead(_processingDirectory, copyName);
+            return destinationFullPath;
+        }
+
         var sourceFullPath = ResolveArtifactPath(artifactReference);
         if (!File.Exists(sourceFullPath))
             throw new FileNotFoundException($"Artifact not found: {artifactReference}", sourceFullPath);
 
-        var copyName = $"{Guid.NewGuid():N}{Path.GetExtension(artifactReference)}";
-        var destinationFullPath = Path.Combine(_processingDirectory, copyName);
         try
         {
             await using var source = SafeArtifactFile.OpenRead(

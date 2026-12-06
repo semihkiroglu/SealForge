@@ -174,7 +174,9 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
     /// Unselected entries are streamed under the same cumulative byte budget the
     /// preflight applies, so a crafted entry cannot inflate the stage.
     /// </summary>
-    public async Task<string> BuildAsync(CancellationToken cancellationToken = default)
+    public async Task<string> BuildAsync(
+        CancellationToken cancellationToken = default,
+        string? outputPath = null)
     {
         var budget = _limits;
         var outputDirectory = Path.Combine(RootDirectory, "out");
@@ -182,7 +184,10 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
 
         ValidateMetadata(_sourcePath, _limits);
 
-        var outputPath = Path.Combine(outputDirectory, Path.GetFileName(_sourcePath));
+        outputPath = string.IsNullOrWhiteSpace(outputPath)
+            ? Path.Combine(outputDirectory, Path.GetFileName(_sourcePath))
+            : Path.GetFullPath(outputPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         var temporaryPath = Path.Combine(outputDirectory, $"{Guid.NewGuid():N}.tmp");
         var substituted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         long totalBytes = 0;

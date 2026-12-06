@@ -251,6 +251,21 @@ public sealed class Pkcs11TokenSlotScanner
                 Array.Empty<TokenSlotInfo>());
         }
 
+        // Re-resolve immediately before the native load. A missing path that
+        // appeared after the earlier catalogue pass must not be loaded raw.
+        if (!Pkcs11ModuleCatalog.TryResolveTrustedModulePath(
+                modulePath, out var resolvedModulePath, _allowedModuleRoots))
+        {
+            return new ModuleScan(
+                new Pkcs11LibraryInventory(
+                    modulePath,
+                    Pkcs11LibraryLoadStatus.LoadFailed,
+                    Pkcs11ModuleFailureCode.UnknownLoadFailure,
+                    "Configured PKCS#11 module path is outside the trusted directories."),
+                Array.Empty<TokenSlotInfo>());
+        }
+        modulePath = resolvedModulePath;
+
         if (TryDetectArchitectureMismatch(modulePath))
         {
             return new ModuleScan(

@@ -118,6 +118,71 @@ public sealed class EncryptedPinStoreTests
     }
 
     [Fact]
+    public async Task FailedZeroize_WithUndeletableKey_WritesAnIndependentDurableMarker()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+            return;
+
+        var root = Directory.CreateTempSubdirectory("sealforge-pin-zeroize-independent-");
+        try
+        {
+            var blobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob");
+            var keyPath = Path.Combine(root.FullName, "pin", "private-key.der");
+            var markerDirectory = Path.Combine(root.FullName, "state");
+            var markerPath = Path.Combine(markerDirectory, "zeroized");
+            using var store = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = blobPath,
+                ZeroizedMarkerPath = markerPath,
+                KeyPath = keyPath,
+                PersistKey = true,
+                LeaseDirectory = Path.Combine(root.FullName, "leases")
+            });
+            await store.StoreEncryptedBlobAsync(
+                Encrypt(store.PublicKey, Convert.ToHexString(RandomNumberGenerator.GetBytes(16))));
+
+            // The blob cannot be removed and the persisted key cannot be
+            // deleted; the pin-state volume is also unwritable.
+            var backingBlob = Path.Combine(root.FullName, "pin", "backing.blob");
+            File.Move(blobPath, backingBlob);
+            File.CreateSymbolicLink(blobPath, backingBlob);
+            var backingKey = Path.Combine(root.FullName, "pin", "backing-key.der");
+            File.Move(keyPath, backingKey);
+            File.CreateSymbolicLink(keyPath, backingKey);
+            Directory.Delete(markerDirectory);
+            await File.WriteAllTextAsync(markerDirectory, "not-a-directory");
+
+            var removed = await store.ZeroizeAsync("token_pin");
+
+            Assert.False(removed);
+            var legacyMarker = blobPath + ".zeroized";
+            Assert.True(File.Exists(legacyMarker));
+            Assert.Null(await store.AcquireLeaseAsync("token_pin"));
+
+            // A restart migrates the fallback marker and stays zeroized.
+            File.Delete(markerDirectory);
+            Directory.CreateDirectory(markerDirectory);
+            store.Dispose();
+            using var restarted = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = blobPath,
+                ZeroizedMarkerPath = markerPath,
+                KeyPath = keyPath,
+                PersistKey = true,
+                LeaseDirectory = Path.Combine(root.FullName, "restarted-leases")
+            });
+            Assert.True(File.Exists(markerPath));
+            Assert.False(File.Exists(legacyMarker));
+            Assert.Null(await restarted.AcquireLeaseAsync("token_pin"));
+            Assert.True((await restarted.GetStatusAsync("token_pin")).IsZeroized);
+        }
+        finally
+        {
+            TryDeleteDirectory(root.FullName);
+        }
+    }
+
+    [Fact]
     public async Task LegacyZeroizedMarker_IsMigratedToTheSeparateMarkerVolume()
     {
         var root = Directory.CreateTempSubdirectory("sealforge-pin-legacy-marker-");

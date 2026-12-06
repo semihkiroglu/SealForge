@@ -1918,6 +1918,15 @@ static async Task<bool> TryPersistSessionRevocationWithFallbackAsync(
     ILogger logger,
     CancellationToken cancellationToken)
 {
+    if (principal?.Identity?.IsAuthenticated == true)
+    {
+        var sid = principal.FindFirst(AuthConstants.SessionIdClaim)?.Value;
+        var rawUserId = principal.FindFirst(AuthConstants.AdminUserIdClaim)?.Value
+            ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrWhiteSpace(sid) || !Guid.TryParse(rawUserId, out _))
+            return false;
+    }
+
     try
     {
         await PersistSessionRevocationAsync(

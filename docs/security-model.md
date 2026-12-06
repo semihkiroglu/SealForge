@@ -578,8 +578,11 @@ deletes walk each directory component relative to its parent with
 `O_NOFOLLOW`, so a swapped parent symlink cannot escape the root. The worker
 copies an input into the worker-only `processing` volume before invoking
 Jsign; signing never consumes a path that a shared-volume writer could swap.
-A client-supplied upload name is never used as a physical path; the server
-keeps only a validated short extension on a generated name.
+NuGet inner-package workspaces also live inside that volume, and the
+job-keyed signing copy is kept until the job result is committed so a crash
+can recover the already-signed bytes. A client-supplied upload name is never
+used as a physical path; the server keeps only a validated short extension on
+a generated name.
 
 ## TLS private key boundary
 

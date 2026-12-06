@@ -96,6 +96,7 @@ public sealed class StaleProcessingJobRecoveryService(
         {
             processingCopyPath = await storage.CreateProcessingCopyAsync(
                 job.InputArtifactReference,
+                job.Id.ToString("N"),
                 cancellationToken);
         }
         catch (Exception ex)

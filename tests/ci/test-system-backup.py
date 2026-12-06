@@ -51,6 +51,8 @@ def build_archive(directory, tls_source, manifest, compose, env=ENV, dump=DUMP, 
                 (source / name).chmod(0o400)
         if prefix == "volumes/artifacts":
             (source / "job.bin").write_bytes(b"fixture artifact")
+        if prefix == "volumes/pin-state":
+            (source / "zeroized").write_bytes(b"fixture zeroization marker")
         entries.extend(backup.collect_tree(source, prefix, keep_owner=True))
     if extra:
         entries.append(extra)
@@ -100,6 +102,25 @@ class ArchiveTests(ArchiveFixture, unittest.TestCase):
             parsed, _ = backup.read_archive(archive)
 
             self.assertEqual(1, parsed["format"])
+
+    def test_legacy_format_one_archive_with_pin_state_is_accepted(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            manifest = {**self.manifest, "format": 1}
+            archive = build_archive(
+                directory, self.make_tls(directory), manifest, self.compose,
+                roots=backup.bundle_roots((*backup.LEGACY_VOLUMES, "pin-state")))
+
+            roots = {
+                name: directory / name.replace("/", "-")
+                for name in backup.bundle_roots()
+            }
+            parsed, _ = backup.read_archive(archive, roots.__getitem__)
+
+            self.assertEqual(1, parsed["format"])
+            self.assertEqual(
+                b"fixture zeroization marker",
+                (roots["volumes/pin-state"] / "zeroized").read_bytes())
 
     def test_roundtrip_preserves_artifacts_keys_and_database_and_never_installs_compose_code(self):
         with tempfile.TemporaryDirectory() as temp:

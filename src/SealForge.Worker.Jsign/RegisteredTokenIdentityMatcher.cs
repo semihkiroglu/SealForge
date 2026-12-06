@@ -20,7 +20,7 @@ internal static class RegisteredTokenIdentityMatcher
         return matches.Length == 1 ? matches[0].Id : null;
     }
 
-    private static bool SameModulePath(string left, string? right)
+    internal static bool SameModulePath(string left, string? right)
     {
         if (string.IsNullOrWhiteSpace(right))
             return false;

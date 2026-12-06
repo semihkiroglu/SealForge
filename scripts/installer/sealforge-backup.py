@@ -235,12 +235,18 @@ def read_archive(stream, destination=None, dump=None):
         first = archive.next()
         require(first and first.name == "manifest.json" and first.isreg(), "Invalid backup manifest.")
         manifest = read_manifest(read_small(archive.extractfile(first)))
-        roots = bundle_roots(VOLUMES if manifest["format"] >= 2 else LEGACY_VOLUMES)
+        if manifest["format"] >= 2:
+            allowed_roots = bundle_roots(VOLUMES)
+            required_roots = allowed_roots
+        else:
+            # 49a9c57 wrote format 1 archives with pin-state but no processing.
+            allowed_roots = bundle_roots((*LEGACY_VOLUMES, "pin-state"))
+            required_roots = bundle_roots(LEGACY_VOLUMES)
         seen = {"manifest.json"}
         directories = set()
         owners = []
         compose_files = {f"host/{name}": digest for name, digest in manifest["compose"].items()}
-        required = roots | set(compose_files) | {"host/.env", "database.dump", PROTECTOR, INTERNAL_SECRET, "host/tls/active", "host/tls/active/fullchain.pem", "host/tls/active/key.pem"}
+        required = required_roots | set(compose_files) | {"host/.env", "database.dump", PROTECTOR, INTERNAL_SECRET, "host/tls/active", "host/tls/active/fullchain.pem", "host/tls/active/key.pem"}
         while (member := archive.next()) is not None:
             name = member.name
             path = PurePosixPath(name)
@@ -270,7 +276,7 @@ def read_archive(stream, destination=None, dump=None):
                         shutil.copyfileobj(data, dump)
                 continue
             root = "/".join(path.parts[:2])
-            require(root in roots and (name != root or member.isdir()), "Unexpected backup member.")
+            require(root in allowed_roots and (name != root or member.isdir()), "Unexpected backup member.")
             if name == "host/tls":
                 require(member.isdir() and not member.issym() and not member.islnk(), "host/tls must be a real directory.")
             if name.startswith("host/tls/"):

@@ -74,13 +74,14 @@ builder.Services.AddScoped<IAuditService, ScopedAuditService>();
 builder.Services.AddScoped<StaleProcessingJobRecoveryService>();
 
 // ── Processor ────────────────────────────────────────────────
-// The inner-package workspace lives beside the artifact volume, never on the
-// worker's tmpfs /tmp, which is RAM. An explicit factory is required because
-// the optional constructor parameters cannot be resolved by the container.
+// The inner-package workspace lives inside the worker-private processing
+// volume, never on the worker's tmpfs /tmp, which is RAM. An explicit factory
+// is required because the optional constructor parameters cannot be resolved
+// by the container.
+var processingStoragePath = builder.Configuration["Worker:ProcessingStoragePath"]
+    ?? "/var/lib/sealforge/processing";
 var nupkgWorkspacePath = builder.Configuration["Worker:NupkgWorkspacePath"]
-    ?? Path.Combine(
-        builder.Configuration["Worker:ArtifactStoragePath"] ?? "/var/lib/sealforge/artifacts",
-        "nupkg-work");
+    ?? Path.Combine(processingStoragePath, "nupkg-work");
 builder.Services.AddTransient(serviceProvider => new SigningJobProcessor(
     serviceProvider.GetRequiredService<IArtifactScanner>(),
     serviceProvider.GetRequiredService<IKeyAccessProvider>(),
@@ -263,6 +264,33 @@ app.MapPost(
             token.Id, token.Manufacturer, token.ModulePath)),
         requested.Manufacturer,
         requested.SourceLib);
+    if (activeCandidates.Count > 0 && activeTokenId is null)
+    {
+        // A registered token matches this slot and serial but its module
+        // identity is ambiguous or no longer resolvable. Never fall through
+        // to a PIN-authenticated inventory or skip its soft-lock lookup.
+        await audit.RecordAuditAsync(new AuditRecord(
+            "TokenEnrollment",
+            "EnrollmentInventoryRead",
+            AuditOutcomes.Denied,
+            AuditActorTypes.Worker,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["slotId"] = requested.SlotId,
+                ["serial"] = requested.Serial,
+                ["manufacturer"] = requested.Manufacturer,
+                ["reason"] = "RegisteredTokenIdentityAmbiguous"
+            }), cancellationToken);
+        return Results.Ok(new TokenSlotInfo(
+            requested.SlotId,
+            requested.Label,
+            requested.Serial,
+            requested.Manufacturer,
+            requested.SourceLib,
+            TokenSlotStatus.Error,
+            ErrorCode: "REGISTERED_TOKEN_IDENTITY_AMBIGUOUS",
+            Message: "A registered token matches this slot and serial, but its PKCS#11 module identity cannot be established. Repair the token registration before reading its inventory."));
+    }
     if (activeTokenId is { } tokenId)
     {
         var keyState = await db.KeyAccessStates.AsNoTracking()
@@ -293,7 +321,7 @@ app.MapPost(
 
     var discovery = await scanner.ScanAsync(cancellationToken);
     var matches = discovery.Tokens.Count(token => token.SlotId == requested.SlotId &&
-        string.Equals(token.SourceLib, requested.SourceLib, StringComparison.Ordinal) &&
+        RegisteredTokenIdentityMatcher.SameModulePath(token.SourceLib, requested.SourceLib) &&
         string.Equals(token.Serial, requested.Serial, StringComparison.Ordinal) &&
         string.Equals(token.Manufacturer, requested.Manufacturer, StringComparison.OrdinalIgnoreCase));
     var inventory = matches == 1

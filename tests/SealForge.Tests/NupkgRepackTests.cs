@@ -54,6 +54,25 @@ public sealed class NupkgRepackTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Build_ReplacesTheStableWorkerCopyWhenRequested()
+    {
+        var nuspec = NupkgFixture.Nuspec();
+        var package = Package(
+            nuspec,
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)));
+        var stableCopy = Path.Combine(_root, "stable", "job.nupkg");
+        Directory.CreateDirectory(Path.GetDirectoryName(stableCopy)!);
+        await File.WriteAllTextAsync(stableCopy, "unsigned-or-partial");
+
+        await using var workspace = await PrepareAsync(package, ["lib/A.dll"]);
+        var output = await workspace.BuildAsync(CancellationToken.None, stableCopy);
+
+        Assert.Equal(stableCopy, output);
+        using var rebuilt = ZipFile.OpenRead(stableCopy);
+        Assert.Contains(rebuilt.Entries, e => e.FullName == nuspec.Name);
+    }
+
+    [Fact]
     public async Task Build_PreservesEntryNamesAndOrder()
     {
         var package = Package(

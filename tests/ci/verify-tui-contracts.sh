@@ -19,6 +19,11 @@ grep -q 'check_port' scripts/installer/sealforge-tui.sh && { echo "FAIL: check_p
 grep -q 'tls_runtime probe --health' scripts/installer/sealforge-tui.sh \
     || { echo "FAIL: wait_health/status do not use the verified host TLS probe" >&2; exit 1; }
 
+# Existing deployments must prove the hotplug install chain is root-owned and
+# sealed before any recursive chown can grant the installer's privileges.
+grep -q 'assert_hotplug_deploy_trust' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI does not verify hotplug deployment files before chown" >&2; exit 1; }
+
 # TLS is mandatory and certificate input is optional; the removed install mode
 # must not come back through Compose or the installer.
 if grep -q 'SEALFORGE_TLS_MODE' docker-compose.yml docker-compose.prod.yml \

@@ -897,6 +897,20 @@ assert_deploy_file_trust() {
     done
 }
 
+assert_hotplug_deploy_trust() {
+    local file
+    local files=(
+        deploy/scripts/sealforge-hotplug-install.sh
+        deploy/scripts/pcscd-hotplug-rescan
+        deploy/udev/99-sealforge-token.rules
+        deploy/systemd/sealforge-pcscd-hotplug.service
+    )
+    for file in "${files[@]}"; do
+        [[ -e "$DEPLOY_DIR/$file" ]] || continue
+        assert_deploy_file_trust "$DEPLOY_DIR/$file"
+    done
+}
+
 assert_deploy_trust() {
     [[ "$DRY_RUN" != "true" ]] || return 0
     ((EUID == 0)) || return 0
@@ -930,6 +944,7 @@ prepare_deploy_dir() {
         # Never chown a pre-existing deployment before proving that every
         # executable path and its parents are already root-owned and sealed.
         assert_deploy_trust
+        assert_hotplug_deploy_trust
         ok "Existing deployment files found; keeping them."
     else
         assert_separate_dirs

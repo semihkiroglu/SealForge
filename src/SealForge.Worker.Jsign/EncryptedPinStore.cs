@@ -343,11 +343,13 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             removed = TryTruncateBlob();
         }
 
-        if (!removed && !TryWriteZeroizedMarker())
+        if (!removed && !TryWriteZeroizedMarker() &&
+            !TryDestroyPersistedKeyForZeroize())
         {
-            // The marker volume failed too. Drop the persisted RSA key so a
-            // restart cannot decrypt the surviving blob with the old key.
-            TryDeletePersistedKeyForZeroize();
+            // The pin-state volume and the key store both refused the primary
+            // zeroization. Leave a marker next to the blob as an independent
+            // durable barrier; its migration at startup also fails closed.
+            TryWriteLegacyZeroizedMarker();
         }
 
         // Once a zeroize is requested, the in-memory barrier stays closed even
@@ -683,12 +685,50 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         }
     }
 
-    private void TryDeletePersistedKeyForZeroize()
+    private bool TryDestroyPersistedKeyForZeroize()
     {
         try
         {
-            if (File.Exists(_keyPath) && !IsSymlink(_keyPath))
-                File.Delete(_keyPath);
+            if (!File.Exists(_keyPath))
+                return true;
+            if (IsSymlink(_keyPath))
+                return false;
+
+            File.Delete(_keyPath);
+            if (!File.Exists(_keyPath))
+                return true;
+
+            // A delete may fail while the file itself is still writable.
+            // Truncating the persisted RSA key makes the surviving blob
+            // permanently undecryptable without relying on another volume.
+            using var stream = new FileStream(
+                _keyPath,
+                FileMode.Truncate,
+                FileAccess.Write,
+                FileShare.None);
+            stream.SetLength(0);
+            stream.Flush(flushToDisk: true);
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private void TryWriteLegacyZeroizedMarker()
+    {
+        var legacyPath = _blobPath + ".zeroized";
+        try
+        {
+            if (IsSymlink(legacyPath))
+                return;
+            File.WriteAllText(legacyPath, "zeroized");
+            EnsureUnixMode(legacyPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
         catch (IOException)
         {

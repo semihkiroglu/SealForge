@@ -1053,6 +1053,56 @@ public class SigningJobQueueServiceTests
 public class StaleProcessingJobRecoveryTests
 {
     [Fact]
+    public async Task Recovery_UsesTheAlreadySignedWorkerCopyAfterACrash()
+    {
+        var root = Directory.CreateTempSubdirectory("stale-signed-copy-");
+        try
+        {
+            var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+                .UseInMemoryDatabase($"stale-recovery-signed-{Guid.NewGuid():N}")
+                .Options;
+            await using var db = new SealForgeDbContext(options);
+            var authorization = new TestSigningPermissionAuthorization();
+            var storage = new LocalArtifactStorage(root.FullName);
+
+            await using var input = new MemoryStream("unsigned-input"u8.ToArray());
+            var inputReference = await storage.StoreInputAsync(input, "test.exe", CancellationToken.None);
+            var job = new SigningJob("test.exe", ArtifactType.Exe, "stale-signed-copy");
+            job.SetInputArtifactReference(inputReference);
+            job.BindPermission(authorization.Permission, authorization.Certificate, authorization.Token);
+            job.Enqueue();
+            Assert.True(job.TryAcquireLease("worker-1", TimeSpan.FromMilliseconds(-1)));
+            job.StartProcessing();
+            db.SigningJobs.Add(job);
+            await db.SaveChangesAsync();
+
+            // Simulate a crash after signing the worker-private copy and
+            // after the input was no longer available for a fresh copy.
+            var copyPath = await storage.CreateProcessingCopyAsync(
+                inputReference, job.Id.ToString("N"), CancellationToken.None);
+            await File.WriteAllTextAsync(copyPath, "signed-output");
+            File.Delete(Path.Combine(root.FullName, inputReference));
+
+            var service = new StaleProcessingJobRecoveryService(
+                db,
+                storage,
+                new FakeVerificationTool(true),
+                authorization,
+                new FakeLogger<StaleProcessingJobRecoveryService>());
+
+            var recovered = await service.RecoverAsync(CancellationToken.None);
+
+            Assert.Equal(1, recovered);
+            Assert.Equal(SigningJobStatus.ReadyForDownload, job.Status);
+            Assert.False(File.Exists(copyPath));
+        }
+        finally
+        {
+            Directory.Delete(root.FullName, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Recovery_RechecksPermissionBeforePublishing()
     {
         var options = new DbContextOptionsBuilder<SealForgeDbContext>()
@@ -1275,7 +1325,7 @@ public class LocalArtifactStorageTests
             await using var ms = new MemoryStream("input-data"u8.ToArray());
             var reference = await storage.StoreInputAsync(ms, "test.exe", CancellationToken.None);
 
-            var copyPath = await storage.CreateProcessingCopyAsync(reference, CancellationToken.None);
+            var copyPath = await storage.CreateProcessingCopyAsync(reference, null, CancellationToken.None);
 
             Assert.StartsWith(Path.GetFullPath(processingDir), copyPath, StringComparison.Ordinal);
             Assert.NotEqual(

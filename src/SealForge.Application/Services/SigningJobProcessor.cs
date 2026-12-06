@@ -164,7 +164,9 @@ public class SigningJobProcessor
         try
         {
             processingPath = await _storage.CreateProcessingCopyAsync(
-                job.InputArtifactReference ?? job.FileName, cancellationToken);
+                job.InputArtifactReference ?? job.FileName,
+                job.Id.ToString("N"),
+                cancellationToken);
         }
         catch (Exception ex)
         {
@@ -216,7 +218,7 @@ public class SigningJobProcessor
             if (job.ArtifactType == ArtifactType.Nupkg && job.NupkgInnerArtifactTypes != 0)
             {
                 var inner = await SignNupkgInnerAsync(
-                    job, processingPath, keyAccessState, cancellationToken);
+                    job, processingPath, keyAccessState, cancellationToken, processingCopyPath);
                 innerWorkspace = inner.Workspace;
                 if (inner.TerminalStatus is { } terminal)
                     return terminal;
@@ -494,7 +496,8 @@ public class SigningJobProcessor
         SigningJob job,
         string packagePath,
         KeyAccessState keyAccessState,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? stableOutputPath = null)
     {
         var budget = ComputeNupkgInnerBudget(job);
         if (budget <= TimeSpan.Zero)
@@ -581,7 +584,9 @@ public class SigningJobProcessor
                 }
             }
 
-            var outputPath = await workspace.BuildAsync(ct);
+            // Keep the rebuilt package at the job-keyed processing path so a
+            // crash after outer signing leaves the signed bytes recoverable.
+            var outputPath = await workspace.BuildAsync(ct, stableOutputPath);
             await RecordSigningAuditAsync(
                 job, AuditEventTypes.SigningSucceeded, AuditOutcomes.Success, NupkgInnerStage,
                 $"{workspace.Files.Count} package-internal file(s) signed and verified",

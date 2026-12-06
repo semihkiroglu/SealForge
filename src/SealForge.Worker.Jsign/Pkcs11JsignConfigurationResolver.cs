@@ -25,7 +25,7 @@ internal static class Pkcs11JsignConfigurationResolver
     {
         ArgumentNullException.ThrowIfNull(target);
 
-        var modulePath = ValidateModulePath(
+        var modulePath = ValidateResolvedModulePath(
             Pkcs11ModuleCatalog.ResolveExistingTrustedModulePath(
                 ValidateModulePath(target.ModulePath)));
         var path = Path.Combine(
@@ -72,10 +72,15 @@ internal static class Pkcs11JsignConfigurationResolver
         if (!Path.IsPathFullyQualified(trimmed))
             throw new InvalidOperationException(
                 "PKCS#11 module path must be an absolute path.");
-        if (trimmed.Any(char.IsControl) || trimmed.Contains('"'))
+        return ValidateResolvedModulePath(trimmed);
+    }
+
+    private static string ValidateResolvedModulePath(string modulePath)
+    {
+        if (modulePath.Any(char.IsControl) || modulePath.Contains('"'))
             throw new InvalidOperationException(
                 "PKCS#11 module path contains characters that cannot be represented safely in the SunPKCS11 configuration.");
 
-        return trimmed;
+        return modulePath;
     }
 }

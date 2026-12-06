@@ -85,6 +85,13 @@ public sealed class NupkgInnerSigningProcessorTests : IDisposable
         Assert.Equal(3, keyAccess.CallCount);
         Assert.NotNull(storage.StoredCopyPath);
         Assert.NotEqual(package, storage.StoredCopyPath);
+        Assert.NotNull(storage.LastProcessingPath);
+        Assert.NotEqual(package, storage.LastProcessingPath);
+        using (var stableCopy = ZipFile.OpenRead(storage.LastProcessingPath!))
+        {
+            Assert.True(ReadEntry(stableCopy, "lib/A.dll").AsSpan().EndsWith("-signed"u8));
+            Assert.True(ReadEntry(stableCopy, "tools/wix.exe").AsSpan().EndsWith("-signed"u8));
+        }
 
         // Selected entries carry the signed bytes; the uploaded package is untouched.
         using (var rebuilt = ZipFile.OpenRead(storage.StoredCopyPath!))
@@ -257,7 +264,9 @@ public sealed class NupkgInnerSigningProcessorTests : IDisposable
         Assert.Equal(SigningJobStatus.ReadyForDownload, result);
         var call = Assert.Single(signingTool.SignCalls);
         Assert.Equal(ArtifactType.Nupkg, call.Type);
-        Assert.Equal(package, call.Path);
+        Assert.NotNull(storage.LastProcessingPath);
+        Assert.Equal(storage.LastProcessingPath, call.Path);
+        Assert.NotEqual(package, call.Path);
         Assert.Equal(1, keyAccess.CallCount);
     }
 
@@ -284,10 +293,28 @@ public sealed class NupkgInnerSigningProcessorTests : IDisposable
 
         public string? StoredCopyPath { get; private set; }
 
+        public string? LastProcessingPath { get; private set; }
+
         public List<string> DeletedInputPaths { get; } = [];
 
         public Task<string> PrepareForProcessingAsync(string artifactReference, CancellationToken cancellationToken = default)
             => Task.FromResult(_packagePath);
+
+        public Task<string> CreateProcessingCopyAsync(
+            string artifactReference,
+            string? processingKey = null,
+            CancellationToken cancellationToken = default)
+        {
+            var directory = Path.Combine(Path.GetDirectoryName(_packagePath)!, "processing");
+            Directory.CreateDirectory(directory);
+            var name = (processingKey ?? Guid.NewGuid().ToString("N")) + Path.GetExtension(_packagePath);
+            LastProcessingPath = Path.Combine(directory, name);
+            File.Copy(_packagePath, LastProcessingPath, overwrite: true);
+            return Task.FromResult(LastProcessingPath);
+        }
+
+        public Task DeleteProcessingCopyAsync(string processingPath, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
 
         public Task<string> StoreAsync(string sourcePath, string category, CancellationToken cancellationToken = default)
         {

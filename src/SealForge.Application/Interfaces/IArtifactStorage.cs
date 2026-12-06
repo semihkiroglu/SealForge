@@ -25,7 +25,10 @@ public interface IArtifactStorage
     /// Create a worker-private copy for a signing operation. The original path
     /// must not be handed to external tools after validation.
     /// </summary>
-    Task<string> CreateProcessingCopyAsync(string artifactReference, CancellationToken cancellationToken = default)
+    Task<string> CreateProcessingCopyAsync(
+        string artifactReference,
+        string? processingKey = null,
+        CancellationToken cancellationToken = default)
         => PrepareForProcessingAsync(artifactReference, cancellationToken);
 
     /// <summary>Delete a processing copy created by this storage instance.</summary>
