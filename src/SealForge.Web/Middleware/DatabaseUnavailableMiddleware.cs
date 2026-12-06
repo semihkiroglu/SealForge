@@ -28,6 +28,10 @@ public sealed class DatabaseUnavailableMiddleware
         // API clients get structured error responses (e.g. 503 + error code)
         // from the endpoints themselves; a 302 would break their semantics.
         "/api",
+        // Sign-out must report a durable 503 instead of a 302 when the
+        // revocation write cannot be persisted.
+        "/auth/signout",
+        "/auth/session-ended",
         "/css",
         "/js",
         "/lib",

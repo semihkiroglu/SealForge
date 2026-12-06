@@ -109,22 +109,30 @@ public sealed class StaleProcessingJobRecoveryService(
             return false;
         }
 
+        var terminalStateSaved = false;
         try
         {
-            return await RecoverJobWithCopyAsync(job, processingCopyPath, cancellationToken);
+            var recovered = await RecoverJobWithCopyAsync(job, processingCopyPath, cancellationToken);
+            // Both the success and failure paths persist a terminal state
+            // before returning. Only then is it safe to discard the signed copy.
+            terminalStateSaved = true;
+            return recovered;
         }
         finally
         {
-            try
+            if (terminalStateSaved)
             {
-                await storage.DeleteProcessingCopyAsync(processingCopyPath, CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(
-                    ex,
-                    "Recovered job {JobId}, but its processing copy could not be deleted.",
-                    job.Id);
+                try
+                {
+                    await storage.DeleteProcessingCopyAsync(processingCopyPath, CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(
+                        ex,
+                        "Recovered job {JobId}, but its processing copy could not be deleted.",
+                        job.Id);
+                }
             }
         }
     }

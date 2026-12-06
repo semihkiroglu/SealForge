@@ -24,6 +24,9 @@ public static class Pkcs11ModuleCatalog
             ExtraTrustedRoots.Add(Path.GetFullPath(root));
     }
 
+    internal static IReadOnlyList<string> EffectiveTrustedRoots =>
+        [VendorModuleDirectory, .. ExtraTrustedRoots.Distinct(StringComparer.Ordinal)];
+
     public static readonly IReadOnlyList<string> BundledModuleCandidates =
     [
         "/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so",

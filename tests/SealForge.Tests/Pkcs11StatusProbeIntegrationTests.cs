@@ -22,7 +22,8 @@ public sealed class Pkcs11StatusProbeIntegrationTests
         await using var workspace = await ProbeWorkspace.CreateAsync();
         var status = await RunStatusProbeAsync(
             workspace,
-            workspace.SoftHsmModulePath);
+            workspace.SoftHsmModulePath,
+            Path.GetDirectoryName(workspace.SoftHsmModulePath));
 
         Assert.Equal(HardwareTokenStatus.NotDetected, status.Status);
         Assert.Equal(Pkcs11ModuleState.Loaded, status.Pkcs11Module?.State);
@@ -41,7 +42,8 @@ public sealed class Pkcs11StatusProbeIntegrationTests
 
         var status = await RunStatusProbeAsync(
             workspace,
-            workspace.SoftHsmModulePath);
+            workspace.SoftHsmModulePath,
+            Path.GetDirectoryName(workspace.SoftHsmModulePath));
 
         Assert.Equal(HardwareTokenStatus.Detected, status.Status);
         Assert.Equal(Pkcs11ModuleState.Loaded, status.Pkcs11Module?.State);
@@ -151,7 +153,7 @@ public sealed class Pkcs11StatusProbeIntegrationTests
     private static async Task<HardwareTokenStatusResponse> RunStatusProbeAsync(
         ProbeWorkspace workspace,
         string modulePath,
-        string? ignored = null)
+        string? trustedRoot = null)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -162,6 +164,14 @@ public sealed class Pkcs11StatusProbeIntegrationTests
             CreateNoWindow = true
         };
         startInfo.ArgumentList.Add(typeof(Pkcs11ProbeMarker).Assembly.Location);
+        startInfo.ArgumentList.Add("--trusted-root");
+        startInfo.ArgumentList.Add(workspace.Root);
+        if (!string.IsNullOrWhiteSpace(trustedRoot) &&
+            !string.Equals(trustedRoot, workspace.Root, StringComparison.Ordinal))
+        {
+            startInfo.ArgumentList.Add("--trusted-root");
+            startInfo.ArgumentList.Add(trustedRoot);
+        }
         startInfo.ArgumentList.Add("--status");
         startInfo.ArgumentList.Add(modulePath);
         startInfo.ArgumentList.Add(workspace.PinValue ?? string.Empty);

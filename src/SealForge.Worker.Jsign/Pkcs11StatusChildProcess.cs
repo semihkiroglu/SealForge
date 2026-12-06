@@ -41,6 +41,7 @@ public interface IPkcs11StatusChildProcess
 public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
 {
     public const string ChildArgument = "--pkcs11-status-child";
+    private const string TrustedRootsEnvironmentVariable = "SEALFORGE_PKCS11_TRUSTED_ROOTS";
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 
@@ -50,7 +51,25 @@ public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        using var process = StartChildProcess(modulePath);
+        if (!File.Exists(modulePath))
+        {
+            return Failed(
+                Pkcs11ModuleFailureCode.FileNotFound,
+                "Configured PKCS#11 module file was not found.");
+        }
+
+        // Resolve in the parent, where the configured trusted roots are
+        // available, and pass only the physical path to the child. A path that
+        // appeared after the earlier status poll cannot be loaded raw.
+        if (!Pkcs11ModuleCatalog.TryResolveTrustedModulePath(
+                modulePath, out var resolvedModulePath))
+        {
+            return Failed(
+                Pkcs11ModuleFailureCode.UnknownLoadFailure,
+                "Configured PKCS#11 module path is outside the trusted directories.");
+        }
+
+        using var process = StartChildProcess(resolvedModulePath);
         var stdoutTask = process.StandardOutput.ReadToEndAsync();
         var stderrTask = process.StandardError.ReadToEndAsync();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -118,6 +137,8 @@ public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
             startInfo.ArgumentList.Add(assemblyPath);
         }
 
+        startInfo.Environment[TrustedRootsEnvironmentVariable] =
+            string.Join(Path.PathSeparator, Pkcs11ModuleCatalog.EffectiveTrustedRoots);
         startInfo.ArgumentList.Add(ChildArgument);
         startInfo.ArgumentList.Add(modulePath);
         return Process.Start(startInfo)
@@ -169,6 +190,16 @@ internal static class Pkcs11StatusChildRunner
 
     public static int Run(string modulePath)
     {
+        var configuredRoots = Environment.GetEnvironmentVariable(
+            "SEALFORGE_PKCS11_TRUSTED_ROOTS");
+        if (!string.IsNullOrWhiteSpace(configuredRoots))
+        {
+            foreach (var root in configuredRoots.Split(
+                         Path.PathSeparator,
+                         StringSplitOptions.RemoveEmptyEntries))
+                Pkcs11ModuleCatalog.AddTrustedRootForTests(root);
+        }
+
         var response = Probe(modulePath);
         Console.WriteLine(JsonSerializer.Serialize(response, JsonOptions));
         return 0;
@@ -189,6 +220,15 @@ internal static class Pkcs11StatusChildRunner
                 Pkcs11ModuleFailureCode.FileNotFound,
                 "Configured PKCS#11 module file was not found.");
         }
+
+        if (!Pkcs11ModuleCatalog.TryResolveTrustedModulePath(
+                modulePath, out var resolvedModulePath))
+        {
+            return Failed(
+                Pkcs11ModuleFailureCode.UnknownLoadFailure,
+                "Configured PKCS#11 module path is outside the trusted directories.");
+        }
+        modulePath = resolvedModulePath;
 
         try
         {

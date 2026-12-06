@@ -1105,6 +1105,37 @@ public class StaleProcessingJobRecoveryTests
     }
 
     [Fact]
+    public async Task Recovery_KeepsTheCopyWhenTheTerminalStateCannotBePersisted()
+    {
+        var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseInMemoryDatabase($"stale-recovery-unpersisted-{Guid.NewGuid():N}")
+            .Options;
+        await using var db = new SealForgeDbContext(options);
+        var authorization = new TestSigningPermissionAuthorization();
+        var job = new SigningJob("test.exe", ArtifactType.Exe, "stale-recovery-unpersisted");
+        job.SetInputArtifactReference("input/test.exe");
+        job.BindPermission(authorization.Permission, authorization.Certificate, authorization.Token);
+        job.Enqueue();
+        Assert.True(job.TryAcquireLease("worker-1", TimeSpan.FromMilliseconds(-1)));
+        job.StartProcessing();
+        db.SigningJobs.Add(job);
+        await db.SaveChangesAsync();
+
+        var storage = new FakeArtifactStorage();
+        var service = new StaleProcessingJobRecoveryService(
+            db,
+            storage,
+            new FakeVerificationTool(true),
+            new ThrowingAuthorization(),
+            new FakeLogger<StaleProcessingJobRecoveryService>());
+
+        var recovered = await service.RecoverAsync(CancellationToken.None);
+
+        Assert.Equal(0, recovered);
+        Assert.Empty(storage.DeletedProcessingCopies);
+    }
+
+    [Fact]
     public async Task Recovery_RechecksPermissionBeforePublishing()
     {
         var options = new DbContextOptionsBuilder<SealForgeDbContext>()
@@ -2452,6 +2483,21 @@ internal sealed class SequencedKeyAccessProvider : IKeyAccessProvider
 /// Pipeline unit tests isolate scanner/tool behaviour with this fake; security and
 /// integration tests must use the real authorization service.
 /// </summary>
+internal sealed class ThrowingAuthorization : ISigningPermissionAuthorizationService
+{
+    public Task<SigningPermissionDecision> AuthorizeAsync(
+        Guid assignmentId,
+        Guid? userId,
+        Guid? apiClientId,
+        CancellationToken cancellationToken = default)
+        => throw new IOException("Simulated authorization-store failure.");
+
+    public Task<SigningPermissionDecision> AuthorizeJobAsync(
+        SigningJob job,
+        CancellationToken cancellationToken = default)
+        => throw new IOException("Simulated authorization-store failure.");
+}
+
 internal sealed class DenyAfterCallsAuthorization(
     TestSigningPermissionAuthorization inner,
     int denyAtCall) : ISigningPermissionAuthorizationService

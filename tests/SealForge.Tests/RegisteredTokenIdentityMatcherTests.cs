@@ -7,13 +7,34 @@ public sealed class RegisteredTokenIdentityMatcherTests
     [Fact]
     public void ManufacturerMatch_IsCaseInsensitive()
     {
+        var root = Directory.CreateTempSubdirectory("sealforge-token-identity-manufacturer-");
+        try
+        {
+            var id = Guid.NewGuid();
+            var module = Path.Combine(root.FullName, "vendor.so");
+            File.WriteAllText(module, "fixture");
+
+            var matched = RegisteredTokenIdentityMatcher.Find(
+                [new RegisteredTokenIdentity(id, "Vendor", module)],
+                "vendor", module);
+
+            Assert.Equal(id, matched);
+        }
+        finally
+        {
+            Directory.Delete(root.FullName, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void UnresolvableIdenticalPaths_DoNotMatch()
+    {
         var id = Guid.NewGuid();
+        const string missing = "/missing/sealforge-vendor.so";
 
-        var matched = RegisteredTokenIdentityMatcher.Find(
-            [new RegisteredTokenIdentity(id, "Vendor", "/usr/lib/pkcs11/vendor.so")],
-            "vendor", "/usr/lib/pkcs11/vendor.so");
-
-        Assert.Equal(id, matched);
+        Assert.Null(RegisteredTokenIdentityMatcher.Find(
+            [new RegisteredTokenIdentity(id, "Vendor", missing)],
+            "vendor", missing));
     }
 
     [Fact]

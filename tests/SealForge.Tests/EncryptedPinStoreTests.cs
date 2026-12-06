@@ -183,6 +183,63 @@ public sealed class EncryptedPinStoreTests
     }
 
     [Fact]
+    public async Task KeyAreaZeroizationMarker_BlocksLeasesAndReportsZeroized()
+    {
+        var root = Directory.CreateTempSubdirectory("sealforge-pin-key-marker-");
+        try
+        {
+            var keyPath = Path.Combine(root.FullName, "pin", "private-key.der");
+            using var store = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob"),
+                KeyPath = keyPath,
+                LeaseDirectory = Path.Combine(root.FullName, "leases")
+            });
+            await File.WriteAllTextAsync(keyPath + ".zeroized", "zeroized");
+
+            Assert.Null(await store.AcquireLeaseAsync("token_pin"));
+            Assert.True((await store.GetStatusAsync("token_pin")).IsZeroized);
+        }
+        finally
+        {
+            TryDeleteDirectory(root.FullName);
+        }
+    }
+
+    [Fact]
+    public async Task StoringANewPin_ClearsLegacyAndKeyAreaZeroizationMarkers()
+    {
+        var root = Directory.CreateTempSubdirectory("sealforge-pin-clear-markers-");
+        try
+        {
+            var blobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob");
+            var keyPath = Path.Combine(root.FullName, "pin", "private-key.der");
+            using var store = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = blobPath,
+                KeyPath = keyPath,
+                LeaseDirectory = Path.Combine(root.FullName, "leases")
+            });
+
+            await store.StoreEncryptedBlobAsync(
+                Encrypt(store.PublicKey, Convert.ToHexString(RandomNumberGenerator.GetBytes(16))));
+            await File.WriteAllTextAsync(blobPath + ".zeroized", "zeroized");
+            await File.WriteAllTextAsync(keyPath + ".zeroized", "zeroized");
+
+            await store.StoreEncryptedBlobAsync(
+                Encrypt(store.PublicKey, Convert.ToHexString(RandomNumberGenerator.GetBytes(16))));
+
+            Assert.False(File.Exists(blobPath + ".zeroized"));
+            Assert.False(File.Exists(keyPath + ".zeroized"));
+            Assert.NotNull(await store.AcquireLeaseAsync("token_pin"));
+        }
+        finally
+        {
+            TryDeleteDirectory(root.FullName);
+        }
+    }
+
+    [Fact]
     public async Task LegacyZeroizedMarker_IsMigratedToTheSeparateMarkerVolume()
     {
         var root = Directory.CreateTempSubdirectory("sealforge-pin-legacy-marker-");

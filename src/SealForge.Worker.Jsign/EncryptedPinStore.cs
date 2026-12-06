@@ -155,6 +155,8 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             }
 
             TryDelete(_zeroizedMarkerPath);
+            TryDelete(_blobPath + ".zeroized");
+            TryDelete(_keyPath + ".zeroized");
             lock (_sync)
             {
                 _zeroized = false;
@@ -347,9 +349,10 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             !TryDestroyPersistedKeyForZeroize())
         {
             // The pin-state volume and the key store both refused the primary
-            // zeroization. Leave a marker next to the blob as an independent
-            // durable barrier; its migration at startup also fails closed.
+            // zeroization. Leave markers in the blob and key areas; either one
+            // blocks a restart without relying on the pin-state volume.
             TryWriteLegacyZeroizedMarker();
+            TryWriteKeyZeroizedMarker();
         }
 
         // Once a zeroize is requested, the in-memory barrier stays closed even
@@ -659,7 +662,9 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
                 return true;
         }
 
-        return File.Exists(_zeroizedMarkerPath);
+        return File.Exists(_zeroizedMarkerPath) ||
+            File.Exists(_blobPath + ".zeroized") ||
+            File.Exists(_keyPath + ".zeroized");
     }
 
     private void MigrateLegacyZeroizedMarker()
@@ -687,17 +692,27 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
 
     private bool TryDestroyPersistedKeyForZeroize()
     {
+        if (!File.Exists(_keyPath))
+            return true;
+        if (IsSymlink(_keyPath))
+            return false;
+
         try
         {
-            if (!File.Exists(_keyPath))
-                return true;
-            if (IsSymlink(_keyPath))
-                return false;
-
             File.Delete(_keyPath);
-            if (!File.Exists(_keyPath))
-                return true;
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
 
+        if (!File.Exists(_keyPath))
+            return true;
+
+        try
+        {
             // A delete may fail while the file itself is still writable.
             // Truncating the persisted RSA key makes the surviving blob
             // permanently undecryptable without relying on another volume.
@@ -721,14 +736,19 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
     }
 
     private void TryWriteLegacyZeroizedMarker()
+        => TryWriteZeroizedMarkerFile(_blobPath + ".zeroized");
+
+    private void TryWriteKeyZeroizedMarker()
+        => TryWriteZeroizedMarkerFile(_keyPath + ".zeroized");
+
+    private static void TryWriteZeroizedMarkerFile(string path)
     {
-        var legacyPath = _blobPath + ".zeroized";
         try
         {
-            if (IsSymlink(legacyPath))
+            if (IsSymlink(path))
                 return;
-            File.WriteAllText(legacyPath, "zeroized");
-            EnsureUnixMode(legacyPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            File.WriteAllText(path, "zeroized");
+            EnsureUnixMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
         catch (IOException)
         {

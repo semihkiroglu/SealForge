@@ -898,7 +898,7 @@ assert_deploy_file_trust() {
 }
 
 assert_hotplug_deploy_trust() {
-    local file
+    local file path parent
     local files=(
         deploy/scripts/sealforge-hotplug-install.sh
         deploy/scripts/pcscd-hotplug-rescan
@@ -906,8 +906,22 @@ assert_hotplug_deploy_trust() {
         deploy/systemd/sealforge-pcscd-hotplug.service
     )
     for file in "${files[@]}"; do
-        [[ -e "$DEPLOY_DIR/$file" ]] || continue
-        assert_deploy_file_trust "$DEPLOY_DIR/$file"
+        path="$DEPLOY_DIR/$file"
+        if [[ -e "$path" || -L "$path" ]]; then
+            assert_deploy_file_trust "$path"
+            continue
+        fi
+
+        # The file may be absent, but an existing writable parent must never
+        # receive root ownership and then be populated before install.
+        parent="$(dirname "$path")"
+        while [[ "$parent" != "$DEPLOY_DIR" ]]; do
+            if [[ -e "$parent" || -L "$parent" ]]; then
+                assert_deploy_file_trust "$parent"
+                break
+            fi
+            parent="$(dirname "$parent")"
+        done
     done
 }
 
@@ -976,6 +990,7 @@ sync_deploy_files() {
     [[ -f "$SCRIPT_DIR/docker-compose.yml" ]] \
         || die "Source checkout is missing docker-compose.yml; cannot sync deployment files."
     assert_deploy_trust
+    assert_hotplug_deploy_trust
     if [[ "$(realpath -e "$SCRIPT_DIR" 2>/dev/null || true)" == "$(realpath -m "$DEPLOY_DIR" 2>/dev/null || true)" ]]; then
         info "Already running from the deployment directory; nothing to sync."
         return 0
