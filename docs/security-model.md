@@ -537,6 +537,7 @@ access:
 | DataProtection key ring | `dataprotection-keys` (named volume) | web only | `/var/lib/sealforge/dataprotection-keys/` | `rw`, files `0600` |
 | Encrypted PIN store | `pin-store` (named volume) | worker only | `/var/lib/sealforge/pin/` | `rw` |
 | PIN zeroization marker | `pin-state` (named volume, separate from `pin-store`) | worker only | `/var/lib/sealforge/pin-state/` | `rw` |
+| Worker processing copy | `processing` (named volume) | worker only | `/var/lib/sealforge/processing/` | `rw` |
 | PIN lease tmpfs | tmpfs (in-memory) | worker only | `/dev/shm/sealforge-leases` | owner-only 0400 |
 | PKCS#11 middleware | `${PKCS11_DIR:-./pkcs11}` | worker only | `/usr/lib/pkcs11/` | `ro` |
 | Trust input | `${TRUST_DIR:-./trust}` | CA init only | `/etc/ssl/certs/sealforge/` | `ro` |
@@ -574,9 +575,11 @@ volume at the `/var/lib/sealforge/artifacts` path; artifact storage must not
 be defined as a worker-specific secret mount. References are relative,
 canonicalized and confined to the storage root. Linux reads, creates and
 deletes walk each directory component relative to its parent with
-`O_NOFOLLOW`, so a swapped parent symlink cannot escape the root. A
-client-supplied upload name is never used as a physical path; the server keeps
-only a validated short extension on a generated name.
+`O_NOFOLLOW`, so a swapped parent symlink cannot escape the root. The worker
+copies an input into the worker-only `processing` volume before invoking
+Jsign; signing never consumes a path that a shared-volume writer could swap.
+A client-supplied upload name is never used as a physical path; the server
+keeps only a validated short extension on a generated name.
 
 ## TLS private key boundary
 

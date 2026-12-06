@@ -30,15 +30,15 @@ KEY = b"-----BEGIN PRIVATE KEY-----\nfixture\n-----END PRIVATE KEY-----\n"
 
 def make_manifest(compose):
     return {
-        "format": 1, "postgres": 16, "arch": backup.platform.machine(), "project": "fixture",
+        "format": 2, "postgres": 16, "arch": backup.platform.machine(), "project": "fixture",
         "usb": False, "source": "local",
         "compose": {name: hashlib.sha256(data).hexdigest() for name, data in compose.items()},
     }
 
 
-def build_archive(directory, tls_source, manifest, compose, env=ENV, dump=DUMP, extra=None, missing=None):
+def build_archive(directory, tls_source, manifest, compose, env=ENV, dump=DUMP, extra=None, missing=None, roots=None):
     entries = []
-    for index, prefix in enumerate(sorted(backup.bundle_roots())):
+    for index, prefix in enumerate(sorted(roots or backup.bundle_roots())):
         if prefix == "host/tls":
             entries.extend(backup._collect_tls(tls_source, prefix))
             continue
@@ -77,9 +77,9 @@ class ArchiveFixture:
             (active / "ca.pem").write_bytes(CA)
         return root
 
-    def archive_from(self, directory, tls_source, extra=None, missing=None):
+    def archive_from(self, directory, tls_source, extra=None, missing=None, roots=None):
         return build_archive(directory, tls_source, self.manifest, self.compose,
-                             extra=extra, missing=missing)
+                             extra=extra, missing=missing, roots=roots)
 
     def archive(self, directory, extra=None, missing=None):
         return self.archive_from(directory, self.make_tls(directory), extra, missing)
@@ -89,6 +89,18 @@ class ArchiveFixture:
 
 
 class ArchiveTests(ArchiveFixture, unittest.TestCase):
+    def test_legacy_format_one_archive_without_new_volumes_still_validates(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            manifest = {**self.manifest, "format": 1}
+            archive = build_archive(
+                directory, self.make_tls(directory), manifest, self.compose,
+                roots=backup.bundle_roots(backup.LEGACY_VOLUMES))
+
+            parsed, _ = backup.read_archive(archive)
+
+            self.assertEqual(1, parsed["format"])
+
     def test_roundtrip_preserves_artifacts_keys_and_database_and_never_installs_compose_code(self):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)

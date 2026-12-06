@@ -927,6 +927,9 @@ prepare_deploy_dir() {
     fi
 
     if [[ -f "$DEPLOY_DIR/docker-compose.yml" ]]; then
+        # Never chown a pre-existing deployment before proving that every
+        # executable path and its parents are already root-owned and sealed.
+        assert_deploy_trust
         ok "Existing deployment files found; keeping them."
     else
         assert_separate_dirs
@@ -949,6 +952,8 @@ Choose an empty directory with --dir or clean it manually: $DEPLOY_DIR"
         ok "Deployment files copied."
     fi
     mkdir -p "$DEPLOY_DIR/certs" "$DEPLOY_DIR/pkcs11" "$DEPLOY_DIR/trust"
+    # A new copy is verified against its trusted source package before this
+    # point; an existing deployment was verified above before ownership repair.
     fix_deploy_ownership
 }
 

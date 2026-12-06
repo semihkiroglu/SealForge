@@ -389,6 +389,7 @@ passphrase separately; there is no passphrase reset.
 The archive contains:
 
 - PostgreSQL, artifacts, `app-secrets`, `dataprotection-keys`, `pin-store`, `pin-state`,
+  `processing`,
   and the host `tls/` store (active pair, optional CA, previous pair, optional
   pending CSR and key). The TLS store is encrypted with the rest of the archive.
 - `.env`, Compose project and profile metadata, and copies of the selected

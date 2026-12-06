@@ -124,19 +124,33 @@ public static class Pkcs11ModuleCatalog
         return false;
     }
 
-    /// <summary>Returns the physical, trusted module path or throws.</summary>
+    /// <summary>
+    /// Returns the physical, trusted path for a module that must already exist.
+    /// Loading code must use this overload; a missing path can be replaced by a
+    /// symlink after the check and must never reach Jsign.
+    /// </summary>
+    public static string ResolveExistingTrustedModulePath(
+        string path,
+        IReadOnlyList<string>? allowedRoots = null)
+    {
+        if (!TryResolveTrustedModulePath(path, out var resolvedPath, allowedRoots))
+            throw new InvalidOperationException(
+                "The PKCS#11 module path is unavailable or outside the trusted directories.");
+        return resolvedPath;
+    }
+
+    /// <summary>
+    /// Status-only resolver. A missing path under a trusted root remains visible
+    /// to the UI, but must not be used to load a module.
+    /// </summary>
     public static string ResolveTrustedModulePath(
         string path,
         IReadOnlyList<string>? allowedRoots = null)
     {
         if (TryResolveTrustedModulePath(path, out var resolvedPath, allowedRoots))
             return resolvedPath;
-
-        // A missing module under a trusted root is not a path-escape risk: the
-        // loader will fail, but status/config validation must still report it.
         if (IsTrustedModulePath(path, allowedRoots))
             return Path.GetFullPath(path.Trim());
-
         throw new InvalidOperationException(
             "The PKCS#11 module path is unavailable or outside the trusted directories.");
     }

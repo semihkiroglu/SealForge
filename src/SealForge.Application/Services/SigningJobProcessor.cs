@@ -163,7 +163,7 @@ public class SigningJobProcessor
         string processingPath;
         try
         {
-            processingPath = await _storage.PrepareForProcessingAsync(
+            processingPath = await _storage.CreateProcessingCopyAsync(
                 job.InputArtifactReference ?? job.FileName, cancellationToken);
         }
         catch (Exception ex)
@@ -181,6 +181,7 @@ public class SigningJobProcessor
         }
 
         NupkgInnerPackageWorkspace? innerWorkspace = null;
+        var processingCopyPath = processingPath;
         try
         {
             // 1. Scan the artifact
@@ -366,6 +367,14 @@ public class SigningJobProcessor
         {
             if (innerWorkspace is not null)
                 await innerWorkspace.DisposeAsync();
+            try
+            {
+                await _storage.DeleteProcessingCopyAsync(processingCopyPath, CancellationToken.None);
+            }
+            catch
+            {
+                // Retention/cleanup must not replace the signing result.
+            }
         }
     }
 

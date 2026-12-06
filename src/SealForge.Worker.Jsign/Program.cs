@@ -101,7 +101,10 @@ builder.Services.AddSingleton<IArtifactScanner, NoOpScanner>();
 var artifactStoragePath = builder.Configuration["Worker:ArtifactStoragePath"]
     ?? "/var/lib/sealforge/artifacts";
 builder.Services.AddSingleton<IArtifactStorage>(
-    _ => new LocalArtifactStorage(artifactStoragePath));
+    _ => new LocalArtifactStorage(
+        artifactStoragePath,
+        builder.Configuration["Worker:ProcessingStoragePath"]
+            ?? "/var/lib/sealforge/processing"));
 
 // ── Jsign Configuration ─────────────────────────────────────
 // Jsign is bundled in the worker image at a pinned path
@@ -252,13 +255,14 @@ app.MapPost(
     var activeCandidates = await db.RegisteredTokens.AsNoTracking()
         .Where(token => token.Enabled &&
             token.SlotId == requested.SlotId &&
-            token.ModulePath == requested.SourceLib &&
             token.Serial == requested.Serial)
-        .Select(token => new { token.Id, token.Manufacturer })
+        .Select(token => new { token.Id, token.Manufacturer, token.ModulePath })
         .ToListAsync(cancellationToken);
     var activeTokenId = RegisteredTokenIdentityMatcher.Find(
-        activeCandidates.Select(token => new RegisteredTokenIdentity(token.Id, token.Manufacturer)),
-        requested.Manufacturer);
+        activeCandidates.Select(token => new RegisteredTokenIdentity(
+            token.Id, token.Manufacturer, token.ModulePath)),
+        requested.Manufacturer,
+        requested.SourceLib);
     if (activeTokenId is { } tokenId)
     {
         var keyState = await db.KeyAccessStates.AsNoTracking()

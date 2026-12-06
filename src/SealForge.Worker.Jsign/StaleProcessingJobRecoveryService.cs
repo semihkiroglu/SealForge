@@ -4,6 +4,7 @@ using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
+using SealForge.Infrastructure.Services;
 
 namespace SealForge.Worker.Jsign;
 
@@ -18,7 +19,6 @@ public sealed class StaleProcessingJobRecoveryService(
     IArtifactStorage storage,
     IVerificationTool verification,
     ISigningPermissionAuthorizationService permissions,
-    IAuditService audit,
     ILogger<StaleProcessingJobRecoveryService> logger)
 {
     private const string RecoveryErrorCode = "WORKER_INTERRUPTED";
@@ -28,11 +28,8 @@ public sealed class StaleProcessingJobRecoveryService(
     public async Task<int> RecoverAsync(CancellationToken cancellationToken)
     {
         var now = DateTimeOffset.UtcNow;
-        // A crashed legacy worker could leave Processing with no lease at all.
-        // Only adopt that state after a grace period so a live handoff is not
-        // stolen. Normal lease expiry keeps the original path.
         var nullLeaseCutoff = now.AddMinutes(-5);
-        var staleJobs = await db.SigningJobs
+        var staleIds = await db.SigningJobs
             .Where(job =>
                 job.Status == SigningJobStatus.Processing &&
                 ((job.LeaseExpiresAt != null && job.LeaseExpiresAt <= now) ||
@@ -40,14 +37,20 @@ public sealed class StaleProcessingJobRecoveryService(
                   (job.LeasedAt ?? job.CreatedAt) <= nullLeaseCutoff)))
             .OrderBy(job => job.LeaseExpiresAt ?? job.CreatedAt)
             .Take(20)
+            .Select(job => job.Id)
             .ToListAsync(cancellationToken);
 
-        if (staleJobs.Count == 0)
-            return 0;
-
         var recovered = 0;
-        foreach (var job in staleJobs)
+        foreach (var jobId in staleIds)
         {
+            // Re-query after every failure. ChangeTracker.Clear() detaches the
+            // remaining candidates; reusing those detached entities could save
+            // nothing and still delete their inputs.
+            var job = await db.SigningJobs.SingleOrDefaultAsync(
+                candidate => candidate.Id == jobId, cancellationToken);
+            if (job is null || job.Status != SigningJobStatus.Processing)
+                continue;
+
             try
             {
                 if (await RecoverJobAsync(job, cancellationToken))
@@ -88,10 +91,10 @@ public sealed class StaleProcessingJobRecoveryService(
             return false;
         }
 
-        string inputPath;
+        string processingCopyPath;
         try
         {
-            inputPath = await storage.PrepareForProcessingAsync(
+            processingCopyPath = await storage.CreateProcessingCopyAsync(
                 job.InputArtifactReference,
                 cancellationToken);
         }
@@ -105,6 +108,31 @@ public sealed class StaleProcessingJobRecoveryService(
             return false;
         }
 
+        try
+        {
+            return await RecoverJobWithCopyAsync(job, processingCopyPath, cancellationToken);
+        }
+        finally
+        {
+            try
+            {
+                await storage.DeleteProcessingCopyAsync(processingCopyPath, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Recovered job {JobId}, but its processing copy could not be deleted.",
+                    job.Id);
+            }
+        }
+    }
+
+    private async Task<bool> RecoverJobWithCopyAsync(
+        SigningJob job,
+        string processingPath,
+        CancellationToken cancellationToken)
+    {
         var authorization = await permissions.AuthorizeJobAsync(job, cancellationToken);
         if (!authorization.IsAuthorized)
         {
@@ -117,9 +145,9 @@ public sealed class StaleProcessingJobRecoveryService(
         }
 
         var verificationResult = await verification.VerifyAsync(
-            inputPath,
+            processingPath,
             job.ArtifactType,
-            job.CertificateFingerprint,
+            job.CertificateFingerprint!,
             cancellationToken);
         if (!verificationResult.IsSigned)
         {
@@ -131,11 +159,9 @@ public sealed class StaleProcessingJobRecoveryService(
             return false;
         }
 
-        var fileHash = await ComputeSha256HashAsync(inputPath, cancellationToken);
-        var outputReference = await storage.StoreAsync(inputPath, "output", cancellationToken);
+        var fileHash = await ComputeSha256HashAsync(processingPath, cancellationToken);
+        var outputReference = await storage.StoreAsync(processingPath, "output", cancellationToken);
 
-        // Re-read permission immediately before publish. A permission revoked
-        // during verification must not leave a downloadable artifact.
         var publishPermission = await ReadPermissionAsync(job, cancellationToken);
         if (!publishPermission.IsAuthorized ||
             (job.SigningAssignmentId.HasValue && !publishPermission.MatchesJob(job)))
@@ -158,29 +184,33 @@ public sealed class StaleProcessingJobRecoveryService(
         }
 
         job.RecoverVerifiedOutput(outputReference);
-        await db.SaveChangesAsync(cancellationToken);
-
         var evidenceMetadata = new Dictionary<string, object?>
         {
             ["recoveredAfterLeaseExpiry"] = true,
             ["certificateFingerprint"] = job.CertificateFingerprint,
             ["fileHash"] = fileHash
         };
-
-        await audit.RecordAuditAsync(
-            new AuditRecord(
-                "SigningLifecycle",
-                AuditEventTypes.VerificationSucceeded,
-                AuditOutcomes.Success,
-                AuditActorTypes.Worker,
-                JobId: job.Id,
-                ClientCorrelationId: job.ClientCorrelationId,
-                Metadata: evidenceMetadata),
-            cancellationToken);
+        db.AuditEvents.Add(AuditEventFactory.Create(new AuditRecord(
+            "SigningLifecycle",
+            AuditEventTypes.VerificationSucceeded,
+            AuditOutcomes.Success,
+            AuditActorTypes.Worker,
+            JobId: job.Id,
+            ClientCorrelationId: job.ClientCorrelationId,
+            Metadata: evidenceMetadata)));
+        db.AuditEvents.Add(AuditEventFactory.Create(new AuditRecord(
+            "SigningLifecycle",
+            AuditEventTypes.SigningRecovered,
+            AuditOutcomes.Success,
+            AuditActorTypes.Worker,
+            JobId: job.Id,
+            ClientCorrelationId: job.ClientCorrelationId,
+            Metadata: evidenceMetadata)));
+        await db.SaveChangesAsync(cancellationToken);
 
         try
         {
-            await storage.DeleteInputAsync(inputPath, cancellationToken);
+            await storage.DeleteAsync(job.InputArtifactReference!, CancellationToken.None);
         }
         catch (Exception ex)
         {
@@ -189,17 +219,6 @@ public sealed class StaleProcessingJobRecoveryService(
                 "Recovered job {JobId}, but its input artifact could not be deleted.",
                 job.Id);
         }
-
-        await audit.RecordAuditAsync(
-            new AuditRecord(
-                "SigningLifecycle",
-                AuditEventTypes.SigningRecovered,
-                AuditOutcomes.Success,
-                AuditActorTypes.Worker,
-                JobId: job.Id,
-                ClientCorrelationId: job.ClientCorrelationId,
-                Metadata: evidenceMetadata),
-            cancellationToken);
 
         logger.LogInformation(
             "Recovered stale job {JobId} as ReadyForDownload after lease expiry.",
@@ -233,22 +252,19 @@ public sealed class StaleProcessingJobRecoveryService(
     {
         job.RecordSignFailure(reason, detail, RecoveryErrorCode);
         job.ReleaseLease();
+        db.AuditEvents.Add(AuditEventFactory.Create(new AuditRecord(
+            "SigningLifecycle",
+            AuditEventTypes.SigningRecoveryFailed,
+            AuditOutcomes.Failure,
+            AuditActorTypes.Worker,
+            JobId: job.Id,
+            ClientCorrelationId: job.ClientCorrelationId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["recoveredAfterLeaseExpiry"] = false,
+                ["errorCode"] = RecoveryErrorCode
+            })));
         await db.SaveChangesAsync(cancellationToken);
-
-        await audit.RecordAuditAsync(
-            new AuditRecord(
-                "SigningLifecycle",
-                AuditEventTypes.SigningRecoveryFailed,
-                AuditOutcomes.Failure,
-                AuditActorTypes.Worker,
-                JobId: job.Id,
-                ClientCorrelationId: job.ClientCorrelationId,
-                Metadata: new Dictionary<string, object?>
-                {
-                    ["recoveredAfterLeaseExpiry"] = false,
-                    ["errorCode"] = RecoveryErrorCode
-                }),
-            cancellationToken);
 
         logger.LogWarning(
             "Failed stale job {JobId} closed after lease expiry; no signing operation was replayed.",

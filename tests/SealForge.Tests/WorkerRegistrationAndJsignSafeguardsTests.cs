@@ -45,7 +45,7 @@ public class JsignCommandBuilderTests
     private static readonly JsignOptions DefaultOptions = new()
     {
         ExecutablePath = "/usr/local/bin/jsign",
-        Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+        Pkcs11ModulePath = TestModulePaths.Existing,
         Pkcs11Slot = "0",
         Pkcs11ConfigPath = GeneratedConfigPath,
         PinSecretFilePath = "/dev/shm/sealforge-leases/pin-test.lease",
@@ -55,7 +55,7 @@ public class JsignCommandBuilderTests
     private static SigningTarget DefaultTarget => new(
         RegisteredTokenId: Guid.NewGuid(),
         TokenCertificateId: Guid.NewGuid(),
-        ModulePath: "/usr/lib/pkcs11/libpkcs11.so",
+        ModulePath: TestModulePaths.Existing,
         SlotId: 7,
         TokenSerial: "TOKEN-SERIAL-1",
         TokenManufacturer: "Vendor",
@@ -185,11 +185,11 @@ public class JsignSigningToolExecutionTests
     private const string ValidatedAlias = "sf-token-certificate-label";
 
     private static SigningTarget Target(
-        string modulePath = "/usr/lib/pkcs11/libpkcs11.so",
+        string? modulePath = null,
         string timestampUrl = "http://timestamp.example.test") => new(
         RegisteredTokenId: Guid.NewGuid(),
         TokenCertificateId: Guid.NewGuid(),
-        ModulePath: modulePath,
+        ModulePath: modulePath ?? TestModulePaths.Existing,
         SlotId: 7,
         TokenSerial: "TOKEN-SERIAL-1",
         TokenManufacturer: "Vendor",
@@ -278,7 +278,7 @@ public class JsignSigningToolExecutionTests
         var options = new JsignOptions
         {
             ExecutablePath = "/nonexistent/path/to/jsign",
-            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+            Pkcs11ModulePath = TestModulePaths.Existing,
             Pkcs11Slot = "0",
             TimestampUrl = "http://timestamp.digicert.com"
         };
@@ -297,7 +297,7 @@ public class JsignSigningToolExecutionTests
         var options = new JsignOptions
         {
             ExecutablePath = null,
-            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+            Pkcs11ModulePath = TestModulePaths.Existing,
             Pkcs11Slot = "0",
             TimestampUrl = "http://timestamp.digicert.com"
         };
@@ -329,7 +329,7 @@ public class JsignSigningToolExecutionTests
                 new JsignOptions
                 {
                     ExecutablePath = executablePath,
-                    Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+                    Pkcs11ModulePath = TestModulePaths.Existing,
                     Pkcs11Slot = "0",
                     TimestampUrl = "http://timestamp.example.test"
                 },
@@ -380,7 +380,7 @@ public class JsignSigningToolExecutionTests
             var options = new JsignOptions
             {
                 ExecutablePath = executablePath,
-                Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+                Pkcs11ModulePath = TestModulePaths.Existing,
                 Pkcs11Slot = "0",
                 // A supplied configuration path must never reroute signing.
                 Pkcs11ConfigPath = "/run/secrets/attacker-supplied.cfg",
@@ -420,7 +420,7 @@ public class JsignSigningToolExecutionTests
             var tool = await CreateToolAsync(new JsignOptions
             {
                 ExecutablePath = executablePath,
-                Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+                Pkcs11ModulePath = TestModulePaths.Existing,
                 Pkcs11Slot = "0",
                 TimestampUrl = "http://timestamp.example.test"
             });
@@ -457,7 +457,7 @@ public class JsignSigningToolExecutionTests
             var tool = await CreateToolAsync(new JsignOptions
             {
                 ExecutablePath = executablePath,
-                Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+                Pkcs11ModulePath = TestModulePaths.Existing,
                 Pkcs11Slot = "0",
                 TimestampUrl = "http://timestamp.example.test"
             });
@@ -493,7 +493,7 @@ public class JsignSigningToolExecutionTests
             var tool = await CreateToolAsync(new JsignOptions
             {
                 ExecutablePath = executablePath,
-                Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+                Pkcs11ModulePath = TestModulePaths.Existing,
                 Pkcs11Slot = "0",
                 TimestampUrl = "http://timestamp.example.test",
                 ProcessTimeout = TimeSpan.FromMilliseconds(300)
@@ -528,7 +528,7 @@ public class JsignSigningToolExecutionTests
             var tool = await CreateToolAsync(new JsignOptions
             {
                 ExecutablePath = executablePath,
-                Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+                Pkcs11ModulePath = TestModulePaths.Existing,
                 Pkcs11Slot = "0",
                 TimestampUrl = "http://timestamp.example.test"
             });
@@ -555,7 +555,7 @@ public class JsignSigningToolExecutionTests
         var tool = await CreateToolAsync(new JsignOptions
         {
             ExecutablePath = "/bin/true",
-            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+            Pkcs11ModulePath = TestModulePaths.Existing,
             Pkcs11Slot = "0",
             TimestampUrl = null
         });
@@ -572,7 +572,7 @@ public class JsignSigningToolExecutionTests
         var options = new JsignOptions
         {
             ExecutablePath = "/nonexistent/path",
-            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+            Pkcs11ModulePath = TestModulePaths.Existing,
             Pkcs11Slot = "0",
             TimestampUrl = "http://timestamp.digicert.com"
         };
@@ -594,7 +594,7 @@ public class JsignSigningToolExecutionTests
         var options = new JsignOptions
         {
             ExecutablePath = "/nonexistent/path", // will cause SignAsync to fail
-            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+            Pkcs11ModulePath = TestModulePaths.Existing,
             Pkcs11Slot = "0",
             TimestampUrl = "http://timestamp.digicert.com"
         };

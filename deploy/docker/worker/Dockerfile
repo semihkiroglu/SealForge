@@ -162,10 +162,10 @@ COPY deploy/docker/worker/sealforge-bootstrap-secrets.sh /usr/local/bin/sealforg
 RUN chmod +x /usr/local/bin/sealforge-bootstrap-secrets.sh
 
 # Create worker-owned writable directories for artifacts, the encrypted PIN
-# blob, and the separate zeroization-marker volume. The compose named volumes
+# blob, the zeroization-marker volume, and the worker-private processing copy. The compose named volumes
 # inherit this UID/GID on first mount.
-RUN mkdir -p /var/lib/sealforge/artifacts /var/lib/sealforge/pin /var/lib/sealforge/pin-state \
-    && chown $APP_UID:$APP_UID /var/lib/sealforge/artifacts /var/lib/sealforge/pin /var/lib/sealforge/pin-state
+RUN mkdir -p /var/lib/sealforge/artifacts /var/lib/sealforge/pin /var/lib/sealforge/pin-state /var/lib/sealforge/processing \
+    && chown $APP_UID:$APP_UID /var/lib/sealforge/artifacts /var/lib/sealforge/pin /var/lib/sealforge/pin-state /var/lib/sealforge/processing
 
 WORKDIR /app
 COPY --from=build /app/publish .

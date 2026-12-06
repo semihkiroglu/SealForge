@@ -113,6 +113,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         EnsureUnixMode(
             markerDirectory,
             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        MigrateLegacyZeroizedMarker();
         Directory.CreateDirectory(_keyDirectory);
         EnsureUnixMode(
             _keyDirectory,
@@ -342,8 +343,12 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             removed = TryTruncateBlob();
         }
 
-        if (!removed)
-            TryWriteZeroizedMarker();
+        if (!removed && !TryWriteZeroizedMarker())
+        {
+            // The marker volume failed too. Drop the persisted RSA key so a
+            // restart cannot decrypt the surviving blob with the old key.
+            TryDeletePersistedKeyForZeroize();
+        }
 
         // Once a zeroize is requested, the in-memory barrier stays closed even
         // if the filesystem delete failed. A new PIN must be stored explicitly.
@@ -653,6 +658,44 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         }
 
         return File.Exists(_zeroizedMarkerPath);
+    }
+
+    private void MigrateLegacyZeroizedMarker()
+    {
+        var legacyPath = _blobPath + ".zeroized";
+        if (string.Equals(legacyPath, _zeroizedMarkerPath, StringComparison.Ordinal) ||
+            !File.Exists(legacyPath) || File.Exists(_zeroizedMarkerPath))
+            return;
+        if (IsSymlink(legacyPath))
+            throw new InvalidOperationException("The legacy PIN zeroization marker is a symlink.");
+
+        try
+        {
+            File.Copy(legacyPath, _zeroizedMarkerPath);
+            EnsureUnixMode(_zeroizedMarkerPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            TryDelete(legacyPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException(
+                "The legacy PIN zeroization marker could not be migrated to the pin-state volume.",
+                ex);
+        }
+    }
+
+    private void TryDeletePersistedKeyForZeroize()
+    {
+        try
+        {
+            if (File.Exists(_keyPath) && !IsSymlink(_keyPath))
+                File.Delete(_keyPath);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     private bool TryWriteZeroizedMarker()

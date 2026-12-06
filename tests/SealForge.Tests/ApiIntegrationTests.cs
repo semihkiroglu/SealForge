@@ -1170,8 +1170,13 @@ internal class TestArtifactStorage : IArtifactStorage
     public Task<string> StoreAsync(string sourcePath, string category, CancellationToken ct = default) =>
         throw new NotSupportedException("Test storage does not support StoreAsync.");
 
-    public Task<Stream> RetrieveAsync(string artifactReference, CancellationToken ct = default) =>
-        throw new NotSupportedException("Test storage does not support RetrieveAsync.");
+    public Task<Stream> RetrieveAsync(string artifactReference, CancellationToken ct = default)
+    {
+        var path = Path.Combine(_baseDir, artifactReference);
+        if (!File.Exists(path))
+            throw new FileNotFoundException($"Artifact {artifactReference} not found at {path}");
+        return Task.FromResult<Stream>(File.OpenRead(path));
+    }
 
     public Task DeleteAsync(string artifactReference, CancellationToken ct = default) =>
         Task.CompletedTask;

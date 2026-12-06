@@ -39,7 +39,7 @@ public class JsignSigningToolTests
     private static JsignOptions DefaultOptions => new()
     {
         ExecutablePath = "/usr/local/bin/jsign",
-        Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+        Pkcs11ModulePath = TestModulePaths.Existing,
         TimestampUrl = "http://timestamp.digicert.com"
     };
 
@@ -108,7 +108,7 @@ public class JsignSigningToolTests
         var options = new JsignOptions
         {
             ExecutablePath = "/bin/ls",
-            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+            Pkcs11ModulePath = TestModulePaths.Existing,
             TimestampUrl = "http://timestamp.digicert.com"
         };
         using var store = new EncryptedPinStore(new EncryptedPinStoreOptions
@@ -163,7 +163,7 @@ public class JsignSigningToolTests
     private static SealForge.Application.Dtos.SigningTarget SpyTarget => new(
         RegisteredTokenId: Guid.NewGuid(),
         TokenCertificateId: Guid.NewGuid(),
-        ModulePath: "/usr/lib/pkcs11/libpkcs11.so",
+        ModulePath: TestModulePaths.Existing,
         SlotId: 7,
         TokenSerial: "TOKEN-SERIAL-1",
         TokenManufacturer: "Vendor",

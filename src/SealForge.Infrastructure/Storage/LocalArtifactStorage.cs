@@ -9,11 +9,17 @@ namespace SealForge.Infrastructure.Storage;
 public class LocalArtifactStorage : IArtifactStorage
 {
     private readonly string _baseDirectory;
+    private readonly string _processingDirectory;
 
-    public LocalArtifactStorage(string baseDirectory)
+    public LocalArtifactStorage(string baseDirectory, string? processingDirectory = null)
     {
-        _baseDirectory = baseDirectory;
+        _baseDirectory = Path.GetFullPath(baseDirectory);
+        _processingDirectory = Path.GetFullPath(
+            string.IsNullOrWhiteSpace(processingDirectory)
+                ? Path.Combine(_baseDirectory, ".processing")
+                : processingDirectory);
         Directory.CreateDirectory(_baseDirectory);
+        Directory.CreateDirectory(_processingDirectory);
     }
 
     public async Task<string> StoreAsync(string sourcePath, string category, CancellationToken cancellationToken = default)
@@ -66,6 +72,54 @@ public class LocalArtifactStorage : IArtifactStorage
         // physical path to the scanner/signing tools.
         using var ignored = SafeArtifactFile.OpenRead(_baseDirectory, NormalizeReference(artifactReference));
         return Task.FromResult(fullPath);
+    }
+
+    public async Task<string> CreateProcessingCopyAsync(
+        string artifactReference,
+        CancellationToken cancellationToken = default)
+    {
+        var sourceFullPath = ResolveArtifactPath(artifactReference);
+        if (!File.Exists(sourceFullPath))
+            throw new FileNotFoundException($"Artifact not found: {artifactReference}", sourceFullPath);
+
+        var copyName = $"{Guid.NewGuid():N}{Path.GetExtension(artifactReference)}";
+        var destinationFullPath = Path.Combine(_processingDirectory, copyName);
+        try
+        {
+            await using var source = SafeArtifactFile.OpenRead(
+                _baseDirectory, NormalizeReference(artifactReference));
+            await using var destination = SafeArtifactFile.CreateNew(
+                _processingDirectory, copyName);
+            await source.CopyToAsync(destination, cancellationToken);
+            return destinationFullPath;
+        }
+        catch
+        {
+            try
+            {
+                SafeArtifactFile.Delete(_processingDirectory, copyName);
+            }
+            catch
+            {
+                // Preserve the original copy failure.
+            }
+            throw;
+        }
+    }
+
+    public Task DeleteProcessingCopyAsync(
+        string processingPath,
+        CancellationToken cancellationToken = default)
+    {
+        var root = Path.GetFullPath(_processingDirectory);
+        var candidate = Path.GetFullPath(processingPath);
+        var relative = Path.GetRelativePath(root, candidate);
+        if (!Path.IsPathRooted(relative) &&
+            relative != ".." &&
+            !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) &&
+            File.Exists(candidate))
+            SafeArtifactFile.Delete(root, relative);
+        return Task.CompletedTask;
     }
 
     public Task<Stream> RetrieveAsync(string artifactReference, CancellationToken cancellationToken = default)

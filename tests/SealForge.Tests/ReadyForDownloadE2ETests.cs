@@ -221,7 +221,7 @@ internal class E2EArtifactStorage : IArtifactStorage
     public Task<string> PrepareForProcessingAsync(string ar, CancellationToken ct = default) { var p = Path.Combine(_bd, ar); if (!File.Exists(p)) throw new FileNotFoundException(ar); return Task.FromResult(p); }
     public Task<string> StoreAsync(string sp, string cat, CancellationToken ct = default) { var r = $"{cat}/e2e-{Interlocked.Increment(ref _ctr):000}"; _st[r] = File.ReadAllBytes(sp); return Task.FromResult(r); }
     public async Task<string> StoreStreamAsync(Stream s, string cat, string fn) { var r = $"{cat}/e2e-{Interlocked.Increment(ref _ctr):000}_{fn}"; using var ms = new MemoryStream(); await s.CopyToAsync(ms); _st[r] = ms.ToArray(); return r; }
-    public Task<Stream> RetrieveAsync(string ar, CancellationToken ct = default) { if (_st.TryGetValue(ar, out var b)) return Task.FromResult<Stream>(new MemoryStream(b)); throw new InvalidOperationException($"Not found: {ar}"); }
+    public Task<Stream> RetrieveAsync(string ar, CancellationToken ct = default) { if (_st.TryGetValue(ar, out var b)) return Task.FromResult<Stream>(new MemoryStream(b)); var path = Path.Combine(_bd, ar); if (File.Exists(path)) return Task.FromResult<Stream>(File.OpenRead(path)); throw new InvalidOperationException($"Not found: {ar}"); }
     public Task DeleteAsync(string ar, CancellationToken ct = default) { _st.Remove(ar); return Task.CompletedTask; }
     public Task DeleteInputAsync(string ip, CancellationToken ct = default) { if (File.Exists(ip)) File.Delete(ip); return Task.CompletedTask; }
     public Task<long> GetAvailableFreeSpaceAsync(CancellationToken ct = default) => Task.FromResult(long.MaxValue);

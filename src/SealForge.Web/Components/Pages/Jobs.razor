@@ -898,14 +898,9 @@ else
                     cancellationToken);
             }
 
-            var storedPath = await ArtifactStorage.PrepareForProcessingAsync(
+            await using var storedStream = await ArtifactStorage.RetrieveAsync(
                 inputArtifactReference,
                 cancellationToken);
-            await using var storedStream = new FileStream(
-                storedPath,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read);
             var detection = await ArtifactTypeDetector.DetectAsync(
                 fileName,
                 storedStream,

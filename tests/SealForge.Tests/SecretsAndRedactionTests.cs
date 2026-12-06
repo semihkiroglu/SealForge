@@ -437,7 +437,7 @@ public class JsignCommandBuilderPinSecurityTests
     private static readonly JsignOptions DefaultOptions = new()
     {
         ExecutablePath = "/usr/local/bin/jsign",
-        Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+        Pkcs11ModulePath = TestModulePaths.Existing,
         Pkcs11Slot = "0",
         Pkcs11ConfigPath = GeneratedConfigPath,
         PinSecretFilePath = "/run/secrets/token_pin",
@@ -447,7 +447,7 @@ public class JsignCommandBuilderPinSecurityTests
     private static SealForge.Application.Dtos.SigningTarget Target => new(
         RegisteredTokenId: Guid.NewGuid(),
         TokenCertificateId: Guid.NewGuid(),
-        ModulePath: "/usr/lib/pkcs11/libpkcs11.so",
+        ModulePath: TestModulePaths.Existing,
         SlotId: 7,
         TokenSerial: "TOKEN-SERIAL-1",
         TokenManufacturer: "Vendor",
@@ -484,7 +484,7 @@ public class JsignCommandBuilderPinSecurityTests
         var options = new JsignOptions
         {
             ExecutablePath = "/usr/local/bin/jsign",
-            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+            Pkcs11ModulePath = TestModulePaths.Existing,
             Pkcs11Slot = "0",
             Pkcs11ConfigPath = GeneratedConfigPath,
             PinSecretFilePath = null,
@@ -501,7 +501,7 @@ public class JsignCommandBuilderPinSecurityTests
         var options = new JsignOptions
         {
             ExecutablePath = "/usr/local/bin/jsign",
-            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+            Pkcs11ModulePath = TestModulePaths.Existing,
             Pkcs11Slot = "0",
             Pkcs11ConfigPath = GeneratedConfigPath,
             PinSecretFilePath = "",
@@ -544,7 +544,7 @@ public class JsignCommandBuilderPinSecurityTests
         var options = new JsignOptions
         {
             ExecutablePath = "/usr/local/bin/jsign",
-            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+            Pkcs11ModulePath = TestModulePaths.Existing,
             Pkcs11Slot = "0",
             Pkcs11ConfigPath = GeneratedConfigPath,
             PinSecretFilePath = "/run/secrets/token_pin",

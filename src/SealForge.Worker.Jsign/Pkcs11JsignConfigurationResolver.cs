@@ -25,8 +25,9 @@ internal static class Pkcs11JsignConfigurationResolver
     {
         ArgumentNullException.ThrowIfNull(target);
 
-        var modulePath = Pkcs11ModuleCatalog.ResolveTrustedModulePath(
-            ValidateModulePath(target.ModulePath));
+        var modulePath = ValidateModulePath(
+            Pkcs11ModuleCatalog.ResolveExistingTrustedModulePath(
+                ValidateModulePath(target.ModulePath)));
         var path = Path.Combine(
             Path.GetTempPath(),
             $"sealforge-pkcs11-{Guid.NewGuid():N}.cfg");

@@ -118,6 +118,8 @@ services:
       # Separate durable marker volume. A failed delete/truncate on the PIN
       # volume must not also lose the zeroization marker.
       - pin-state:/var/lib/sealforge/pin-state
+      # Worker-private signing copy; never exposed to Web/nginx.
+      - processing:/var/lib/sealforge/processing
       # Shared internal API secret + SecretProtector key, provisioned by
       # sealforge-secret-init (read via AddKeyPerFile).
       - app-secrets:/run/sealforge-secrets:ro
@@ -265,6 +267,7 @@ volumes:
   app-secrets:
   pin-store:
   pin-state:
+  processing:
   # ASP.NET DataProtection key ring. Without a volume the ring lives in the
   # container writable layer, so every recreate silently signs all sessions
   # out and invalidates outstanding antiforgery tokens. Web-only mount; key

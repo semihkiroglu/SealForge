@@ -118,6 +118,36 @@ public sealed class EncryptedPinStoreTests
     }
 
     [Fact]
+    public async Task LegacyZeroizedMarker_IsMigratedToTheSeparateMarkerVolume()
+    {
+        var root = Directory.CreateTempSubdirectory("sealforge-pin-legacy-marker-");
+        try
+        {
+            var blobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob");
+            var markerPath = Path.Combine(root.FullName, "state", "zeroized");
+            Directory.CreateDirectory(Path.GetDirectoryName(blobPath)!);
+            await File.WriteAllTextAsync(blobPath, "legacy");
+            await File.WriteAllTextAsync(blobPath + ".zeroized", "zeroized");
+
+            using var store = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = blobPath,
+                ZeroizedMarkerPath = markerPath,
+                LeaseDirectory = Path.Combine(root.FullName, "leases")
+            });
+
+            Assert.True(File.Exists(markerPath));
+            Assert.False(File.Exists(blobPath + ".zeroized"));
+            Assert.True((await store.GetStatusAsync("token_pin")).IsZeroized);
+            Assert.Null(await store.AcquireLeaseAsync("token_pin"));
+        }
+        finally
+        {
+            TryDeleteDirectory(root.FullName);
+        }
+    }
+
+    [Fact]
     public async Task TamperedCiphertext_IsRejectedWithoutExposingPlaintext()
     {
         var root = Directory.CreateTempSubdirectory("sealforge-pin-tamper-");

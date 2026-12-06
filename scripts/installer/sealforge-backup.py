@@ -26,7 +26,8 @@ from urllib.parse import urlsplit
 STATE = ".sealforge-tui-state"
 COMPOSE = "docker-compose.yml"
 HOST_DIRS = ("pkcs11", "trust")
-VOLUMES = ("artifacts", "app-secrets", "dataprotection-keys", "pin-store", "pin-state")
+VOLUMES = ("artifacts", "app-secrets", "dataprotection-keys", "pin-store", "pin-state", "processing")
+LEGACY_VOLUMES = tuple(name for name in VOLUMES if name not in ("pin-state", "processing"))
 WRITERS = ("nginx", "sealforge-web", "sealforge-worker-jsign")
 DATA_MOUNTS = {
     "sealforge-web": {"/var/lib/sealforge/artifacts": "volumes/artifacts",
@@ -36,6 +37,7 @@ DATA_MOUNTS = {
                                "/run/sealforge-secrets": "volumes/app-secrets",
                                "/var/lib/sealforge/pin": "volumes/pin-store",
                                "/var/lib/sealforge/pin-state": "volumes/pin-state",
+                               "/var/lib/sealforge/processing": "volumes/processing",
                                "/usr/lib/pkcs11": "host/pkcs11"},
     "sealforge-worker-ca-init": {"/etc/ssl/certs/sealforge": "host/trust"},
 }
@@ -121,7 +123,7 @@ def recipe(source, usb):
 
 def read_manifest(data):
     manifest = json.loads(data)
-    require(isinstance(manifest, dict) and manifest.get("format") == 1
+    require(isinstance(manifest, dict) and manifest.get("format") in (1, 2)
             and manifest.get("postgres") == 16, "Unsupported backup format or PostgreSQL version.")
     project = manifest.get("project")
     require(isinstance(project, str) and PROJECT.fullmatch(project), "Invalid backup project name.")
@@ -133,8 +135,8 @@ def read_manifest(data):
     return manifest
 
 
-def bundle_roots():
-    return {*(f"host/{name}" for name in HOST_DIRS), "host/tls", *(f"volumes/{name}" for name in VOLUMES)}
+def bundle_roots(volumes=VOLUMES):
+    return {*(f"host/{name}" for name in HOST_DIRS), "host/tls", *(f"volumes/{name}" for name in volumes)}
 
 
 def write_member(archive, name, data):
@@ -229,14 +231,14 @@ def write_archive(stream, manifest, env, compose_files, dump, entries):
 
 def read_archive(stream, destination=None, dump=None):
     """Validate every entry without using tar's pathname, owner or link extraction."""
-    roots = bundle_roots()
-    seen = {"manifest.json"}
-    directories = set()
-    owners = []
     with tarfile.open(fileobj=stream, mode="r|") as archive:
         first = archive.next()
         require(first and first.name == "manifest.json" and first.isreg(), "Invalid backup manifest.")
         manifest = read_manifest(read_small(archive.extractfile(first)))
+        roots = bundle_roots(VOLUMES if manifest["format"] >= 2 else LEGACY_VOLUMES)
+        seen = {"manifest.json"}
+        directories = set()
+        owners = []
         compose_files = {f"host/{name}": digest for name, digest in manifest["compose"].items()}
         required = roots | set(compose_files) | {"host/.env", "database.dump", PROTECTOR, INTERNAL_SECRET, "host/tls/active", "host/tls/active/fullchain.pem", "host/tls/active/key.pem"}
         while (member := archive.next()) is not None:
@@ -506,7 +508,7 @@ def create(source, target, installer):
     require(compose_files == compose_contents(installer, stack.files),
             "This deployment uses a different Compose recipe than the installer.")
     manifest = {
-        "format": 1, "postgres": 16, "arch": platform.machine(), "project": stack.project,
+        "format": 2, "postgres": 16, "arch": platform.machine(), "project": stack.project,
         "source": stack.source, "usb": stack.usb,
         "compose": {name: hashlib.sha256(data).hexdigest() for name, data in compose_files.items()},
     }

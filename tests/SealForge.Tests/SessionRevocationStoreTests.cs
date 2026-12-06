@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
@@ -68,7 +69,12 @@ public sealed class SessionRevocationStoreTests
             new Claim(AuthConstants.SessionIdClaim, "fallback-session")
         ], "Test"));
 
-        var rotated = await new SecurityStampRevocationFallback(db).TryRotateAsync(principal);
+        var services = new ServiceCollection();
+        services.AddSingleton(db);
+        await using var provider = services.BuildServiceProvider();
+        var rotated = await new SecurityStampRevocationFallback(
+            provider.GetRequiredService<IServiceScopeFactory>())
+            .TryRotateAsync(principal);
 
         Assert.True(rotated);
         Assert.NotEqual(originalStamp, user.SecurityStamp);

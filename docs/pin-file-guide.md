@@ -16,7 +16,7 @@ The envelope contains only `keyId`, `version`, `wrappedKey`, `nonce`, and authen
 
 ## Storage and leases
 
-`/var/lib/sealforge/pin` is owner-only `0700`; the encrypted blob uses `0400`, with Worker UID/GID `1654:1654`. A separate `pin-state` volume holds the durable zeroization marker. PIN persistence is selected per token in Admin → Tokens (Add/Edit) and stored on the token record; key material is not moved into the database.
+`/var/lib/sealforge/pin` is owner-only `0700`; the encrypted blob uses `0400`, with Worker UID/GID `1654:1654`. A separate `pin-state` volume holds the durable zeroization marker; an upgrade migrates the legacy blob-adjacent marker automatically. PIN persistence is selected per token in Admin → Tokens (Add/Edit) and stored on the token record; key material is not moved into the database.
 
 - Default `false`: the RSA key is process-local. Worker restart generates a new key; envelopes encrypted with the old key are rejected and PIN re-entry is required.
 - `true`: the RSA key and encrypted blob are stored owner-only in the Worker secret volume. Matching valid key/blob material can be used after restart. Corrupt/missing keys are not silently accepted; re-entry is required.

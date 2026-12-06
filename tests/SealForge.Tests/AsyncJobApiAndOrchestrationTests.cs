@@ -1076,7 +1076,6 @@ public class StaleProcessingJobRecoveryTests
             storage,
             new FakeVerificationTool(true),
             new DenyAfterCallsAuthorization(authorization, denyAtCall: 2),
-            new RecordingAuditService(),
             new FakeLogger<StaleProcessingJobRecoveryService>());
 
         var recovered = await service.RecoverAsync(CancellationToken.None);
@@ -1262,6 +1261,37 @@ public class LocalArtifactStorageTests
         {
             if (Directory.Exists(baseDir))
                 Directory.Delete(baseDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task CreateProcessingCopyAsync_CreatesAndDeletesAWorkerPrivateCopy()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        var processingDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        try
+        {
+            var storage = new LocalArtifactStorage(baseDir, processingDir);
+            await using var ms = new MemoryStream("input-data"u8.ToArray());
+            var reference = await storage.StoreInputAsync(ms, "test.exe", CancellationToken.None);
+
+            var copyPath = await storage.CreateProcessingCopyAsync(reference, CancellationToken.None);
+
+            Assert.StartsWith(Path.GetFullPath(processingDir), copyPath, StringComparison.Ordinal);
+            Assert.NotEqual(
+                Path.GetFullPath(Path.Combine(baseDir, reference)),
+                Path.GetFullPath(copyPath));
+            Assert.Equal("input-data", await File.ReadAllTextAsync(copyPath));
+
+            await storage.DeleteProcessingCopyAsync(copyPath, CancellationToken.None);
+            Assert.False(File.Exists(copyPath));
+        }
+        finally
+        {
+            if (Directory.Exists(baseDir))
+                Directory.Delete(baseDir, recursive: true);
+            if (Directory.Exists(processingDir))
+                Directory.Delete(processingDir, recursive: true);
         }
     }
 

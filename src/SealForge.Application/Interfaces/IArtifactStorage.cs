@@ -22,6 +22,17 @@ public interface IArtifactStorage
     Task<string> PrepareForProcessingAsync(string artifactReference, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Create a worker-private copy for a signing operation. The original path
+    /// must not be handed to external tools after validation.
+    /// </summary>
+    Task<string> CreateProcessingCopyAsync(string artifactReference, CancellationToken cancellationToken = default)
+        => PrepareForProcessingAsync(artifactReference, cancellationToken);
+
+    /// <summary>Delete a processing copy created by this storage instance.</summary>
+    Task DeleteProcessingCopyAsync(string processingPath, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
+    /// <summary>
     /// Retrieve a stored artifact as a stream.
     /// </summary>
     Task<Stream> RetrieveAsync(string artifactReference, CancellationToken cancellationToken = default);

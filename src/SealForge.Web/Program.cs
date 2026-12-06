@@ -1018,8 +1018,7 @@ v1Api.MapPost("/signing-jobs", async (
     ArtifactType artifactType;
     try
     {
-        var storedPath = await storage.PrepareForProcessingAsync(inputArtifactReference, ct);
-        await using var storedStream = new FileStream(storedPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        await using var storedStream = await storage.RetrieveAsync(inputArtifactReference, ct);
         var detection = await detector.DetectAsync(file.FileName, storedStream, ct);
 
         if (!detection.IsSuccess)
@@ -1628,6 +1627,12 @@ app.MapPost("/auth/mfa-reverify", async (
             cancellationToken);
         if (!revocationPersisted)
         {
+            // Keep the current process honest even when the durable write failed:
+            // remove the local ticket and revoke the in-memory session before 503.
+            ticketStore.Remove(httpContext.User);
+            RevokeSessionIfAuthenticated(httpContext.User,
+                httpContext.RequestServices.GetRequiredService<ISessionActivityStore>(),
+                "mfa-reverify-rate-limited");
             return Results.Json(
                 new MfaReVerificationClientResult(
                     Success: false,
