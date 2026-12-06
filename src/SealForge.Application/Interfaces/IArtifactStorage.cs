@@ -22,6 +22,15 @@ public interface IArtifactStorage
         => StoreAsync(sourcePath, category, cancellationToken);
 
     /// <summary>
+    /// Remove an unpublished temporary output and any unreferenced final
+    /// output for a failed/retried job.
+    /// </summary>
+    Task CleanupJobOutputsAsync(
+        string jobKey,
+        CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
+    /// <summary>
     /// Store an uploaded input stream, returning a neutral artifact reference.
     /// </summary>
     Task<string> StoreInputAsync(Stream stream, string fileName, CancellationToken cancellationToken = default);

@@ -70,32 +70,43 @@ public class LocalArtifactStorage : IArtifactStorage
         // Write a complete temporary file first, then replace the deterministic
         // reference with one atomic rename. A crash cannot expose a partial
         // output or delete the previous completed output before publication.
-        var temporaryRelative = Path.Combine(
-            category, $".{jobKey}-{Guid.NewGuid():N}.tmp");
+        var temporaryName = $".{jobKey}-{Guid.NewGuid():N}.tmp";
+        var finalName = Path.GetFileName(relativePath);
+        var (parent, _) = SafeArtifactFile.OpenParentHandle(_baseDirectory, relativePath);
         try
         {
             await using (var sourceStream = new FileStream(
                              sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read))
-            await using (var destinationStream = SafeArtifactFile.CreateNew(
-                             _baseDirectory, NormalizeReference(temporaryRelative)))
+            await using (var destinationStream = SafeArtifactFile.CreateNew(parent, temporaryName))
             {
                 await sourceStream.CopyToAsync(destinationStream, cancellationToken);
                 destinationStream.Flush(flushToDisk: true);
             }
 
-            SafeArtifactFile.Rename(_baseDirectory, temporaryRelative, relativePath);
+            SafeArtifactFile.RenameAt(parent, temporaryName, finalName);
             return relativePath;
+        }
+        catch
+        {
+            try
+            {
+                SafeArtifactFile.UnlinkAt(parent, finalName);
+            }
+            catch
+            {
+            }
+            throw;
         }
         finally
         {
             try
             {
-                SafeArtifactFile.Delete(_baseDirectory, NormalizeReference(temporaryRelative));
+                SafeArtifactFile.UnlinkAt(parent, temporaryName);
             }
             catch
             {
-                // Preserve the publish result.
             }
+            parent.Dispose();
         }
     }
 
@@ -122,6 +133,65 @@ public class LocalArtifactStorage : IArtifactStorage
         }
         catch (UnauthorizedAccessException)
         {
+        }
+    }
+
+    public Task CleanupJobOutputsAsync(
+        string jobKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(jobKey) ||
+            jobKey.Any(character => !char.IsAsciiHexDigit(character)))
+            throw new InvalidOperationException("The output job key must be hexadecimal.");
+
+        var outputDirectory = Path.Combine(_baseDirectory, "output");
+        if (!Directory.Exists(outputDirectory))
+            return Task.CompletedTask;
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(
+                         outputDirectory, $"{jobKey}.*", SearchOption.TopDirectoryOnly)
+                     .Concat(Directory.EnumerateFiles(
+                         outputDirectory, $".{jobKey}-*.tmp", SearchOption.TopDirectoryOnly)))
+            {
+                try
+                {
+                    SafeArtifactFile.Delete(
+                        _baseDirectory,
+                        NormalizeReference(Path.Combine("output", Path.GetFileName(file))));
+                }
+                catch
+                {
+                    // A concurrent cleanup may have removed it already.
+                }
+            }
+            TrySyncDirectory(outputDirectory);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static bool TrySyncDirectory(string directory)
+    {
+        if (!OperatingSystem.IsLinux())
+            return true;
+        var fd = open(directory, 0);
+        if (fd < 0)
+            return false;
+        try
+        {
+            return fsync(fd) == 0;
+        }
+        finally
+        {
+            close(fd);
         }
     }
 
@@ -378,4 +448,13 @@ public class LocalArtifactStorage : IArtifactStorage
                     $"Artifact reference resolves through a symbolic link: {candidate}");
         }
     }
+
+    [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)]
+    private static extern int open(string pathname, int flags);
+
+    [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)]
+    private static extern int fsync(int fd);
+
+    [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)]
+    private static extern int close(int fd);
 }

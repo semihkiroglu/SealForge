@@ -80,6 +80,15 @@ public sealed class StaleProcessingJobRecoveryService(
         SigningJob job,
         CancellationToken cancellationToken)
     {
+        try
+        {
+            await storage.CleanupJobOutputsAsync(job.Id.ToString("N"), CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not clear previous outputs for stale job {JobId}.", job.Id);
+        }
+
         if (string.IsNullOrWhiteSpace(job.InputArtifactReference) ||
             string.IsNullOrWhiteSpace(job.CertificateFingerprint))
         {

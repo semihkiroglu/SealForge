@@ -53,6 +53,52 @@ internal static class SafeArtifactFile
         }
     }
 
+    internal static (SafeFileHandle Parent, string Name) OpenParentHandle(
+        string root,
+        string relativePath)
+    {
+        if (!IsSupported)
+            throw new PlatformNotSupportedException("Directory handles require Linux.");
+        var (parent, name, _) = OpenParent(root, relativePath);
+        return (parent, name);
+    }
+
+    internal static FileStream CreateNew(SafeFileHandle parent, string name)
+    {
+        var fd = openat(
+            parent.DangerousGetHandle().ToInt32(),
+            name,
+            O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+            OwnerReadWrite);
+        if (fd < 0)
+            throw new IOException("Could not create the artifact temporary file.");
+        return new FileStream(
+            new SafeFileHandle((IntPtr)fd, ownsHandle: true),
+            FileAccess.Write,
+            bufferSize: 81920,
+            isAsync: false);
+    }
+
+    internal static void RenameAt(
+        SafeFileHandle parent,
+        string fromName,
+        string toName)
+    {
+        var fd = parent.DangerousGetHandle().ToInt32();
+        if (renameat(fd, fromName, fd, toName) != 0)
+            throw new IOException("Could not publish the artifact output.");
+        if (fsync(fd) != 0)
+            throw new IOException("Could not synchronize the artifact output directory.");
+    }
+
+    internal static void UnlinkAt(SafeFileHandle parent, string name)
+    {
+        var fd = parent.DangerousGetHandle().ToInt32();
+        if (unlinkat(fd, name, 0) != 0 &&
+            Marshal.GetLastPInvokeError() != ENOENT)
+            throw new IOException("Could not remove the artifact temporary file.");
+    }
+
     public static FileStream CreateNew(string root, string relativePath)
     {
         if (!IsSupported)
@@ -70,41 +116,6 @@ internal static class SafeArtifactFile
                 throw CreateException("create artifact", root, relativePath);
             return new FileStream(new SafeFileHandle((IntPtr)fd, ownsHandle: true),
                 FileAccess.Write, bufferSize: 81920, isAsync: false);
-        }
-        finally
-        {
-            parent.Dispose();
-        }
-    }
-
-    /// <summary>
-    /// Atomically rename a temporary artifact to its final reference through
-    /// the already-opened parent directory, then fsync that directory record.
-    /// </summary>
-    public static void Rename(string root, string fromRelativePath, string toRelativePath)
-    {
-        if (!IsSupported)
-        {
-            File.Move(
-                Path.Combine(root, fromRelativePath),
-                Path.Combine(root, toRelativePath),
-                overwrite: true);
-            return;
-        }
-
-        var fromName = Path.GetFileName(fromRelativePath);
-        if (string.IsNullOrEmpty(fromName) || fromName is "." or "..")
-            throw new InvalidOperationException("Artifact rename source is invalid.");
-
-        var (parent, toName, _) = OpenParent(root, toRelativePath);
-        try
-        {
-            var fd = parent.DangerousGetHandle().ToInt32();
-            if (renameat(fd, fromName, fd, toName) != 0)
-                throw CreateException("rename artifact", root, toRelativePath);
-
-            if (fsync(fd) != 0)
-                throw CreateException("sync artifact directory", root, toRelativePath);
         }
         finally
         {
