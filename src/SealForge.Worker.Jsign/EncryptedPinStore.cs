@@ -810,14 +810,13 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         {
         }
 
-        if (!TryGetPathState(_keyPath, out exists, out _))
-            return false;
-        if (!exists)
+        if (TryGetPathState(_keyPath, out exists, out _) && !exists)
             return true;
 
         try
         {
-            // A delete may fail while the file itself is still writable.
+            // A delete may fail while the file itself is still writable. Try
+            // truncation even when a follow-up stat was itself denied.
             // Truncating the persisted RSA key makes the surviving blob
             // permanently undecryptable without relying on another volume.
             using var stream = new FileStream(
