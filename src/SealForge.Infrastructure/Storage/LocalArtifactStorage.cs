@@ -73,6 +73,7 @@ public class LocalArtifactStorage : IArtifactStorage
         var temporaryName = $".{jobKey}-{Guid.NewGuid():N}.tmp";
         var finalName = Path.GetFileName(relativePath);
         var (parent, _) = SafeArtifactFile.OpenParentHandle(_baseDirectory, relativePath);
+        var renamed = false;
         try
         {
             await using (var sourceStream = new FileStream(
@@ -84,16 +85,21 @@ public class LocalArtifactStorage : IArtifactStorage
             }
 
             SafeArtifactFile.RenameAt(parent, temporaryName, finalName);
+            renamed = true;
+            SafeArtifactFile.SyncAt(parent);
             return relativePath;
         }
         catch
         {
-            try
+            if (renamed)
             {
-                SafeArtifactFile.UnlinkAt(parent, finalName);
-            }
-            catch
-            {
+                try
+                {
+                    SafeArtifactFile.UnlinkAt(parent, finalName);
+                }
+                catch
+                {
+                }
             }
             throw;
         }

@@ -1425,8 +1425,12 @@ public class LocalArtifactStorageTests
                 second, "output", key, CancellationToken.None);
 
             Assert.Equal(firstReference, secondReference);
-            Assert.Equal("second", await File.ReadAllTextAsync(
-                Path.Combine(baseDir, secondReference)));
+            var publishedPath = Path.Combine(baseDir, secondReference);
+            Assert.Equal("second", await File.ReadAllTextAsync(publishedPath));
+
+            await Assert.ThrowsAsync<FileNotFoundException>(() => storage.StoreForJobAsync(
+                Path.Combine(baseDir, "missing.exe"), "output", key, CancellationToken.None));
+            Assert.Equal("second", await File.ReadAllTextAsync(publishedPath));
         }
         finally
         {

@@ -87,7 +87,11 @@ internal static class SafeArtifactFile
         var fd = parent.DangerousGetHandle().ToInt32();
         if (renameat(fd, fromName, fd, toName) != 0)
             throw new IOException("Could not publish the artifact output.");
-        if (fsync(fd) != 0)
+    }
+
+    internal static void SyncAt(SafeFileHandle parent)
+    {
+        if (fsync(parent.DangerousGetHandle().ToInt32()) != 0)
             throw new IOException("Could not synchronize the artifact output directory.");
     }
 
