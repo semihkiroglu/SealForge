@@ -122,8 +122,7 @@ exists.
 - **Jsign integration:** The Jsign command receives `--storepass file:<lease-path>`;
   the raw PIN is never placed in process arguments.
 - See the [PIN guide](../operator/pin-protection.md) for the encrypted envelope
-  deployment flow. The plaintext PIN file flow and the development fallback
-  have been **removed**.
+  deployment flow.
 
 ## Token / key protection
 
@@ -139,8 +138,8 @@ exists.
 - The SunPKCS11 configuration is passed to Jsign as `--keystore` (the worker
   generates it as a short-lived file from the authorized module/slot
   settings), and the certificate's PKCS#11 `CKA_LABEL` is passed as
-  `--alias`. Module/slot/certificate environment overrides have been
-  removed; the target certificate comes from per-job authorization and
+  `--alias`. Module/slot/certificate selection comes from the Admin UI and
+  PostgreSQL; the target certificate comes from per-job authorization and
   cannot be silently replaced with another certificate.
 - Before signing, `Pkcs11KeyAccessProvider` loads the authorized module,
   opens an authenticated PKCS#11 session, and closes the session. Because
@@ -554,8 +553,7 @@ and mounted read-only into Web and worker. The PIN is never a plaintext
 file: production deployments use the browser-encrypted envelope in the
 `pin-store` volume; a separate `pin-state` volume keeps the zeroization marker
 durable if the PIN volume itself cannot be written, and a marker in the
-worker-private `processing` volume is the third independent barrier. The legacy `PIN_FILE` path
-and its fallback have been removed. Trust input accepts only reviewed CA
+worker-private `processing` volume is the third independent barrier. Trust input accepts only reviewed CA
 material. See the
 [Trust Store guide](../operator/trust-store.md) for the one-shot `.crt` import
 contract and the
@@ -640,22 +638,6 @@ The worker mounts the same `app-secrets` volume read-only (it requires
 plan can invalidate cookies or make protected database values unreadable.
 Back up the volume
 ([Deployment guide](../operator/deployment-docker-compose.md#secretprotector-key)).
-
-## Known current implementation limits
-
-The following notes are verified against the current V1 code and Compose
-files. They are not security guarantees; they must be addressed before
-considering the deployment production-ready:
-
-1. **SecretProtector key contract:** Compose mounts the
-   `sealforge_protector_key` file into the Web service and fails closed when
-   the file is missing/invalid. Local `Development`, `Testing`, and
-   `IntegrationTest` hosts may use the deterministic fallback only when the
-   environment explicitly allows it; production never permits the fallback.
-
-> Note: The manual rate-limit unlock audit gap has been closed;
-> `POST /admin/rate-limits/unlock` now publishes a `LoginRateLimitUnlocked`
-> audit event.
 
 ## Legal / packaging
 

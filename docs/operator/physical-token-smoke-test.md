@@ -77,4 +77,4 @@ permissions arbitrarily for testing.
 On failure, inspect ErrorCode in Admin Jobs and audit records. PIN/key failures
 are not automatically retried: follow encrypted PIN provisioning, soft-lock
 re-enable, and fresh-MFA procedures. Existing installations must follow the
-[upgrade instructions](signing-permissions-upgrade.md).
+[deployment guide](deployment-docker-compose.md).

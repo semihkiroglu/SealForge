@@ -18,8 +18,6 @@ reference for operators, integrators, and developers.
   PKCS#11 configuration.
 - [Operations](operator/operations.md) — Health checks, backup/restore,
   uninstall, admin recovery, and troubleshooting.
-- [Signing Permissions upgrade](operator/signing-permissions-upgrade.md) —
-  One-time backup, migration prerequisites, and explicit reset procedure.
 - [Release signing and bootstrap trust](operator/release-signing.md) — Signed
   TUI bundle, offline image publication, and the protected release register.
 - [Physical token end-to-end test](operator/physical-token-smoke-test.md) — Real
@@ -42,15 +40,11 @@ reference for operators, integrators, and developers.
 - [API reference](developer/api.md) — Explicit `assignmentId`, job states,
   owner-only download.
 
-## Publishing
-
-- [Docker Hub repository descriptions](publishing/docker-hub/README.md) — Public
-  image descriptions, version policy, and links.
-
 ## Quick links
 
 - [Main README](../README.md)
 - [Contributing](../CONTRIBUTING.md)
 - [Security policy](../SECURITY.md)
+- [Docker Hub repository descriptions](../deploy/docker-hub/README.md)
 - [Main Compose file](../docker-compose.yml)
 - [Nginx configuration](../deploy/nginx/conf.d/default.conf)

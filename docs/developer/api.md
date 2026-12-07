@@ -61,9 +61,6 @@ There is **no synchronous endpoint**. Clients must poll status after submission.
 | `Expired` | Output TTL expired before download |
 | `BlockedByTokenState` | Token soft-locked; admin review required |
 
-`AwaitingPin` replaces the old `AwaitingAdminApproval` status used for missing
-PINs. Update any clients that match the old value.
-
 ## List Signing Permissions
 
 `GET /api/v1/signing-permissions` lists the API client's **own** available

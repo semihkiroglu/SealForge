@@ -85,8 +85,8 @@ Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) i
 > **PIN management:** production does **not** require a PIN file. The PIN is
 > entered once in the Admin → Tokens UI and stored in the worker's `pin-store`
 > volume as a browser-encrypted envelope. The plaintext
-> `token_pin` file flow is **removed** — no PIN file, no `secrets/`
-> mount, and no development fallback (see [PIN guide](pin-protection.md)).
+> PIN material is stored only as the browser-encrypted envelope in the
+> `pin-store` volume (see [PIN guide](pin-protection.md)).
 
 ## Directory Layout
 
@@ -152,8 +152,7 @@ POSTGRES_PASSWORD=change-me
 > **PIN in production:** the production path stores only a browser-encrypted
 > PIN envelope. The operator enters the PIN once in the Admin → Tokens page
 > (WebCrypto → worker's RSA public key → encrypted envelope on the
-> `pin-store` volume). The plaintext `token_pin` file flow is **removed** — no
-> PIN file, no `secrets/` mount, no development fallback.
+> `pin-store` volume). No plaintext PIN file or `secrets/` mount is used.
 
 ## Production Deployment Checklist
 
