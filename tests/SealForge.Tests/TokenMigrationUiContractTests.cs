@@ -136,6 +136,30 @@ public sealed class TokenMigrationUiContractTests
         Assert.Equal(1, migration.PreviewCurrentCalls);
     }
 
+    [Fact]
+    public async Task CurrentTokenPath_MfaCancel_ReleasesEntryButtons()
+    {
+        await using var context = CreateContext(
+            Slots(SourceSlot(), TargetSlot()),
+            mfaFresh: false);
+        var cut = context.Render<TokensPage>();
+
+        await OpenMigrationAsync(cut);
+        await cut.Find(".sf-token-migration-current").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(
+            cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
+
+        var mfaDialog = cut.Find("[role='dialog'][aria-label='MFA verification']");
+        await mfaDialog.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Cancel")
+            .ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Empty(
+            cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
+        Assert.False(cut.Find(".sf-token-migration-current").HasAttribute("disabled"));
+        Assert.False(cut.Find(".sf-token-migration-new").HasAttribute("disabled"));
+    }
+
     private static async Task OpenMigrationAsync(IRenderedComponent<TokensPage> cut)
     {
         cut.WaitForAssertion(() => Assert.Single(
@@ -149,13 +173,23 @@ public sealed class TokenMigrationUiContractTests
 
     private static BunitContext CreateContext(
         TokenSlotsResponse slots,
-        UiTokenMigrationService? migration = null)
+        UiTokenMigrationService? migration = null,
+        bool mfaFresh = true)
     {
         var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
         UiRenderTestHelpers.AddDatabase(context);
 
-        var adminAuth = new UiAdminAuthorizationService();
+        var adminAuth = new UiAdminAuthorizationService
+        {
+            Current = new AdminActionAuthorization
+            {
+                IsAdmin = true,
+                IsMfaAuthenticated = true,
+                IsMfaFresh = mfaFresh,
+                AdminUserId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+            }
+        };
         context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
         context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(

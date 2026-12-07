@@ -1026,6 +1026,9 @@
     {
         _showMfa = false;
         _pendingMfaAction = null;
+        // Cancelling MFA ends the interrupted action; never leave its lock set.
+        _busy = false;
+        _scanning = false;
         _message = "MFA verification was cancelled.";
         _messageIsError = true;
         return Task.CompletedTask;
