@@ -854,7 +854,6 @@
     private bool _showTokenDetails;
     private bool _registrationLoaded;
     private bool _loadingRegisteredToken = true;
-    private bool _wizardScanning;
     private bool _wizardBusy;
     private bool _wizardPinPersist;
     private string _wizardTimestampUrl = string.Empty;
@@ -1546,7 +1545,6 @@
     private async Task<bool> ScanWizardAsync(CancellationToken cancellationToken = default)
     {
         await _wizardScanGate.WaitAsync(cancellationToken);
-        _wizardScanning = true;
         try
         {
             var inventoryTask = WorkerTokenSlotsService.GetSlotsAsync(cancellationToken);
@@ -1621,7 +1619,6 @@
         }
         finally
         {
-            _wizardScanning = false;
             _wizardScanGate.Release();
         }
     }
