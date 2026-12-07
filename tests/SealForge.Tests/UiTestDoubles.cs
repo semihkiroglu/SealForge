@@ -65,7 +65,8 @@ internal sealed class UiTokenConfigurationService : ITokenConfigurationService
             token.Manufacturer ?? string.Empty,
             settings.TimestampUrl,
             settings.PinPersist,
-            token.Certificates ?? []);
+            token.Certificates ?? [],
+            settings.PinSingleUse);
         return Task.FromResult(TokenConfigurationResult.Success());
     }
 
@@ -79,7 +80,8 @@ internal sealed class UiTokenConfigurationService : ITokenConfigurationService
             Registration = registration with
             {
                 TimestampUrl = settings.TimestampUrl,
-                PinPersist = settings.PinPersist
+                PinPersist = settings.PinPersist,
+                PinSingleUse = settings.PinSingleUse
             };
         }
         return Task.FromResult(TokenConfigurationResult.Success());

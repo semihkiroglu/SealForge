@@ -334,14 +334,21 @@
                                     Enter the user PIN for the selected token, not your administrator or MFA code.
                                 </MudText>
                                 <MudDivider Class="my-4" />
-                                <MudSwitch T="bool"
-                                           @bind-Value="_wizardPinPersist"
-                                           Color="Color.Warning"
-                                           Disabled="@_wizardBusy"
-                                           Label="Persist encrypted PIN/key across worker restart" />
-                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
-                                    Off: the worker creates a new key after every restart and the PIN must be entered again.
-                                    On: the encrypted PIN and RSA key remain in the owner-only secret volume.
+                                <MudSelect T="PinPersistenceMode"
+                                           @bind-Value="_wizardPinMode"
+                                           Label="PIN lifetime"
+                                           Variant="Variant.Outlined"
+                                           FullWidth="true"
+                                           Disabled="@_wizardBusy">
+                                    @foreach (var mode in Enum.GetValues<PinPersistenceMode>())
+                                    {
+                                        <MudSelectItem T="PinPersistenceMode" Value="@mode">
+                                            @PinPersistenceModeText.Label(mode)
+                                        </MudSelectItem>
+                                    }
+                                </MudSelect>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
+                                    @PinPersistenceModeText.Description(_wizardPinMode)
                                 </MudText>
                             </MudPaper>
 
@@ -412,8 +419,8 @@
                                             <MudText Typo="Typo.body2">@TimestampAuthorityLabel(_wizardTimestampUrl)</MudText>
                                         </MudItem>
                                         <MudItem xs="12" sm="6" md="4">
-                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">PIN persistence</MudText>
-                                            <MudText Typo="Typo.body2">@(_wizardPinPersist ? "Enabled — secret volume" : "Disabled — re-enter after restart")</MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">PIN lifetime</MudText>
+                                            <MudText Typo="Typo.body2">@PinPersistenceModeText.Label(_wizardPinMode)</MudText>
                                         </MudItem>
                                     </MudGrid>
                                 </MudPaper>
@@ -616,14 +623,22 @@
                             A new PIN is encrypted in-browser and sent only on save; plaintext never reaches PostgreSQL.
                         </MudText>
                         <div class="mt-3">
-                            <MudSwitch T="bool"
-                                       @bind-Value="_editPinPersist"
-                                       @bind-Value:after="SavePinPersistAsync"
-                                       Color="Color.Warning"
-                                       Disabled="@IsTokenDetailsBusy"
-                                       Label="Persist encrypted PIN/key across restarts" />
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
-                                On: keep encrypted PIN/key in owner-only volume. Off: re-enter PIN after restart.
+                            <MudSelect T="PinPersistenceMode"
+                                       Value="@_editPinMode"
+                                       ValueChanged="OnEditPinModeChanged"
+                                       Label="PIN lifetime"
+                                       Variant="Variant.Outlined"
+                                       FullWidth="true"
+                                       Disabled="@IsTokenDetailsBusy">
+                                @foreach (var mode in Enum.GetValues<PinPersistenceMode>())
+                                {
+                                    <MudSelectItem T="PinPersistenceMode" Value="@mode">
+                                        @PinPersistenceModeText.Label(mode)
+                                    </MudSelectItem>
+                                }
+                            </MudSelect>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
+                                @PinPersistenceModeText.Description(_editPinMode)
                             </MudText>
                             @if (_settingsSaving)
                             {
@@ -855,10 +870,10 @@
     private bool _registrationLoaded;
     private bool _loadingRegisteredToken = true;
     private bool _wizardBusy;
-    private bool _wizardPinPersist;
+    private PinPersistenceMode _wizardPinMode = PinPersistenceMode.WorkerSession;
     private string _wizardTimestampUrl = string.Empty;
     private string _editTimestampUrl = string.Empty;
-    private bool _editPinPersist;
+    private PinPersistenceMode _editPinMode = PinPersistenceMode.WorkerSession;
     private bool _settingsSaving;
     private bool _pendingSettingsSave;
     private EncryptedPinBlob? _wizardEncryptedPin;
@@ -1123,7 +1138,9 @@
     private void ResetTokenSettingsDraft()
     {
         _editTimestampUrl = _persistedSelection?.TimestampUrl ?? string.Empty;
-        _editPinPersist = _persistedSelection?.PinPersist ?? false;
+        _editPinMode = PinPersistenceModeText.FromPolicy(
+            _persistedSelection?.PinPersist ?? false,
+            _persistedSelection?.PinSingleUse ?? false);
     }
 
     private void SelectLockedToken(KeyAccessState state)
@@ -1211,8 +1228,10 @@
         }
 
         var expectedRegistrationId = registration.Id;
-        var original = new TokenOperationalSettings(registration.TimestampUrl, registration.PinPersist);
-        var desired = new TokenOperationalSettings(normalizedUrl, registration.PinPersist);
+        var original = new TokenOperationalSettings(
+            registration.TimestampUrl, registration.PinPersist, registration.PinSingleUse);
+        var desired = new TokenOperationalSettings(
+            normalizedUrl, registration.PinPersist, registration.PinSingleUse);
         _settingsSaving = true;
         try
         {
@@ -1242,17 +1261,29 @@
         }
     }
 
+    private async Task OnEditPinModeChanged(PinPersistenceMode mode)
+    {
+        _editPinMode = mode;
+        await SavePinPersistAsync();
+    }
+
     private async Task SavePinPersistAsync()
     {
         if (_persistedSelection is not { } registration || IsTokenDetailsBusy)
             return;
-        if (_editPinPersist == registration.PinPersist)
+        var currentMode = PinPersistenceModeText.FromPolicy(
+            registration.PinPersist, registration.PinSingleUse);
+        if (_editPinMode == currentMode)
             return;
 
         _detailsMessageTabIndex = 1;
         var expectedRegistrationId = registration.Id;
-        var original = new TokenOperationalSettings(registration.TimestampUrl, registration.PinPersist);
-        var desired = new TokenOperationalSettings(registration.TimestampUrl, _editPinPersist);
+        var original = new TokenOperationalSettings(
+            registration.TimestampUrl, registration.PinPersist, registration.PinSingleUse);
+        var desired = new TokenOperationalSettings(
+            registration.TimestampUrl,
+            _editPinMode == PinPersistenceMode.AcrossRestarts,
+            _editPinMode == PinPersistenceMode.OneJob);
         _settingsSaving = true;
         var saved = false;
         try
@@ -1281,7 +1312,9 @@
             if (!_pendingSettingsSave)
             {
                 if (!saved)
-                    _editPinPersist = _persistedSelection?.PinPersist ?? false;
+                    _editPinMode = PinPersistenceModeText.FromPolicy(
+                        _persistedSelection?.PinPersist ?? false,
+                        _persistedSelection?.PinSingleUse ?? false);
                 _settingsSaving = false;
             }
         }
@@ -1328,7 +1361,9 @@
             _persistedSelection = await TokenConfigurationService.GetRegistrationAsync();
             await LoadTokenStatusAsync();
             RefreshTokenRows();
-            _editPinPersist = _persistedSelection?.PinPersist ?? false;
+            _editPinMode = PinPersistenceModeText.FromPolicy(
+                _persistedSelection?.PinPersist ?? false,
+                _persistedSelection?.PinSingleUse ?? false);
             if (!string.Equals(desired.TimestampUrl, original.TimestampUrl, StringComparison.Ordinal))
                 _editTimestampUrl = _persistedSelection?.TimestampUrl ?? string.Empty;
             _detailsMessage = result.Warning ?? "Token configuration saved.";
@@ -1351,8 +1386,13 @@
 
     private void RevertPinPersistDraft(TokenOperationalSettings original, TokenOperationalSettings desired)
     {
-        if (desired.PinPersist != original.PinPersist)
-            _editPinPersist = _persistedSelection?.PinPersist ?? original.PinPersist;
+        if (desired.PinPersist != original.PinPersist ||
+            desired.PinSingleUse != original.PinSingleUse)
+        {
+            _editPinMode = PinPersistenceModeText.FromPolicy(
+                _persistedSelection?.PinPersist ?? original.PinPersist,
+                _persistedSelection?.PinSingleUse ?? original.PinSingleUse);
+        }
     }
 
     private bool CanReEnableToken()
@@ -1489,7 +1529,7 @@
         _showAddTokenWizard = true;
         _wizardStep = 0;
         _wizardTimestampUrl = string.Empty;
-        _wizardPinPersist = false;
+        _wizardPinMode = PinPersistenceMode.WorkerSession;
         _wizardEncryptedPin = null;
         _response = null;
         _wizardSelectedToken = null;
@@ -1949,7 +1989,10 @@
 
             _wizardEncryptedPin = null;
             var selectionResult = await TokenConfigurationService.RegisterAsync(token,
-                new TokenOperationalSettings(_wizardTimestampUrl, _wizardPinPersist), encryptedPin);
+                new TokenOperationalSettings(
+                    _wizardTimestampUrl,
+                    _wizardPinMode == PinPersistenceMode.AcrossRestarts,
+                    _wizardPinMode == PinPersistenceMode.OneJob), encryptedPin);
             if (!selectionResult.Succeeded)
             {
                 if (IsMfaFailure(selectionResult.Error))
@@ -2067,7 +2110,9 @@
         if (pendingSettingsSave)
         {
             _settingsSaving = false;
-            _editPinPersist = _persistedSelection?.PinPersist ?? false;
+            _editPinMode = PinPersistenceModeText.FromPolicy(
+                _persistedSelection?.PinPersist ?? false,
+                _persistedSelection?.PinSingleUse ?? false);
         }
 
         if (pendingPinProvision)

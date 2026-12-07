@@ -29,7 +29,8 @@ public sealed class AdminTokenConfigurationService(
         return token is null ? null : new(token.Id, token.SlotId, token.Label, token.ModulePath, token.Serial,
             token.Manufacturer, token.TimestampUrl, token.PinPersist,
             token.Certificates.Where(c => !c.IsRetired)
-                .Select(c => new TokenCertificateInfo(c.Thumbprint, c.Label, c.Der, c.KeyId, Id: c.Id)).ToArray());
+                .Select(c => new TokenCertificateInfo(c.Thumbprint, c.Label, c.Der, c.KeyId, Id: c.Id)).ToArray(),
+            token.PinSingleUse);
     }
 
     public async Task<TokenConfigurationResult> RegisterAsync(TokenSlotInfo requested,
@@ -73,7 +74,7 @@ public sealed class AdminTokenConfigurationService(
                         var token = inventory.Token;
                         var registration = new RegisteredToken(token.SlotId, token.SourceLib,
                             token.Label ?? string.Empty, token.Serial!, token.Manufacturer!);
-                        registration.SetOperationalSettings(timestampUrl, settings.PinPersist);
+                        registration.SetOperationalSettings(timestampUrl, settings.PinPersist, settings.PinSingleUse);
                         foreach (var item in token.Certificates!)
                         {
                             if (item.Error is not null || item.Der is not { Length: > 0 })
@@ -149,7 +150,8 @@ public sealed class AdminTokenConfigurationService(
             token.Certificates.Where(certificate => !certificate.IsRetired)
                 .Select(certificate => new TokenCertificateInfo(
                     certificate.Thumbprint, certificate.Label, certificate.Der, certificate.KeyId,
-                    Id: certificate.Id)).ToArray());
+                    Id: certificate.Id)).ToArray(),
+            token.PinSingleUse);
 
     public async Task<TokenConfigurationResult> UpdateSettingsAsync(Guid expectedRegistrationId,
         TokenOperationalSettings originalSettings, TokenOperationalSettings settings, CancellationToken cancellationToken = default)
@@ -169,11 +171,14 @@ public sealed class AdminTokenConfigurationService(
             var commandAudit = scope.ServiceProvider.GetRequiredService<IAuditService>();
             var token = await commandDb.RegisteredTokens.SingleOrDefaultAsync(t => t.Enabled, cancellationToken);
             if (token is null || token.Id != expectedRegistrationId ||
-                token.TimestampUrl != originalSettings.TimestampUrl || token.PinPersist != originalSettings.PinPersist)
+                token.TimestampUrl != originalSettings.TimestampUrl ||
+                token.PinPersist != originalSettings.PinPersist ||
+                token.PinSingleUse != originalSettings.PinSingleUse)
                 return TokenConfigurationResult.Failure("Token settings changed or registration is stale. Reload and retry.");
-            token.SetOperationalSettings(normalized, settings.PinPersist);
+            token.SetOperationalSettings(normalized, settings.PinPersist, settings.PinSingleUse);
             commandDb.Entry(token).Property(item => item.TimestampUrl).IsModified = true;
             commandDb.Entry(token).Property(item => item.PinPersist).IsModified = true;
+            commandDb.Entry(token).Property(item => item.PinSingleUse).IsModified = true;
             await SaveAuditedAsync(commandDb, commandAudit, "TokenConfigurationSettingsChanged", adminId.Value, token, cancellationToken);
             return TokenConfigurationResult.Success();
         }

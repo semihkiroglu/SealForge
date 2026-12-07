@@ -231,6 +231,27 @@ public class Worker : BackgroundService
             await TryDeleteInputAfterFinalizationAsync(job, finalStatus);
             await TryDeleteProcessingCopyAfterFinalizationAsync(job, finalStatus);
 
+            if (pinProvider is not null)
+            {
+                var singleUse = await services
+                    .GetRequiredService<WorkerTokenConfigurationResolver>()
+                    .ReadPinSingleUsePolicyAsync(CancellationToken.None);
+                if (singleUse)
+                {
+                    try
+                    {
+                        await pinProvider.ZeroizeAsync("token_pin", CancellationToken.None);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(
+                            ex,
+                            "Single-use PIN zeroization failed after job {JobId}. WorkerId: {WorkerId}",
+                            job.Id, _workerId);
+                    }
+                }
+            }
+
             _logger.LogInformation(
                 "Job {JobId} finished with status {Status}. WorkerId: {WorkerId}",
                 job.Id, finalStatus, _workerId);

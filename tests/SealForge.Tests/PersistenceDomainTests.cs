@@ -486,6 +486,8 @@ public class EfModelNoPinPropertyTests
 
         Assert.Equal(typeof(bool),
             typeof(RegisteredToken).GetProperty(nameof(RegisteredToken.PinPersist))?.PropertyType);
+        Assert.Equal(typeof(bool),
+            typeof(RegisteredToken).GetProperty(nameof(RegisteredToken.PinSingleUse))?.PropertyType);
     }
 
     [Fact]
@@ -501,6 +503,8 @@ public class EfModelNoPinPropertyTests
         Assert.NotNull(registeredToken);
         Assert.Equal(typeof(bool),
             registeredToken.FindProperty(nameof(RegisteredToken.PinPersist))?.ClrType);
+        Assert.Equal(typeof(bool),
+            registeredToken.FindProperty(nameof(RegisteredToken.PinSingleUse))?.ClrType);
 
         foreach (var entityType in model.GetEntityTypes())
         {
@@ -516,7 +520,8 @@ public class EfModelNoPinPropertyTests
     private static bool IsPinSecretProperty(string name, Type entityType) =>
         name.Contains("Pin", StringComparison.OrdinalIgnoreCase) &&
         !(entityType == typeof(RegisteredToken) &&
-          name == nameof(RegisteredToken.PinPersist));
+          (name == nameof(RegisteredToken.PinPersist) ||
+           name == nameof(RegisteredToken.PinSingleUse)));
 }
 
 // ──────────────────────────────────────────────────────────────

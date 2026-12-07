@@ -7,7 +7,8 @@ public enum TokenMigrationMode
     CurrentTokenCertificates
 }
 
-public sealed record TokenMigrationSettings(string TimestampUrl, bool PinPersist);
+public sealed record TokenMigrationSettings(
+    string TimestampUrl, bool PinPersist, bool PinSingleUse = false);
 
 /// <summary>The currently registered token, shown even when it is not attached.</summary>
 public sealed record TokenMigrationSource(

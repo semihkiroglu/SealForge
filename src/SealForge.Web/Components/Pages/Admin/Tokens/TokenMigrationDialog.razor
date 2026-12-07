@@ -4,6 +4,7 @@
 @using SealForge.Application.Interfaces
 @using SealForge.Web.Components.Pages.Admin
 @using SealForge.Web.Services
+@using SealForge.Web.Ui
 @using Microsoft.JSInterop
 @implements IAsyncDisposable
 @inject ITokenMigrationService MigrationService
@@ -246,14 +247,21 @@
                                         Enter the PKCS#11 user PIN for the new token, not your administrator or MFA code.
                                     </MudText>
                                     <MudDivider Class="my-4" />
-                                    <MudSwitch T="bool"
-                                               @bind-Value="_pinPersist"
-                                               Color="Color.Warning"
-                                               Disabled="@_busy"
-                                               Label="Persist encrypted PIN/key across restarts" />
-                                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
-                                        Off: the worker creates a new key after every restart and the PIN must be entered again.
-                                        On: the encrypted PIN and RSA key remain in the owner-only secret volume.
+                                    <MudSelect T="PinPersistenceMode"
+                                               @bind-Value="_pinMode"
+                                               Label="PIN lifetime"
+                                               Variant="Variant.Outlined"
+                                               FullWidth="true"
+                                               Disabled="@_busy">
+                                        @foreach (var mode in Enum.GetValues<PinPersistenceMode>())
+                                        {
+                                            <MudSelectItem T="PinPersistenceMode" Value="@mode">
+                                                @PinPersistenceModeText.Label(mode)
+                                            </MudSelectItem>
+                                        }
+                                    </MudSelect>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
+                                        @PinPersistenceModeText.Description(_pinMode)
                                     </MudText>
                                 </MudPaper>
                             </MudStep>
@@ -348,8 +356,8 @@
                                             <MudText Typo="Typo.body2">@(string.IsNullOrWhiteSpace(_timestampUrl) ? "Not configured — signing blocked" : _timestampUrl)</MudText>
                                         </MudItem>
                                         <MudItem xs="12" sm="6" md="4">
-                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">PIN persistence</MudText>
-                                            <MudText Typo="Typo.body2">@(_pinPersist ? "Enabled — secret volume" : "Disabled — re-enter after restart")</MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">PIN lifetime</MudText>
+                                            <MudText Typo="Typo.body2">@PinPersistenceModeText.Label(_pinMode)</MudText>
                                         </MudItem>
                                     </MudGrid>
                                 </MudPaper>
@@ -476,7 +484,7 @@
     private bool _messageIsError;
     private bool _scanFailureMessage;
     private string _timestampUrl = string.Empty;
-    private bool _pinPersist;
+    private PinPersistenceMode _pinMode = PinPersistenceMode.WorkerSession;
     private EncryptedPinBlob? _encryptedPin;
     private TokenMigrationPreview? _preview;
     private readonly Dictionary<Guid, string> _mappingTargets = new();
@@ -516,7 +524,9 @@
         {
             Reset();
             _timestampUrl = Source?.TimestampUrl ?? string.Empty;
-            _pinPersist = Source?.PinPersist ?? false;
+            _pinMode = PinPersistenceModeText.FromPolicy(
+                Source?.PinPersist ?? false,
+                Source?.PinSingleUse ?? false);
         }
         else if (!Visible && _wasVisible)
         {
@@ -979,7 +989,10 @@
                 ? await MigrationService.CommitNewTokenAsync(new TokenNewTokenCommitRequest(
                     Source.Id,
                     TargetOf(_selectedTargetSlot!),
-                    new TokenMigrationSettings(_timestampUrl, _pinPersist),
+                    new TokenMigrationSettings(
+                        _timestampUrl,
+                        _pinMode == PinPersistenceMode.AcrossRestarts,
+                        _pinMode == PinPersistenceMode.OneJob),
                     _encryptedPin!,
                     mappings,
                     _preview.Snapshot))

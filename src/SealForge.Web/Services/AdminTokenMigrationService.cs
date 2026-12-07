@@ -747,7 +747,10 @@ public sealed class AdminTokenMigrationService(
             return TokenConfigurationResult.Failure(
                 "The target token identity is invalid. Migration was not applied.");
         }
-        newToken.SetOperationalSettings(timestampUrl, request.Settings.PinPersist);
+        newToken.SetOperationalSettings(
+            timestampUrl,
+            request.Settings.PinPersist,
+            request.Settings.PinSingleUse);
         var newByFingerprint = new Dictionary<string, TokenCertificate>(
             StringComparer.Ordinal);
         foreach (var certificateInfo in parsed.Certificates)

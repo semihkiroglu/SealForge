@@ -569,6 +569,9 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.Property<bool>("PinPersist")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("PinSingleUse")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Serial")
                         .IsRequired()
                         .HasMaxLength(255)

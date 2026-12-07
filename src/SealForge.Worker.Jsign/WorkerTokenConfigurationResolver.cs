@@ -60,6 +60,17 @@ public sealed class WorkerTokenConfigurationResolver(JsignOptions options, IServ
         finally { _refreshGate.Release(); }
     }
 
+    public async Task<bool> ReadPinSingleUsePolicyAsync(CancellationToken cancellationToken = default)
+    {
+        await _refreshGate.WaitAsync(cancellationToken);
+        try
+        {
+            var token = await ReadActiveRegistrationAsync(cancellationToken);
+            return token?.PinSingleUse ?? false;
+        }
+        finally { _refreshGate.Release(); }
+    }
+
     private async Task<ActiveRegistration?> ReadActiveRegistrationAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
@@ -73,7 +84,8 @@ public sealed class WorkerTokenConfigurationResolver(JsignOptions options, IServ
                 token.Serial,
                 token.Manufacturer,
                 token.TimestampUrl,
-                token.PinPersist))
+                token.PinPersist,
+                token.PinSingleUse))
             .SingleOrDefaultAsync(cancellationToken);
     }
 
@@ -84,5 +96,6 @@ public sealed class WorkerTokenConfigurationResolver(JsignOptions options, IServ
         string Serial,
         string Manufacturer,
         string TimestampUrl,
-        bool PinPersist);
+        bool PinPersist,
+        bool PinSingleUse);
 }

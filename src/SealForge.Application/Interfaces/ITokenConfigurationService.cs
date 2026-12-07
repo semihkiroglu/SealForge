@@ -5,9 +5,10 @@ namespace SealForge.Application.Interfaces;
 /// <summary>One physical registration in V1; every certificate is inventoried without a default.</summary>
 public sealed record TokenRegistration(Guid Id, ulong SlotId, string TokenLabel, string SourceLib,
     string TokenSerial, string TokenManufacturer, string TimestampUrl, bool PinPersist,
-    IReadOnlyList<TokenCertificateInfo> Certificates);
+    IReadOnlyList<TokenCertificateInfo> Certificates, bool PinSingleUse = false);
 
-public sealed record TokenOperationalSettings(string TimestampUrl, bool PinPersist);
+public sealed record TokenOperationalSettings(
+    string TimestampUrl, bool PinPersist, bool PinSingleUse = false);
 
 public sealed record TokenConfigurationResult(bool Succeeded, string? Error = null, string? Warning = null)
 {
