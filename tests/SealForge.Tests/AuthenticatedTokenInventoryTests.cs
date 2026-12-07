@@ -105,6 +105,26 @@ public sealed class AuthenticatedTokenInventoryTests : IAsyncLifetime
     }
 
     [SoftHsmFact]
+    public async Task TransientLease_ReadsInventoryWithProvidedPinWithoutChangingActiveStore()
+    {
+        using var store = CreatePinStore(
+            _root,
+            Convert.ToHexString(RandomNumberGenerator.GetBytes(12)));
+        var correctBlob = Encrypt(store.PublicKey, _token.TokenPin);
+        await using var transientLease = await store.MaterializeEncryptedBlobAsync(
+            correctBlob,
+            "migration-preview");
+
+        var inventory = await new Pkcs11KeyAccessProvider(store)
+            .ReadEnrollmentInventoryWithLeaseAsync(RequestedIdentity(), transientLease);
+
+        Assert.Equal(TokenSlotStatus.Operable, inventory.Status);
+        Assert.NotNull(inventory.Certificates);
+        Assert.Equal(2, inventory.Certificates!.Count);
+        Assert.True((await store.GetStatusAsync(PinSecretName)).Available);
+    }
+
+    [SoftHsmFact]
     public async Task UnauthenticatedDiscovery_MissesPinProtectedCertificate_ThatAuthenticatedEnrollmentIncludes()
     {
         // The read-only discovery scan never logs in, so it cannot see
@@ -787,6 +807,42 @@ public sealed class WorkerTokenSlotsEnrollmentContractTests
 
         Assert.False(result.Succeeded);
         Assert.NotNull(result.Error);
+    }
+
+    [Fact]
+    public async Task EnrollmentPreview_PostsEncryptedPinToThePreviewRoute()
+    {
+        string? body = null;
+        var handler = new StubHandler(async request =>
+        {
+            body = request.Method == HttpMethod.Post
+                ? await request.Content!.ReadAsStringAsync()
+                : null;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new TokenSlotInfo(
+                    SlotId: 3, Label: "t", Serial: "s", Manufacturer: "m",
+                    SourceLib: "/usr/lib/softhsm/libsofthsm2.so",
+                    Status: TokenSlotStatus.Operable,
+                    Certificates: [new TokenCertificateInfo("AA", "label", [0x30, 0x00], "01")]))
+            };
+        });
+        var service = new WorkerTokenSlotsService(new HttpClient(handler)
+        {
+            BaseAddress = new Uri("http://worker.test/")
+        });
+
+        var result = await service.GetEnrollmentInventoryWithPinAsync(
+            new TokenSlotInfo(
+                SlotId: 3, Label: "t", Serial: "s", Manufacturer: "m",
+                SourceLib: "/usr/lib/softhsm/libsofthsm2.so",
+                Status: TokenSlotStatus.PinRequired),
+            new EncryptedPinBlob("key", "wrapped", "nonce", "cipher"));
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal("/api/v1/token-enrollment-inventory/preview", handler.LastPath);
+        Assert.NotNull(body);
+        Assert.Contains("\"ciphertext\":\"cipher\"", body, StringComparison.Ordinal);
     }
 
     private sealed class StubHandler(

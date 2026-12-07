@@ -67,6 +67,40 @@ public sealed class EncryptedPinStoreTests
     }
 
     [Fact]
+    public async Task MaterializeEncryptedBlob_UsesProvidedPinWithoutChangingActiveBlob()
+    {
+        var root = Directory.CreateTempSubdirectory("sealforge-pin-transient-");
+        try
+        {
+            var blobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob");
+            using var store = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = blobPath,
+                LeaseDirectory = Path.Combine(root.FullName, "leases")
+            });
+            var activePin = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            var transientPin = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            await store.StoreEncryptedBlobAsync(Encrypt(store.PublicKey, activePin));
+
+            await using var transientLease = await store.MaterializeEncryptedBlobAsync(
+                Encrypt(store.PublicKey, transientPin),
+                "migration-preview");
+
+            Assert.True(File.Exists(transientLease.FilePath));
+            Assert.Equal(transientPin, await File.ReadAllTextAsync(transientLease.FilePath));
+
+            await using var activeLease = await store.AcquireLeaseAsync("token_pin");
+            Assert.NotNull(activeLease);
+            Assert.Equal(activePin, await File.ReadAllTextAsync(activeLease!.FilePath));
+            Assert.True((await store.GetStatusAsync("token_pin")).Available);
+        }
+        finally
+        {
+            TryDeleteDirectory(root.FullName);
+        }
+    }
+
+    [Fact]
     public async Task FailedZeroize_StillBlocksNewLeaseAndReportsFailure()
     {
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())

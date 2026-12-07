@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -354,6 +355,117 @@ app.MapPost(
 
     return Results.Ok(inventory);
 }).WithName("WorkerTokenEnrollmentInventory");
+
+// Migration preview: the same exact-token authenticated inventory, but with a
+// caller-supplied encrypted PIN. The blob is decrypted into a short-lived lease
+// and never read from or written to the active PIN store. This endpoint exists
+// only so the admin can map certificates before the source token is replaced.
+app.MapPost(
+    "/api/v1/token-enrollment-inventory/preview",
+    async (TokenEnrollmentInventoryPreviewRequest? request,
+        Pkcs11TokenSlotScanner scanner,
+        Pkcs11KeyAccessProvider provider,
+        IEncryptedPinStore pinStore,
+        IAuditService audit,
+        CancellationToken cancellationToken) =>
+{
+    static TokenSlotInfo Failure(TokenSlotInfo requested, string code, string message) =>
+        new(
+            requested.SlotId,
+            requested.Label,
+            requested.Serial,
+            requested.Manufacturer,
+            requested.SourceLib,
+            TokenSlotStatus.Error,
+            ErrorCode: code,
+            Message: message);
+
+    if (request?.Selected is not { } requested || request.EncryptedPin is null)
+        return Results.BadRequest(new TokenConfigurationResult(
+            false,
+            "The token enrollment preview request is invalid."));
+
+    var discovery = await scanner.ScanAsync(cancellationToken);
+    var matches = discovery.Tokens.Count(token => token.SlotId == requested.SlotId &&
+        RegisteredTokenIdentityMatcher.SameModulePath(token.SourceLib, requested.SourceLib) &&
+        string.Equals(token.Serial, requested.Serial, StringComparison.Ordinal) &&
+        string.Equals(token.Manufacturer, requested.Manufacturer, StringComparison.OrdinalIgnoreCase));
+    if (matches != 1)
+    {
+        var unavailable = Failure(
+            requested,
+            "ENROLLMENT_TOKEN_UNAVAILABLE",
+            "The selected token is no longer uniquely available in the configured PKCS#11 discovery. Scan again.");
+        await audit.RecordAuditAsync(new AuditRecord(
+            Category: "TokenEnrollment",
+            EventType: "EnrollmentInventoryPreviewed",
+            Outcome: AuditOutcomes.Denied,
+            ActorType: AuditActorTypes.Worker,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["slotId"] = requested.SlotId,
+                ["serial"] = requested.Serial,
+                ["manufacturer"] = requested.Manufacturer,
+                ["errorCode"] = unavailable.ErrorCode
+            }), cancellationToken);
+        return Results.Ok(unavailable);
+    }
+
+    SecretFileLease? lease = null;
+    TokenSlotInfo inventory;
+    try
+    {
+        lease = await pinStore.MaterializeEncryptedBlobAsync(
+            request.EncryptedPin,
+            "migration-preview",
+            cancellationToken);
+        inventory = await provider.ReadEnrollmentInventoryWithLeaseAsync(
+            requested,
+            lease,
+            cancellationToken);
+    }
+    catch (OperationCanceledException)
+    {
+        throw;
+    }
+    catch (CryptographicException)
+    {
+        inventory = Failure(
+            requested,
+            "PREVIEW_PIN_INVALID",
+            "The encrypted token PIN could not be authenticated.");
+    }
+    catch (Exception error) when (error is ArgumentException or FormatException or InvalidOperationException)
+    {
+        inventory = Failure(
+            requested,
+            "PREVIEW_PIN_INVALID",
+            "The encrypted token PIN is invalid or unavailable.");
+    }
+    finally
+    {
+        if (lease is not null)
+            await lease.DisposeAsync();
+    }
+
+    await audit.RecordAuditAsync(new AuditRecord(
+        Category: "TokenEnrollment",
+        EventType: "EnrollmentInventoryPreviewed",
+        Outcome: inventory.Status == TokenSlotStatus.Operable
+            ? AuditOutcomes.Success
+            : AuditOutcomes.Denied,
+        ActorType: AuditActorTypes.Worker,
+        Metadata: new Dictionary<string, object?>
+        {
+            ["slotId"] = requested.SlotId,
+            ["serial"] = requested.Serial,
+            ["manufacturer"] = requested.Manufacturer,
+            ["certificateCount"] = inventory.Certificates?.Count ?? 0,
+            ["errorCode"] = inventory.ErrorCode
+        }), cancellationToken);
+
+    return Results.Ok(inventory);
+}).WithName("WorkerTokenEnrollmentInventoryPreview");
 
 app.MapPost("/api/v1/certificates/validate", async (SigningTarget target, SealForgeDbContext db,
     IKeyAccessProvider provider, ISecretFileLeaseProvider pins, IAuditService audit, CancellationToken ct) =>

@@ -267,6 +267,39 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         }
     }
 
+    public async Task<SecretFileLease> MaterializeEncryptedBlobAsync(
+        EncryptedPinBlob blob,
+        string purpose,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(blob);
+        ArgumentException.ThrowIfNullOrWhiteSpace(purpose);
+        cancellationToken.ThrowIfCancellationRequested();
+        await _stateGate.WaitAsync(cancellationToken);
+        try
+        {
+            await EnsureReadyCoreAsync(cancellationToken);
+            ValidateEnvelope(blob);
+            var plaintext = DecryptEnvelope(blob);
+            try
+            {
+                return await _materializer.MaterializeAsync(
+                    plaintext,
+                    purpose,
+                    cancellationToken);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(plaintext);
+            }
+        }
+        finally
+        {
+            _stateGate.Release();
+        }
+    }
+
     public async Task<SecretFileLease?> AcquireLeaseAsync(
         string secretName,
         CancellationToken cancellationToken = default)

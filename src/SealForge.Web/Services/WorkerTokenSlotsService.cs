@@ -14,6 +14,7 @@ public sealed class WorkerTokenSlotsService
     private const string SlotsPath = "api/v1/token-slots";
     private const string ModuleCandidatesPath = "api/v1/pkcs11-module-candidates";
     private const string EnrollmentInventoryPath = "api/v1/token-enrollment-inventory";
+    private const string EnrollmentPreviewPath = "api/v1/token-enrollment-inventory/preview";
     private readonly HttpClient _httpClient;
 
     public WorkerTokenSlotsService(HttpClient httpClient)
@@ -139,6 +140,56 @@ public sealed class WorkerTokenSlotsService
         {
             return TokenEnrollmentInventoryResult.Failure(
                 "Signing worker returned an invalid token enrollment inventory.");
+        }
+    }
+
+    /// <summary>
+    /// Migration preview inventory with a caller-supplied encrypted PIN. The
+    /// worker decrypts it transiently and never changes the active PIN blob.
+    /// </summary>
+    public async Task<TokenEnrollmentInventoryResult> GetEnrollmentInventoryWithPinAsync(
+        TokenSlotInfo selected,
+        EncryptedPinBlob encryptedPin,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(encryptedPin);
+        try
+        {
+            using var response = await _httpClient.PostAsJsonAsync(
+                EnrollmentPreviewPath,
+                new TokenEnrollmentInventoryPreviewRequest(selected, encryptedPin),
+                cancellationToken);
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                return TokenEnrollmentInventoryResult.Failure(
+                    "Signing worker token enrollment preview returned an unexpected response.");
+            }
+
+            var token = await response.Content.ReadFromJsonAsync<TokenSlotInfo>(
+                cancellationToken: cancellationToken);
+            if (token is null)
+                return TokenEnrollmentInventoryResult.Failure(
+                    "Signing worker returned an empty token enrollment preview.");
+
+            return token.Status == TokenSlotStatus.Operable
+                ? TokenEnrollmentInventoryResult.Success(token)
+                : TokenEnrollmentInventoryResult.Failure(
+                    token.Message ?? "The selected token could not be inventoried with the supplied PIN.");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return TokenEnrollmentInventoryResult.Failure(
+                "Signing worker token enrollment preview timed out.");
+        }
+        catch (HttpRequestException)
+        {
+            return TokenEnrollmentInventoryResult.Failure(
+                "Signing worker token enrollment preview is unavailable.");
+        }
+        catch (JsonException)
+        {
+            return TokenEnrollmentInventoryResult.Failure(
+                "Signing worker returned an invalid token enrollment preview.");
         }
     }
 }

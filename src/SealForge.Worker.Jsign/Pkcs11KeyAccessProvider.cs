@@ -55,12 +55,44 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
         CancellationToken cancellationToken = default)
     {
         await _sessionGate.WaitAsync(cancellationToken);
-        try { return await ReadEnrollmentInventoryCoreAsync(selected, cancellationToken); }
+        try
+        {
+            return await ReadEnrollmentInventoryCoreAsync(
+                selected,
+                providedLease: null,
+                ownsStoredSecret: true,
+                cancellationToken);
+        }
+        finally { _sessionGate.Release(); }
+    }
+
+    /// <summary>
+    /// Reads the same authenticated inventory using a caller-owned transient
+    /// lease. The active PIN store is never read, changed, or zeroized. The
+    /// caller must dispose the lease after this call returns.
+    /// </summary>
+    public async Task<TokenSlotInfo> ReadEnrollmentInventoryWithLeaseAsync(
+        TokenSlotInfo selected,
+        SecretFileLease pinLease,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(pinLease);
+        await _sessionGate.WaitAsync(cancellationToken);
+        try
+        {
+            return await ReadEnrollmentInventoryCoreAsync(
+                selected,
+                providedLease: pinLease,
+                ownsStoredSecret: false,
+                cancellationToken);
+        }
         finally { _sessionGate.Release(); }
     }
 
     private async Task<TokenSlotInfo> ReadEnrollmentInventoryCoreAsync(
         TokenSlotInfo selected,
+        SecretFileLease? providedLease,
+        bool ownsStoredSecret,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -75,9 +107,15 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
                 trimInput: false))
             return EnrollmentFailure(selected, "The selected PKCS#11 module is unavailable or outside the trusted directories.");
 
-        await using var pinLease = await _secretFileLeaseProvider.AcquireLeaseAsync(
-            PinSecretName,
-            cancellationToken);
+        var pinLease = providedLease;
+        SecretFileLease? ownedLease = null;
+        if (pinLease is null)
+        {
+            ownedLease = await _secretFileLeaseProvider.AcquireLeaseAsync(
+                PinSecretName,
+                cancellationToken);
+            pinLease = ownedLease;
+        }
         if (pinLease is null)
         {
             return EnrollmentFailure(
@@ -141,12 +179,15 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
         }
         finally
         {
-            // The lease provider owns file cleanup; drop the reference here and
-            // clear a failed PIN before releasing the native-session gate so a
-            // queued enrollment or validation can never retry it.
+            // Drop the reference here and clear a failed stored PIN before
+            // releasing the native-session gate so a queued enrollment or
+            // validation can never retry it. A transient lease is caller-owned
+            // and must never zeroize or replace the active PIN store.
             pin = null;
-            if (!succeeded)
+            if (!succeeded && ownsStoredSecret)
                 await _secretFileLeaseProvider.ZeroizeAsync(PinSecretName, CancellationToken.None);
+            if (ownedLease is not null)
+                await ownedLease.DisposeAsync();
         }
     }
 
