@@ -16,7 +16,7 @@ Downgrade is unsupported: `Down` raises an explicit error rather than dropping p
 
 1. Stop new submissions in the old application. Finish running jobs and explicitly cancel pending work. Confirm the Worker has stopped.
 2. Back up the installation using the matching version's backup procedure.
-   Use [the host TUI](../operator/tui-installer.md#system-backup-and-recovery) where available.
+   Use [the host TUI](tui-installer.md#system-backup-and-recovery) where available.
    If the old version only exports a database dump, protect its artifact,
    protector, DataProtection and required encrypted PIN-store files separately.
 3. Verify the backup can be read and **restored into a separate temporary database**. Do not delete old data volumes or run `docker compose down -v`. Keep old volumes until the retention policy is satisfied.
