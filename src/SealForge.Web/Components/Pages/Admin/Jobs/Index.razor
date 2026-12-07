@@ -162,6 +162,9 @@ else
     private bool _showMfa;
     private (Guid JobId, SigningJobAction Action)? _pendingAction;
 
+    [SupplyParameterFromQuery(Name = "jobId")]
+    public Guid? LinkedJobId { get; set; }
+
     private int ActiveFilterCount =>
         (string.IsNullOrWhiteSpace(searchText) ? 0 : 1) +
         (statusFilter.HasValue ? 1 : 0) +
@@ -253,6 +256,8 @@ else
             .ToList();
 
         await LoadJobsAsync();
+        if (LinkedJobId is { } linkedJobId)
+            await ShowDetailsCoreAsync(linkedJobId);
     }
 
     private async Task LoadJobsAsync()

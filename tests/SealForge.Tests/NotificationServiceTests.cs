@@ -94,6 +94,7 @@ public sealed class NotificationServiceTests
         Assert.Equal(NotificationSource.AdminJob, notification.Source);
         Assert.Equal(NotificationKind.Warning, notification.Kind);
         Assert.Contains("awaiting PIN", notification.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal($"/admin/jobs?jobId={job.Id}", notification.TargetUrl);
 
         job.RequeueAfterPin();
         await fixture.Database.SaveChangesAsync();

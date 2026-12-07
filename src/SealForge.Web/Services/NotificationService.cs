@@ -315,7 +315,11 @@ public sealed class NotificationService(
         entry.HealthCode ?? $"{entry.JobId:N}:{entry.JobStatus}",
         entry.Message,
         entry.Timestamp,
-        entry.JobId is { } jobId ? $"/jobs?jobId={jobId}" : "/admin/health",
+        entry.JobId is { } jobId
+            ? IsAdminAttention(entry.JobStatus)
+                ? $"/admin/jobs?jobId={jobId}"
+                : $"/jobs?jobId={jobId}"
+            : "/admin/health",
         entry.ReadAt.HasValue,
         entry.ResolvedAt.HasValue);
 
