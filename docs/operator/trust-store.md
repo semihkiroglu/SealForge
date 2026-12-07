@@ -77,10 +77,12 @@ sealforge-worker-jsign:
     - ca-store:/etc/ssl/certs:ro
 ```
 
-Only the one-shot init container mounts the operator input directory. The
-worker sees the generated `ca-store` volume read-only; Web, nginx, postgres,
-and the dedicated pcscd sidecar see neither the trust input nor the generated
-store.
+Only the one-shot init container mounts the operator input directory. Web and
+the worker mount the generated `ca-store` volume read-only; nginx, postgres and
+the dedicated pcscd sidecar do not need it. Web also sets
+`LDAPTLS_CACERT=/etc/ssl/certs/ca-certificates.crt` because libldap does not
+use OpenSSL's default CA path automatically. This makes the approved set the
+single source for LDAP TLS, artifact verification and Java trust.
 
 ## One-Shot CA Import
 
@@ -127,22 +129,33 @@ no capabilities, and `no-new-privileges:true`.
 
 ## Apply Trust Changes
 
-Validate every new certificate, rerun the one-shot importer against the shared
-volume, then restart the worker:
+`trust/` is the only operator input. The one-shot importer validates it and
+rebuilds `ca-store`; Web and the worker consume that same volume. This is the
+permanent fan-out path. Do not mount `trust/` directly into Web or the worker.
+
+Validate every new certificate, rerun the importer, then recreate Web and the
+worker so a running process cannot keep an old CA bundle in memory:
 
 ```bash
-docker compose run --rm --no-deps sealforge-worker-ca-init
-docker compose restart sealforge-worker-jsign
-docker compose logs sealforge-worker-jsign
+docker compose -p sealforge -f docker-compose.yml -f docker-compose.usb.yml \
+  run --rm --no-deps sealforge-worker-ca-init
+docker compose -p sealforge -f docker-compose.yml -f docker-compose.usb.yml \
+  up -d --no-build sealforge-web sealforge-worker-jsign
 ```
 
-Use the same `-f` file list as the running deployment when invoking these
-commands. Restarting only the worker does **not** re-import trust. The importer
+Web declares the importer as a `service_completed_successfully` dependency,
+so a normal Web recreate also waits for the import to finish. Restarting a
+container alone does **not** re-import a changed `trust/` set. The importer
 cleans stale managed anchors and rebuilds the bundle even when no approved
 `.crt` files remain, so certificate removal is applied without deleting the
 named volume. An empty selected `TRUST_DIR` therefore intentionally removes all
 custom SealForge anchors; verify the resolved host path before rerunning the
 importer.
+
+A file watcher that trusts any newly dropped `.crt` automatically is not the
+default: CA changes are security-sensitive and should remain an explicit
+operator action. If a site wants an OS-level path unit, it must run the same
+validated importer, not copy files directly into `ca-store`.
 
 ## Verify the Import
 

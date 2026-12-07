@@ -75,6 +75,8 @@ services:
         condition: service_healthy
       sealforge-secret-init:
         condition: service_completed_successfully
+      sealforge-worker-ca-init:
+        condition: service_completed_successfully
     networks:
       sealforge:
         ipv4_address: 172.30.0.3
