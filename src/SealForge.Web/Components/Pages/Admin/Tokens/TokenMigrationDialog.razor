@@ -1,0 +1,773 @@
+@using SealForge.Application
+@using SealForge.Application.Dtos
+@using SealForge.Application.Interfaces
+@using SealForge.Web.Components.Pages.Admin
+@using SealForge.Web.Services
+@using Microsoft.JSInterop
+@inject ITokenMigrationService MigrationService
+@inject WorkerTokenSlotsService WorkerTokenSlotsService
+@inject WorkerPinSecretService WorkerPinSecretService
+@inject IAdminActionAuthorizationService AdminAuth
+@inject IJSRuntime JSRuntime
+
+@if (Visible)
+{
+    <MudOverlay Visible="true" Class="sf-modal-overlay--top">
+        <MudPaper Class="sf-modal sf-dialog-card sf-token-migration-dialog"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Migrate token">
+            <div class="sf-modal__header">
+                <MudText Typo="Typo.h5">@(_completed ? "Migration completed" : "Migrate")</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close"
+                               Color="Color.Default"
+                               OnClick="CloseAsync"
+                               Disabled="_busy"
+                               aria-label="Close migrate token dialog" />
+            </div>
+            <div class="sf-modal__body">
+                @if (_message is not null)
+                {
+                    <MudAlert Severity="@(_messageIsError ? Severity.Error : Severity.Warning)"
+                              Dense="true"
+                              Class="mb-4 sf-token-migration-message">
+                        @_message
+                    </MudAlert>
+                }
+
+                @if (_completed)
+                {
+                    <MudText Typo="Typo.body2">The token configuration was updated. Review the result, then close this dialog.</MudText>
+                }
+                else if (_step == Step.Entry)
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                        Choose what to migrate. Nothing is written until the final confirmation.
+                    </MudText>
+                    <div class="d-flex flex-column gap-3 mt-4">
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   OnClick="() => ChooseModeAsync(TokenMigrationMode.NewToken)"
+                                   Disabled="@(_busy || Source is null)"
+                                   Class="sf-token-migration-new">
+                            Move to a new token
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Primary"
+                                   OnClick="() => ChooseModeAsync(TokenMigrationMode.CurrentTokenCertificates)"
+                                   Disabled="@(_busy || Source is null)"
+                                   Class="sf-token-migration-current">
+                            Update certificates on the current token
+                        </MudButton>
+                    </div>
+                }
+                else if (_step == Step.Target)
+                {
+                    <MudText Typo="Typo.h6">Select the new token</MudText>
+                    <MudPaper Outlined="true" Class="pa-3 mt-3 sf-token-migration-source">
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Source (current registered)</MudText>
+                        <MudText Typo="Typo.body1">@(Source?.TokenLabel ?? "—")</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                            @(Source?.TokenSerial) · @(_sourceAttached ? "attached" : "not attached")
+                        </MudText>
+                    </MudPaper>
+
+                    @if (_targetTokens.Count == 0)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
+                            No different token was found. Attach the new token and rescan.
+                        </MudAlert>
+                    }
+                    else
+                    {
+                        <div class="mt-4">
+                            @foreach (var token in _targetTokens)
+                            {
+                                <MudPaper Outlined="true" Class="pa-3 mb-2 sf-token-migration-target">
+                                    <div class="d-flex align-center justify-space-between gap-3">
+                                        <div>
+                                            <MudText Typo="Typo.body1">@Display(token.Label)</MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                                @Display(token.Serial) · @Display(token.Manufacturer)
+                                            </MudText>
+                                        </div>
+                                        <MudButton Variant="Variant.Outlined"
+                                                   Color="Color.Primary"
+                                                   OnClick="() => SelectTarget(token)"
+                                                   Disabled="@_busy"
+                                                   Class="sf-token-migration-target-select">
+                                            Select
+                                        </MudButton>
+                                    </div>
+                                </MudPaper>
+                            }
+                        </div>
+                    }
+                    <MudButton Variant="Variant.Text"
+                               Color="Color.Default"
+                               StartIcon="@Icons.Material.Filled.Refresh"
+                               OnClick="ScanAsync"
+                               Disabled="@_scanning">
+                        Rescan
+                    </MudButton>
+                }
+                else if (_step == Step.Pin)
+                {
+                    <MudText Typo="Typo.h6">New token PIN and settings</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-4">
+                        The new token must be attached. The PIN is encrypted in the browser; plaintext never reaches PostgreSQL.
+                    </MudText>
+                    <MudTextField Label="Timestamp authority URL"
+                                  @bind-Value="_timestampUrl"
+                                  Variant="Variant.Outlined"
+                                  FullWidth="true"
+                                  Disabled="@_busy"
+                                  Required="true" />
+                    <MudField Label="New token PIN"
+                              Variant="Variant.Outlined"
+                              FullWidth="true"
+                              Class="mt-4"
+                              Disabled="@_busy">
+                        <input id="token-migration-pin-input"
+                               name="token-migration-pin"
+                               type="password"
+                               autocomplete="off"
+                               class="mud-input-slot sf-token-migration-pin-input"
+                               aria-label="New token PIN"
+                               disabled="@_busy" />
+                    </MudField>
+                    <MudSwitch T="bool"
+                               @bind-Value="_pinPersist"
+                               Color="Color.Warning"
+                               Disabled="@_busy"
+                               Label="Persist encrypted PIN/key across restarts"
+                               Class="mt-4" />
+                }
+                else if (_step == Step.Mapping)
+                {
+                    <MudText Typo="Typo.h6">Map certificates</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-4">
+                        A target is required for every certificate with enabled permissions.
+                        Disabled permissions stay visible so they can be moved now.
+                    </MudText>
+
+                    @foreach (var certificate in MappingRows)
+                    {
+                        <MudPaper Outlined="true" Class="pa-3 mb-3 sf-token-migration-mapping">
+                            <MudText Typo="Typo.body1">@Display(certificate.Label)</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                @certificate.Thumbprint · @certificate.Assignments.EnabledCount enabled,
+                                @certificate.Assignments.DisabledCount disabled
+                            </MudText>
+                            <MudSelect T="string"
+                                       Label="Replacement certificate"
+                                       Value="@GetMapping(certificate)"
+                                       ValueChanged="@(value => SetMapping(certificate, value))"
+                                       Variant="Variant.Outlined"
+                                       FullWidth="true"
+                                       Class="mt-2"
+                                       Disabled="@_busy">
+                                <MudSelectItem T="string" Value="@string.Empty">
+                                    @(IsMappingRequired(certificate) ? "Select a required target" : "Leave unchanged")
+                                </MudSelectItem>
+                                @foreach (var target in MappingTargets(certificate))
+                                {
+                                    <MudSelectItem T="string" Value="@target.Fingerprint" Disabled="@(!target.Eligible)">
+                                        @Display(target.Label) · @Short(target.Thumbprint)
+                                        @(target.Eligible ? string.Empty : " — not eligible")
+                                    </MudSelectItem>
+                                }
+                            </MudSelect>
+                        </MudPaper>
+                    }
+
+                    @if (_preview is { ReactivatableFingerprints.Count: > 0 })
+                    {
+                        <MudDivider Class="my-4" />
+                        <MudText Typo="Typo.h6">Previously retired certificates found again</MudText>
+                        @foreach (var fingerprint in _preview.ReactivatableFingerprints)
+                        {
+                            var certificate = _preview.OldCertificates.First(candidate => candidate.Fingerprint == fingerprint);
+                            <MudCheckBox T="bool"
+                                         Value="@_reactivate.Contains(fingerprint)"
+                                         ValueChanged="@(value => ToggleReactivate(fingerprint, value))"
+                                         Label="@($"Reactivate {Display(certificate.Label)}")"
+                                         Disabled="@_busy" />
+                        }
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                            Reactivation restores the existing permissions on that certificate.
+                        </MudText>
+                    }
+                }
+                else if (_step == Step.Review)
+                {
+                    <MudText Typo="Typo.h6">Review migration</MudText>
+                    <MudPaper Outlined="true" Class="pa-3 mt-3">
+                        <MudText Typo="Typo.body2">Source: @(Source?.TokenLabel) · @(Source?.TokenSerial)</MudText>
+                        <MudText Typo="Typo.body2">
+                            Target: @(_mode == TokenMigrationMode.NewToken
+                                ? $"{Display(_selectedTargetSlot?.Label)} · {Display(_selectedTargetSlot?.Serial)}"
+                                : "Current token")
+                        </MudText>
+                        <MudText Typo="Typo.body2">Certificate mappings: @_mappingTargets.Count</MudText>
+                        <MudText Typo="Typo.body2">Reactivated certificates: @_reactivate.Count</MudText>
+                    </MudPaper>
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
+                        Permission revisions change. In-flight jobs bound to the old revision fail closed and must be resubmitted.
+                    </MudAlert>
+                    @if (_mode == TokenMigrationMode.NewToken)
+                    {
+                        <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
+                            The old token is retired and the new token is activated in one database transaction.
+                            PIN activation happens after the commit; if it fails, the new token stays blocked until the PIN is re-entered.
+                        </MudAlert>
+                    }
+                }
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
+                    @if (!_completed)
+                    {
+                        @if (_step is not Step.Entry and not Step.Target)
+                        {
+                            <MudButton Variant="Variant.Text"
+                                       Color="Color.Default"
+                                       OnClick="BackAsync"
+                                       Disabled="@_busy">Back</MudButton>
+                        }
+                        <MudButton Variant="Variant.Text"
+                                   Color="Color.Default"
+                                   OnClick="CloseAsync"
+                                   Disabled="@_busy">Cancel</MudButton>
+                        @if (_step == Step.Pin)
+                        {
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       OnClick="PreviewNewTokenAsync"
+                                       Disabled="@_busy"
+                                       Class="sf-token-migration-preview">
+                                @(_busy ? "Reading…" : "Continue")
+                            </MudButton>
+                        }
+                        else if (_step == Step.Mapping)
+                        {
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       OnClick="ContinueFromMappingAsync"
+                                       Disabled="@(_busy || !CanContinueMapping)"
+                                       Class="sf-token-migration-mapping-next">
+                                Review
+                            </MudButton>
+                        }
+                        else if (_step == Step.Review)
+                        {
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       OnClick="CommitAsync"
+                                       Disabled="@(_busy || !CanCommit)"
+                                       Class="sf-token-migration-commit">
+                                @(_busy ? "Migrating…" : "Migrate")
+                            </MudButton>
+                        }
+                    }
+                    else
+                    {
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   OnClick="CloseAsync">Close</MudButton>
+                    }
+                </div>
+            </div>
+        </MudPaper>
+    </MudOverlay>
+
+    <MfaReVerificationModal Visible="@_showMfa"
+                            VisibleChanged="@OnMfaVisibilityChanged"
+                            ActionDescription="@_mfaAction"
+                            OnVerified="HandleMfaVerified"
+                            OnCancelled="HandleMfaCancelled" />
+}
+
+@code {
+    private enum Step
+    {
+        Entry,
+        Target,
+        Pin,
+        Mapping,
+        Review
+    }
+
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    [Parameter] public TokenRegistration? Source { get; set; }
+    [Parameter] public EventCallback OnCompleted { get; set; }
+
+    private Step _step = Step.Entry;
+    private TokenMigrationMode? _mode;
+    private TokenSlotsResponse? _scan;
+    private IReadOnlyList<TokenSlotInfo> _targetTokens = Array.Empty<TokenSlotInfo>();
+    private TokenSlotInfo? _selectedTargetSlot;
+    private bool _sourceAttached;
+    private bool _scanning;
+    private bool _busy;
+    private bool _completed;
+    private bool _wasVisible;
+    private string? _message;
+    private bool _messageIsError;
+    private string _timestampUrl = string.Empty;
+    private bool _pinPersist;
+    private EncryptedPinBlob? _encryptedPin;
+    private TokenMigrationPreview? _preview;
+    private readonly Dictionary<Guid, string> _mappingTargets = new();
+    private readonly HashSet<string> _reactivate = new(StringComparer.Ordinal);
+    private bool _showMfa;
+    private string _mfaAction = "migrating the token";
+    private Func<Task>? _pendingMfaAction;
+
+    private IReadOnlyList<TokenMigrationOldCertificate> MappingRows =>
+        _preview?.OldCertificates
+            .Where(certificate => certificate.Assignments.TotalCount > 0)
+            .ToArray() ?? [];
+
+    private bool CanContinueMapping =>
+        MappingRows
+            .Where(IsMappingRequired)
+            .All(certificate => !string.IsNullOrWhiteSpace(GetMapping(certificate)));
+
+    private bool CanCommit =>
+        _preview is not null &&
+        CanContinueMapping &&
+        (_mode != TokenMigrationMode.NewToken ||
+            (_encryptedPin is not null && _selectedTargetSlot is not null));
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Visible && !_wasVisible)
+        {
+            Reset();
+            _timestampUrl = Source?.TimestampUrl ?? string.Empty;
+            _pinPersist = Source?.PinPersist ?? false;
+            await ScanAsync();
+        }
+        _wasVisible = Visible;
+    }
+
+    private void Reset()
+    {
+        _step = Step.Entry;
+        _mode = null;
+        _scan = null;
+        _targetTokens = Array.Empty<TokenSlotInfo>();
+        _selectedTargetSlot = null;
+        _sourceAttached = false;
+        _busy = false;
+        _completed = false;
+        _message = null;
+        _messageIsError = false;
+        _encryptedPin = null;
+        _preview = null;
+        _mappingTargets.Clear();
+        _reactivate.Clear();
+        _showMfa = false;
+        _pendingMfaAction = null;
+    }
+
+    private async Task ScanAsync()
+    {
+        if (Source is null)
+        {
+            _message = "No signing token is registered.";
+            _messageIsError = true;
+            return;
+        }
+
+        _scanning = true;
+        try
+        {
+            var result = await WorkerTokenSlotsService.GetSlotsAsync();
+            if (!result.Succeeded || result.Response is null)
+            {
+                _message = result.Error ?? "The token scan failed.";
+                _messageIsError = true;
+                return;
+            }
+
+            _scan = result.Response;
+            _sourceAttached = _scan.Tokens.Any(token => SamePhysicalToken(token, Source));
+            _targetTokens = _scan.Tokens
+                .Where(token => !SamePhysicalToken(token, Source) &&
+                    token.Status is TokenSlotStatus.Operable or TokenSlotStatus.PinRequired)
+                .ToArray();
+        }
+        finally
+        {
+            _scanning = false;
+        }
+    }
+
+    private async Task ChooseModeAsync(TokenMigrationMode mode)
+    {
+        _mode = mode;
+        _message = null;
+        _messageIsError = false;
+        await ScanAsync();
+        if (Source is null)
+            return;
+
+        if (mode == TokenMigrationMode.NewToken)
+        {
+            _step = Step.Target;
+            if (_targetTokens.Count == 0)
+            {
+                _message = "No different token was found. Attach the new token and rescan.";
+                _messageIsError = true;
+            }
+            return;
+        }
+
+        if (!_sourceAttached)
+        {
+            _message = "The current token is not visible. Reconnect it, or use Move to a new token.";
+            _messageIsError = true;
+            return;
+        }
+
+        await RunWithFreshMfaAsync("reviewing current token certificates", PreviewCurrentCoreAsync);
+    }
+
+    private void SelectTarget(TokenSlotInfo token)
+    {
+        _selectedTargetSlot = token;
+        _step = Step.Pin;
+        _message = null;
+        _messageIsError = false;
+    }
+
+    private async Task PreviewNewTokenAsync()
+    {
+        if (Source is null || _selectedTargetSlot is null)
+            return;
+        if (!TimestampAuthorityUrl.TryNormalize(_timestampUrl, out var timestampUrl, out _))
+        {
+            _message = "Enter an absolute HTTP or HTTPS timestamp authority URL without user information, or leave it empty.";
+            _messageIsError = true;
+            return;
+        }
+        _timestampUrl = timestampUrl;
+
+        _busy = true;
+        try
+        {
+            if (!await JSRuntime.InvokeAsync<bool>("SealForge.tokenPinHasInput", "token-migration-pin-input"))
+            {
+                _message = "Enter the new token's PKCS#11 user PIN to continue.";
+                _messageIsError = true;
+                return;
+            }
+
+            var encryptionKey = await WorkerPinSecretService.GetPublicKeyAsync();
+            if (encryptionKey is null)
+            {
+                _message = "The worker PIN encryption key is unavailable.";
+                _messageIsError = true;
+                return;
+            }
+
+            var encryptedPin = await JSRuntime.InvokeAsync<EncryptedPinBlob>(
+                "SealForge.encryptPinFromInput",
+                encryptionKey.PublicKeySpkiBase64,
+                encryptionKey.KeyId,
+                "token-migration-pin-input");
+            if (encryptedPin is null || string.IsNullOrWhiteSpace(encryptedPin.Ciphertext))
+            {
+                _message = "The browser did not encrypt the token PIN.";
+                _messageIsError = true;
+                return;
+            }
+
+            _encryptedPin = encryptedPin;
+            await RunWithFreshMfaAsync("preparing the token migration", PreviewNewTokenCoreAsync);
+        }
+        catch (JSException)
+        {
+            _message = "The browser could not encrypt the token PIN. Use HTTPS and try again.";
+            _messageIsError = true;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task PreviewNewTokenCoreAsync()
+    {
+        if (Source is null || _selectedTargetSlot is null || _encryptedPin is null)
+            return;
+        _busy = true;
+        try
+        {
+            var result = await MigrationService.PreviewNewTokenAsync(
+                Source.Id,
+                TargetOf(_selectedTargetSlot),
+                _encryptedPin);
+            if (!result.Succeeded)
+            {
+                _message = result.Error ?? "The new token could not be read.";
+                _messageIsError = true;
+                await ClearPinAsync();
+                return;
+            }
+
+            _preview = result.Preview;
+            _message = null;
+            _messageIsError = false;
+            PrepareMappingStep();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task PreviewCurrentCoreAsync()
+    {
+        if (Source is null)
+            return;
+        _busy = true;
+        try
+        {
+            var result = await MigrationService.PreviewCurrentTokenAsync(Source.Id);
+            if (!result.Succeeded)
+            {
+                _message = result.Error ?? "The current token could not be read.";
+                _messageIsError = true;
+                return;
+            }
+
+            _preview = result.Preview;
+            _message = null;
+            _messageIsError = false;
+            PrepareMappingStep();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void PrepareMappingStep()
+    {
+        _mappingTargets.Clear();
+        _reactivate.Clear();
+        if (_preview is null)
+            return;
+        if (_preview.BlockingReason is not null &&
+            _preview.BlockingReason.Contains("No certificate change detected", StringComparison.Ordinal))
+        {
+            _message = _preview.BlockingReason;
+            _messageIsError = false;
+            _step = Step.Entry;
+            return;
+        }
+
+        _step = MappingRows.Count == 0 && _preview.ReactivatableFingerprints.Count == 0
+            ? Step.Review
+            : Step.Mapping;
+    }
+
+    private bool IsMappingRequired(TokenMigrationOldCertificate certificate)
+    {
+        if (_mode == TokenMigrationMode.NewToken)
+            return certificate.Assignments.EnabledCount > 0;
+        return !certificate.IsRetired &&
+            _preview is not null &&
+            _preview.MissingFingerprints.Contains(certificate.Fingerprint) &&
+            certificate.Assignments.EnabledCount > 0;
+    }
+
+    private IEnumerable<TokenMigrationNewCertificate> MappingTargets(
+        TokenMigrationOldCertificate certificate)
+    {
+        if (_preview is null)
+            return [];
+        return _preview.NewCertificates.Where(target =>
+            _mode == TokenMigrationMode.NewToken ||
+            !string.Equals(target.Fingerprint, certificate.Fingerprint, StringComparison.Ordinal));
+    }
+
+    private string GetMapping(TokenMigrationOldCertificate certificate) =>
+        _mappingTargets.GetValueOrDefault(certificate.CertificateId) ?? string.Empty;
+
+    private void SetMapping(TokenMigrationOldCertificate certificate, string fingerprint)
+    {
+        if (string.IsNullOrWhiteSpace(fingerprint))
+            _mappingTargets.Remove(certificate.CertificateId);
+        else
+            _mappingTargets[certificate.CertificateId] = fingerprint;
+    }
+
+    private void ToggleReactivate(string fingerprint, bool value)
+    {
+        if (value)
+            _reactivate.Add(fingerprint);
+        else
+            _reactivate.Remove(fingerprint);
+    }
+
+    private Task ContinueFromMappingAsync()
+    {
+        if (!CanContinueMapping)
+        {
+            _message = "Select a target for every certificate with enabled permissions.";
+            _messageIsError = true;
+            return Task.CompletedTask;
+        }
+        _step = Step.Review;
+        _message = null;
+        _messageIsError = false;
+        return Task.CompletedTask;
+    }
+
+    private async Task CommitAsync()
+    {
+        if (Source is null || _preview is null || !CanCommit)
+            return;
+        await RunWithFreshMfaAsync("committing the token migration", CommitCoreAsync);
+    }
+
+    private async Task CommitCoreAsync()
+    {
+        if (Source is null || _preview is null)
+            return;
+        _busy = true;
+        try
+        {
+            var mappings = _mappingTargets
+                .Select(pair => new TokenCertificateMapping(pair.Key, pair.Value))
+                .ToArray();
+            TokenConfigurationResult result = _mode == TokenMigrationMode.NewToken
+                ? await MigrationService.CommitNewTokenAsync(new TokenNewTokenCommitRequest(
+                    Source.Id,
+                    TargetOf(_selectedTargetSlot!),
+                    new TokenMigrationSettings(_timestampUrl, _pinPersist),
+                    _encryptedPin!,
+                    mappings,
+                    _preview.Snapshot))
+                : await MigrationService.CommitCurrentTokenAsync(new TokenCurrentCertificateCommitRequest(
+                    Source.Id,
+                    mappings,
+                    _reactivate.ToArray(),
+                    _preview.Snapshot));
+            if (!result.Succeeded)
+            {
+                _message = result.Error ?? "The migration could not be completed.";
+                _messageIsError = true;
+                return;
+            }
+
+            _completed = true;
+            _message = result.Warning ?? "Token migration completed.";
+            _messageIsError = false;
+            await OnCompleted.InvokeAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task BackAsync()
+    {
+        _message = null;
+        _messageIsError = false;
+        _step = _step switch
+        {
+            Step.Pin => Step.Target,
+            Step.Mapping => _mode == TokenMigrationMode.NewToken ? Step.Pin : Step.Entry,
+            Step.Review => Step.Mapping,
+            _ => Step.Entry
+        };
+        if (_step == Step.Entry)
+            await ClearPinAsync();
+    }
+
+    private async Task CloseAsync()
+    {
+        await ClearPinAsync();
+        Reset();
+        await VisibleChanged.InvokeAsync(false);
+    }
+
+    private async Task ClearPinAsync()
+    {
+        _encryptedPin = null;
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("SealForge.clearPinInput", "token-migration-pin-input");
+        }
+        catch (JSException)
+        {
+            // Best effort; plaintext never enters component state.
+        }
+    }
+
+    private async Task RunWithFreshMfaAsync(string action, Func<Task> work)
+    {
+        var authorization = await AdminAuth.GetCurrentAsync();
+        if (!authorization.IsAdmin ||
+            !authorization.IsMfaAuthenticated ||
+            !authorization.IsMfaFresh)
+        {
+            _mfaAction = action;
+            _pendingMfaAction = work;
+            _showMfa = true;
+            return;
+        }
+
+        await work();
+    }
+
+    private async Task HandleMfaVerified()
+    {
+        _showMfa = false;
+        var work = _pendingMfaAction;
+        _pendingMfaAction = null;
+        if (work is not null)
+            await work();
+    }
+
+    private Task HandleMfaCancelled()
+    {
+        _showMfa = false;
+        _pendingMfaAction = null;
+        _message = "MFA verification was cancelled.";
+        _messageIsError = true;
+        return Task.CompletedTask;
+    }
+
+    private Task OnMfaVisibilityChanged(bool visible)
+    {
+        _showMfa = visible;
+        return Task.CompletedTask;
+    }
+
+    private static TokenMigrationTarget TargetOf(TokenSlotInfo token) => new(
+        token.SlotId,
+        token.Label,
+        token.Serial,
+        token.Manufacturer,
+        token.SourceLib);
+
+    private static bool SamePhysicalToken(TokenSlotInfo token, TokenRegistration registration) =>
+        string.Equals(token.Serial, registration.TokenSerial, StringComparison.Ordinal) &&
+        string.Equals(token.Manufacturer, registration.TokenManufacturer, StringComparison.OrdinalIgnoreCase);
+
+    private static string Display(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "—" : value;
+
+    private static string Short(string? thumbprint) =>
+        string.IsNullOrWhiteSpace(thumbprint)
+            ? "—"
+            : thumbprint.Length <= 12 ? thumbprint : thumbprint[..12];
+}

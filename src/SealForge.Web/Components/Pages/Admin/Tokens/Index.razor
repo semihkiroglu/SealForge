@@ -52,9 +52,10 @@
                 <MudButton Variant="Variant.Outlined"
                            Color="Color.Primary"
                            StartIcon="@Icons.Material.Filled.SyncAlt"
-                           OnClick="BeginPermissionMigrationAsync"
-                           Disabled="@(_migratingPermissions || IsTokenDetailsBusy)">
-                    Migrate permissions
+                           OnClick="OpenTokenMigration"
+                           Disabled="@IsTokenDetailsBusy"
+                           Class="sf-token-migrate">
+                    Migrate
                 </MudButton>
             }
         </div>
@@ -858,20 +859,9 @@
     </MudAlert>
 </ConfirmActionDialog>
 
-<ConfirmActionDialog Visible="@_showPermissionMigrationConfirmation"
-                     Title="Migrate signing permissions"
-                     ConfirmText="Migrate"
-                     BusyText="Migrating…"
-                     Busy="@_migratingPermissions"
-                     OnConfirm="MigratePermissionsCoreAsync"
-                     OnCancel="CancelPermissionMigration">
-    <MudText>Migrate permissions from the previous retired token by exact certificate label?</MudText>
-    <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
-        Permission IDs stay the same and their revision changes. In-flight jobs bound to the old revision
-        fail closed and must be resubmitted. A missing or ambiguous certificate label aborts the whole
-        operation; permissions on retired certificates already fail closed.
-    </MudAlert>
-</ConfirmActionDialog>
+<TokenMigrationDialog @bind-Visible="_showTokenMigration"
+                      Source="_persistedSelection"
+                      OnCompleted="OnTokenMigrationCompleted" />
 
 <MfaReVerificationModal Visible="@_showMfaReVerification"
                          VisibleChanged="@OnMfaVisibilityChanged"
@@ -907,6 +897,7 @@
     private bool _removing;
     private bool _reEnabling;
     private bool _showAddTokenWizard;
+    private bool _showTokenMigration;
     private bool _showTokenDetails;
     private bool _registrationLoaded;
     private bool _loadingRegisteredToken = true;
@@ -934,10 +925,7 @@
     private bool _pendingKeyReEnable;
     private bool _pendingTokenRemoval;
     private bool _pendingTokenRefresh;
-    private bool _pendingPermissionMigration;
     private bool _refreshingInventory;
-    private bool _migratingPermissions;
-    private bool _showPermissionMigrationConfirmation;
     private string ConfirmationPhrase { get; set; } = string.Empty;
     private AdminActionAuthorization _keyAdminAuthorization = AdminActionAuthorization.Denied;
     private bool _isKeyMfaFresh;
@@ -1176,7 +1164,7 @@
             _selectedTokenRow = row.RowKey == _selectedTokenRow.RowKey ? row : null;
     }
 
-    private bool IsTokenDetailsBusy => _reEnabling || _removing || _pinProvisioning || _settingsSaving || _refreshingInventory || _migratingPermissions;
+    private bool IsTokenDetailsBusy => _reEnabling || _removing || _pinProvisioning || _settingsSaving || _refreshingInventory;
 
     private bool HasTimestampDraftChanged =>
         _persistedSelection is not null &&
@@ -1528,6 +1516,20 @@
         }
     }
 
+    private void OpenTokenMigration()
+    {
+        if (_persistedSelection is null)
+            return;
+        _showTokenMigration = true;
+    }
+
+    private async Task OnTokenMigrationCompleted()
+    {
+        _persistedSelection = await TokenConfigurationService.GetRegistrationAsync();
+        await LoadTokenStatusAsync();
+        RefreshTokenRows();
+    }
+
     private async Task AddTokenAsync()
     {
         if (HasConfiguredToken || _showAddTokenWizard)
@@ -1765,81 +1767,6 @@
         finally
         {
             _refreshingInventory = false;
-        }
-    }
-
-    private async Task BeginPermissionMigrationAsync()
-    {
-        if (_persistedSelection is null || IsTokenDetailsBusy)
-            return;
-
-        _detailsMessage = null;
-        _detailsMessageIsError = false;
-        var previous = await TokenLifecycleService.GetPreviousRegistrationAsync();
-        if (previous is null)
-        {
-            _message = "No previous retired token registration with certificates is available.";
-            _messageIsError = true;
-            return;
-        }
-
-        _showPermissionMigrationConfirmation = true;
-    }
-
-    private void CancelPermissionMigration()
-    {
-        if (_migratingPermissions)
-            return;
-        _showPermissionMigrationConfirmation = false;
-    }
-
-    private async Task MigratePermissionsCoreAsync()
-    {
-        if (_persistedSelection is not { } current || IsTokenDetailsBusy)
-            return;
-
-        _showPermissionMigrationConfirmation = false;
-        _migratingPermissions = true;
-        try
-        {
-            var authorization = await AdminAuth.GetCurrentAsync();
-            if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
-            {
-                _message = "An MFA-authenticated administrator session is required to migrate permissions.";
-                _messageIsError = true;
-                return;
-            }
-
-            if (!authorization.IsMfaFresh)
-            {
-                _migratingPermissions = false;
-                _pendingPermissionMigration = true;
-                RequestWizardMfa("migrating signing permissions", MigratePermissionsCoreAsync);
-                return;
-            }
-
-            var result = await TokenLifecycleService.MigratePermissionsFromPreviousAsync(current.Id);
-            if (!result.Succeeded)
-            {
-                _message = result.Error ?? "The permissions could not be migrated.";
-                _messageIsError = true;
-                return;
-            }
-
-            _persistedSelection = await TokenConfigurationService.GetRegistrationAsync();
-            await RefreshKeyAccessStatesAsync();
-            RefreshTokenRows();
-            _message = result.Warning ?? "Permissions migrated.";
-            _messageIsError = false;
-        }
-        catch
-        {
-            _message = "The permissions could not be migrated.";
-            _messageIsError = true;
-        }
-        finally
-        {
-            _migratingPermissions = false;
         }
     }
 
@@ -2241,7 +2168,6 @@
         _pendingKeyReEnable = false;
         _pendingTokenRemoval = false;
         _pendingTokenRefresh = false;
-        _pendingPermissionMigration = false;
         _pendingPinProvision = false;
         _pendingSettingsSave = false;
         _showMfaReVerification = false;
@@ -2256,7 +2182,6 @@
         var pendingKeyReEnable = _pendingKeyReEnable;
         var pendingTokenRemoval = _pendingTokenRemoval;
         var pendingTokenRefresh = _pendingTokenRefresh;
-        var pendingPermissionMigration = _pendingPermissionMigration;
         var pendingPinProvision = _pendingPinProvision;
         var pendingSettingsSave = _pendingSettingsSave;
         var actionDescription = _mfaActionDescription;
@@ -2264,7 +2189,6 @@
         _pendingKeyReEnable = false;
         _pendingTokenRemoval = false;
         _pendingTokenRefresh = false;
-        _pendingPermissionMigration = false;
         _pendingPinProvision = false;
         _pendingSettingsSave = false;
         if (pendingKeyReEnable)
@@ -2279,9 +2203,6 @@
 
         if (pendingTokenRefresh)
             _refreshingInventory = false;
-
-        if (pendingPermissionMigration)
-            _migratingPermissions = false;
 
         if (pendingSettingsSave)
         {
