@@ -5,7 +5,6 @@ using Npgsql;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
-using SealForge.Domain.Security;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Auth;
 
@@ -184,7 +183,11 @@ public sealed class NotificationService(
         if (isAdmin)
         {
             var health = scope.ServiceProvider.GetRequiredService<IHealthWarningService>();
-            await SynchronizeHealthAsync(db, userId, await health.GetWarningsAsync(), ct);
+            await HealthNotificationSynchronizer.SynchronizeAsync(
+                db,
+                [userId],
+                await health.GetWarningsAsync(),
+                ct);
         }
 
         var jobs = await db.SigningJobs.AsNoTracking()
@@ -200,26 +203,6 @@ public sealed class NotificationService(
 
         await db.SaveChangesAsync(ct);
         await LoadMenuAsync(db, userId, isAdmin, ct);
-    }
-
-    private static async Task SynchronizeHealthAsync(SealForgeDbContext db, Guid userId,
-        IReadOnlyCollection<HealthWarning> warnings, CancellationToken ct)
-    {
-        var active = warnings.Where(warning => warning.Severity == HealthWarningSeverity.Critical)
-            .ToDictionary(warning => warning.Code, StringComparer.Ordinal);
-        var known = await db.Notifications.Where(entry => entry.UserId == userId &&
-            entry.HealthCode != null && entry.ResolvedAt == null).ToListAsync(ct);
-        var now = DateTimeOffset.UtcNow;
-        foreach (var entry in known)
-        {
-            if (active.Remove(entry.HealthCode!, out var warning))
-                entry.UpdateHealthMessage(SensitiveDataSanitizer.Sanitize(warning.Message));
-            else
-                entry.Resolve(now);
-        }
-        foreach (var warning in active.Values)
-            db.Notifications.Add(NotificationEntry.ForHealth(userId, warning.Code,
-                SensitiveDataSanitizer.Sanitize(warning.Message), warning.Timestamp));
     }
 
     private async Task LoadMenuAsync(SealForgeDbContext db, Guid userId, bool isAdmin, CancellationToken ct)

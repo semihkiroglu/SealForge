@@ -129,6 +129,7 @@ builder.Services.AddSingleton<IPagePollingTimerFactory, PeriodicPagePollingTimer
 // Health snapshot: periodic background collection + cache for /health and Health page
 builder.Services.AddSingleton<HealthSnapshotService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<HealthSnapshotService>());
+builder.Services.AddHostedService<HealthAlertMonitor>();
 
 // ── Security Services ────────────────────────────────────────────
 builder.Services.AddScoped<IApiKeyHasher, ApiKeyHasher>();

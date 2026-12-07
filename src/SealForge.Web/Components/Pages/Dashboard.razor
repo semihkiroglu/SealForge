@@ -9,9 +9,11 @@
 @using SealForge.Web.Services
 @using System.Security.Claims
 @attribute [Authorize(Policy = AuthConstants.InteractiveUserPolicy)]
+@implements IAsyncDisposable
 @inject AuthenticationStateProvider AuthStateProvider
 @inject SealForgeDbContext Db
 @inject HealthSnapshotService HealthSnapshots
+@inject IPagePollingTimerFactory PagePollingTimerFactory
 @inject ILogger<Dashboard> Logger
 @inject DisplayTimeZoneFormatter DisplayTimeZone
 
@@ -227,6 +229,9 @@ else
     private string? _statisticsError;
     private Guid? _userId;
     private bool IsAdmin { get; set; }
+    private CancellationTokenSource? _healthPollingCts;
+    private Task? _healthPollingTask;
+    private bool _disposed;
 
     private HealthStatus? HealthLevel
     {
@@ -298,6 +303,7 @@ else
         // Cached snapshot: no live health checks and no worker round-trip on a
         // page render, which previously cost seconds in the worker probe path.
         _health = HealthSnapshots.GetCurrent();
+        StartHealthPolling();
 
         try
         {
@@ -307,6 +313,65 @@ else
         {
             Logger.LogError(ex, "Could not load dashboard statistics.");
             _statisticsError = "Statistics unavailable";
+        }
+    }
+
+    private void StartHealthPolling()
+    {
+        if (_healthPollingTask is not null)
+            return;
+
+        _healthPollingCts = new CancellationTokenSource();
+        _healthPollingTask = RunHealthPollingAsync(_healthPollingCts.Token);
+    }
+
+    private async Task RunHealthPollingAsync(CancellationToken cancellationToken)
+    {
+        await using var timer = PagePollingTimerFactory.Create(
+            TimeSpan.FromSeconds(TokenPollingIntervals.TokensHealthRefreshInterval));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                var next = HealthSnapshots.GetCurrent();
+                if (next is null || ReferenceEquals(_health, next))
+                    continue;
+
+                _health = next;
+                if (!_disposed)
+                    await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Normal page navigation or circuit close.
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        var cancellation = _healthPollingCts;
+        var task = _healthPollingTask;
+        if (cancellation is not null)
+        {
+            cancellation.Cancel();
+            if (task is not null)
+            {
+                try
+                {
+                    await task;
+                }
+                catch (OperationCanceledException)
+                {
+                    // Normal page navigation.
+                }
+            }
+
+            cancellation.Dispose();
         }
     }
 
