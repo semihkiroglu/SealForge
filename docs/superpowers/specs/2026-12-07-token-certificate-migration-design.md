@@ -1,7 +1,7 @@
 # Token and Certificate Migration Design
 
 - Date: 2026-12-07
-- Status: Approved in conversation; pending final document approval
+- Status: Implemented and merged; VM deployment validated 2026-12-07
 - Scope: V1 single-token deployment
 
 ## Intent
@@ -414,8 +414,16 @@ its own copy change.
 4. Remove the old refresh and label-migration paths.
 5. Tests and documentation.
 
-The repository currently has uncommitted token-diagnostics work. That work is
-independent of this design and must not be mixed into the migration commit.
+## Delivery
+
+- Implementation merged to `main` as `25d73a2`; the image-publish Dockerfile
+  fix followed as `28ef248`.
+- Full suite: 1885 passed, 35 skipped, 0 failed. TUI contracts passed.
+- VM: Web and Worker images rebuilt from `28ef248`; `/login` and `/health`
+  returned 200. Worker PKCS#11 mount stayed read-only and the PC/SC child
+  reported one visible reader. No database migrations were applied.
+- Not verified: physical-token migration/signing E2E. SoftHSM tests were
+  skipped on the local host because SoftHSM was unavailable.
 
 ## Open Questions
 

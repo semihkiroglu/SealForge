@@ -2,6 +2,7 @@
 
 - Design: [2026-12-07-token-certificate-migration-design.md](../specs/2026-12-07-token-certificate-migration-design.md)
 - Baseline: `e1e6a99` (`fix(token): bind status to registered token identity`)
+- Status: Implemented and merged; see the design Delivery section
 - Scope: V1 single-token deployment
 
 ## Outcome
