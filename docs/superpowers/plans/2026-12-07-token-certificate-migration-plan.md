@@ -50,7 +50,7 @@ visible and can be mapped now. Add Token stays unchanged.
 
 ## Task Order
 
-### 1. Add migration contracts
+### Task 1: Add migration contracts
 
 Files:
 
@@ -76,7 +76,7 @@ Check:
 dotnet build src/SealForge.Application/SealForge.Application.csproj --nologo
 ```
 
-### 2. Add current-token preview
+### Task 2: Add current-token preview
 
 Files:
 
@@ -102,7 +102,7 @@ Check:
 dotnet test tests/SealForge.Tests/SealForge.Tests.csproj --filter FullyQualifiedName~AdminTokenMigrationServiceTests
 ```
 
-### 3. Add current-token commit
+### Task 3: Add current-token commit
 
 Files:
 
@@ -130,7 +130,7 @@ Check:
 dotnet test tests/SealForge.Tests/SealForge.Tests.csproj --filter FullyQualifiedName~AdminTokenMigrationServiceTests
 ```
 
-### 4. Add transient encrypted-PIN inventory
+### Task 4: Add transient encrypted-PIN inventory
 
 Files:
 
@@ -158,7 +158,7 @@ dotnet test tests/SealForge.Tests/SealForge.Tests.csproj --filter FullyQualified
 dotnet test tests/SealForge.Tests/SealForge.Tests.csproj --filter FullyQualifiedName~AuthenticatedTokenInventoryTests
 ```
 
-### 5. Add new-token preview
+### Task 5: Add new-token preview
 
 Files:
 
@@ -181,7 +181,7 @@ Check:
 dotnet test tests/SealForge.Tests/SealForge.Tests.csproj --filter FullyQualifiedName~AdminTokenMigrationServiceTests
 ```
 
-### 6. Split PIN storage into prepare and activate
+### Task 6: Split PIN storage into prepare and activate
 
 Files:
 
@@ -213,7 +213,7 @@ Check:
 dotnet test tests/SealForge.Tests/SealForge.Tests.csproj --filter FullyQualifiedName~EncryptedPinStoreTests
 ```
 
-### 7. Add new-token commit
+### Task 7: Add new-token commit
 
 Files:
 
@@ -245,7 +245,7 @@ Check:
 dotnet test tests/SealForge.Tests/SealForge.Tests.csproj --filter FullyQualifiedName~AdminTokenMigrationServiceTests
 ```
 
-### 8. Build the migration entry UI
+### Task 8: Build the migration entry UI
 
 Files:
 
@@ -269,7 +269,7 @@ Check:
 dotnet test tests/SealForge.Tests/SealForge.Tests.csproj --filter FullyQualifiedName~TokenMigrationUiContractTests
 ```
 
-### 9. Add the mapping and review steps
+### Task 9: Add the mapping and review steps
 
 Files:
 
@@ -293,7 +293,7 @@ Check:
 dotnet test tests/SealForge.Tests/SealForge.Tests.csproj --filter FullyQualifiedName~TokenMigrationUiContractTests
 ```
 
-### 10. Remove superseded paths
+### Task 10: Remove superseded paths
 
 Files:
 
@@ -315,7 +315,7 @@ rg -n "RefreshInventoryAsync|MigratePermissionsFromPreviousAsync|Migrate permiss
 dotnet test tests/SealForge.Tests/SealForge.Tests.csproj --no-build
 ```
 
-### 11. Documentation
+### Task 11: Documentation
 
 Files:
 
@@ -341,7 +341,7 @@ Check:
 git diff --check
 ```
 
-### 12. Final verification
+### Task 12: Final verification
 
 Run:
 
