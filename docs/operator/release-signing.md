@@ -208,7 +208,7 @@ register into a temporary GPG home and record the pinned fingerprint:
 export GNUPGHOME="$(mktemp -d)"
 chmod 0700 "$GNUPGHOME"
 gpg --import /path/to/protected/tag-signer-public-key.asc
-TAG_SIGNER_FINGERPRINT='<full fingerprint from the protected release register>'
+TAG_SIGNER_FINGERPRINT='<primary key fingerprint from the protected release register>'
 git fetch --tags origin
 ```
 

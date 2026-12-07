@@ -26,6 +26,12 @@ download missing intermediate certificates, but signature verification fails
 closed if the root is not trusted (for example, a GlobalSign EV certificate
 needs the GlobalSign Code Signing Root R45).
 
+`trust/` is a general-purpose TLS, LDAP and Java trust store; a code-signing
+root placed here is also trusted by those clients. Sites that require separate
+code-signing and TLS trust boundaries must keep code-signing roots out of this
+bundle and provide a dedicated verification bundle (not part of the current
+release).
+
 ## Directory Structure
 
 Place one PEM-encoded X.509 certificate in each `.crt` file:

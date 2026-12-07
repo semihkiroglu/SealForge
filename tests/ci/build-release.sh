@@ -86,10 +86,13 @@ verify_release_tag() {
     status_output="$(git verify-tag --raw "$VERSION" 2>&1)" \
         || { printf 'ERROR: release tag signature verification failed: %s\n' "$VERSION" >&2; printf '%s\n' "$status_output" >&2; exit 1; }
     actual_fingerprint="$(printf '%s\n' "$status_output" | python3 -c '
+import re
 import sys
 for line in sys.stdin:
     if line.startswith("[GNUPG:] VALIDSIG "):
-        print(line.split()[2].upper())
+        fields = line.split()
+        fingerprints = [value for value in fields[2:] if re.fullmatch(r"[0-9A-Fa-f]{40,64}", value)]
+        print(fingerprints[-1].upper() if fingerprints else "")
         break
 ')"
     [[ "$actual_fingerprint" == "${TAG_SIGNER_FINGERPRINT^^}" ]] \

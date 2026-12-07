@@ -66,7 +66,7 @@ normalize_digest() {
 WEB_DIGEST="$(normalize_digest "$WEB_DIGEST")"
 WORKER_DIGEST="$(normalize_digest "$WORKER_DIGEST")"
 
-git show-ref --verify --quiet "refs/tags/$VERSION" \
+git -C "$ROOT" show-ref --verify --quiet "refs/tags/$VERSION" \
     || { printf 'ERROR: release tag is missing locally: %s\n' "$VERSION" >&2; exit 1; }
 [[ "$(git -C "$ROOT" cat-file -t "refs/tags/$VERSION")" == tag ]] \
     || { printf 'ERROR: release tag must be annotated and signed: %s\n' "$VERSION" >&2; exit 1; }
@@ -75,10 +75,13 @@ git show-ref --verify --quiet "refs/tags/$VERSION" \
 status_output="$(git -C "$ROOT" verify-tag --raw "$VERSION" 2>&1)" \
     || { printf 'ERROR: release tag signature verification failed: %s\n' "$VERSION" >&2; printf '%s\n' "$status_output" >&2; exit 1; }
 actual_fingerprint="$(printf '%s\n' "$status_output" | python3 -c '
+import re
 import sys
 for line in sys.stdin:
     if line.startswith("[GNUPG:] VALIDSIG "):
-        print(line.split()[2].upper())
+        fields = line.split()
+        fingerprints = [value for value in fields[2:] if re.fullmatch(r"[0-9A-Fa-f]{40,64}", value)]
+        print(fingerprints[-1].upper() if fingerprints else "")
         break
 ')"
 [[ "$actual_fingerprint" == "${TAG_SIGNER_FINGERPRINT^^}" ]] \
