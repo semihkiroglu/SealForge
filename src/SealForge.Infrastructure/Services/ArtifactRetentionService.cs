@@ -105,6 +105,7 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
         var expiredCount = 0;
         var staleCount = 0;
         var inputCleanedCount = 0;
+        var createdExpiredCount = 0;
 
         await auditService.RecordAuditAsync(new AuditRecord(
             "ArtifactRetention",
@@ -208,6 +209,28 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
             }),
             cancellationToken);
 
+        // 1d. Abandoned Created jobs never reached enqueue. Expire them after
+        // the same never-downloaded TTL so they cannot sit in progress forever.
+        var staleCreatedJobs = await dbContext.SigningJobs
+            .Include(j => j.Events)
+            .Where(j => j.Status == SigningJobStatus.Created &&
+                        j.CreatedAt <= now.Add(-runtime.NeverDownloadedTtl))
+            .ToListAsync(cancellationToken);
+
+        foreach (var job in staleCreatedJobs)
+        {
+            job.ExpireUnsubmitted();
+            dbContext.Add(job.Events.Last());
+            if (job.InputArtifactReference is not null)
+                await DeleteInputAsync(storage, job, cancellationToken);
+            if (job.OutputArtifactReference is not null)
+                await DeleteOutputAsync(storage, job, cancellationToken);
+            createdExpiredCount++;
+        }
+
+        if (dbContext.ChangeTracker.HasChanges())
+            await dbContext.SaveChangesAsync(cancellationToken);
+
         // 2. ReadyForDownload jobs past their ArtifactExpiresAt
         var expiredDownloadableJobs = await dbContext.SigningJobs
             .Include(e => e.Events)
@@ -284,7 +307,8 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
                 ["DeletedCount"] = deletedCount,
                 ["ExpiredCount"] = expiredCount,
                 ["StaleNeverDownloadedCount"] = staleCount,
-                ["InputCleanedCount"] = inputCleanedCount
+                ["InputCleanedCount"] = inputCleanedCount,
+                ["CreatedExpiredCount"] = createdExpiredCount
             }),
             cancellationToken);
     }

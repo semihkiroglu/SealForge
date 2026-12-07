@@ -460,6 +460,20 @@ public class SigningJob
         _events.Add(new ValueObjects.JobEvent(Id, "Expired"));
     }
 
+    /// <summary>
+    /// Expires a job that never left Created, such as an abandoned upload that
+    /// was never enqueued. Only valid before the job is submitted.
+    /// </summary>
+    public void ExpireUnsubmitted()
+    {
+        if (Status != SigningJobStatus.Created)
+            throw new InvalidOperationException(
+                $"Cannot expire an unsubmitted job in status {Status}.");
+        Status = SigningJobStatus.Expired;
+        CompletedAt = DateTimeOffset.UtcNow;
+        _events.Add(new ValueObjects.JobEvent(Id, "ExpiredUnsubmitted"));
+    }
+
     private void Fail(string reason, string? detail = null, string? errorCode = null)
     {
         Status = SigningJobStatus.Failed;

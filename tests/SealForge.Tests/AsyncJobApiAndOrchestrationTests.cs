@@ -1790,6 +1790,30 @@ public class RetentionCleanupTests
     }
 
     [Fact]
+    public async Task RetentionSweep_ExpiresAbandonedCreatedJobsAfterTtl()
+    {
+        var auditService = new RecordingAuditService();
+        await using var context = await CreateRetentionDbContext();
+        var storage = new FakeArtifactStorage();
+        var service = CreateRetentionService(context, storage, auditService);
+        var job = new SigningJob("abandoned.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/abandoned-ref");
+        typeof(SigningJob).GetProperty(nameof(SigningJob.CreatedAt))!
+            .SetValue(job, DateTimeOffset.UtcNow.AddHours(-25));
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        await service.RunRetentionSweepAsync(CancellationToken.None);
+
+        Assert.Equal(SigningJobStatus.Expired, job.Status);
+        Assert.Contains("input/abandoned-ref", storage.DeletedReferences);
+        var completed = Assert.Single(auditService.AuditRecords,
+            record => record.EventType == AuditEventTypes.RetentionSweepCompleted);
+        Assert.Contains(completed.Metadata!, pair =>
+            pair.Key == "CreatedExpiredCount" && pair.Value is int count && count >= 1);
+    }
+
+    [Fact]
     public async Task RetentionSweep_ExpiresAndDeletesReadyForDownloadPastExpiry()
     {
         await using var context = await CreateRetentionDbContext();
