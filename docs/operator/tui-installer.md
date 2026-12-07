@@ -16,6 +16,7 @@ release bundle, then launches this TUI.
   The signing service does not swap.
 - `bash` 4+, Docker Engine, Docker Compose 2.24.4+, and `flock`.
 - `curl`, `openssl`, `tar`, `grep`, `sed`, `awk`, `sort`, `mktemp`.
+- `minisign` for signed Docker Hub release metadata; the release bootstrap installs it when missing.
 - `python3` (required for both the bootstrap and direct TUI runs).
 - Root access (the script re-executes itself with `sudo` when needed).
 - Optional: `whiptail` or `dialog` for full-screen menus. Without either, the
@@ -44,16 +45,16 @@ Optional independent bootstrap-hash verification is documented in
 
 ```bash
 # Full-screen (or plain) menu
-sudo bash scripts/installer/sealforge-tui.sh
+sudo bash tui/sealforge-tui.sh
 
 # Choose a deployment directory
-sudo bash scripts/installer/sealforge-tui.sh --dir /opt/sealforge
+sudo bash tui/sealforge-tui.sh --dir /opt/sealforge
 
 # Plan and validate the flow without changing the host
-bash scripts/installer/sealforge-tui.sh --dry-run --dir /tmp/sealforge-stack
+bash tui/sealforge-tui.sh --dry-run --dir /tmp/sealforge-stack
 
 # Check Compose/ENV coverage, labels, functions and .env.example entries
-bash scripts/installer/sealforge-tui.sh --self-test
+bash tui/sealforge-tui.sh --self-test
 ```
 
 `--dry-run` performs the prompts and prints every planned host action without
@@ -75,7 +76,7 @@ starting services. It still reads Docker state for the preflight.
 | Set up first administrator | Create the first Local administrator (password read without echo). |
 | TLS certificate | Show the active certificate, import a PEM pair (optionally with its CA), generate a CSR, install a signed response, roll back, or run a verified probe. |
 | Sync deployment files | Copy the current Compose files, Dockerfiles, scripts and source into the deployment directory. `.env`, `tls/`, `pkcs11/` and `trust/` are never touched. |
-| Upgrade from Docker Hub (pinned tag) | Update to the latest Docker Hub release using GitHub Releases metadata and protected-register digests. |
+| Upgrade from Docker Hub (pinned tag) | Update to the latest Docker Hub release using minisign-signed release metadata. |
 | Uninstall / remove data | Remove containers, optionally volumes, the hotplug chain and the deployment directory. |
 
 ### Service control
@@ -130,8 +131,9 @@ this menu.
 
 Select **Upgrade from Docker Hub (pinned tag)** from the main menu when
 `SOURCE=hub` in `.sealforge-tui-state`. The TUI queries GitHub Releases for the
-latest stable release tag, prompts the operator for the digest-pinned images from
-the protected register, validates them, and redeploys.
+latest stable release tag, downloads the release's minisign-signed
+`release-metadata.json`, validates its tag/commit/image digests, and redeploys
+without asking for digest values.
 
 ### How it works
 
@@ -144,16 +146,21 @@ the protected register, validates them, and redeploys.
    confirmation.
 4. If `SEALFORGE_IMAGE_VERSION` is empty in `.env`, the TUI warns that the
    current version is unknown and asks for confirmation.
-5. Prompts the operator for the two SHA-256 index digests (web and worker)
-   from the protected release register for the target tag.
-6. Runs the production image preflight (`verify-production-images.sh`) to verify
+5. Downloads `release-metadata.json` and `release-metadata.json.minisig` for
+   the target tag, verifies them with the minisign public key embedded in the
+   TUI, and rejects a missing, unsigned, wrong-tag, wrong-repository or
+   malformed metadata file.
+6. Applies the signed release tag and the two SHA-256 index digests from that
+   metadata. No digest values are requested from the operator.
+7. Runs the production image preflight (`verify-production-images.sh`) to verify
    the tag and digests cover the host architecture, and the official Nginx pin
    from the base Compose file.
-7. Shows the digest differences, requires confirmation, updates
+8. Shows the digest differences, requires confirmation, updates
    `SEALFORGE_IMAGE_VERSION` and the two `*_IMAGE_DIGEST` values, pulls the
    new images, and redeploys.
-8. On pull or compose failure, the TUI restores the original digests and version
-   in `.env` from memory (rollback). On health-check failure, the stack is left in place for
+9. On metadata, pull or compose failure, no image pin is changed; on pull or
+   compose failure, the TUI also restores the original values in `.env` from
+   memory (rollback). On health-check failure, the stack is left in place for
    troubleshooting but `.env` is not rolled back.
 
 ### What is preserved
@@ -177,7 +184,8 @@ the protected register, validates them, and redeploys.
 | GitHub API fails | Upgrade aborts immediately; no changes to `.env` or deployment. |
 | Major version change | Warning with release notes link; user must confirm. |
 | Unknown current version | Conservative warning; user must confirm. |
-| Digest preflight fails | "Digest validation failed" — no changes; prompts for new digests. |
+| Release metadata missing/invalid | Aborts before changing `.env`; no manual digest fallback. |
+| Image preflight fails | "Digest validation failed" — no changes; verify the published release metadata and host platform. |
 | Pull fails | Rollback of `.env` (version + digests); returns error. |
 | Compose up fails | Rollback of `.env` (version + digests); returns error. |
 | Health check fails | No rollback; stack left for troubleshooting; returns error. |
@@ -212,9 +220,9 @@ managed at runtime in the Admin UI.
 | `SEALFORGE_HTTPS_PORT` | `443` | Host HTTPS port; TUI validates 1–65535. Container listens on `443`. |
 | `SEALFORGE_PUBLIC_URL` | `https://<hostname>` | Client-facing URL; the certificate must match this host. |
 | `SEALFORGE_MAX_UPLOAD_SIZE` | `1024` | Upload limit in MiB, integer `1`–`4096`. The Web service receives the value with an `m` suffix. |
-| `SEALFORGE_IMAGE_VERSION` | empty | Strict SemVer release tag; Docker Hub mode only. |
-| `SEALFORGE_WEB_IMAGE_DIGEST` | empty | 64-character lowercase SHA-256 index digest; Docker Hub mode only. |
-| `SEALFORGE_WORKER_IMAGE_DIGEST` | empty | 64-character lowercase SHA-256 index digest; Docker Hub mode only. |
+| `SEALFORGE_IMAGE_VERSION` | empty | Strict SemVer release tag; Docker Hub mode only. Populated automatically from signed release metadata. |
+| `SEALFORGE_WEB_IMAGE_DIGEST` | empty | 64-character lowercase SHA-256 index digest; Docker Hub mode only. Populated automatically from signed release metadata. |
+| `SEALFORGE_WORKER_IMAGE_DIGEST` | empty | 64-character lowercase SHA-256 index digest; Docker Hub mode only. Populated automatically from signed release metadata. |
 
 Passwords are generated with `openssl rand -hex 24` and are displayed only as
 `********`. Changing `POSTGRES_USER` or `POSTGRES_PASSWORD` in `.env` after the
@@ -298,13 +306,14 @@ The TUI always uses `docker-compose.yml` and adds:
 **Local source build** runs `docker compose build --pull` from the deployment
 directory. It works on `x86_64` and `arm64`.
 
-**Docker Hub** pulls digest-pinned images. It requires a strict SemVer tag and
-the two SealForge image index digests (Web and Worker) from the protected
-release register. The manifest must publish the host architecture:
-`linux/amd64` is the primary target and `linux/arm64` is the alternative. The
-TUI runs `deploy/scripts/verify-production-images.sh` before pulling; a tag
-without both digests is never accepted. The production override fails closed
-when either value is missing or the host platform is absent from the manifest.
+**Docker Hub** pulls digest-pinned images. It reads a strict SemVer tag and the
+two SealForge image index digests (Web and Worker) from the release's
+minisign-signed `release-metadata.json`; no manual digest entry is required.
+The manifest must publish the host architecture: `linux/amd64` is the primary
+target and `linux/arm64` is the alternative. The TUI runs
+`deploy/scripts/verify-production-images.sh` before pulling; a tag without both
+digests is never accepted. The production override fails closed when either
+value is missing or the host platform is absent from the manifest.
 The Nginx service uses the official image pinned by tag and index digest in
 the base Compose file; the TUI does not ask for a separate Nginx digest.
 
@@ -347,7 +356,8 @@ name under **Advanced settings** to start clean.
 
 1. Preflight: Linux, architecture, Docker, Compose, required commands.
 2. Image source, TLS certificate choice, public URL, PostgreSQL user, passwords and USB
-   overlay. Docker Hub mode additionally asks for the release tag and digests.
+   overlay. Docker Hub mode verifies signed release metadata and fills the tag and
+   image digests automatically.
 3. Optional **Advanced settings** review of all deployment settings.
 4. Confirmation and a review screen; secrets are never printed.
 5. Deployment files copied to the deployment directory; ownership fixed and
@@ -483,15 +493,15 @@ containers or volumes.
 
 - **Docker Hub 404 / pull denied** — the image may not be published yet, the
   tag may be prerelease-only, or the manifest may not include the host
-  architecture. Verify the protected release register first; otherwise use the
-  local source build.
+  architecture. Verify the signed release metadata and published image indexes
+  first; otherwise use the local source build.
 - **Port in use** — Docker Compose reports the bind conflict; stop the
   conflicting service or choose another port. The TUI validates the port range
   (1–65535) but does not preflight host availability. Changing the port
   recreates the nginx container and interrupts active connections.
-- **`docker compose config` fails** — Docker Hub mode requires the tag and both
-  SealForge image digests; production Compose also requires non-empty database
-  credentials.
+- **`docker compose config` fails** — Docker Hub mode requires signed release
+  metadata with the tag and both SealForge image digests; production Compose
+  also requires non-empty database credentials.
 - **Health does not pass** — inspect Web, nginx and postgres logs; the stack
   is left running. A self-signed certificate still requires explicit client
   trust or a CA-issued replacement; use the TLS helper `probe` instead of

@@ -62,7 +62,8 @@ weakened.
 2. Record the new public-key fingerprint and the complete public key in the
    out-of-band release register. Mark the old fingerprint as retiring; never
    replace it silently.
-3. Update the embedded public key in `bootstrap.sh`; build the release from an
+3. Update the embedded public keys in `scripts/bootstrap.sh` and
+   `tui/sealforge-tui.sh`; build the release from an
    annotated tag that points exactly at HEAD and is GPG-signed with the pinned
    operator fingerprint, and verify the signed manifest with the new key.
 4. Publish the new bootstrap checksum and the tag/commit binding through the
@@ -158,6 +159,36 @@ host platform (`linux/amd64` or `linux/arm64`) before Compose runs (attestation
 public, so pulls do not require a registry credential. The repository
 deliberately contains no live registry credential or invented digest value.
 
+### Signed TUI release metadata
+
+The TUI obtains the release tag and both image index digests from a
+minisign-signed `release-metadata.json` instead of asking the operator to copy
+values from the protected register. Generate it from the verified release tree
+after the images are pushed:
+
+```bash
+bash tests/ci/build-release-metadata.sh \
+  --version "$VERSION" \
+  --web-digest 'sha256:<web index digest>' \
+  --worker-digest 'sha256:<worker index digest>' \
+  --signing-key /path/to/minisign.key \
+  --output-dir ./dist/release
+```
+
+The generator requires the release tag to point exactly at HEAD, validates both
+digest formats, writes the tag/commit/repositories/platforms, signs the metadata
+with the same minisign key used for the release manifest, and verifies that the
+embedded public keys in `bootstrap.sh` and `tui/sealforge-tui.sh` match the
+signing key. Upload `release-metadata.json` and
+`release-metadata.json.minisig` alongside the release bundle assets.
+
+The TUI downloads those two assets for the selected tag, verifies the signature
+with its embedded public key, and rejects missing, unsigned, wrong-tag,
+wrong-repository, incomplete-platform or malformed metadata. It does not fall
+back to manual digest entry when a release bootstrap supplied the tag. The
+protected release register remains the source for manual Compose deployments
+and release operation; it is no longer a copy/paste input for TUI upgrades.
+
 ## Local/offline release publication
 
 Release signing and publication are deliberately outside GitHub Actions. No
@@ -198,8 +229,8 @@ bash tests/ci/build-release.sh \
 The private key itself (the material) is never copied into the repository, CI
 variables, shell history, or release assets; on the command line only the file
 path appears. In signed mode the command also compares the generated minisign
-public key with the public key pinned inside `bootstrap.sh` and fails on a
-mismatch.
+public key with the public keys pinned inside `scripts/bootstrap.sh` and
+`tui/sealforge-tui.sh`, and fails on a mismatch.
 
 Take the tag in the `--version <current-release-tag>` template from the
 protected release register and assign it to the `VERSION` variable; do not run
@@ -223,14 +254,18 @@ manifest to be tracked at HEAD and to match the generated content.
 build. `--version` must be given explicitly in every mode; the version is never
 guessed.
 
-Review the output asset list and checksums; then publish the five assets from
-the controlled release machine:
+Review the output asset list and checksums; after the Docker Hub image digests
+are known, generate the signed TUI metadata with
+`tests/ci/build-release-metadata.sh` (see above), then publish the seven assets
+from the controlled release machine:
 
 - `bootstrap.sh`
 - `bootstrap.sh.sha256`
 - `install-manifest.sha256`
 - `install-manifest.sha256.minisig`
 - `sealforge-<current-release-tag>.tar.gz`
+- `release-metadata.json`
+- `release-metadata.json.minisig`
 
 Use the GitHub Release UI or `gh release create` only from that controlled
 machine, after the local build and the full test suite pass. Verify the

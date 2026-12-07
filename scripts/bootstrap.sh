@@ -167,13 +167,13 @@ with tarfile.open(tar_path, "r:gz") as archive:
             target.chmod(member.mode & 0o777)
 PY
 
-tui="$release_dir/extracted/scripts/installer/sealforge-tui.sh"
+tui="$release_dir/extracted/tui/sealforge-tui.sh"
 [[ -f "$tui" && ! -L "$tui" ]] \
     || fail "Latest release does not contain the SealForge TUI. Publish a new release with the TUI before using this installer."
 
 printf 'Verified SealForge %s release. Opening the TUI...\n' "$version"
 if [[ -r /dev/tty ]]; then
-    bash "$tui" "$@" </dev/tty
+    SEALFORGE_RELEASE_TAG="$version" bash "$tui" "$@" </dev/tty
 else
     fail "An interactive terminal is required (use SSH -t)."
 fi

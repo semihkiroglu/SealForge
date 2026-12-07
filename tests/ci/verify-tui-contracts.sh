@@ -4,67 +4,101 @@
 set -Eeuo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-bash -n scripts/installer/sealforge-tui.sh
-bash scripts/installer/sealforge-tui.sh --self-test
+bash -n tui/sealforge-tui.sh
+bash tui/sealforge-tui.sh --self-test
 python3 -B tests/ci/test-system-backup.py
 
 # Preflight: check_port function must be removed (Docker Compose handles port conflicts).
-grep -q '^check_port()' scripts/installer/sealforge-tui.sh && { echo "FAIL: check_port() still defined" >&2; exit 1; }
-grep -q 'check_port' scripts/installer/sealforge-tui.sh && { echo "FAIL: check_port still referenced" >&2; exit 1; }
+grep -q '^check_port()' tui/sealforge-tui.sh && { echo "FAIL: check_port() still defined" >&2; exit 1; }
+grep -q 'check_port' tui/sealforge-tui.sh && { echo "FAIL: check_port still referenced" >&2; exit 1; }
 
 # Health probes: wait_health() and cmd_status() must use the host TLS helper's
 # verified endpoint probe instead of an insecure curl.
-! grep -q 'curl -k' scripts/installer/sealforge-tui.sh \
+! grep -q 'curl -k' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI still uses curl -k for health or TLS checks" >&2; exit 1; }
-grep -q 'tls_runtime probe --health' scripts/installer/sealforge-tui.sh \
+grep -q 'tls_runtime probe --health' tui/sealforge-tui.sh \
     || { echo "FAIL: wait_health/status do not use the verified host TLS probe" >&2; exit 1; }
 
 # Existing deployments must prove the hotplug install chain is root-owned and
 # sealed before any recursive chown can grant the installer's privileges.
-grep -q 'assert_hotplug_deploy_trust' scripts/installer/sealforge-tui.sh \
+grep -q 'assert_hotplug_deploy_trust' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI does not verify hotplug deployment files before chown" >&2; exit 1; }
 
 # TLS is mandatory and certificate input is optional; the removed install mode
 # must not come back through Compose or the installer.
 if grep -q 'SEALFORGE_TLS_MODE' docker-compose.yml docker-compose.prod.yml \
-    scripts/installer/sealforge-tui.sh .env.example; then
+    tui/sealforge-tui.sh .env.example; then
     echo "FAIL: the removed TLS mode setting is still present" >&2
     exit 1
 fi
 if grep -q 'SEALFORGE_TLS_CERT_FILE\|SEALFORGE_TLS_KEY_FILE' \
-    docker-compose.yml scripts/installer/sealforge-tui.sh .env.example; then
+    docker-compose.yml tui/sealforge-tui.sh .env.example; then
     echo "FAIL: removed first-start import variables are still present" >&2
     exit 1
 fi
-grep -q 'cmd_tls_menu' scripts/installer/sealforge-tui.sh \
+grep -q 'cmd_tls_menu' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI has no TLS certificate menu" >&2; exit 1; }
-grep -q 'install-response' scripts/installer/sealforge-tui.sh \
+grep -q 'install-response' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI has no signed-certificate install step" >&2; exit 1; }
 [[ -f deploy/scripts/sealforge-tls.py ]] \
     || { echo "FAIL: missing host TLS helper deploy/scripts/sealforge-tls.py" >&2; exit 1; }
-grep -q 'deploy/scripts/sealforge-tls.py' scripts/installer/sealforge-tui.sh \
+grep -q 'deploy/scripts/sealforge-tls.py' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI does not use the host TLS helper" >&2; exit 1; }
-! grep -q 'deploy/nginx/sealforge-tls.sh' scripts/installer/sealforge-tui.sh \
+! grep -q 'deploy/nginx/sealforge-tls.sh' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI still references the removed container TLS helper" >&2; exit 1; }
-! grep -q '/run/tls-input' scripts/installer/sealforge-tui.sh \
+! grep -q '/run/tls-input' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI still mounts PEM files into a container" >&2; exit 1; }
-grep -q 'TLS_IMPORT_CA' scripts/installer/sealforge-tui.sh \
+grep -q 'TLS_IMPORT_CA' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI has no optional CA input for supplied certificates" >&2; exit 1; }
-grep -q 'tls_init_if_needed' scripts/installer/sealforge-tui.sh \
+grep -q 'tls_init_if_needed' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI does not initialize the TLS store before install" >&2; exit 1; }
-grep -q 'tls_prepare_check' scripts/installer/sealforge-tui.sh \
+grep -q 'tls_prepare_check' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI does not check the saved TLS store before saving settings" >&2; exit 1; }
-grep -q 'tls_prepare_effective' scripts/installer/sealforge-tui.sh \
+grep -q 'tls_prepare_effective' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI does not prepare the TLS config before up" >&2; exit 1; }
-grep -q 'compose pull nginx' scripts/installer/sealforge-tui.sh \
+grep -q 'compose pull nginx' tui/sealforge-tui.sh \
     || { echo "FAIL: local installs do not prepare the stock nginx image" >&2; exit 1; }
-grep -q -- "--exclude='./tls'" scripts/installer/sealforge-tui.sh \
+grep -q -- "--exclude='./tls'" tui/sealforge-tui.sh \
     || { echo "FAIL: copy/sync does not exclude the host TLS store" >&2; exit 1; }
-! grep -q 'restart "Restart nginx + web without changing the certificate"' scripts/installer/sealforge-tui.sh \
+! grep -q 'restart "Restart nginx + web without changing the certificate"' tui/sealforge-tui.sh \
     || { echo "FAIL: TLS menu still offers a Web/nginx restart" >&2; exit 1; }
 
 workdir="$(mktemp -d)"
 trap 'rm -rf "$workdir"' EXIT
+
+# Minimal signed-metadata stubs for the early Docker Hub install flow.
+# The upgrade section later replaces the curl stub with a fuller one.
+mkdir -p "$workdir/stub"
+cat >"$workdir/stub/minisign" <<'MINISIGNSTUB'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+exit 0
+MINISIGNSTUB
+cat >"$workdir/stub/curl" <<'CURLSTUB'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+out=""
+url=""
+while (($#)); do
+    case "$1" in
+        -o) out="$2"; shift 2 ;;
+        -*) shift ;;
+        *) url="$1"; shift ;;
+    esac
+done
+case "$url" in
+    */release-metadata.json)
+        cat >"$out" <<JSON
+{"schema":1,"tag":"v1.2.3","commit":"0123456789abcdef0123456789abcdef01234567","platforms":["linux/amd64","linux/arm64"],"web":{"repository":"docker.io/sealforge/web","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"worker":{"repository":"docker.io/sealforge/worker-jsign","digest":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}
+JSON
+        ;;
+    */release-metadata.json.minisig)
+        printf 'fixture signature\n' >"$out"
+        ;;
+    *) exit 22 ;;
+esac
+CURLSTUB
+chmod +x "$workdir/stub/curl" "$workdir/stub/minisign"
 
 run_flow() {
     local name="$1"; shift
@@ -82,7 +116,7 @@ mkdir -p "$workdir/tls-status"
 printf 'PROJECT_NAME=sealforge-tls-contract\nSOURCE=local\nUSB=false\nHOTPLUG_INSTALLED=false\n' \
     >"$workdir/tls-status/.sealforge-tui-state"
 printf 'tls\nstatus\nquit\n' \
-    | run_flow tls-status bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/tls-status"
+    | run_flow tls-status bash tui/sealforge-tui.sh --dry-run --dir "$workdir/tls-status"
 grep -Fq 'State: not initialized' "$workdir/tls-status.log" \
     || { echo "FAIL: TLS status did not use the host store helper" >&2; exit 1; }
 
@@ -93,7 +127,7 @@ printf 'PROJECT_NAME=sealforge-tls-rb\nSOURCE=local\nUSB=false\nHOTPLUG_INSTALLE
 (
     export PATH="$workdir/stub:$PATH"
     printf 'tls\nrollback\ny\nquit\n' \
-        | run_flow tls-rollback-dryrun bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/tls-rollback-dryrun"
+        | run_flow tls-rollback-dryrun bash tui/sealforge-tui.sh --dry-run --dir "$workdir/tls-rollback-dryrun"
 )
 grep -Fq '[DRY-RUN]' "$workdir/tls-rollback-dryrun.log" \
     || { echo "FAIL: dry-run rollback did not emit [DRY-RUN]" >&2; exit 1; }
@@ -105,16 +139,16 @@ grep -Fq 'tls_runtime rollback' "$workdir/tls-rollback-dryrun.log" \
 # Local build flow: HTTPS is always on; no certificate is supplied, so the
 # first start generates exactly one self-signed certificate.
 printf 'install\nlocal\n\ngenerate\n\ny\nn\nn\ny\nquit\n' \
-    | run_flow local-flow bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/local-flow"
+    | run_flow local-flow bash tui/sealforge-tui.sh --dry-run --dir "$workdir/local-flow"
 [[ ! -e "$workdir/local-flow" ]] \
     || { echo "dry run created files: $workdir/local-flow" >&2; exit 1; }
 
 grep -Fq 'setup-admin' "$workdir/local-flow.log"
 grep -Fq 'MFA IS NOT ENROLLED YET' src/SealForge.Web/Auth/FirstAdminCommand.cs \
     || { echo "First-admin command lost its MFA bootstrap warning" >&2; exit 1; }
-grep -Fq 'MFA is not enrolled yet' scripts/installer/sealforge-tui.sh \
+grep -Fq 'MFA is not enrolled yet' tui/sealforge-tui.sh \
     || { echo "TUI lost its MFA bootstrap warning" >&2; exit 1; }
-! grep -q 'INITIAL SETUP CODE\|setupcode' scripts/installer/sealforge-tui.sh \
+! grep -q 'INITIAL SETUP CODE\|setupcode' tui/sealforge-tui.sh \
     || { echo "TUI still exposes the removed setup-code flow" >&2; exit 1; }
 
 # Supplied certificate flow: a valid pair is validated before any deployment
@@ -129,7 +163,7 @@ chmod 644 "$fixtures/cert.pem"
 chmod 600 "$fixtures/key.pem"
 printf 'install\nlocal\nhttps://tls.test\nprovide\n%s\n%s\n\n\ny\nn\nn\ny\nquit\n' \
     "$fixtures/cert.pem" "$fixtures/key.pem" \
-    | run_flow tls-provide bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/tls-provide"
+    | run_flow tls-provide bash tui/sealforge-tui.sh --dry-run --dir "$workdir/tls-provide"
 grep -Fq 'TLS certificate validated; it is imported before the first start' "$workdir/tls-provide.log" \
     || { echo "FAIL: a supplied certificate was not validated" >&2; exit 1; }
 grep -Fq 'TLS candidate valid.' "$workdir/tls-provide.log" \
@@ -146,7 +180,7 @@ chmod 644 "$fixtures/other-cert.pem"
 chmod 600 "$fixtures/other-key.pem"
 printf 'install\nlocal\nhttps://tls.test\nprovide\n%s\n%s\n\nquit\n' \
     "$fixtures/other-cert.pem" "$fixtures/other-key.pem" \
-    | run_flow tls-reject bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/tls-reject"
+    | run_flow tls-reject bash tui/sealforge-tui.sh --dry-run --dir "$workdir/tls-reject"
 grep -Fq 'TLS certificate rejected' "$workdir/tls-reject.log" \
     || { echo "FAIL: a certificate with the wrong SAN was not rejected" >&2; exit 1; }
 grep -Fq 'does not match the public host' "$workdir/tls-reject.log" \
@@ -154,19 +188,26 @@ grep -Fq 'does not match the public host' "$workdir/tls-reject.log" \
 [[ ! -e "$workdir/tls-reject" ]] \
     || { echo "rejected TLS input still wrote deployment files" >&2; exit 1; }
 
-# Docker Hub flow: tag + two 64-character digests; the preflight decides
-# whether the published manifest covers the host platform.
-digest_a="$(printf 'a%.0s' {1..64})"
-digest_b="$(printf 'b%.0s' {1..64})"
-printf 'install\nhub\nv1.2.3\n%s\n%s\n\ngenerate\n\ny\nn\nn\ny\nquit\n' \
-    "$digest_a" "$digest_b" \
-    | run_flow hub-flow bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/hub-flow"
+# Docker Hub flow: the TUI verifies signed release metadata and applies the
+# tag and digests automatically; the preflight decides whether the published
+# manifest covers the host platform.
+(
+    export SEALFORGE_RELEASE_TAG=v1.2.3
+    export PATH="$workdir/stub:$PATH"
+    printf 'install\nhub\n\ngenerate\n\ny\nn\nn\ny\nquit\n' \
+        | run_flow hub-flow bash tui/sealforge-tui.sh --dry-run --dir "$workdir/hub-flow"
+)
+if ! grep -Fq 'Signed release metadata verified: v1.2.3' "$workdir/hub-flow.log"; then
+    echo "FAIL: Docker Hub install did not use signed release metadata" >&2
+    cat "$workdir/hub-flow.log" >&2
+    exit 1
+fi
 [[ ! -e "$workdir/hub-flow" ]] \
     || { echo "dry run created files: $workdir/hub-flow" >&2; exit 1; }
 
 # Installation recovery and replacement use the same restore helper.
 printf 'restore_install\n/fixture/system.tar.age\nquit\n' \
-    | run_flow restore-install bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/restore-install"
+    | run_flow restore-install bash tui/sealforge-tui.sh --dry-run --dir "$workdir/restore-install"
 grep -Fq "restore to $workdir/restore-install" "$workdir/restore-install.log"
 [[ ! -e "$workdir/restore-install" ]]
 
@@ -175,7 +216,7 @@ printf 'PROJECT_NAME=sealforge-backup-fixture\nSOURCE=local\nUSB=false\nHOTPLUG_
     >"$workdir/backup-source/.sealforge-tui-state"
 printf 'system_backup\ncreate\n/fixture/new.tar.age\ny\nsystem_backup\nverify\n/fixture/new.tar.age\nsystem_backup\nrestore\n/fixture/new.tar.age\n%s\nquit\n' \
     "$workdir/backup-target" \
-    | run_flow backup-existing bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/backup-source"
+    | run_flow backup-existing bash tui/sealforge-tui.sh --dry-run --dir "$workdir/backup-source"
 grep -Fq 'sealforge-backup.py create /fixture/new.tar.age' "$workdir/backup-existing.log"
 grep -Fq 'sealforge-backup.py verify /fixture/new.tar.age' "$workdir/backup-existing.log"
 grep -Fq "restore to $workdir/backup-target" "$workdir/backup-existing.log"
@@ -187,7 +228,7 @@ mkdir -p "$deploy"
 printf 'PROJECT_NAME=sealforge-tui-contract-test\nSOURCE=local\nUSB=false\nHOTPLUG_INSTALLED=false\n' \
     >"$deploy/.sealforge-tui-state"
 printf 'uninstall\ny\nall\nDESTROY\ny\nDELETE\nquit\n' \
-    | run_flow uninstall-flow bash scripts/installer/sealforge-tui.sh --dry-run --dir "$deploy"
+    | run_flow uninstall-flow bash tui/sealforge-tui.sh --dry-run --dir "$deploy"
 [[ -f "$deploy/.sealforge-tui-state" ]] \
     || { echo "dry-run uninstall removed the deployment directory" >&2; exit 1; }
 
@@ -199,17 +240,60 @@ printf 'uninstall\ny\nall\nDESTROY\ny\nDELETE\nquit\n' \
 mkdir -p "$workdir/stub"
 cat >"$workdir/stub/curl" <<'CURLSTUB'
 #!/usr/bin/env bash
-# Stub curl for GitHub Releases API.
-# Usage: curl -fsSL --max-time 15 "https://api.github.com/repos/SealForgeProject/sealforge/releases?per_page=100"
-# Returns a JSON array with draft, prerelease, and stable releases.
-if [[ -n "${GITHUB_RELEASE_TAG:-}" ]]; then
-    printf '[\n  {\n    "tag_name": "v1.0.0-draft",\n    "draft": true,\n    "prerelease": false,\n    "published_at": "2026-01-02T00:00:00Z"\n  },\n  {\n    "tag_name": "v1.0.0-rc.1",\n    "draft": false,\n    "prerelease": true,\n    "published_at": "2026-01-01T00:00:00Z"\n  },\n  {\n    "tag_name": "%s",\n    "body": "Release notes content",\n    "draft": false,\n    "prerelease": false,\n    "published_at": "2025-12-31T00:00:00Z"\n  }\n]\n' "${GITHUB_RELEASE_TAG}"
-else
-    # Explicit failure case: empty response simulates API failure.
-    printf ''
-fi
+# Stub curl for GitHub Releases API and signed release metadata.
+set -Eeuo pipefail
+out=""
+url=""
+while (($#)); do
+    case "$1" in
+        -o) out="$2"; shift 2 ;;
+        -*) shift ;;
+        *) url="$1"; shift ;;
+    esac
+done
+emit() {
+    if [[ -n "$out" ]]; then
+        cat >"$out"
+    else
+        cat
+    fi
+}
+case "$url" in
+    *releases?per_page=100)
+        if [[ -n "${GITHUB_RELEASE_TAG:-}" ]]; then
+            emit <<JSON
+[
+  {"tag_name":"v1.0.0-draft","draft":true,"prerelease":false,"published_at":"2026-01-02T00:00:00Z"},
+  {"tag_name":"v1.0.0-rc.1","draft":false,"prerelease":true,"published_at":"2026-01-01T00:00:00Z"},
+  {"tag_name":"${GITHUB_RELEASE_TAG}","draft":false,"prerelease":false,"published_at":"2025-12-31T00:00:00Z"}
+]
+JSON
+        else
+            printf ''
+        fi
+        ;;
+    */release-metadata.json)
+        tag="${GITHUB_RELEASE_TAG:-v1.2.3}"
+        emit <<JSON
+{"schema":1,"tag":"${tag}","commit":"0123456789abcdef0123456789abcdef01234567","platforms":["linux/amd64","linux/arm64"],"web":{"repository":"docker.io/sealforge/web","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"worker":{"repository":"docker.io/sealforge/worker-jsign","digest":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}
+JSON
+        ;;
+    */release-metadata.json.minisig)
+        printf 'fixture signature\n' | emit
+        ;;
+    *)
+        echo "Unexpected download URL: $url" >&2
+        exit 22
+        ;;
+esac
 CURLSTUB
 chmod +x "$workdir/stub/curl"
+cat >"$workdir/stub/minisign" <<'MINISIGNSTUB'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+exit 0
+MINISIGNSTUB
+chmod +x "$workdir/stub/minisign"
 
 # Helper: create a stubbed deployment directory for upgrade tests.
 make_upgrade_deploy() {
@@ -254,10 +338,8 @@ make_upgrade_deploy "$upgrade_deploy1" "v1.2.3"
     export GITHUB_RELEASE_TAG=v1.2.4
     export PATH="$workdir/stub:$PATH"
     export TUI=text
-    printf 'upgrade\n%s\n%s\nn\nquit\n' \
-        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" \
-        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" \
-        | run_flow upgrade-cancel-confirm bash scripts/installer/sealforge-tui.sh --dry-run --dir "$upgrade_deploy1"
+    printf 'upgrade\nn\nquit\n' \
+        | run_flow upgrade-cancel-confirm bash tui/sealforge-tui.sh --dry-run --dir "$upgrade_deploy1"
 )
 # .env must be unchanged after cancel.
 grep -q "^SEALFORGE_IMAGE_VERSION=v1.2.3$" "$upgrade_deploy1/.env" \
@@ -272,7 +354,7 @@ make_upgrade_deploy "$upgrade_deploy2" "v1.2.3"
     export PATH="$workdir/stub:$PATH"
     export TUI=text
     printf 'upgrade\nn\nquit\n' \
-        | run_flow upgrade-cancel-major bash scripts/installer/sealforge-tui.sh --dry-run --dir "$upgrade_deploy2"
+        | run_flow upgrade-cancel-major bash tui/sealforge-tui.sh --dry-run --dir "$upgrade_deploy2"
 )
 # .env must be unchanged after cancel.
 grep -q "^SEALFORGE_IMAGE_VERSION=v1.2.3$" "$upgrade_deploy2/.env" \
@@ -286,10 +368,8 @@ make_upgrade_deploy "$upgrade_deploy3" ""
     export GITHUB_RELEASE_TAG=v2.0.0
     export PATH="$workdir/stub:$PATH"
     export TUI=text
-    printf 'upgrade\ny\ny\n%s\n%s\nn\nquit\n' \
-        "1111111111111111111111111111111111111111111111111111111111111111" \
-        "2222222222222222222222222222222222222222222222222222222222222222" \
-        | run_flow upgrade-unknown-version bash scripts/installer/sealforge-tui.sh --dry-run --dir "$upgrade_deploy3"
+    printf 'upgrade\ny\nn\nquit\n' \
+        | run_flow upgrade-unknown-version bash tui/sealforge-tui.sh --dry-run --dir "$upgrade_deploy3"
 )
 # .env must be unchanged after cancel.
 grep -q "^SEALFORGE_IMAGE_VERSION=$" "$upgrade_deploy3/.env" \
@@ -303,7 +383,7 @@ make_upgrade_deploy "$upgrade_deploy4" "v1.5.0"
     export PATH="$workdir/stub:$PATH"
     export TUI=text
     printf 'upgrade\nquit\n' \
-        | run_flow upgrade-up-to-date bash scripts/installer/sealforge-tui.sh --dry-run --dir "$upgrade_deploy4"
+        | run_flow upgrade-up-to-date bash tui/sealforge-tui.sh --dry-run --dir "$upgrade_deploy4"
 )
 # .env must be unchanged.
 grep -q "^SEALFORGE_IMAGE_VERSION=v1.5.0$" "$upgrade_deploy4/.env" \
@@ -317,11 +397,13 @@ make_upgrade_deploy "$upgrade_deploy5" "v1.2.3"
     export GITHUB_RELEASE_TAG=v1.3.0
     export PATH="$workdir/stub:$PATH"
     export TUI=text
-    printf 'upgrade\n%s\n%s\ny\nquit\n' \
-        "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" \
-        "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" \
-        | run_flow upgrade-dry-run-ok bash scripts/installer/sealforge-tui.sh --dry-run --dir "$upgrade_deploy5"
+    printf 'upgrade\ny\nquit\n' \
+        | run_flow upgrade-dry-run-ok bash tui/sealforge-tui.sh --dry-run --dir "$upgrade_deploy5"
 )
+grep -Fq 'Signed release metadata verified: v1.3.0' "$workdir/upgrade-dry-run-ok.log" \
+    || { echo "FAIL: upgrade did not use signed release metadata" >&2; exit 1; }
+! grep -Fq 'protected release register' "$workdir/upgrade-dry-run-ok.log" \
+    || { echo "FAIL: upgrade still asks for a protected-register digest" >&2; exit 1; }
 # In dry-run mode, write_env_file returns early — .env stays unchanged.
 # Verify the flow completed without error (exit code checked by run_flow).
 
@@ -341,7 +423,7 @@ chmod 600 "$upgrade_deploy6/.sealforge-tui-state"
     export PATH="$workdir/stub:$PATH"
     export TUI=text
     printf 'upgrade\nquit\n' \
-        | run_flow upgrade-non-hub bash scripts/installer/sealforge-tui.sh --dry-run --dir "$upgrade_deploy6"
+        | run_flow upgrade-non-hub bash tui/sealforge-tui.sh --dry-run --dir "$upgrade_deploy6"
 )
 # .env must be unchanged.
 grep -q "^SEALFORGE_IMAGE_VERSION=v1.2.3$" "$upgrade_deploy6/.env" \
@@ -356,7 +438,7 @@ make_upgrade_deploy "$upgrade_deploy7" "v1.2.3"
     export TUI=text
     # No inputs needed — script aborts before prompts.
     printf 'quit\n' \
-        | run_flow upgrade-no-github bash scripts/installer/sealforge-tui.sh --dry-run --dir "$upgrade_deploy7"
+        | run_flow upgrade-no-github bash tui/sealforge-tui.sh --dry-run --dir "$upgrade_deploy7"
 )
 # .env must be unchanged after abort.
 grep -q "^SEALFORGE_IMAGE_VERSION=v1.2.3$" "$upgrade_deploy7/.env" \
@@ -366,39 +448,39 @@ grep -q "^SEALFORGE_IMAGE_VERSION=v1.2.3$" "$upgrade_deploy7/.env" \
 # only starts/enables a unit that was active/enabled before. Commands and state
 # keys are checked statically; the dry-run flows prove the confirmation and
 # restore paths.
-grep -q 'HOST_PCSCD_STOPPED' scripts/installer/sealforge-tui.sh \
+grep -q 'HOST_PCSCD_STOPPED' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI does not persist whether it stopped host pcscd" >&2; exit 1; }
-grep -q 'HOST_PCSCD_SOCKET_WAS_ACTIVE' scripts/installer/sealforge-tui.sh \
+grep -q 'HOST_PCSCD_SOCKET_WAS_ACTIVE' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI does not record the socket active state" >&2; exit 1; }
-grep -q 'HOST_PCSCD_SOCKET_ENABLED_STATE' scripts/installer/sealforge-tui.sh \
+grep -q 'HOST_PCSCD_SOCKET_ENABLED_STATE' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI does not record the socket enabled state" >&2; exit 1; }
-grep -q 'HOST_PCSCD_SERVICE_WAS_ACTIVE' scripts/installer/sealforge-tui.sh \
+grep -q 'HOST_PCSCD_SERVICE_WAS_ACTIVE' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI does not record the service active state" >&2; exit 1; }
-grep -q 'HOST_PCSCD_SERVICE_ENABLED_STATE' scripts/installer/sealforge-tui.sh \
+grep -q 'HOST_PCSCD_SERVICE_ENABLED_STATE' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI does not record the service enabled state" >&2; exit 1; }
-grep -q 'host_pcscd_enabled_state_is_disableable' scripts/installer/sealforge-tui.sh \
+grep -q 'host_pcscd_enabled_state_is_disableable' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI does not distinguish disableable from static/indirect units" >&2; exit 1; }
-grep -Fq 'systemctl stop "$unit"' scripts/installer/sealforge-tui.sh \
+grep -Fq 'systemctl stop "$unit"' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI does not stop host pcscd units" >&2; exit 1; }
-grep -Fq 'systemctl disable "$unit"' scripts/installer/sealforge-tui.sh \
+grep -Fq 'systemctl disable "$unit"' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI does not disable host pcscd units" >&2; exit 1; }
-grep -q 'tui_yesno "Stop host pcscd"' scripts/installer/sealforge-tui.sh \
+grep -q 'tui_yesno "Stop host pcscd"' tui/sealforge-tui.sh \
     || { echo "FAIL: host pcscd stop has no explicit confirmation" >&2; exit 1; }
-grep -q 'tui_yesno "Restore host pcscd"' scripts/installer/sealforge-tui.sh \
+grep -q 'tui_yesno "Restore host pcscd"' tui/sealforge-tui.sh \
     || { echo "FAIL: host pcscd restore has no explicit confirmation" >&2; exit 1; }
-grep -q 'maybe_restore_host_pcscd' scripts/installer/sealforge-tui.sh \
+grep -q 'maybe_restore_host_pcscd' tui/sealforge-tui.sh \
     || { echo "FAIL: overlay disable/uninstall does not offer host pcscd restore" >&2; exit 1; }
-grep -Fq 'was_active="$HOST_PCSCD_SOCKET_WAS_ACTIVE"' scripts/installer/sealforge-tui.sh \
+grep -Fq 'was_active="$HOST_PCSCD_SOCKET_WAS_ACTIVE"' tui/sealforge-tui.sh \
     || { echo "FAIL: restore does not use the socket active state" >&2; exit 1; }
-grep -Fq 'was_active="$HOST_PCSCD_SERVICE_WAS_ACTIVE"' scripts/installer/sealforge-tui.sh \
+grep -Fq 'was_active="$HOST_PCSCD_SERVICE_WAS_ACTIVE"' tui/sealforge-tui.sh \
     || { echo "FAIL: restore does not use the service active state" >&2; exit 1; }
-grep -Fq 'enabled_state="$HOST_PCSCD_SOCKET_ENABLED_STATE"' scripts/installer/sealforge-tui.sh \
+grep -Fq 'enabled_state="$HOST_PCSCD_SOCKET_ENABLED_STATE"' tui/sealforge-tui.sh \
     || { echo "FAIL: restore does not use the socket enabled state" >&2; exit 1; }
-grep -Fq 'enabled_state="$HOST_PCSCD_SERVICE_ENABLED_STATE"' scripts/installer/sealforge-tui.sh \
+grep -Fq 'enabled_state="$HOST_PCSCD_SERVICE_ENABLED_STATE"' tui/sealforge-tui.sh \
     || { echo "FAIL: restore does not use the service enabled state" >&2; exit 1; }
-grep -Fq '"Reachable readers="*' scripts/installer/sealforge-tui.sh \
+grep -Fq '"Reachable readers="*' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI does not accept the reader-count reachability output" >&2; exit 1; }
-grep -Fq 'readers" =~ ^[0-9]+$' scripts/installer/sealforge-tui.sh \
+grep -Fq 'readers" =~ ^[0-9]+$' tui/sealforge-tui.sh \
     || { echo "FAIL: TUI does not validate the reported reader count" >&2; exit 1; }
 
 mkdir -p "$workdir/pcscd-stub"
@@ -430,7 +512,7 @@ STATEEOF
     export PATH="$workdir/pcscd-stub:$PATH"
     export TUI=text
     printf 'usb\nstop-host\ny\nback\nquit\n' \
-        | run_flow pcscd-stop bash scripts/installer/sealforge-tui.sh --dry-run --dir "$pcscd_stop_dir"
+        | run_flow pcscd-stop bash tui/sealforge-tui.sh --dry-run --dir "$pcscd_stop_dir"
 )
 grep -Fq 'Stop the host pcscd units?' "$workdir/pcscd-stop.log" \
     || { echo "FAIL: host pcscd stop did not ask for explicit confirmation" >&2; exit 1; }
@@ -456,7 +538,7 @@ STATEEOF
     export PATH="$workdir/pcscd-stub:$PATH"
     export TUI=text
     printf 'usb\nrestore-host\ny\nback\nquit\n' \
-        | run_flow pcscd-restore bash scripts/installer/sealforge-tui.sh --dry-run --dir "$pcscd_restore_dir"
+        | run_flow pcscd-restore bash tui/sealforge-tui.sh --dry-run --dir "$pcscd_restore_dir"
 )
 grep -Fq 'This TUI stopped the host pcscd units' "$workdir/pcscd-restore.log" \
     || { echo "FAIL: USB status does not show the recorded host pcscd stop" >&2; exit 1; }

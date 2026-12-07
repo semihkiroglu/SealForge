@@ -3,8 +3,8 @@
 set -Eeuo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-bash -n bootstrap.sh
-bash bootstrap.sh --help | grep -q 'getsealforge.com/install'
+bash -n scripts/bootstrap.sh
+bash scripts/bootstrap.sh --help | grep -q 'getsealforge.com/install'
 
 command -v script >/dev/null 2>&1 || { echo 'SKIP: util-linux script(1) required'; exit 0; }
 
@@ -21,9 +21,9 @@ import gzip, hashlib, io, sys, tarfile
 from pathlib import Path
 
 root = Path(sys.argv[1])
-files = {"scripts/installer/sealforge-tui.sh":
-         b'#!/usr/bin/env bash\n[[ -t 0 ]] || exit 8\nprintf "TUI_TTY_OK args=%s\\n" "$*"\n'}
-dirs = {"scripts", "scripts/installer"}
+files = {"tui/sealforge-tui.sh":
+         b'#!/usr/bin/env bash\n[[ -t 0 ]] || exit 8\nprintf "TUI_TTY_OK args=%s tag=%s\\n" "$*" "${SEALFORGE_RELEASE_TAG:-}"\n'}
+dirs = {"scripts", "tui"}
 empty = hashlib.sha256(b"").hexdigest()
 records = {}
 for name in dirs:
@@ -87,17 +87,17 @@ set -Eeuo pipefail
 MINISIGN
 chmod +x "$test_root/bin/"*
 
-test_bootstrap="$PWD/bootstrap.sh"
+test_bootstrap="$PWD/scripts/bootstrap.sh"
 if (( EUID != 0 )); then
     # The fixture performs no privileged operation; bypass only the production
     # root guard so the download/verification/TTY contract runs unprivileged.
     test_bootstrap="$test_root/bootstrap.sh"
     sed 's/(( EUID == 0 )) || fail "Run with sudo."/true # contract-test root bypass/' \
-        "$PWD/bootstrap.sh" >"$test_bootstrap"
+        "$PWD/scripts/bootstrap.sh" >"$test_bootstrap"
 fi
 cmd="env PATH='$test_root/bin:$PATH' SEALFORGE_TEST_RELEASE_DIR='$test_root/release' bash '$test_bootstrap' --dry-run"
 output="$(script -q -e -c "$cmd" /dev/null)"
 grep -q 'Verified SealForge v9.8.7 release' <<<"$output"
-grep -q 'TUI_TTY_OK args=--dry-run' <<<"$output"
+grep -q 'TUI_TTY_OK args=--dry-run tag=v9.8.7' <<<"$output"
 
 printf 'Latest stable release bootstrap contract: PASS\n'

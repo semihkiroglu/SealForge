@@ -10,17 +10,22 @@ IFS=$'\n\t'
 # signed release before launching this manager.
 #
 # Usage:
-#   sudo bash scripts/installer/sealforge-tui.sh
-#   sudo bash scripts/installer/sealforge-tui.sh --dir /opt/sealforge
-#   bash scripts/installer/sealforge-tui.sh --dry-run --dir ./sealforge-stack
-#   bash scripts/installer/sealforge-tui.sh --self-test
+#   sudo bash tui/sealforge-tui.sh
+#   sudo bash tui/sealforge-tui.sh --dir /opt/sealforge
+#   bash tui/sealforge-tui.sh --dry-run --dir ./sealforge-stack
+#   bash tui/sealforge-tui.sh --self-test
 
 readonly SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
-readonly SCRIPT_DIR="$(cd -- "$(dirname -- "$SCRIPT_PATH")/../.." && pwd -P)"
+readonly SCRIPT_DIR="$(cd -- "$(dirname -- "$SCRIPT_PATH")/.." && pwd -P)"
 readonly DEFAULT_DEPLOY_DIR="/opt/sealforge"
 readonly STATE_FILE_NAME=".sealforge-tui-state"
 readonly ENV_FILE_NAME=".env"
-readonly BACKUP_HELPER="$SCRIPT_DIR/scripts/installer/sealforge-backup.py"
+readonly BACKUP_HELPER="$SCRIPT_DIR/scripts/sealforge-backup.py"
+readonly RELEASE_REPOSITORY="SealForgeProject/sealforge"
+readonly RELEASE_METADATA_ASSET="release-metadata.json"
+readonly RELEASE_METADATA_SIGNATURE="release-metadata.json.minisig"
+readonly RELEASE_PUBLIC_KEY="RWR6JfkJi2SKeRfLcJtLDybZVePnHHRwqvgEVbYECkWESiDHucnp+jBK"
+readonly RELEASE_TAG="${SEALFORGE_RELEASE_TAG:-}"
 
 DEPLOY_DIR="${SEALFORGE_TUI_DIR:-$DEFAULT_DEPLOY_DIR}"
 DIR_EXPLICIT=false
@@ -92,7 +97,7 @@ usage() {
 SealForge TUI installer and manager.
 
 Usage:
-  sudo bash scripts/installer/sealforge-tui.sh [options]
+  sudo bash tui/sealforge-tui.sh [options]
 
 Options:
   --dir PATH    Deployment directory (default: $DEFAULT_DEPLOY_DIR)
@@ -762,7 +767,106 @@ increase it automatically." ;;
     done
 }
 
+load_release_metadata() {
+    local tag="$1"
+    local work_dir metadata signature public_key parsed
+    local meta_tag web_digest worker_digest
+
+    if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+        err "Invalid release tag: $tag"
+        return 1
+    fi
+    if ! command -v minisign >/dev/null 2>&1; then
+        err "Signed release metadata requires minisign. Run the release bootstrap or install minisign."
+        return 1
+    fi
+
+    work_dir="$(mktemp -d "${TMPDIR:-/tmp}/sealforge-release-metadata.XXXXXX")" || return 1
+    metadata="$work_dir/$RELEASE_METADATA_ASSET"
+    signature="$work_dir/$RELEASE_METADATA_SIGNATURE"
+    public_key="$work_dir/release.pub"
+    printf '%s\n' "$RELEASE_PUBLIC_KEY" >"$public_key"
+
+    if ! curl -fsSL --retry 3 --max-time 30 \
+        "https://github.com/${RELEASE_REPOSITORY}/releases/download/${tag}/${RELEASE_METADATA_ASSET}" \
+        -o "$metadata"; then
+        rm -rf -- "$work_dir"
+        err "Signed release metadata is unavailable for $tag."
+        return 1
+    fi
+    if ! curl -fsSL --retry 3 --max-time 30 \
+        "https://github.com/${RELEASE_REPOSITORY}/releases/download/${tag}/${RELEASE_METADATA_SIGNATURE}" \
+        -o "$signature"; then
+        rm -rf -- "$work_dir"
+        err "Signed release metadata signature is unavailable for $tag."
+        return 1
+    fi
+    if ! minisign -V -q -x "$signature" -p "$public_key" -m "$metadata"; then
+        rm -rf -- "$work_dir"
+        err "Signed release metadata verification failed for $tag."
+        return 1
+    fi
+
+    parsed="$(python3 - "$metadata" "$tag" <<'PY'
+import json
+import re
+import sys
+
+path, expected_tag = sys.argv[1:]
+with open(path, encoding="utf-8") as source:
+    data = json.load(source)
+if data.get("schema") != 1:
+    raise SystemExit("unsupported release metadata schema")
+if data.get("tag") != expected_tag:
+    raise SystemExit("release metadata tag mismatch")
+if not re.fullmatch(r"[0-9a-f]{40}", data.get("commit", "")):
+    raise SystemExit("release metadata commit is invalid")
+platforms = data.get("platforms")
+if not isinstance(platforms, list) or not {"linux/amd64", "linux/arm64"}.issubset(set(platforms)):
+    raise SystemExit("release metadata platforms are incomplete")
+values = []
+for key, repository in (("web", "docker.io/sealforge/web"),
+                        ("worker", "docker.io/sealforge/worker-jsign")):
+    image = data.get(key)
+    if not isinstance(image, dict) or image.get("repository") != repository:
+        raise SystemExit(f"release metadata {key} repository mismatch")
+    match = re.fullmatch(r"sha256:([0-9a-f]{64})", image.get("digest", ""))
+    if not match:
+        raise SystemExit(f"release metadata {key} digest is invalid")
+    values.append(match.group(1))
+print(expected_tag + "\t" + values[0] + "\t" + values[1])
+PY
+    )" || {
+        rm -rf -- "$work_dir"
+        err "Signed release metadata validation failed for $tag."
+        return 1
+    }
+    IFS=$'\t' read -r meta_tag web_digest worker_digest <<<"$parsed"
+    rm -rf -- "$work_dir"
+    if [[ -z "$meta_tag" || -z "$web_digest" || -z "$worker_digest" ]]; then
+        err "Signed release metadata is incomplete for $tag."
+        return 1
+    fi
+    VALUES[SEALFORGE_IMAGE_VERSION]="$meta_tag"
+    VALUES[SEALFORGE_WEB_IMAGE_DIGEST]="$web_digest"
+    VALUES[SEALFORGE_WORKER_IMAGE_DIGEST]="$worker_digest"
+    ok "Signed release metadata verified: $meta_tag"
+    dim "  web:    sha256:${web_digest:0:16}…"
+    dim "  worker: sha256:${worker_digest:0:16}…"
+    return 0
+}
+
 prompt_hub_inputs() {
+    if [[ -n "$RELEASE_TAG" ]]; then
+        load_release_metadata "$RELEASE_TAG" || return 1
+        tui_msg "Docker Hub release metadata" "The signed release metadata for ${VALUES[SEALFORGE_IMAGE_VERSION]} was verified.
+
+Image digests were applied automatically; no manual digest entry is required."
+        return 0
+    fi
+
+    # Direct checkout fallback: a release bootstrap normally supplies
+    # SEALFORGE_RELEASE_TAG. Keep the manual path only for developer runs.
     local version digest key
     while :; do
         version=$(tui_input "Docker Hub release" "Release tag from the protected register (for example v1.2.3)." "${VALUES[SEALFORGE_IMAGE_VERSION]}") || return 1
@@ -2356,10 +2460,10 @@ Run 'Set up first administrator' again only to retry an interrupted creation."
 
 cmd_upgrade() {
     # Update running SealForge stack from Docker Hub using a pinned release tag.
-    # Requires SOURCE=hub, explicit confirmation, and operator-provided digests.
+    # Requires SOURCE=hub and signed release metadata.
     #
     # Flow: query GitHub Releases for latest stable tag → compare versions →
-    # prompt operator for two digests from protected register → validate → deploy.
+    # download and verify release-metadata.json → validate → deploy.
     #
     # We never write SEALFORGE_IMAGE_VERSION=latest. The target SemVer tag is
     # written to .env so that normal TUI actions (reconfigure, redeploy) use it.
@@ -2505,31 +2609,12 @@ Continue?"; then
     local orig_worker_digest="${VALUES[SEALFORGE_WORKER_IMAGE_DIGEST]:-}"
 
     local target_tag="${github_release_tag}"
-    tui_msg "Digest collection" "The latest release tag is: $target_tag
+    if ! load_release_metadata "$target_tag"; then
+        tui_msg "Release metadata unavailable" "The signed release metadata for $target_tag could not be downloaded or verified.
 
-The protected release register is not publicly accessible. Please provide
-the two SHA-256 digests from the protected register for this release.
-
-Target tag is locked to: $target_tag"
-
-    # Lock the target tag in .env.
-    VALUES[SEALFORGE_IMAGE_VERSION]="$target_tag"
-
-    # Prompt digests (reuse the same validation as prompt_hub_inputs).
-    # Digest inputs blank by default.
-    local key digest
-    for key in SEALFORGE_WEB_IMAGE_DIGEST SEALFORGE_WORKER_IMAGE_DIGEST; do
-        while :; do
-            local current_val="${VALUES[$key]:-}"
-            digest=$(tui_input "$(setting_label "$key")" "$(setting_help "$key")
-
-Target tag: $target_tag
-
-Enter the digest from the protected register." "") || return 1
-            validate_setting "$key" "$digest" && break
-        done
-        VALUES["$key"]="$digest"
-    done
+No changes were made. Check network connectivity and retry."
+        return 1
+    fi
 
     # 7. Validate via verify_hub_images() before deploying.
     if ! verify_hub_images; then

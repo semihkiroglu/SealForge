@@ -286,29 +286,29 @@ if [[ "$CHECK_ONLY" != true ]]; then
     trap 'rm -rf "$work_dir" "$public_key"' EXIT
     minisign -R -s "$SIGNING_KEY" -p "$public_key" >/dev/null
     minisign -V -q -x "$signature" -p "$public_key" -m "$manifest"
-    python3 - "$ROOT/bootstrap.sh" "$public_key" <<'PY'
+    python3 - "$ROOT/scripts/bootstrap.sh" "$ROOT/tui/sealforge-tui.sh" "$public_key" <<'PY'
 import re
 import sys
 from pathlib import Path
 
-installer, derived = map(Path, sys.argv[1:])
-pattern = re.compile(r"^RW[A-Za-z0-9+/=]+$")
+bootstrap, tui, derived = map(Path, sys.argv[1:])
 
 def read_public(path: Path) -> str:
     for line in path.read_text(encoding="utf-8").splitlines():
-        if pattern.fullmatch(line):
-            return line
+        match = re.search(r"RW[A-Za-z0-9+/=]+", line)
+        if match:
+            return match.group(0)
     raise SystemExit(f"minisign public key not found in {path}")
 
-embedded = read_public(installer)
 actual = read_public(derived)
-if embedded != actual:
-    raise SystemExit("embedded bootstrap minisign public key does not match the offline signing key")
-print("Embedded minisign public key: PASS (pinned signer match)")
+for path in (bootstrap, tui):
+    if read_public(path) != actual:
+        raise SystemExit(f"embedded minisign public key does not match the offline signing key: {path}")
+print("Embedded minisign public keys: PASS (pinned signer match)")
 PY
 fi
 
-cp -- "$ROOT/bootstrap.sh" "$OUTPUT_DIR/bootstrap.sh"
+cp -- "$ROOT/scripts/bootstrap.sh" "$OUTPUT_DIR/bootstrap.sh"
 chmod 0755 "$OUTPUT_DIR/bootstrap.sh"
 sha256sum "$OUTPUT_DIR/bootstrap.sh" >"$OUTPUT_DIR/bootstrap.sh.sha256"
 

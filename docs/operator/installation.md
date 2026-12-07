@@ -61,9 +61,10 @@ menu, including a CSR flow for an external CA; clients must trust the issuing
 CA, and that trust is the operator's responsibility.
 
 The proxy is the stock Docker Official Nginx image pinned by tag and index
-digest in the base Compose file. The Docker Hub release path requires only the
-Web and Worker image digests from the protected release register; the official
-Nginx pin is updated through a new verified release bundle or installer.
+digest in the base Compose file. The Docker Hub release path reads the release
+tag and Web/Worker image digests from the release's minisign-signed
+`release-metadata.json`; the official Nginx pin is updated through a new
+verified release bundle or installer.
 
 After the stack starts, complete administrator setup, configure the PKCS#11
 provider and timestamp authority, enroll the token and certificates, then
