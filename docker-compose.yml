@@ -112,6 +112,9 @@ services:
       - Worker__ArtifactStoragePath=/var/lib/sealforge/artifacts
       - Worker__SecretsDirectory=/run/sealforge-secrets
       - Worker__StatusApiPort=8081
+      # Jsign downloads missing issuer certificates and caches them. The
+      # worker rootfs is read-only, so point its cache at the writable tmpfs.
+      - XDG_CACHE_HOME=/tmp
     volumes:
       # Worker-only mounts — PKCS#11, shared CA store (imported by the init
       # container), artifact storage. The PIN is never a mounted plaintext
