@@ -30,7 +30,7 @@ KEY = b"-----BEGIN PRIVATE KEY-----\nfixture\n-----END PRIVATE KEY-----\n"
 
 def make_manifest(compose):
     return {
-        "format": 2, "postgres": 16, "arch": backup.platform.machine(), "project": "fixture",
+        "format": 2, "postgres": 18, "arch": backup.platform.machine(), "project": "fixture",
         "usb": False, "source": "local",
         "compose": {name: hashlib.sha256(data).hexdigest() for name, data in compose.items()},
     }

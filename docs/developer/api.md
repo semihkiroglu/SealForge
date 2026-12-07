@@ -499,7 +499,7 @@ curl -H "Authorization: Bearer ***" https://sealforge.example.com/health
       "data": {
         "provider": "Npgsql",
         "pgdataVolume": {
-          "path": "/var/lib/postgresql/data",
+          "path": "/var/lib/sealforge/pgdata",
           "totalBytes": 53687091200,
           "availableBytes": 34913288192,
           "usedPercentage": 35.0

@@ -24,7 +24,7 @@ if [[ "$1" == compose && "$2" == --project-directory && "$4" == -f && "$6" == co
     if [[ "${FAKE_DOCKER_MODE:-match}" == malformed-official-pin ]]; then
         printf '{"services":{"nginx":{"image":"docker.io/library/nginx:latest"}}}\n'
     else
-        printf '{"services":{"nginx":{"image":"docker.io/library/nginx:1.27.3-alpine@sha256:%s"}}}\n' "${FAKE_REGISTER_DIGEST}"
+        printf '{"services":{"nginx":{"image":"docker.io/library/nginx:1.30.8-alpine@sha256:%s"}}}\n' "${FAKE_REGISTER_DIGEST}"
     fi
     exit 0
 fi

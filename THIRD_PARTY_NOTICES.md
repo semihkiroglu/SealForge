@@ -35,10 +35,10 @@ complete license text is shipped inside the image by the distribution under
 | Component | Version | License | Distributed as | License/notice location |
 |---|---|---|---|---|
 | ASP.NET Core / .NET Runtime | 10.0.x | MIT | Application runtime | [dotnet/aspnetcore](https://github.com/dotnet/aspnetcore) |
-| MudBlazor | 9.7.0 | MIT | Admin UI component library | NuGet package metadata (`MIT`) |
+| MudBlazor | 9.14.0 | MIT | Admin UI component library | NuGet package metadata (`MIT`) |
 | Otp.NET | 1.4.1 | MIT | TOTP generation/verification | NuGet package `LICENSE.txt` |
-| QRCoder | 1.8.0 | MIT | TOTP enrollment QR codes | NuGet package metadata (`MIT`) |
-| Swashbuckle.AspNetCore | 10.2.3 | MIT | OpenAPI/Swagger UI | NuGet package metadata (`MIT`) |
+| QRCoder | 1.9.0 | MIT | TOTP enrollment QR codes | NuGet package metadata (`MIT`) |
+| Swashbuckle.AspNetCore | 10.3.1 | MIT | OpenAPI/Swagger UI | NuGet package metadata (`MIT`) |
 | Npgsql / Npgsql.EntityFrameworkCore.PostgreSQL | 10.0.x | PostgreSQL License | PostgreSQL access | See worker row |
 
 ## Notes

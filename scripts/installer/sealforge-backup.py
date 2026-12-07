@@ -124,7 +124,7 @@ def recipe(source, usb):
 def read_manifest(data):
     manifest = json.loads(data)
     require(isinstance(manifest, dict) and manifest.get("format") in (1, 2)
-            and manifest.get("postgres") == 16, "Unsupported backup format or PostgreSQL version.")
+            and manifest.get("postgres") == 18, "Unsupported backup format or PostgreSQL version.")
     project = manifest.get("project")
     require(isinstance(project, str) and PROJECT.fullmatch(project), "Invalid backup project name.")
     require(manifest.get("arch") in ("aarch64", "x86_64"), "Unsupported backup platform.")
@@ -514,7 +514,7 @@ def create(source, target, installer):
     require(compose_files == compose_contents(installer, stack.files),
             "This deployment uses a different Compose recipe than the installer.")
     manifest = {
-        "format": 2, "postgres": 16, "arch": platform.machine(), "project": stack.project,
+        "format": 2, "postgres": 18, "arch": platform.machine(), "project": stack.project,
         "source": stack.source, "usb": stack.usb,
         "compose": {name: hashlib.sha256(data).hexdigest() for name, data in compose_files.items()},
     }
