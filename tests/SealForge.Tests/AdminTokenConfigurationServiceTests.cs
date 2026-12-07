@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Tests.Infrastructure.SoftHsm;
 using SealForge.Web.Services;
