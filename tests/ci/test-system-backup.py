@@ -16,7 +16,7 @@ from unittest.mock import Mock, patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location("backup", ROOT / "scripts/sealforge-backup.py")
+SPEC = importlib.util.spec_from_file_location("backup", ROOT / "tui/sealforge-backup.py")
 backup = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(backup)
 
