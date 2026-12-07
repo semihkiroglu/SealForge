@@ -37,10 +37,10 @@ MFA and the `Admin` role.
 
 ```
 GET  /api/v1/signing-permissions    → List your own available permissions
-POST /api/v1/signing-jobs           → Submit the artifact for signing
-GET  /api/v1/signing-jobs/{jobId}   → Check the job status
-POST /api/v1/signing-jobs/{jobId}/cancel → Cancel a job the worker is not handling
-GET  /api/v1/signing-jobs/{jobId}/download → Download the signed artifact
+POST /api/v1/jobs           → Submit the artifact for signing
+GET  /api/v1/jobs/{jobId}   → Check the job status
+POST /api/v1/jobs/{jobId}/cancel → Cancel a job the worker is not handling
+GET  /api/v1/jobs/{jobId}/download → Download the signed artifact
 ```
 
 There is **no synchronous endpoint**. Clients must poll status after submission.
@@ -121,7 +121,7 @@ the upload completes; if it has changed in the meantime (revision difference),
 the request also returns `403 Forbidden`.
 
 ```http
-POST /api/v1/signing-jobs
+POST /api/v1/jobs
 Content-Type: multipart/form-data
 
 --boundary
@@ -145,7 +145,7 @@ build-123
 **curl**:
 
 ```bash
-curl -X POST https://sealforge.example.com/api/v1/signing-jobs \
+curl -X POST https://sealforge.example.com/api/v1/jobs \
   -H "Authorization: Bearer ${SEALFORGE_API_KEY}" \
   -F "artifact=@my-app.exe" \
   -F "assignmentId=b7c1e0f2-9a34-4c1d-8e56-1f0a2b3c4d5e" \
@@ -163,7 +163,7 @@ $form = @{
     assignmentId = "b7c1e0f2-9a34-4c1d-8e56-1f0a2b3c4d5e"
     clientCorrelationId = "build-123"
 }
-Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs" `
+Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/jobs" `
   -Method Post `
   -Headers $headers `
   -Form $form
@@ -196,7 +196,7 @@ files inside the package their own Authenticode signature, repeat the
 `innerExtensions` field with `.exe` and/or `.dll`:
 
 ```bash
-curl -X POST https://sealforge.example.com/api/v1/signing-jobs \
+curl -X POST https://sealforge.example.com/api/v1/jobs \
   -H "Authorization: Bearer ${SEALFORGE_API_KEY}" \
   -F "artifact=@wix-setup.nupkg" \
   -F "assignmentId=b7c1e0f2-9a34-4c1d-8e56-1f0a2b3c4d5e" \
@@ -244,7 +244,7 @@ The failure is asynchronous, so poll the job status for:
 ## Check Job Status
 
 ```http
-GET /api/v1/signing-jobs/{jobId}
+GET /api/v1/jobs/{jobId}
 ```
 
 `jobId` is a GUID (e.g. `a1b2c3d4-e5f6-7890-abcd-ef1234567890`). This endpoint
@@ -259,7 +259,7 @@ jobs, ownership matches on `ApiClientId`, and interactive user jobs (those with
 **curl**:
 
 ```bash
-curl -s https://sealforge.example.com/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
+curl -s https://sealforge.example.com/api/v1/jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
   -H "Authorization: Bearer ${SEALFORGE_API_KEY}" | jq .
 ```
 
@@ -267,7 +267,7 @@ curl -s https://sealforge.example.com/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abc
 
 ```powershell
 $headers = @{ Authorization = "Bearer $env:SEALFORGE_API_KEY" }
-Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890" `
+Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890" `
   -Headers $headers
 ```
 
@@ -335,7 +335,7 @@ visible only on the admin side and is not included in the public response.
 ## Cancel Signing Job
 
 ```http
-POST /api/v1/signing-jobs/{jobId}/cancel
+POST /api/v1/jobs/{jobId}/cancel
 Authorization: Bearer ***
 ```
 
@@ -347,7 +347,7 @@ permission is revoked, provided their API client key remains valid.
 
 ```bash
 curl --request POST \
-  "https://sealforge.example.com/api/v1/signing-jobs/${JOB_ID}/cancel" \
+  "https://sealforge.example.com/api/v1/jobs/${JOB_ID}/cancel" \
   -H "Authorization: Bearer ${SEALFORGE_API_KEY}"
 ```
 
@@ -364,7 +364,7 @@ Available only while the status is `ReadyForDownload`. Other statuses return
 `403 Forbidden` (empty body). This endpoint requires the `download` scope.
 
 ```http
-GET /api/v1/signing-jobs/{jobId}/download
+GET /api/v1/jobs/{jobId}/download
 ```
 
 **Ownership:** Same as for status queries; another API client's job or a
@@ -376,7 +376,7 @@ client's own job).
 
 ```bash
 curl -o my-app-signed.exe \
-  https://sealforge.example.com/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890/download \
+  https://sealforge.example.com/api/v1/jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890/download \
   -H "Authorization: Bearer ${SEALFORGE_API_KEY}"
 ```
 
@@ -384,7 +384,7 @@ curl -o my-app-signed.exe \
 
 ```powershell
 $headers = @{ Authorization = "Bearer $env:SEALFORGE_API_KEY" }
-Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890/download" `
+Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890/download" `
   -Headers $headers `
   -OutFile "my-app-signed.exe"
 ```
@@ -740,7 +740,7 @@ consistent JSON format:
 steps:
   - name: Submit signing job
     run: |
-      RESPONSE=$(curl -X POST "${SEALFORGE_URL}/api/v1/signing-jobs" \
+      RESPONSE=$(curl -X POST "${SEALFORGE_URL}/api/v1/jobs" \
         -H "Authorization: Bearer ${SEALFORGE_API_KEY}" \
         -F "artifact=@${ARTIFACT_PATH}" \
         -F "assignmentId=${SEALFORGE_ASSIGNMENT_ID}" \
@@ -751,7 +751,7 @@ steps:
     run: |
       # Poll until the job finishes or needs operator action.
       while true; do
-        STATUS=$(curl -s "${SEALFORGE_URL}/api/v1/signing-jobs/${JOB_ID}" \
+        STATUS=$(curl -s "${SEALFORGE_URL}/api/v1/jobs/${JOB_ID}" \
           -H "Authorization: Bearer ${SEALFORGE_API_KEY}" | jq -r '.status')
         case "$STATUS" in
           ReadyForDownload) break ;;
@@ -766,7 +766,7 @@ steps:
   - name: Download signed artifact
     run: |
       curl -o "${ARTIFACT_PATH}.signed" \
-        "${SEALFORGE_URL}/api/v1/signing-jobs/${JOB_ID}/download" \
+        "${SEALFORGE_URL}/api/v1/jobs/${JOB_ID}/download" \
         -H "Authorization: Bearer ${SEALFORGE_API_KEY}"
 ```
 

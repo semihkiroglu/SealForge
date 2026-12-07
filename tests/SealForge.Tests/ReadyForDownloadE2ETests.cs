@@ -94,7 +94,7 @@ public class ReadyForDownloadE2ETests : IAsyncLifetime
 
     MultipartFormDataContent MP(string fn = "test.exe", string? cid = null) { var ac = new ByteArrayContent(_artifactBytes); ac.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream"); var f = new MultipartFormDataContent(); f.Add(new StringContent(_assignmentId.ToString()), "assignmentId"); f.Add(ac, "artifact", fn); if (cid != null) f.Add(new StringContent(cid), "clientCorrelationId"); return f; }
 
-    async Task<Guid> SUB(HttpClient c, string? cid = null) { var r = await c.PostAsync("/api/v1/signing-jobs", MP(cid: cid)); Assert.Equal(HttpStatusCode.Created, r.StatusCode); var b = await r.Content.ReadFromJsonAsync<SigningJobStatusResponse>(); return b!.JobId; }
+    async Task<Guid> SUB(HttpClient c, string? cid = null) { var r = await c.PostAsync("/api/v1/jobs", MP(cid: cid)); Assert.Equal(HttpStatusCode.Created, r.StatusCode); var b = await r.Content.ReadFromJsonAsync<SigningJobStatusResponse>(); return b!.JobId; }
 
     async Task PIPELINE(Guid jid, string oref)
     {
@@ -133,17 +133,17 @@ public class ReadyForDownloadE2ETests : IAsyncLifetime
     [Fact] public async Task E2E_FullFlow()
     {
         var c = AC(); var cid = "e2e-"+Guid.NewGuid().ToString("N")[..8];
-        var sr = await c.PostAsync("/api/v1/signing-jobs", MP(cid: cid));
+        var sr = await c.PostAsync("/api/v1/jobs", MP(cid: cid));
         Assert.Equal(HttpStatusCode.Created, sr.StatusCode);
         var sb = await sr.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
         var jid = sb!.JobId; Assert.Equal("Queued", sb.Status);
-        var s1 = await c.GetAsync($"/api/v1/signing-jobs/{jid}");
+        var s1 = await c.GetAsync($"/api/v1/jobs/{jid}");
         Assert.Equal("Queued", (await s1.Content.ReadFromJsonAsync<SigningJobStatusResponse>())!.Status);
         var oref = await SO("test_signed.exe"); await PIPELINE(jid, oref);
-        var s2 = await c.GetAsync($"/api/v1/signing-jobs/{jid}");
+        var s2 = await c.GetAsync($"/api/v1/jobs/{jid}");
         var b2 = await s2.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
         Assert.Equal("ReadyForDownload", b2!.Status); Assert.NotNull(b2.CompletedAt);
-        var dl = await c.GetAsync($"/api/v1/signing-jobs/{jid}/download");
+        var dl = await c.GetAsync($"/api/v1/jobs/{jid}/download");
         Assert.Equal(HttpStatusCode.OK, dl.StatusCode);
         Assert.Equal("application/octet-stream", dl.Content.Headers.ContentType?.MediaType);
         var bytes = await dl.Content.ReadAsByteArrayAsync();
@@ -153,7 +153,7 @@ public class ReadyForDownloadE2ETests : IAsyncLifetime
     [Fact] public async Task JobEventLifecycle()
     {
         var c = AC(); var jid = await SUB(c); var oref = await SO(); await PIPELINE(jid, oref);
-        var dl = await c.GetAsync($"/api/v1/signing-jobs/{jid}/download"); Assert.Equal(HttpStatusCode.OK, dl.StatusCode);
+        var dl = await c.GetAsync($"/api/v1/jobs/{jid}/download"); Assert.Equal(HttpStatusCode.OK, dl.StatusCode);
         using var sc = _factory.Services.CreateScope();
         var db = sc.ServiceProvider.GetRequiredService<SealForgeDbContext>();
         var job = await db.SigningJobs.Include(j => j.Events).SingleAsync(j => j.Id == jid);
@@ -164,19 +164,19 @@ public class ReadyForDownloadE2ETests : IAsyncLifetime
         Assert.Contains("Downloaded", types);
     }
 
-    [Fact] public async Task Download_Queued_Forbidden() { var c = AC(); var r = await c.GetAsync($"/api/v1/signing-jobs/{await SUB(c)}/download"); Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode); }
+    [Fact] public async Task Download_Queued_Forbidden() { var c = AC(); var r = await c.GetAsync($"/api/v1/jobs/{await SUB(c)}/download"); Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode); }
 
     [Fact] public async Task Download_ReadyForDownload_Ok()
     {
         var c = AC(); var jid = await SUB(c); var oref = await SO("my.exe"); await PIPELINE(jid, oref);
-        var dl = await c.GetAsync($"/api/v1/signing-jobs/{jid}/download");
+        var dl = await c.GetAsync($"/api/v1/jobs/{jid}/download");
         Assert.Equal(HttpStatusCode.OK, dl.StatusCode); Assert.Equal("test.exe", dl.Content.Headers.ContentDisposition?.FileName);
     }
 
     [Fact] public async Task Download_SetsDownloadedAt()
     {
         var c = AC(); var jid = await SUB(c); var oref = await SO(); await PIPELINE(jid, oref);
-        await c.GetAsync($"/api/v1/signing-jobs/{jid}/download");
+        await c.GetAsync($"/api/v1/jobs/{jid}/download");
         using var sc = _factory.Services.CreateScope(); var db = sc.ServiceProvider.GetRequiredService<SealForgeDbContext>();
         var job = await db.SigningJobs.SingleAsync(j => j.Id == jid);
         Assert.NotNull(job.DownloadedAt); Assert.NotNull(job.ArtifactExpiresAt);
@@ -189,27 +189,27 @@ public class ReadyForDownloadE2ETests : IAsyncLifetime
         Assert.Contains("\"source\":\"api\"", audit.SanitizedData, StringComparison.Ordinal);
     }
 
-    [Fact] public async Task Download_StillDownloadable() { var c = AC(); var jid = await SUB(c); var oref = await SO(); await PIPELINE(jid, oref); Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/v1/signing-jobs/{jid}/download")).StatusCode); Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/v1/signing-jobs/{jid}/download")).StatusCode); using var sc = _factory.Services.CreateScope(); var db = sc.ServiceProvider.GetRequiredService<SealForgeDbContext>(); Assert.Equal(2, await db.AuditEvents.CountAsync(e => e.EventType == AuditEventTypes.ArtifactDownload && e.JobId == jid)); }
+    [Fact] public async Task Download_StillDownloadable() { var c = AC(); var jid = await SUB(c); var oref = await SO(); await PIPELINE(jid, oref); Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/v1/jobs/{jid}/download")).StatusCode); Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/v1/jobs/{jid}/download")).StatusCode); using var sc = _factory.Services.CreateScope(); var db = sc.ServiceProvider.GetRequiredService<SealForgeDbContext>(); Assert.Equal(2, await db.AuditEvents.CountAsync(e => e.EventType == AuditEventTypes.ArtifactDownload && e.JobId == jid)); }
 
-    [Fact] public async Task Download_Unknown_NotFound() { Assert.Equal(HttpStatusCode.NotFound, (await AC().GetAsync($"/api/v1/signing-jobs/{Guid.NewGuid()}/download")).StatusCode); }
+    [Fact] public async Task Download_Unknown_NotFound() { Assert.Equal(HttpStatusCode.NotFound, (await AC().GetAsync($"/api/v1/jobs/{Guid.NewGuid()}/download")).StatusCode); }
 
-    [Fact] public async Task Download_NoApiKey_Unauthorized() { var c = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false }); Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync($"/api/v1/signing-jobs/{Guid.NewGuid()}/download")).StatusCode); }
+    [Fact] public async Task Download_NoApiKey_Unauthorized() { var c = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false }); Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync($"/api/v1/jobs/{Guid.NewGuid()}/download")).StatusCode); }
 
     [Fact] public async Task Status_FailureReason()
     {
         var c = AC(); var jid = await SUB(c);
         using (var sc = _factory.Services.CreateScope()) { var db = sc.ServiceProvider.GetRequiredService<SealForgeDbContext>(); var j = await db.SigningJobs.SingleAsync(j => j.Id == jid); j.StartProcessing(); await db.SaveChangesAsync(); await db.Entry(j).ReloadAsync(); j.RecordSignFailure("Malware detected"); await db.SaveChangesAsync(); }
-        var s = await c.GetAsync($"/api/v1/signing-jobs/{jid}"); var b = await s.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
+        var s = await c.GetAsync($"/api/v1/jobs/{jid}"); var b = await s.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
         Assert.Equal("Failed", b!.Status); Assert.Contains("Malware detected", b.FailureReason);
     }
 
     [Fact] public async Task ClientPolling()
     {
         var c = AC(); var jid = await SUB(c);
-        Assert.Equal("Queued", (await (await c.GetAsync($"/api/v1/signing-jobs/{jid}")).Content.ReadFromJsonAsync<SigningJobStatusResponse>())!.Status);
+        Assert.Equal("Queued", (await (await c.GetAsync($"/api/v1/jobs/{jid}")).Content.ReadFromJsonAsync<SigningJobStatusResponse>())!.Status);
         var oref = await SO(); await PIPELINE(jid, oref);
-        Assert.Equal("ReadyForDownload", (await (await c.GetAsync($"/api/v1/signing-jobs/{jid}")).Content.ReadFromJsonAsync<SigningJobStatusResponse>())!.Status);
-        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/v1/signing-jobs/{jid}/download")).StatusCode);
+        Assert.Equal("ReadyForDownload", (await (await c.GetAsync($"/api/v1/jobs/{jid}")).Content.ReadFromJsonAsync<SigningJobStatusResponse>())!.Status);
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/v1/jobs/{jid}/download")).StatusCode);
     }
 }
 

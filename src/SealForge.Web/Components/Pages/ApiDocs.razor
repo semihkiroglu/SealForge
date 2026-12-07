@@ -127,7 +127,7 @@
                             <span class="sf-method sf-method-post">POST</span>
                             <div>
                                 <MudText Typo="Typo.h6">Submit a signing job</MudText>
-                                <code class="sf-endpoint-path">/api/v1/signing-jobs</code>
+                                <code class="sf-endpoint-path">/api/v1/jobs</code>
                             </div>
                         </div>
                         <span class="sf-status sf-status-success">201 Created</span>
@@ -152,7 +152,7 @@
                             </table>
                             <div class="sf-code-caption"><span>cURL</span><span>multipart/form-data</span></div>
                             <pre class="sf-code-block"><code>curl --request POST \
-  --url https://your-sealforge-host:your-sealforge-port/api/v1/signing-jobs \
+  --url https://your-sealforge-host:your-sealforge-port/api/v1/jobs \
   --header "Authorization: Bearer YOUR_API_KEY" \
   --form "artifact=&#64;my-app.exe" \
   --form "assignmentId=YOUR_ASSIGNMENT_ID" \
@@ -190,7 +190,7 @@
                             <span class="sf-method sf-method-get">GET</span>
                             <div>
                                 <MudText Typo="Typo.h6">Get job status</MudText>
-                                <code class="sf-endpoint-path">/api/v1/signing-jobs/{jobId}</code>
+                                <code class="sf-endpoint-path">/api/v1/jobs/{jobId}</code>
                             </div>
                         </div>
                         <span class="sf-status sf-status-success">200 OK</span>
@@ -213,7 +213,7 @@
                             </table>
                             <div class="sf-code-caption"><span>cURL</span><span>read-only</span></div>
                             <pre class="sf-code-block"><code>curl --request GET \
-  --url https://your-sealforge-host:your-sealforge-port/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
+  --url https://your-sealforge-host:your-sealforge-port/api/v1/jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
   --header "Authorization: Bearer YOUR_API_KEY"</code></pre>
                         </div>
                         <div>
@@ -246,7 +246,7 @@
                             <span class="sf-method sf-method-post">POST</span>
                             <div>
                                 <MudText Typo="Typo.h6">Cancel job</MudText>
-                                <code class="sf-endpoint-path">/api/v1/signing-jobs/{jobId}/cancel</code>
+                                <code class="sf-endpoint-path">/api/v1/jobs/{jobId}/cancel</code>
                             </div>
                         </div>
                         <span class="sf-status sf-status-success">200 OK</span>
@@ -267,7 +267,7 @@
                             </table>
                             <div class="sf-code-caption"><span>cURL</span><span>no request body</span></div>
                             <pre class="sf-code-block"><code>curl --request POST \
-  --url https://your-sealforge-host:your-sealforge-port/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890/cancel \
+  --url https://your-sealforge-host:your-sealforge-port/api/v1/jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890/cancel \
   --header "Authorization: Bearer YOUR_API_KEY"</code></pre>
                         </div>
                         <div>
@@ -297,7 +297,7 @@
                             <span class="sf-method sf-method-get">GET</span>
                             <div>
                                 <MudText Typo="Typo.h6">Download signed artifact</MudText>
-                                <code class="sf-endpoint-path">/api/v1/signing-jobs/{jobId}/download</code>
+                                <code class="sf-endpoint-path">/api/v1/jobs/{jobId}/download</code>
                             </div>
                         </div>
                         <span class="sf-status sf-status-success">200 OK</span>
@@ -318,7 +318,7 @@
                             </table>
                             <div class="sf-code-caption"><span>cURL</span><span>binary response</span></div>
                             <pre class="sf-code-block"><code>curl --request GET \
-  --url https://your-sealforge-host:your-sealforge-port/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890/download \
+  --url https://your-sealforge-host:your-sealforge-port/api/v1/jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890/download \
   --header "Authorization: Bearer YOUR_API_KEY" \
   --output my-app-signed.exe</code></pre>
                         </div>

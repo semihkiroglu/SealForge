@@ -941,8 +941,8 @@ v1Api.MapGet("/signing-permissions", async (HttpContext context, SealForgeDbCont
     return Results.Ok(allowed);
 }).RequireApiScope(ApiScope.Submit).WithName("ListSigningPermissions");
 
-// POST /api/v1/signing-jobs — submit a new signing job via multipart form
-v1Api.MapPost("/signing-jobs", async (
+// POST /api/v1/jobs — submit a new signing job via multipart form
+v1Api.MapPost("/jobs", async (
     HttpRequest request,
     HttpContext httpContext,
     IAuditService auditService,
@@ -1132,7 +1132,7 @@ v1Api.MapPost("/signing-jobs", async (
             ["nupkgInnerArtifactTypes"] = job.NupkgInnerArtifactTypes.ToString()
         }, cancellationToken: ct);
 
-    return Results.Created($"/api/v1/signing-jobs/{job.Id}", response);
+    return Results.Created($"/api/v1/jobs/{job.Id}", response);
     }
     finally
     {
@@ -1154,8 +1154,8 @@ v1Api.MapPost("/signing-jobs", async (
 .RequireApiScope(ApiScope.Submit)
 .WithName("SubmitSigningJob");
 
-// GET /api/v1/signing-jobs/{jobId} — get job status
-v1Api.MapGet("/signing-jobs/{jobId:guid}", async (
+// GET /api/v1/jobs/{jobId} — get job status
+v1Api.MapGet("/jobs/{jobId:guid}", async (
     Guid jobId,
     HttpContext httpContext,
     IAuditService auditService,
@@ -1185,7 +1185,7 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}", async (
 .RequireApiScope(ApiScope.Status)
 .WithName("GetSigningJobStatus");
 
-v1Api.MapPost("/signing-jobs/{jobId:guid}/cancel", async (
+v1Api.MapPost("/jobs/{jobId:guid}/cancel", async (
     Guid jobId,
     HttpContext httpContext,
     SigningJobActions actions,
@@ -1211,8 +1211,8 @@ v1Api.MapPost("/signing-jobs/{jobId:guid}/cancel", async (
 .Produces<SigningJobStatusResponse>()
 .WithName("CancelSigningJob");
 
-// GET /api/v1/signing-jobs/{jobId}/download — download signed artifact
-v1Api.MapGet("/signing-jobs/{jobId:guid}/download", async (
+// GET /api/v1/jobs/{jobId}/download — download signed artifact
+v1Api.MapGet("/jobs/{jobId:guid}/download", async (
     Guid jobId,
     HttpContext httpContext,
     IAuditService auditService,

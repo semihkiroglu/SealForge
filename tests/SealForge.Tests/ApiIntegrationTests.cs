@@ -228,7 +228,7 @@ public class ApiIntegrationTests : IAsyncLifetime
     public async Task ApiStatus_WithoutApiKey_ReturnsUnauthorized()
     {
         var client = _factory.CreateClient();
-        var response = await client.GetAsync("/api/v1/signing-jobs/" + Guid.NewGuid());
+        var response = await client.GetAsync("/api/v1/jobs/" + Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -238,7 +238,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", "sf_" + new string('z', 62));
-        var response = await client.GetAsync("/api/v1/signing-jobs/" + Guid.NewGuid());
+        var response = await client.GetAsync("/api/v1/jobs/" + Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
 
         using var scope = _factory.Services.CreateScope();
@@ -255,7 +255,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", _plaintextKey);
-        var response = await client.GetAsync("/api/v1/signing-jobs/" + Guid.NewGuid());
+        var response = await client.GetAsync("/api/v1/jobs/" + Guid.NewGuid());
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
@@ -266,7 +266,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", _submitOnlyPlaintextKey);
 
-        var response = await client.GetAsync("/api/v1/signing-jobs/" + Guid.NewGuid());
+        var response = await client.GetAsync("/api/v1/jobs/" + Guid.NewGuid());
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
@@ -284,7 +284,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(artifactContent, "artifact", "scope-test.exe");
 
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
@@ -296,7 +296,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", _submitOnlyPlaintextKey);
 
-        var response = await client.GetAsync("/api/v1/signing-jobs/" + Guid.NewGuid() + "/download");
+        var response = await client.GetAsync("/api/v1/jobs/" + Guid.NewGuid() + "/download");
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
@@ -317,7 +317,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent("bridge-083-test"), "clientCorrelationId");
 
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
 
         using (var scope = _factory.Services.CreateScope())
@@ -361,7 +361,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent(new string('x', 256)), "clientCorrelationId");
 
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         using var scope = _factory.Services.CreateScope();
@@ -387,7 +387,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(new StringContent(".exe"), "innerExtensions");
         formContent.Add(new StringContent(".dll"), "innerExtensions");
 
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
 
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.Created, body);
@@ -410,7 +410,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(NupkgContent(), "artifact", "package.nupkg");
 
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         using var scope = _factory.Services.CreateScope();
@@ -433,7 +433,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(NupkgContent(), "artifact", "package.nupkg");
         formContent.Add(new StringContent(".msi"), "innerExtensions");
 
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         using var scope = _factory.Services.CreateScope();
@@ -455,7 +455,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(artifactContent, "artifact", "tool.exe");
         formContent.Add(new StringContent(".exe"), "innerExtensions");
 
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         using var scope = _factory.Services.CreateScope();
@@ -498,14 +498,14 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent(corrId), "clientCorrelationId");
 
-        var submitResponse = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var submitResponse = await client.PostAsync("/api/v1/jobs", formContent);
         Assert.Equal(HttpStatusCode.Created, submitResponse.StatusCode);
 
         var submitBody = await submitResponse.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
         Assert.NotNull(submitBody);
         var jobId = submitBody.JobId;
 
-        var statusResponse = await client.GetAsync($"/api/v1/signing-jobs/{jobId}");
+        var statusResponse = await client.GetAsync($"/api/v1/jobs/{jobId}");
         Assert.Equal(HttpStatusCode.OK, statusResponse.StatusCode);
 
         var statusBody = await statusResponse.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
@@ -542,14 +542,14 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent(corrId), "clientCorrelationId");
 
-        var submitResponse = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var submitResponse = await client.PostAsync("/api/v1/jobs", formContent);
         Assert.Equal(HttpStatusCode.Created, submitResponse.StatusCode);
 
         var submitBody = await submitResponse.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
         Assert.NotNull(submitBody);
         var jobId = submitBody.JobId;
 
-        var downloadResponse = await client.GetAsync($"/api/v1/signing-jobs/{jobId}/download");
+        var downloadResponse = await client.GetAsync($"/api/v1/jobs/{jobId}/download");
         Assert.Equal(HttpStatusCode.Forbidden, downloadResponse.StatusCode);
 
         using var scope = _factory.Services.CreateScope();
@@ -578,7 +578,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent(corrId), "clientCorrelationId");
 
-        var submitResponse = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var submitResponse = await client.PostAsync("/api/v1/jobs", formContent);
         Assert.Equal(HttpStatusCode.Created, submitResponse.StatusCode);
         var submitBody = await submitResponse.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
         Assert.NotNull(submitBody);
@@ -613,7 +613,7 @@ public class ApiIntegrationTests : IAsyncLifetime
             new AuthenticationHeaderValue("Bearer", _plaintextKey);
 
         var unknownJobId = Guid.NewGuid();
-        var response = await client.GetAsync($"/api/v1/signing-jobs/{unknownJobId}/download");
+        var response = await client.GetAsync($"/api/v1/jobs/{unknownJobId}/download");
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
@@ -622,7 +622,7 @@ public class ApiIntegrationTests : IAsyncLifetime
     {
         var client = _factory.CreateClient();
         var unknownJobId = Guid.NewGuid();
-        var response = await client.GetAsync($"/api/v1/signing-jobs/{unknownJobId}/download");
+        var response = await client.GetAsync($"/api/v1/jobs/{unknownJobId}/download");
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -634,7 +634,7 @@ public class ApiIntegrationTests : IAsyncLifetime
             new AuthenticationHeaderValue("Bearer", "sf_" + new string('z', 62));
 
         var unknownJobId = Guid.NewGuid();
-        var response = await client.GetAsync($"/api/v1/signing-jobs/{unknownJobId}/download");
+        var response = await client.GetAsync($"/api/v1/jobs/{unknownJobId}/download");
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -652,7 +652,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent("unauth-submit-112"), "clientCorrelationId");
 
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -672,7 +672,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent("inv-submit-113"), "clientCorrelationId");
 
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -687,7 +687,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(new StringContent("missing-artifact-115"), "clientCorrelationId");
 
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
@@ -706,7 +706,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(emptyContent, "artifact", "empty.exe");
         formContent.Add(new StringContent("empty-artifact-118"), "clientCorrelationId");
 
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
@@ -722,7 +722,7 @@ public class ApiIntegrationTests : IAsyncLifetime
             System.Text.Encoding.UTF8,
             "application/json");
 
-        var response = await client.PostAsync("/api/v1/signing-jobs", jsonContent);
+        var response = await client.PostAsync("/api/v1/jobs", jsonContent);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
@@ -741,7 +741,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(artifactContent, "artifact", "test.exe");
 
-        var submitResponse = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var submitResponse = await client.PostAsync("/api/v1/jobs", formContent);
         Assert.Equal(HttpStatusCode.Created, submitResponse.StatusCode);
         var body = await submitResponse.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
         Assert.NotNull(body);
@@ -768,7 +768,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(artifactContent, "artifact", "unknown.xyz");
         formContent.Add(new StringContent("unsupported-121"), "clientCorrelationId");
 
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
     }
 
@@ -792,7 +792,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(artifactContent, "artifact", "mismatch.bin");
         formContent.Add(new StringContent("mismatch-123"), "clientCorrelationId");
 
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
@@ -812,7 +812,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent("disabled-key-126"), "clientCorrelationId");
 
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -832,7 +832,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent("expired-key-128"), "clientCorrelationId");
 
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -852,7 +852,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent("malformed-key-130"), "clientCorrelationId");
 
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -873,7 +873,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent("wrong-scheme-131"), "clientCorrelationId");
 
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -893,7 +893,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent("allowlist-key-132"), "clientCorrelationId");
 
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -904,7 +904,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", "invalid_" + Guid.NewGuid().ToString("N"));
 
-        var response = await client.GetAsync("/api/v1/signing-jobs/" + Guid.NewGuid());
+        var response = await client.GetAsync("/api/v1/jobs/" + Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -915,7 +915,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", "invalid_" + Guid.NewGuid().ToString("N"));
 
-        var response = await client.GetAsync("/api/v1/signing-jobs/" + Guid.NewGuid() + "/download");
+        var response = await client.GetAsync("/api/v1/jobs/" + Guid.NewGuid() + "/download");
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -923,7 +923,7 @@ public class ApiIntegrationTests : IAsyncLifetime
     public async Task ApiStatus_WithWrongAuthScheme_ReturnsUnauthorized()
     {
         var request = new HttpRequestMessage(HttpMethod.Get,
-            "/api/v1/signing-jobs/" + Guid.NewGuid());
+            "/api/v1/jobs/" + Guid.NewGuid());
         request.Headers.Authorization =
             new AuthenticationHeaderValue("Basic", Convert.ToBase64String(
                 System.Text.Encoding.UTF8.GetBytes("test:test")));
@@ -937,7 +937,7 @@ public class ApiIntegrationTests : IAsyncLifetime
     public async Task Download_WithWrongAuthScheme_ReturnsUnauthorized()
     {
         var request = new HttpRequestMessage(HttpMethod.Get,
-            "/api/v1/signing-jobs/" + Guid.NewGuid() + "/download");
+            "/api/v1/jobs/" + Guid.NewGuid() + "/download");
         request.Headers.Authorization =
             new AuthenticationHeaderValue("Basic", Convert.ToBase64String(
                 System.Text.Encoding.UTF8.GetBytes("test:test")));
@@ -960,7 +960,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(artifactContent, "artifact", "no-assignment.exe");
 
         var storedBefore = Directory.GetFiles(_tempDir, "*", SearchOption.AllDirectories).Length;
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         using var scope = _factory.Services.CreateScope();
@@ -983,7 +983,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(artifactContent, "artifact", "foreign-assignment.exe");
 
         var storedBefore = Directory.GetFiles(_tempDir, "*", SearchOption.AllDirectories).Length;
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         using var scope = _factory.Services.CreateScope();
@@ -1006,7 +1006,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         formContent.Add(artifactContent, "artifact", "revoked-permission.exe");
 
         var storedBefore = Directory.GetFiles(_tempDir, "*", SearchOption.AllDirectories).Length;
-        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         using var scope = _factory.Services.CreateScope();
@@ -1040,15 +1040,15 @@ public class ApiIntegrationTests : IAsyncLifetime
             new AuthenticationHeaderValue("Bearer", _otherClientPlaintextKey);
         Assert.Equal(
             HttpStatusCode.NotFound,
-            (await foreignClient.GetAsync($"/api/v1/signing-jobs/{queuedJobId}")).StatusCode);
+            (await foreignClient.GetAsync($"/api/v1/jobs/{queuedJobId}")).StatusCode);
         Assert.Equal(
             HttpStatusCode.NotFound,
-            (await foreignClient.GetAsync($"/api/v1/signing-jobs/{queuedJobId}/download")).StatusCode);
+            (await foreignClient.GetAsync($"/api/v1/jobs/{queuedJobId}/download")).StatusCode);
 
         var ownerClient = _factory.CreateClient();
         ownerClient.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", _plaintextKey);
-        var ownerStatus = await ownerClient.GetAsync($"/api/v1/signing-jobs/{queuedJobId}");
+        var ownerStatus = await ownerClient.GetAsync($"/api/v1/jobs/{queuedJobId}");
         Assert.Equal(HttpStatusCode.OK, ownerStatus.StatusCode);
         var body = await ownerStatus.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
         Assert.NotNull(body);
@@ -1057,7 +1057,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         // The owner passes the ownership check and then hits the download gate (queued, not ready).
         Assert.Equal(
             HttpStatusCode.Forbidden,
-            (await ownerClient.GetAsync($"/api/v1/signing-jobs/{queuedJobId}/download")).StatusCode);
+            (await ownerClient.GetAsync($"/api/v1/jobs/{queuedJobId}/download")).StatusCode);
     }
 
     [Fact]
@@ -1074,12 +1074,12 @@ public class ApiIntegrationTests : IAsyncLifetime
         using var form = new MultipartFormDataContent();
         form.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         form.Add(new ByteArrayContent([0x4D, 0x5A]), "artifact", "approval-required.exe");
-        using var submission = await owner.PostAsync("/api/v1/signing-jobs", form);
+        using var submission = await owner.PostAsync("/api/v1/jobs", form);
         Assert.Equal(HttpStatusCode.Created, submission.StatusCode);
         var submitted = (await submission.Content.ReadFromJsonAsync<SigningJobStatusResponse>())!;
         Assert.Equal(nameof(SigningJobStatus.PendingApproval), submitted.Status);
 
-        var path = $"/api/v1/signing-jobs/{submitted.JobId}/cancel";
+        var path = $"/api/v1/jobs/{submitted.JobId}/cancel";
         using var foreign = _factory.CreateClient();
         foreign.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _otherClientPlaintextKey);
         Assert.Equal(HttpStatusCode.NotFound, (await foreign.PostAsync(path, null)).StatusCode);

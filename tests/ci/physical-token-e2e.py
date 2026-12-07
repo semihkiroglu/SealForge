@@ -73,7 +73,7 @@ def main():
               f"--{boundary}\r\nContent-Disposition: form-data; name=\"artifact\"; filename=\"{args.test_file.name}\"\r\n"
               "Content-Type: application/octet-stream\r\n\r\n").encode()
     payload = prefix + args.test_file.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
-    job = json.loads(request("/api/v1/signing-jobs", payload, "multipart/form-data; boundary=" + boundary))
+    job = json.loads(request("/api/v1/jobs", payload, "multipart/form-data; boundary=" + boundary))
     job_id = str(uuid.UUID(job["jobId"]))
     print("Submitted job", job_id, "through the explicit signing permission")
     deadline = time.monotonic() + args.timeout
@@ -83,10 +83,10 @@ def main():
         if time.monotonic() >= deadline:
             raise RuntimeError("Signing did not complete within the bounded timeout; inspect the job in Admin Jobs")
         time.sleep(2)
-        job = json.loads(request("/api/v1/signing-jobs/" + job_id))
+        job = json.loads(request("/api/v1/jobs/" + job_id))
     with tempfile.TemporaryDirectory(prefix="sealforge-physical-e2e-") as root:
         signed = Path(root) / args.test_file.name
-        signed.write_bytes(request("/api/v1/signing-jobs/" + job_id + "/download"))
+        signed.write_bytes(request("/api/v1/jobs/" + job_id + "/download"))
         command = [verifier, "verify"]
         if args.signing_ca_file:
             command += ["-CAfile", str(args.signing_ca_file)]

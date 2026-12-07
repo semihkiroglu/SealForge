@@ -359,7 +359,7 @@ exists.
   token soft-lock, and jobs blocked by token/key state.
 - High-volume API/access activity is kept separately in PostgreSQL
   `access_events`.
-- `GET /api/v1/signing-jobs/{jobId}` polling is recorded as access activity,
+- `GET /api/v1/jobs/{jobId}` polling is recorded as access activity,
   not skipped.
 - A successful signed-artifact download writes an `ArtifactDownload` audit
   event with the user or API client, source IP, job id, file name, request id,
