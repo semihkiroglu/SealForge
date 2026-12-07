@@ -57,6 +57,13 @@
             </MudItem>
         </MudGrid>
 
+        @if (!string.IsNullOrWhiteSpace(tokenStatus.TimestampError))
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
+                Timestamp authority: @tokenStatus.TimestampError
+            </MudAlert>
+        }
+
         <MudPaper Class="pa-4 mt-4" Outlined="true">
             <MudText Typo="Typo.subtitle2">Token PIN</MudText>
             <MudText Typo="Typo.body2" Class="mud-text-secondary">

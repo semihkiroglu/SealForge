@@ -1528,6 +1528,9 @@
         details.Add(new("PIN secret", GetPinSecretValue()));
         details.Add(new("Timestamp authority", GetTsaValue(), ValueColor: GetTsaColor()));
         details.Add(new("Timestamp URL", GetDataString(TokenEntry, "timestampUrl")));
+        var timestampError = GetDataString(TokenEntry, "timestampError");
+        if (!string.IsNullOrWhiteSpace(timestampError))
+            details.Add(new("Timestamp error", timestampError));
         details.Add(new("Locked key access", GetLockedKeyAccessValue(lockedInstances)));
         details.Add(new("Last checked", GetTokenLastCheckedLabel()));
 

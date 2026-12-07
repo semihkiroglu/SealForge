@@ -96,6 +96,8 @@ public sealed record HardwareTokenStatusResponse(
     ToolsStatus? Tools = null,
     bool TimestampReachable = false,
     string? TimestampUrl = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? TimestampError = null,
     IReadOnlyList<LockedInstanceEntry>? LockedInstances = null,
     Pkcs11ModuleStatus? Pkcs11Module = null,
     HardwareTokenDetails? Token = null,

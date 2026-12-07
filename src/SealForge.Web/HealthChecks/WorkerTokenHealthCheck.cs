@@ -128,6 +128,7 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
             ["toolsReady"] = status.ToolsReady,
             ["timestampReachable"] = status.TimestampReachable,
             ["timestampUrl"] = status.TimestampUrl ?? string.Empty,
+            ["timestampError"] = status.TimestampError ?? string.Empty,
             ["pkcs11ModulePath"] = status.Pkcs11ModulePath ?? string.Empty,
             ["checkedAtUtc"] = status.CheckedAtUtc.ToString("O"),
             ["lockedInstanceCount"] = status.LockedInstances?.Count ?? 0
@@ -217,7 +218,9 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
         {
             issues.Add(string.IsNullOrWhiteSpace(status.TimestampUrl)
                 ? "Timestamp authority is not configured."
-                : "Timestamp authority is unreachable.");
+                : string.IsNullOrWhiteSpace(status.TimestampError)
+                    ? "Timestamp authority is unreachable."
+                    : $"Timestamp authority is unreachable: {status.TimestampError}");
         }
 
         // Locked instances

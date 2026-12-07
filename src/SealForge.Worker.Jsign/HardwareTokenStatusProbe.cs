@@ -81,8 +81,10 @@ public sealed class HardwareTokenStatusProbe
 
         // TSA reachability (cheap probe)
         var timestampUrl = _options.TimestampUrl;
-        var timestampReachable = !string.IsNullOrWhiteSpace(timestampUrl) &&
-            await ProbeTimestampAuthorityAsync(timestampUrl!, cancellationToken);
+        var timestampProbe = string.IsNullOrWhiteSpace(timestampUrl)
+            ? new TimestampProbeResult(false, null)
+            : await ProbeTimestampAuthorityAsync(timestampUrl!, cancellationToken);
+        var timestampReachable = timestampProbe.Reachable;
 
         // Host swap detection (cheap — reads /proc/swaps once per status poll)
         var swapActive = _swapDetector.HasActiveSwap();
@@ -242,7 +244,7 @@ public sealed class HardwareTokenStatusProbe
         return osslAvailable || dotnetAvailable;
     }
 
-    private async Task<bool> ProbeTimestampAuthorityAsync(
+    private async Task<TimestampProbeResult> ProbeTimestampAuthorityAsync(
         string url,
         CancellationToken cancellationToken)
     {
@@ -253,14 +255,37 @@ public sealed class HardwareTokenStatusProbe
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             cts.CancelAfter(TimeSpan.FromSeconds(5));
             using var response = await client.SendAsync(request, cts.Token);
-            // Any response (even 4xx) means the endpoint is reachable
-            return true;
+            // Any response (even 4xx) means the endpoint is reachable.
+            return new TimestampProbeResult(true, null);
         }
-        catch
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return false;
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            return new TimestampProbeResult(false, "Timed out after 5 seconds.");
+        }
+        catch (Exception exception)
+        {
+            return new TimestampProbeResult(
+                false,
+                $"{exception.GetType().Name}: {OneLine(exception.Message)}");
         }
     }
+
+    private static string OneLine(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return "no detail";
+
+        var single = string.Join(
+            ' ',
+            text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        return single.Length <= 300 ? single : string.Concat(single.AsSpan(0, 300), "…");
+    }
+
+    private readonly record struct TimestampProbeResult(bool Reachable, string? Error);
 
     private async Task<bool> IsBundledOpenScEnabledAsync(CancellationToken cancellationToken)
     {
@@ -371,6 +396,7 @@ public sealed class HardwareTokenStatusProbe
             Tools: tools,
             TimestampReachable: timestampReachable,
             TimestampUrl: timestampUrl,
+            TimestampError: timestampProbe.Error,
             LockedInstances: lockedInstances,
             Pkcs11Module: pkcs11Module,
             Token: token,
