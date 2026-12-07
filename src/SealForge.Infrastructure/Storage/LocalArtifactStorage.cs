@@ -96,6 +96,7 @@ public class LocalArtifactStorage : IArtifactStorage
                 try
                 {
                     SafeArtifactFile.UnlinkAt(parent, finalName);
+                    SafeArtifactFile.SyncAt(parent);
                 }
                 catch
                 {
@@ -161,24 +162,22 @@ public class LocalArtifactStorage : IArtifactStorage
                      .Concat(Directory.EnumerateFiles(
                          outputDirectory, $".{jobKey}-*.tmp", SearchOption.TopDirectoryOnly)))
             {
-                try
-                {
-                    SafeArtifactFile.Delete(
-                        _baseDirectory,
-                        NormalizeReference(Path.Combine("output", Path.GetFileName(file))));
-                }
-                catch
-                {
-                    // A concurrent cleanup may have removed it already.
-                }
+                SafeArtifactFile.Delete(
+                    _baseDirectory,
+                    NormalizeReference(Path.Combine("output", Path.GetFileName(file))));
             }
-            TrySyncDirectory(outputDirectory);
+            if (!TrySyncDirectory(outputDirectory))
+                throw new IOException("Could not synchronize the artifact output directory.");
         }
-        catch (IOException)
+        catch (IOException ex)
         {
+            throw new InvalidOperationException(
+                "Artifact output cleanup could not be completed durably.", ex);
         }
-        catch (UnauthorizedAccessException)
+        catch (UnauthorizedAccessException ex)
         {
+            throw new InvalidOperationException(
+                "Artifact output cleanup could not be completed.", ex);
         }
 
         return Task.CompletedTask;

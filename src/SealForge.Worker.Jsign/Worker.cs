@@ -301,6 +301,9 @@ public class Worker : BackgroundService
                 job.InputArtifactReference,
                 job.Id.ToString("N"),
                 CancellationToken.None);
+            if (finalStatus != SigningJobStatus.ReadyForDownload)
+                await storage.CleanupJobOutputsAsync(
+                    job.Id.ToString("N"), CancellationToken.None);
         }
         catch (Exception ex)
         {

@@ -214,7 +214,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
                 if (!TryGetPathState(
                         _pendingActivationMarkerPath, out markerExists, out _) || !markerExists)
                 {
-                    TryWriteZeroizedMarkerFile(_pendingActivationMarkerPath);
+                    RestoreActivationBarrier();
                     throw new InvalidOperationException(
                         "The PIN activation marker disappeared before publication.");
                 }
@@ -225,7 +225,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
                 EnsureUnixMode(_blobPath, UnixFileMode.UserRead);
                 if (!TrySyncDirectory(_blobDirectory))
                 {
-                    TryWriteZeroizedMarkerFile(_pendingActivationMarkerPath);
+                    RestoreActivationBarrier();
                     throw new InvalidOperationException(
                         "The final PIN blob directory could not be synchronized.");
                 }
@@ -233,25 +233,17 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
                 if (!TryGetPathState(
                         _pendingActivationMarkerPath, out markerExists, out _) || !markerExists)
                 {
-                    TryWriteZeroizedMarkerFile(_pendingActivationMarkerPath);
+                    RestoreActivationBarrier();
                     throw new InvalidOperationException(
                         "The PIN activation marker disappeared before activation.");
                 }
 
-                try
+                if (!TryUnlinkPendingActivationMarker() ||
+                    !TrySyncDirectory(Path.GetDirectoryName(_pendingActivationMarkerPath)!))
                 {
-                    File.Delete(_pendingActivationMarkerPath);
-                    if (!TrySyncDirectory(Path.GetDirectoryName(_pendingActivationMarkerPath)!))
-                        throw new IOException("The PIN activation marker directory could not be synchronized.");
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // Restore the barrier before reporting failure so the
-                    // rejected PIN cannot become active later.
-                    TryWriteZeroizedMarkerFile(_pendingActivationMarkerPath);
+                    RestoreActivationBarrier();
                     throw new InvalidOperationException(
-                        "The PIN activation marker could not be removed; the new PIN was not activated.",
-                        ex);
+                        "The PIN activation marker could not be removed durably; the new PIN was not activated.");
                 }
             }
             finally
@@ -494,6 +486,9 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
                 }
             }
 
+            removed = TrySyncDirectory(_blobDirectory) &&
+                TrySyncDirectory(_keyDirectory) &&
+                removed;
             return removed;
         }
         finally
@@ -859,20 +854,23 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         if (TryGetPathState(_keyPath, out exists, out _) && !exists)
             return TrySyncDirectory(_keyDirectory);
 
-        return TryTruncatePersistedKey();
+        return TryTruncateFileNoFollow(_keyPath, _keyDirectory);
     }
 
-    private bool TryTruncatePersistedKey()
+    private bool TryTruncateBlob()
+        => TryTruncateFileNoFollow(_blobPath, _blobDirectory);
+
+    private static bool TryTruncateFileNoFollow(string path, string directory)
     {
         if (!OperatingSystem.IsLinux())
         {
             try
             {
                 using var stream = new FileStream(
-                    _keyPath, FileMode.Truncate, FileAccess.Write, FileShare.None);
+                    path, FileMode.Truncate, FileAccess.Write, FileShare.None);
                 stream.SetLength(0);
                 stream.Flush(flushToDisk: true);
-                return TrySyncDirectory(_keyDirectory);
+                return TrySyncDirectory(directory);
             }
             catch (IOException)
             {
@@ -884,8 +882,9 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             }
         }
 
-        // O_NOFOLLOW prevents a swapped symlink from redirecting truncation.
-        var fd = open(_keyPath, O_WRONLY | O_NOFOLLOW);
+        // O_NOFOLLOW blocks symlink redirection; O_NONBLOCK prevents a FIFO
+        // from stalling PIN processing during the truncate.
+        var fd = open(path, O_WRONLY | O_NOFOLLOW | O_NONBLOCK);
         if (fd < 0)
             return false;
         try
@@ -897,7 +896,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         {
             close(fd);
         }
-        return TrySyncDirectory(_keyDirectory);
+        return TrySyncDirectory(directory);
     }
 
     private static bool TryDeleteFileStrict(string path)
@@ -957,6 +956,42 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             _privateKey = null;
             _publicKey = null;
             _initialized = false;
+        }
+    }
+
+    private bool TryUnlinkPendingActivationMarker()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            try
+            {
+                File.Delete(_pendingActivationMarkerPath);
+                return true;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        return unlink(_pendingActivationMarkerPath) == 0;
+    }
+
+    private void RestoreActivationBarrier()
+    {
+        if (!TryWriteZeroizedMarkerFile(_pendingActivationMarkerPath))
+        {
+            TryWriteLegacyZeroizedMarker();
+            TryWriteKeyZeroizedMarker();
+            TryWriteFallbackZeroizedMarker();
+        }
+        lock (_sync)
+        {
+            _zeroized = true;
         }
     }
 
@@ -1062,6 +1097,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
     }
 
     private const int O_WRONLY = 1;
+    private const int O_NONBLOCK = 0x800;
     private static readonly int O_NOFOLLOW =
         RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x8000 : 0x20000;
 
@@ -1070,6 +1106,9 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
 
     [DllImport("libc", SetLastError = true)]
     private static extern int ftruncate(int fd, long length);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int unlink(string pathname);
 
     [DllImport("libc", SetLastError = true)]
     private static extern int fsync(int fd);
@@ -1109,27 +1148,6 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         finally
         {
             TryDelete(temporaryPath);
-        }
-    }
-
-    private bool TryTruncateBlob()
-    {
-        try
-        {
-            if (!File.Exists(_blobPath) || IsSymlink(_blobPath))
-                return false;
-            using var stream = new FileStream(_blobPath, FileMode.Truncate, FileAccess.Write, FileShare.None);
-            stream.SetLength(0);
-            stream.Flush(flushToDisk: true);
-            return true;
-        }
-        catch (IOException)
-        {
-            return false;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return false;
         }
     }
 
