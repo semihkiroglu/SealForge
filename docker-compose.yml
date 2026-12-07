@@ -53,6 +53,8 @@ services:
       - WorkerDbPassword=${WORKER_DB_PASSWORD:-sealforge_worker_pw}
       - SEALFORGE_MAX_UPLOAD_SIZE=${SEALFORGE_MAX_UPLOAD_SIZE:-1024}m
       - SecretProtector__KeyFilePath=/run/sealforge-secrets/sealforge_protector_key
+      # libldap does not use OpenSSL's default CA path automatically.
+      - LDAPTLS_CACERT=/etc/ssl/certs/ca-certificates.crt
       - SecretProtector__FailOnMissingKey=true
       - HealthChecks__ArtifactStoragePath=/var/lib/sealforge/artifacts
       - HealthChecks__PgDataPath=/var/lib/sealforge/pgdata
