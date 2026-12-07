@@ -188,7 +188,7 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
                 account.Username);
     }
 
-    private static LdapDirectoryListResult ListCore(AuthRealm realm)
+    private LdapDirectoryListResult ListCore(AuthRealm realm)
     {
         var attempt = 1;
         while (true)
@@ -199,26 +199,34 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
             }
             catch (Exception exception) when (attempt < 3 && LdapError.IsTransient(exception))
             {
+                _logger.LogWarning(
+                    "LDAP listing attempt {Attempt} failed for realm {Realm}: {Reason}",
+                    attempt, realm.Name, LdapError.Describe(exception));
                 Thread.Sleep(TimeSpan.FromMilliseconds(400 * attempt));
                 attempt++;
             }
         }
     }
 
-    private static List<LdapDirectoryAccount> ListPageSet(AuthRealm realm)
+    private List<LdapDirectoryAccount> ListPageSet(AuthRealm realm)
     {
         const int pageSize = 250;
+
+        var filter = string.IsNullOrWhiteSpace(realm.LdapFilter)
+            ? AuthRealm.DefaultLdapFilter
+            : realm.LdapFilter;
+        filter = filter.Replace("{0}", "*", StringComparison.Ordinal);
+        _logger.LogInformation(
+            "LDAP listing for realm {Realm}: server={Server} port={Port} tls={Tls} base={BaseDn} filter={Filter}",
+            realm.Name, realm.LdapServer, realm.LdapPort, realm.LdapUseTls,
+            realm.LdapBaseDn, filter);
 
         using var connection = LdapConnectionFactory.Create(
             realm, LdapConnectionFactory.CreateServiceCredential(realm));
         // A bulk page can take longer than a login bind.
         connection.Timeout = TimeSpan.FromSeconds(30);
         connection.Bind();
-
-        var filter = string.IsNullOrWhiteSpace(realm.LdapFilter)
-            ? AuthRealm.DefaultLdapFilter
-            : realm.LdapFilter;
-        filter = filter.Replace("{0}", "*", StringComparison.Ordinal);
+        _logger.LogInformation("LDAP listing bind succeeded for realm {Realm}", realm.Name);
 
         var accounts = new List<LdapDirectoryAccount>();
         byte[]? cookie = null;
@@ -236,6 +244,9 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
             request.Controls.Add(pageRequest);
 
             var response = (SearchResponse)connection.SendRequest(request);
+            _logger.LogInformation(
+                "LDAP listing page {Page} returned {Count} entries for realm {Realm}",
+                pages + 1, response.Entries.Count, realm.Name);
             foreach (SearchResultEntry entry in response.Entries)
             {
                 var account = ReadAccount(entry, realm);
