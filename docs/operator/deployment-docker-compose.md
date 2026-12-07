@@ -86,7 +86,7 @@ Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) i
 > entered once in the Admin → Tokens UI and stored in the worker's `pin-store`
 > volume as a browser-encrypted envelope. The plaintext
 > `token_pin` file flow is **removed** — no PIN file, no `secrets/`
-> mount, and no development fallback (see [PIN guide](pin-file-guide.md)).
+> mount, and no development fallback (see [PIN guide](pin-protection.md)).
 
 ## Directory Layout
 
@@ -296,7 +296,7 @@ sudo python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" probe --health
 
 > Local SoftHSM development uses the same stack with no override file:
 > `docker compose up -d --build`, then enter the SoftHSM token PIN once in
-> Admin → Tokens. See [Local Development & Debugging](development.md)
+> Admin → Tokens. See [Local Development & Debugging](../developer/development.md)
 > for the SoftHSM token setup steps.
 
 ### Production with a Physical USB Token (operator-published immutable images)
@@ -419,7 +419,7 @@ policy requires the kernel `MS_NOEXEC` flag, back `ca-store` with an
 operator-managed filesystem mounted `noexec,nodev,nosuid`; this mount is
 host-specific and must be configured by the operator on each host.
 
-See [Trust Store Guide](trust-store-guide.md) for import, renewal, and
+See [Trust Store Guide](trust-store.md) for import, renewal, and
 verification procedures.
 
 ## Physical USB Token Passthrough

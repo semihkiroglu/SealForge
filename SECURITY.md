@@ -16,5 +16,5 @@ Include:
 Never include live PINs, private keys, API keys, recovery codes, production
 data, or customer identifiers. Use redacted samples where necessary.
 
-See [docs/security-model.md](docs/security-model.md) for the security model,
+See [docs/developer/security-model.md](docs/developer/security-model.md) for the security model,
 trust boundaries, and assumptions.

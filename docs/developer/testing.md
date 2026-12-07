@@ -6,7 +6,7 @@ The full test suite exercises PostgreSQL persistence, migrations, API,
 authorization, and audit scenarios together. Release acceptance also requires
 container/deployment contracts and the source manifest check. Software fixtures
 do not prove physical-token operation; verify hardware separately using the
-[physical end-to-end procedure](physical-token-smoke-test.md).
+[physical end-to-end procedure](../operator/physical-token-smoke-test.md).
 
 ```bash
 # Prerequisite: Docker for PostgreSQL Testcontainers

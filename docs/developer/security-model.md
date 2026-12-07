@@ -121,7 +121,7 @@ exists.
   block signing).
 - **Jsign integration:** The Jsign command receives `--storepass file:<lease-path>`;
   the raw PIN is never placed in process arguments.
-- See the [PIN guide](pin-file-guide.md) for the encrypted envelope
+- See the [PIN guide](../operator/pin-protection.md) for the encrypted envelope
   deployment flow. The plaintext PIN file flow and the development fallback
   have been **removed**.
 
@@ -247,7 +247,7 @@ exists.
   MFA enrollment until it is registered. The enrollment session is not upgraded
   and must sign out before a normal password-plus-TOTP login.
 - Backup and restoration require root access to the Linux host. Web and
-  bootstrap endpoints do not accept database archives. The [TUI](tui-installer.md#system-backup-and-recovery)
+  bootstrap endpoints do not accept database archives. The [TUI](../operator/tui-installer.md#system-backup-and-recovery)
   encrypts the backup and restores into a separate Compose project.
 - The backup contains operational data, credentials and key material. Store
   the archive and passphrase separately. Restore only a backup you trust;
@@ -557,9 +557,9 @@ durable if the PIN volume itself cannot be written, and a marker in the
 worker-private `processing` volume is the third independent barrier. The legacy `PIN_FILE` path
 and its fallback have been removed. Trust input accepts only reviewed CA
 material. See the
-[Trust Store guide](trust-store-guide.md) for the one-shot `.crt` import
+[Trust Store guide](../operator/trust-store.md) for the one-shot `.crt` import
 contract and the
-[Deployment guide](deployment-docker-compose.md#physical-usb-token-passthrough)
+[Deployment guide](../operator/deployment-docker-compose.md#physical-usb-token-passthrough)
 for Linux USB procedures.
 
 ## Shared artifact storage
@@ -639,7 +639,7 @@ The worker mounts the same `app-secrets` volume read-only (it requires
 `app-secrets` volume or rotating these keys without a migration/recovery
 plan can invalidate cookies or make protected database values unreadable.
 Back up the volume
-([Deployment guide](deployment-docker-compose.md#secretprotector-key)).
+([Deployment guide](../operator/deployment-docker-compose.md#secretprotector-key)).
 
 ## Known current implementation limits
 
@@ -669,7 +669,7 @@ considering the deployment production-ready:
 ## Related
 
 - [Architecture](architecture.md)
-- [Deployment guide](deployment-docker-compose.md)
-- [Operations guide](operations.md)
-- [PIN guide](pin-file-guide.md)
-- [Trust Store guide](trust-store-guide.md)
+- [Deployment guide](../operator/deployment-docker-compose.md)
+- [Operations guide](../operator/operations.md)
+- [PIN guide](../operator/pin-protection.md)
+- [Trust Store guide](../operator/trust-store.md)

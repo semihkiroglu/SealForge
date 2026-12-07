@@ -77,4 +77,4 @@ included in the image at `/usr/share/doc/sealforge/`.
 - Application source: <https://github.com/SealForgeProject/sealforge>
 - Website source: <https://github.com/SealForgeProject/site>
 - Docker Hub: <https://hub.docker.com/u/sealforge>
-- Deployment guide: <https://github.com/SealForgeProject/sealforge/blob/main/docs/deployment-docker-compose.md>
+- Deployment guide: <https://github.com/SealForgeProject/sealforge/blob/main/docs/operator/deployment-docker-compose.md>

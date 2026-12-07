@@ -23,9 +23,9 @@ uninstall the Docker Compose deployment. Requires `python3`, `curl`, `sudo`,
 and an interactive Linux terminal; the TUI checks Docker/Compose prerequisites
 and can install supported packages. USB hotplug also requires host `systemd`
 and `udev`. V1 supports one registered physical token; see the
-[physical USB token note](docs/installation.md#physical-usb-token) for host
+[physical USB token note](docs/operator/installation.md#physical-usb-token) for host
 `pcscd` and reader visibility. A bootstrap SHA-256 check is recommended; see
-[installation](docs/installation.md).
+[installation](docs/operator/installation.md).
 
 **Trust note:** The bootstrap itself runs with root privileges. The downloaded
 release bundle is verified against its signed manifest; independently verify
@@ -52,24 +52,24 @@ the bootstrap SHA-256 for stronger first-script provenance.
 - **Isolated Jsign worker:** signing, timestamping, verification, and auditable operations.
 - **Docker Compose:** HTTPS proxy, web app, worker, PostgreSQL, and optional USB sidecar.
 
-Supported artifacts: `.exe`, `.dll`, `.msi`, and `.nupkg`. The worker and any external PKCS#11 library must match the Linux host architecture. See the [architecture](docs/architecture.md) and [security model](docs/security-model.md) for implementation boundaries and current limitations.
+Supported artifacts: `.exe`, `.dll`, `.msi`, and `.nupkg`. The worker and any external PKCS#11 library must match the Linux host architecture. See the [architecture](docs/developer/architecture.md) and [security model](docs/developer/security-model.md) for implementation boundaries and current limitations.
 
 ## For developers
 
 The source is built with **.NET 10**. Docker is needed for PostgreSQL-backed integration tests and the complete release-validation suite; SoftHSM is available for development fixtures. Software-token tests do not prove compatibility with a physical token.
 
-- [Development and debugging](docs/development.md)
-- [Testing and CI](docs/testing.md)
-- [REST API reference](docs/api.md)
-- [Architecture](docs/architecture.md)
+- [Development and debugging](docs/developer/development.md)
+- [Testing and CI](docs/developer/testing.md)
+- [REST API reference](docs/developer/api.md)
+- [Architecture](docs/developer/architecture.md)
 - [Contributing](CONTRIBUTING.md)
 
 ## Documentation
 
-- [Installation](docs/installation.md)
-- [TUI installer and management](docs/tui-installer.md)
-- [Deployment details and hardware tokens](docs/deployment-docker-compose.md)
-- [Operations](docs/operations.md) · [Release trust](docs/release-signing.md) · [All technical docs](docs/README.md)
+- [Installation](docs/operator/installation.md)
+- [TUI installer and management](docs/operator/tui-installer.md)
+- [Deployment details and hardware tokens](docs/operator/deployment-docker-compose.md)
+- [Operations](docs/operator/operations.md) · [Release trust](docs/operator/release-signing.md) · [All technical docs](docs/README.md)
 
 For product information and user-facing guides, visit **[getsealforge.com](https://getsealforge.com)**. This repository is the developer hub.
 

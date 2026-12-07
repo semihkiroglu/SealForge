@@ -7,7 +7,7 @@ set -euo pipefail
 # attachment, Compose hardening, the pcscd Unix socket, CCID reader discovery,
 # configured PKCS#11 module dependencies, and token-slot enumeration.
 #
-# Start the stack first; see docs/deployment-docker-compose.md.
+# Start the stack first; see docs/operator/deployment-docker-compose.md.
 
 usage() {
     cat <<'EOF'

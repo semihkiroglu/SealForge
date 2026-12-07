@@ -150,7 +150,7 @@ The meaning of the keys:
 - `INTERNAL_API_SECRET` — **generated automatically** by
   `sealforge-secret-init` on first startup. To pin a known value
   (rotation/automation), see the
-  [deployment guide](deployment-docker-compose.md#secretprotector-key).
+  [deployment guide](../operator/deployment-docker-compose.md#secretprotector-key).
 - `PKCS11_DIR` — host module directory; mounted **read-only** into the worker
   container at `/usr/lib/pkcs11`.
 - `SOFTHSM2_CONF` — SoftHSM configuration file. Applies to host-side tools,
@@ -398,7 +398,7 @@ rollback, status, probe).
 
 Production image variables, digest pinning, and the release register are
 documented in the
-[Docker Compose deployment guide](deployment-docker-compose.md#production-deployment-checklist);
+[Docker Compose deployment guide](../operator/deployment-docker-compose.md#production-deployment-checklist);
 they are not part of local development.
 
 #### SoftHSM (local development)

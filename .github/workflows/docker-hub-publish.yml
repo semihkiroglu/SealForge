@@ -3,7 +3,7 @@
 # This workflow is a secret-free notice only. It has no tag trigger, no image
 # build, no registry login, and no Docker Hub credentials. The release operator
 # builds and publishes images from a separately controlled machine after local
-# verification; see docs/release-signing.md.
+# verification; see docs/operator/release-signing.md.
 name: Docker Hub publication (offline operator process)
 
 on:

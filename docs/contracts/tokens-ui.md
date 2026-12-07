@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Tokens manages physical token registration and complete X.509 inventory. It does not select a default signing certificate. [Signing Permissions](signing-permissions-design.md) determines which certificate a user/API Client may use.
+Tokens manages physical token registration and complete X.509 inventory. It does not select a default signing certificate. [Signing Permissions](signing-permissions.md) determines which certificate a user/API Client may use.
 
 ## List and modals
 
@@ -47,4 +47,4 @@ PIN transition is staged: the new PIN is validated and prepared, the database tr
 - Wizard cancellation clears the temporary PIN input without silently changing persisted configuration or another token's permissions.
 - V1 supports one token, many certificates, and many permissions. V2 preparation is the collection/persistent-identity model, not an ENV/global singleton certificate fallback.
 
-The [upgrade instructions](signing-permissions-upgrade.md) and [physical E2E procedure](physical-token-smoke-test.md) apply. Automated visual inspection is not human approval; do not report hardware E2E completion without a physical SafeNet test.
+The [upgrade instructions](signing-permissions-upgrade.md) and [physical E2E procedure](../operator/physical-token-smoke-test.md) apply. Automated visual inspection is not human approval; do not report hardware E2E completion without a physical SafeNet test.
