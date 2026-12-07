@@ -185,7 +185,10 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
              status.Status == HardwareTokenStatus.NotDetected ||
              (status.Status == HardwareTokenStatus.NotConfigured && !status.ConfigurationComplete)))
         {
-            issues.Add("Signing token is not available.");
+            issues.Add(!status.TokenDetected &&
+                slots is { PcscDiagnostic: PcscDiagnosticStatus.Reachable, PcscReaderCount: 0 }
+                    ? "No PC/SC reader is visible to the signing worker. Check USB passthrough and whether the host pcscd service holds the reader."
+                    : "Signing token is not available.");
         }
 
         // Tools check
@@ -248,6 +251,8 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
 
             data["loadedLibraries"] = libraries;
             data["pcscDiagnostic"] = slots.PcscDiagnostic?.ToString() ?? string.Empty;
+            if (slots.PcscReaderCount is int readerCount)
+                data["pcscReaderCount"] = readerCount;
         }
 
         if (issues.Count > 0)

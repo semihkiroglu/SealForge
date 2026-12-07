@@ -413,6 +413,77 @@ public sealed class HardwareTokenStatusProbeTests
         }
     }
 
+    [Fact]
+    public async Task IsolatedChildProbe_RegisteredToken_PassesRegisteredIdentityToChild()
+    {
+        var modulePath = CreateTempModuleFile();
+        var registered = new RegisteredToken(7, modulePath, "Test Token", "SERIAL-7", "Vendor A");
+        var fakeChild = new FakeStatusChildProcess(new Pkcs11StatusChildResponse(
+            Pkcs11ModuleState.Loaded,
+            FailureCode: null,
+            ModuleReason: null,
+            HardwareTokenState.NoTokenPresent,
+            TokenReason: "No PKCS#11 token is present in the configured module.",
+            Label: null,
+            Serial: null,
+            CertificateThumbprints: Array.Empty<string>()));
+
+        try
+        {
+            var probe = CreateProbe(new JsignOptions
+            {
+                Pkcs11ModulePath = modulePath,
+            }, statusChildProcess: fakeChild, registeredToken: registered);
+
+            _ = await probe.GetStatusAsync();
+
+            var identity = Assert.IsType<Pkcs11ExpectedTokenIdentity>(
+                fakeChild.LastExpectedIdentity);
+            Assert.Equal(7UL, identity.SlotId);
+            Assert.Equal("SERIAL-7", identity.Serial);
+            Assert.Equal("Vendor A", identity.Manufacturer);
+        }
+        finally
+        {
+            File.Delete(modulePath);
+        }
+    }
+
+    [Fact]
+    public async Task IsolatedChildProbe_RegisteredTokenAbsent_ReportsNotDetectedWithTokenReason()
+    {
+        var modulePath = CreateTempModuleFile();
+        var registered = new RegisteredToken(7, modulePath, "Test Token", "SERIAL-7", "Vendor A");
+        var fakeChild = new FakeStatusChildProcess(new Pkcs11StatusChildResponse(
+            Pkcs11ModuleState.Loaded,
+            FailureCode: null,
+            ModuleReason: null,
+            HardwareTokenState.NoTokenPresent,
+            TokenReason: "A different PKCS#11 token is attached and the registered token is not present. Attach only the registered token.",
+            Label: null,
+            Serial: null,
+            CertificateThumbprints: Array.Empty<string>()));
+
+        try
+        {
+            var probe = CreateProbe(new JsignOptions
+            {
+                Pkcs11ModulePath = modulePath,
+            }, statusChildProcess: fakeChild, registeredToken: registered);
+
+            var status = await probe.GetStatusAsync();
+
+            Assert.Equal(HardwareTokenStatus.NotDetected, status.Status);
+            Assert.Equal(HardwareTokenState.NoTokenPresent, status.Token?.State);
+            Assert.Contains("different PKCS#11 token", status.Token?.Reason);
+            Assert.Equal("TOKEN_NOT_DETECTED", status.SigningReadiness?.ReasonCode);
+        }
+        finally
+        {
+            File.Delete(modulePath);
+        }
+    }
+
     private static string CreateTempModuleFile()
     {
         var root = Path.Combine(Path.GetTempPath(), $"sealforge-token-status-{Guid.NewGuid():N}");
@@ -450,10 +521,16 @@ public sealed class HardwareTokenStatusProbeTests
 
         public FakeStatusChildProcess(Pkcs11StatusChildResponse response) => _response = response;
 
+        public Pkcs11ExpectedTokenIdentity? LastExpectedIdentity { get; private set; }
+
         public Task<Pkcs11StatusChildResponse> ProbeAsync(
             string modulePath,
+            Pkcs11ExpectedTokenIdentity? expectedIdentity = null,
             CancellationToken cancellationToken = default)
-            => Task.FromResult(_response);
+        {
+            LastExpectedIdentity = expectedIdentity;
+            return Task.FromResult(_response);
+        }
     }
 
     [Fact]

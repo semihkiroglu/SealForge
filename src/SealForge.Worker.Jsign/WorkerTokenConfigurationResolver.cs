@@ -25,6 +25,12 @@ public sealed class WorkerTokenConfigurationResolver(JsignOptions options, IServ
                     ? Pkcs11ModuleCatalog.ResolveTrustedModulePath(configuredModulePath)
                     : null;
             options.Pkcs11Slot = token?.SlotId.ToString(CultureInfo.InvariantCulture);
+            options.RegisteredTokenSerial = string.IsNullOrWhiteSpace(token?.Serial)
+                ? null
+                : token.Serial.Trim();
+            options.RegisteredTokenManufacturer = string.IsNullOrWhiteSpace(token?.Manufacturer)
+                ? null
+                : token.Manufacturer.Trim();
             options.TimestampUrl = TimestampAuthorityUrl.TryNormalize(token?.TimestampUrl, out var timestampUrl, out _) &&
                 !string.IsNullOrWhiteSpace(timestampUrl)
                     ? timestampUrl
@@ -35,6 +41,8 @@ public sealed class WorkerTokenConfigurationResolver(JsignOptions options, IServ
             options.RegisteredTokenId = null;
             options.Pkcs11ModulePath = null;
             options.Pkcs11Slot = null;
+            options.RegisteredTokenSerial = null;
+            options.RegisteredTokenManufacturer = null;
             options.TimestampUrl = null;
             throw;
         }
@@ -62,6 +70,8 @@ public sealed class WorkerTokenConfigurationResolver(JsignOptions options, IServ
                 token.Id,
                 token.ModulePath,
                 token.SlotId,
+                token.Serial,
+                token.Manufacturer,
                 token.TimestampUrl,
                 token.PinPersist))
             .SingleOrDefaultAsync(cancellationToken);
@@ -71,6 +81,8 @@ public sealed class WorkerTokenConfigurationResolver(JsignOptions options, IServ
         Guid Id,
         string ModulePath,
         ulong SlotId,
+        string Serial,
+        string Manufacturer,
         string TimestampUrl,
         bool PinPersist);
 }

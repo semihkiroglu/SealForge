@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -147,11 +148,33 @@ public sealed class HardwareTokenStatusProbe
         // process (bounded budget, killable child). A gate serializes probes so
         // a busy token (signing job, pcscd restart) cannot pile up blocking
         // requests under the Admin UI's 3-second polling.
+        // With a registration, the child may report only the exact registered
+        // token. The identity is optional so discovery keeps the first-token
+        // behavior when no registration exists.
+        Pkcs11ExpectedTokenIdentity? expectedIdentity = null;
+        if (_options.RegisteredTokenId is not null &&
+            ulong.TryParse(
+                _options.Pkcs11Slot,
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out var expectedSlot) &&
+            !string.IsNullOrWhiteSpace(_options.RegisteredTokenSerial) &&
+            !string.IsNullOrWhiteSpace(_options.RegisteredTokenManufacturer))
+        {
+            expectedIdentity = new Pkcs11ExpectedTokenIdentity(
+                expectedSlot,
+                _options.RegisteredTokenSerial.Trim(),
+                _options.RegisteredTokenManufacturer.Trim());
+        }
+
         Pkcs11StatusChildResponse childResponse;
         await _probeGate.WaitAsync(cancellationToken);
         try
         {
-            childResponse = await _statusChildProcess.ProbeAsync(resolvedModulePath, cancellationToken);
+            childResponse = await _statusChildProcess.ProbeAsync(
+                resolvedModulePath,
+                expectedIdentity,
+                cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

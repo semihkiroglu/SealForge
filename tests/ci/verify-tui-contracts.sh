@@ -362,4 +362,119 @@ make_upgrade_deploy "$upgrade_deploy7" "v1.2.3"
 grep -q "^SEALFORGE_IMAGE_VERSION=v1.2.3$" "$upgrade_deploy7/.env" \
     || { echo "FAIL: .env was modified after no-github abort" >&2; exit 1; }
 
+# Host pcscd state is recorded per unit before the TUI stops it, and restore
+# only starts/enables a unit that was active/enabled before. Commands and state
+# keys are checked statically; the dry-run flows prove the confirmation and
+# restore paths.
+grep -q 'HOST_PCSCD_STOPPED' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI does not persist whether it stopped host pcscd" >&2; exit 1; }
+grep -q 'HOST_PCSCD_SOCKET_WAS_ACTIVE' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI does not record the socket active state" >&2; exit 1; }
+grep -q 'HOST_PCSCD_SOCKET_ENABLED_STATE' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI does not record the socket enabled state" >&2; exit 1; }
+grep -q 'HOST_PCSCD_SERVICE_WAS_ACTIVE' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI does not record the service active state" >&2; exit 1; }
+grep -q 'HOST_PCSCD_SERVICE_ENABLED_STATE' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI does not record the service enabled state" >&2; exit 1; }
+grep -q 'host_pcscd_enabled_state_is_disableable' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI does not distinguish disableable from static/indirect units" >&2; exit 1; }
+grep -Fq 'systemctl stop "$unit"' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI does not stop host pcscd units" >&2; exit 1; }
+grep -Fq 'systemctl disable "$unit"' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI does not disable host pcscd units" >&2; exit 1; }
+grep -q 'tui_yesno "Stop host pcscd"' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: host pcscd stop has no explicit confirmation" >&2; exit 1; }
+grep -q 'tui_yesno "Restore host pcscd"' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: host pcscd restore has no explicit confirmation" >&2; exit 1; }
+grep -q 'maybe_restore_host_pcscd' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: overlay disable/uninstall does not offer host pcscd restore" >&2; exit 1; }
+grep -Fq 'was_active="$HOST_PCSCD_SOCKET_WAS_ACTIVE"' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: restore does not use the socket active state" >&2; exit 1; }
+grep -Fq 'was_active="$HOST_PCSCD_SERVICE_WAS_ACTIVE"' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: restore does not use the service active state" >&2; exit 1; }
+grep -Fq 'enabled_state="$HOST_PCSCD_SOCKET_ENABLED_STATE"' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: restore does not use the socket enabled state" >&2; exit 1; }
+grep -Fq 'enabled_state="$HOST_PCSCD_SERVICE_ENABLED_STATE"' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: restore does not use the service enabled state" >&2; exit 1; }
+grep -Fq '"Reachable readers="*' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI does not accept the reader-count reachability output" >&2; exit 1; }
+grep -Fq 'readers" =~ ^[0-9]+$' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI does not validate the reported reader count" >&2; exit 1; }
+
+mkdir -p "$workdir/pcscd-stub"
+cat >"$workdir/pcscd-stub/systemctl" <<'SYSTEMCTLSTUB'
+#!/usr/bin/env bash
+case "$1" in
+    list-unit-files) printf '%s\n' "${2:-pcscd.service}" ;;
+    is-active) printf 'active\n' ;;
+    is-enabled) printf 'enabled\n' ;;
+    *) exit 0 ;;
+esac
+SYSTEMCTLSTUB
+chmod +x "$workdir/pcscd-stub/systemctl"
+
+pcscd_stop_dir="$workdir/pcscd-stop"
+mkdir -p "$pcscd_stop_dir"
+cat >"$pcscd_stop_dir/.sealforge-tui-state" <<'STATEEOF'
+PROJECT_NAME=sealforge-pcscd-stop
+SOURCE=local
+USB=true
+HOTPLUG_INSTALLED=false
+HOST_PCSCD_STOPPED=false
+HOST_PCSCD_SOCKET_WAS_ACTIVE=false
+HOST_PCSCD_SOCKET_ENABLED_STATE=unknown
+HOST_PCSCD_SERVICE_WAS_ACTIVE=false
+HOST_PCSCD_SERVICE_ENABLED_STATE=unknown
+STATEEOF
+(
+    export PATH="$workdir/pcscd-stub:$PATH"
+    export TUI=text
+    printf 'usb\nstop-host\ny\nback\nquit\n' \
+        | run_flow pcscd-stop bash scripts/installer/sealforge-tui.sh --dry-run --dir "$pcscd_stop_dir"
+)
+grep -Fq 'Stop the host pcscd units?' "$workdir/pcscd-stop.log" \
+    || { echo "FAIL: host pcscd stop did not ask for explicit confirmation" >&2; exit 1; }
+grep -Fq '[DRY-RUN] systemctl stop pcscd.socket' "$workdir/pcscd-stop.log" \
+    || { echo "FAIL: host pcscd stop did not stop the socket" >&2; exit 1; }
+grep -Fq '[DRY-RUN] systemctl disable pcscd.service' "$workdir/pcscd-stop.log" \
+    || { echo "FAIL: host pcscd stop did not disable the service" >&2; exit 1; }
+
+pcscd_restore_dir="$workdir/pcscd-restore"
+mkdir -p "$pcscd_restore_dir"
+cat >"$pcscd_restore_dir/.sealforge-tui-state" <<'STATEEOF'
+PROJECT_NAME=sealforge-pcscd-restore
+SOURCE=local
+USB=true
+HOTPLUG_INSTALLED=false
+HOST_PCSCD_STOPPED=true
+HOST_PCSCD_SOCKET_WAS_ACTIVE=true
+HOST_PCSCD_SOCKET_ENABLED_STATE=enabled
+HOST_PCSCD_SERVICE_WAS_ACTIVE=false
+HOST_PCSCD_SERVICE_ENABLED_STATE=indirect
+STATEEOF
+(
+    export PATH="$workdir/pcscd-stub:$PATH"
+    export TUI=text
+    printf 'usb\nrestore-host\ny\nback\nquit\n' \
+        | run_flow pcscd-restore bash scripts/installer/sealforge-tui.sh --dry-run --dir "$pcscd_restore_dir"
+)
+grep -Fq 'This TUI stopped the host pcscd units' "$workdir/pcscd-restore.log" \
+    || { echo "FAIL: USB status does not show the recorded host pcscd stop" >&2; exit 1; }
+grep -Fq 'pcscd.socket  active-before: true, enabled-state-before: enabled' "$workdir/pcscd-restore.log" \
+    || { echo "FAIL: USB status does not show the recorded socket state" >&2; exit 1; }
+grep -Fq 'pcscd.service active-before: false, enabled-state-before: indirect' "$workdir/pcscd-restore.log" \
+    || { echo "FAIL: USB status does not show the recorded service state" >&2; exit 1; }
+grep -Fq '[DRY-RUN] systemctl enable pcscd.socket' "$workdir/pcscd-restore.log" \
+    || { echo "FAIL: host pcscd restore did not re-enable the socket" >&2; exit 1; }
+grep -Fq '[DRY-RUN] systemctl start pcscd.socket' "$workdir/pcscd-restore.log" \
+    || { echo "FAIL: host pcscd restore did not start the socket" >&2; exit 1; }
+if grep -Fq '[DRY-RUN] systemctl start pcscd.service' "$workdir/pcscd-restore.log"; then
+    echo "FAIL: host pcscd restore started a service that was not active before" >&2
+    exit 1
+fi
+if grep -Fq '[DRY-RUN] systemctl enable pcscd.service' "$workdir/pcscd-restore.log"; then
+    echo "FAIL: host pcscd restore enabled a service that was not enabled before" >&2
+    exit 1
+fi
+
 echo "TUI contracts: PASS"

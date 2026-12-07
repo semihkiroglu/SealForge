@@ -55,6 +55,18 @@ public class JsignOptions
     public string? Pkcs11Slot { get; set; }
 
     /// <summary>
+    /// Serial number of the registered token, used only to match the physical
+    /// token during status reporting. Never used to select a signing key.
+    /// </summary>
+    public string? RegisteredTokenSerial { get; set; }
+
+    /// <summary>
+    /// Manufacturer of the registered token, used only to match the physical
+    /// token during status reporting. Never used to select a signing key.
+    /// </summary>
+    public string? RegisteredTokenManufacturer { get; set; }
+
+    /// <summary>
     /// Runtime-only path to the short-lived SunPKCS11 configuration file that
     /// JsignSigningTool generates per sign invocation from the authorized
     /// SigningTarget. NEVER a configuration source: it is not read from
@@ -99,6 +111,8 @@ public class JsignOptions
             Pkcs11ModulePath = Pkcs11ModulePath,
             PcscSocketPath = PcscSocketPath,
             Pkcs11Slot = Pkcs11Slot,
+            RegisteredTokenSerial = RegisteredTokenSerial,
+            RegisteredTokenManufacturer = RegisteredTokenManufacturer,
             Pkcs11ConfigPath = configPath,
             PinSecretFilePath = PinSecretFilePath,
             TimestampUrl = TimestampUrl,
@@ -116,6 +130,8 @@ public class JsignOptions
             Pkcs11ModulePath = Pkcs11ModulePath,
             PcscSocketPath = PcscSocketPath,
             Pkcs11Slot = Pkcs11Slot,
+            RegisteredTokenSerial = RegisteredTokenSerial,
+            RegisteredTokenManufacturer = RegisteredTokenManufacturer,
             Pkcs11ConfigPath = Pkcs11ConfigPath,
             PinSecretFilePath = pinSecretFilePath,
             TimestampUrl = TimestampUrl,

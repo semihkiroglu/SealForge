@@ -36,6 +36,11 @@ PROJECT_NAME="sealforge"
 SOURCE="local"
 USB=false
 HOTPLUG_INSTALLED=false
+HOST_PCSCD_STOPPED=false
+HOST_PCSCD_SOCKET_WAS_ACTIVE=false
+HOST_PCSCD_SOCKET_ENABLED_STATE=unknown
+HOST_PCSCD_SERVICE_WAS_ACTIVE=false
+HOST_PCSCD_SERVICE_ENABLED_STATE=unknown
 DB_SECRET_CHANGED=false
 TLS_IMPORT_CERT=""
 TLS_IMPORT_KEY=""
@@ -412,6 +417,16 @@ load_state() {
                 if [[ "$value" == "true" ]]; then USB=true; else USB=false; fi ;;
             HOTPLUG_INSTALLED)
                 if [[ "$value" == "true" ]]; then HOTPLUG_INSTALLED=true; else HOTPLUG_INSTALLED=false; fi ;;
+            HOST_PCSCD_STOPPED)
+                if [[ "$value" == "true" ]]; then HOST_PCSCD_STOPPED=true; else HOST_PCSCD_STOPPED=false; fi ;;
+            HOST_PCSCD_SOCKET_WAS_ACTIVE)
+                if [[ "$value" == "true" ]]; then HOST_PCSCD_SOCKET_WAS_ACTIVE=true; else HOST_PCSCD_SOCKET_WAS_ACTIVE=false; fi ;;
+            HOST_PCSCD_SOCKET_ENABLED_STATE)
+                HOST_PCSCD_SOCKET_ENABLED_STATE="$value" ;;
+            HOST_PCSCD_SERVICE_WAS_ACTIVE)
+                if [[ "$value" == "true" ]]; then HOST_PCSCD_SERVICE_WAS_ACTIVE=true; else HOST_PCSCD_SERVICE_WAS_ACTIVE=false; fi ;;
+            HOST_PCSCD_SERVICE_ENABLED_STATE)
+                HOST_PCSCD_SERVICE_ENABLED_STATE="$value" ;;
         esac
     done <"$STATE_FILE"
     return 0
@@ -429,6 +444,11 @@ save_state() {
         printf 'SOURCE=%s\n' "$SOURCE"
         printf 'USB=%s\n' "$USB"
         printf 'HOTPLUG_INSTALLED=%s\n' "$HOTPLUG_INSTALLED"
+        printf 'HOST_PCSCD_STOPPED=%s\n' "$HOST_PCSCD_STOPPED"
+        printf 'HOST_PCSCD_SOCKET_WAS_ACTIVE=%s\n' "$HOST_PCSCD_SOCKET_WAS_ACTIVE"
+        printf 'HOST_PCSCD_SOCKET_ENABLED_STATE=%s\n' "$HOST_PCSCD_SOCKET_ENABLED_STATE"
+        printf 'HOST_PCSCD_SERVICE_WAS_ACTIVE=%s\n' "$HOST_PCSCD_SERVICE_WAS_ACTIVE"
+        printf 'HOST_PCSCD_SERVICE_ENABLED_STATE=%s\n' "$HOST_PCSCD_SERVICE_ENABLED_STATE"
     } >"$tmp"
     chmod 600 "$tmp"
     mv -f "$tmp" "$STATE_FILE"
@@ -1389,6 +1409,7 @@ install_hotplug() {
                 HOTPLUG_INSTALLED=false
             fi
         fi
+        maybe_restore_host_pcscd
         return 0
     fi
     if [[ "$PROJECT_NAME" != "sealforge" ]]; then
@@ -1650,6 +1671,164 @@ hotplug_configured_project() {
     fi
 }
 
+host_pcscd_unit_present() {
+    [[ -n "$(systemctl list-unit-files "$1" --no-legend 2>/dev/null || true)" ]]
+}
+
+host_pcscd_unit_state() {
+    local active enabled
+    active="$(systemctl is-active "$1" 2>/dev/null || true)"
+    enabled="$(systemctl is-enabled "$1" 2>/dev/null || true)"
+    printf '%s (%s)' "${active:-unknown}" "${enabled:-unknown}"
+}
+
+host_pcscd_active_any() {
+    local unit
+    for unit in pcscd.socket pcscd.service; do
+        systemctl is-active --quiet "$unit" 2>/dev/null && return 0
+    done
+    return 1
+}
+
+host_pcscd_enabled_state_is_disableable() {
+    [[ "$1" == "enabled" || "$1" == "enabled-runtime" ]]
+}
+
+restore_host_pcscd_impl() {
+    local unit was_active enabled_state failed=0 started=false
+    for unit in pcscd.socket pcscd.service; do
+        host_pcscd_unit_present "$unit" || continue
+        case "$unit" in
+            pcscd.socket)
+                was_active="$HOST_PCSCD_SOCKET_WAS_ACTIVE"
+                enabled_state="$HOST_PCSCD_SOCKET_ENABLED_STATE" ;;
+            pcscd.service)
+                was_active="$HOST_PCSCD_SERVICE_WAS_ACTIVE"
+                enabled_state="$HOST_PCSCD_SERVICE_ENABLED_STATE" ;;
+        esac
+        if host_pcscd_enabled_state_is_disableable "$enabled_state"; then
+            run systemctl enable "$unit" || failed=1
+        fi
+        if [[ "$was_active" == "true" ]]; then
+            run systemctl start "$unit" || failed=1
+            started=true
+        fi
+    done
+    if ((failed)); then
+        warn "Host pcscd restore did not complete. Inspect systemctl status pcscd.service pcscd.socket and retry."
+        return 1
+    fi
+    if [[ "$DRY_RUN" != "true" ]]; then
+        HOST_PCSCD_STOPPED=false
+        HOST_PCSCD_SOCKET_WAS_ACTIVE=false
+        HOST_PCSCD_SOCKET_ENABLED_STATE=unknown
+        HOST_PCSCD_SERVICE_WAS_ACTIVE=false
+        HOST_PCSCD_SERVICE_ENABLED_STATE=unknown
+        save_state
+    fi
+    if [[ "$started" == "true" ]]; then
+        ok "Host pcscd restored to its original active/enabled state."
+    else
+        ok "Host pcscd re-enabled where it was enabled before; it stays stopped because it was not active before."
+    fi
+}
+
+maybe_restore_host_pcscd() {
+    [[ "$HOST_PCSCD_STOPPED" == "true" ]] || return 0
+    tui_yesno "Host pcscd" "This TUI stopped the host pcscd units and disabled the ones it could.
+
+Restore their original active/enabled state now?" || return 0
+    restore_host_pcscd_impl || true
+}
+
+cmd_usb_stop_host_pcscd() {
+    if ! command -v systemctl >/dev/null 2>&1; then
+        warn "systemctl is unavailable; host pcscd state cannot be changed."
+        return 0
+    fi
+    if [[ "$HOST_PCSCD_STOPPED" == "true" ]]; then
+        info "This TUI already stopped the host pcscd units. Use Restore host pcscd to reverse it."
+        return 0
+    fi
+
+    local unit active enabled_state any_active=false any_enabled=false
+    HOST_PCSCD_SOCKET_WAS_ACTIVE=false
+    HOST_PCSCD_SOCKET_ENABLED_STATE=unknown
+    HOST_PCSCD_SERVICE_WAS_ACTIVE=false
+    HOST_PCSCD_SERVICE_ENABLED_STATE=unknown
+    for unit in pcscd.socket pcscd.service; do
+        active=false
+        enabled_state="$(systemctl is-enabled "$unit" 2>/dev/null || true)"
+        enabled_state="${enabled_state:-unknown}"
+        systemctl is-active --quiet "$unit" 2>/dev/null && active=true
+        case "$unit" in
+            pcscd.socket)
+                HOST_PCSCD_SOCKET_WAS_ACTIVE="$active"
+                HOST_PCSCD_SOCKET_ENABLED_STATE="$enabled_state" ;;
+            pcscd.service)
+                HOST_PCSCD_SERVICE_WAS_ACTIVE="$active"
+                HOST_PCSCD_SERVICE_ENABLED_STATE="$enabled_state" ;;
+        esac
+        [[ "$active" == "true" ]] && any_active=true
+        if host_pcscd_enabled_state_is_disableable "$enabled_state"; then
+            any_enabled=true
+        fi
+    done
+    if [[ "$any_active" != "true" && "$any_enabled" != "true" ]]; then
+        tui_msg "Host pcscd" "The host pcscd.service and pcscd.socket units are not active and no disableable unit is enabled; there is nothing to stop."
+        return 0
+    fi
+
+    tui_yesno "Stop host pcscd" "Stop the host pcscd units?
+
+The host smart-card stack stops working until restored. The socket and any
+enabled service are disabled so activation cannot restart them; a static or
+indirect unit is only stopped. The TUI records each unit's original state and
+offers Restore host pcscd afterwards. Do this only when the host pcscd service
+holds the USB reader and the worker sees no reader." || return 0
+
+    # Persist the original per-unit state before changing anything so a partial
+    # stop/disable still leaves a restore path.
+    if [[ "$DRY_RUN" != "true" ]]; then
+        HOST_PCSCD_STOPPED=true
+        save_state
+    fi
+
+    local failed=0
+    for unit in pcscd.socket pcscd.service; do
+        host_pcscd_unit_present "$unit" || continue
+        case "$unit" in
+            pcscd.socket) enabled_state="$HOST_PCSCD_SOCKET_ENABLED_STATE" ;;
+            pcscd.service) enabled_state="$HOST_PCSCD_SERVICE_ENABLED_STATE" ;;
+        esac
+        run systemctl stop "$unit" || failed=1
+        if host_pcscd_enabled_state_is_disableable "$enabled_state"; then
+            run systemctl disable "$unit" || failed=1
+        fi
+    done
+    if ((failed)); then
+        warn "Host pcscd stop/disable did not complete. Inspect systemctl status pcscd.service pcscd.socket and use Restore host pcscd to return to the recorded state."
+        return 1
+    fi
+    ok "Host pcscd stopped; disableable units were disabled. Restart the pcscd sidecar, then use Restore host pcscd when finished."
+}
+
+cmd_usb_restore_host_pcscd() {
+    if ! command -v systemctl >/dev/null 2>&1; then
+        warn "systemctl is unavailable; host pcscd state cannot be changed."
+        return 0
+    fi
+    if [[ "$HOST_PCSCD_STOPPED" != "true" ]]; then
+        tui_msg "Host pcscd" "This TUI has no record of stopping the host pcscd units."
+        return 0
+    fi
+    tui_yesno "Restore host pcscd" "Restore the host pcscd units to the state recorded before this TUI stopped them?
+
+Units that were active before are started again. Units that were not active
+before stay stopped; they are only re-enabled if they were enabled before." || return 0
+    restore_host_pcscd_impl || true
+}
+
 usb_status_text() {
     local chain="not installed" service state configured
     hotplug_chain_present && chain="installed"
@@ -1658,6 +1837,19 @@ usb_status_text() {
     configured="$(hotplug_configured_project)"
     printf 'Project: %s\nUSB overlay: %s\nHotplug chain: %s\nService: %s\nConfigured project: %s\n' \
         "$PROJECT_NAME" "$USB" "$chain" "$service" "$configured"
+    if command -v systemctl >/dev/null 2>&1; then
+        printf 'Host pcscd.service: %s\nHost pcscd.socket: %s\n' \
+            "$(host_pcscd_unit_state pcscd.service)" \
+            "$(host_pcscd_unit_state pcscd.socket)"
+        if host_pcscd_active_any; then
+            printf '\nThe host pcscd service is active and can hold the USB reader, so the\nworker sidecar may see no readers. Stop it only on explicit confirmation.\n'
+        fi
+        if [[ "$HOST_PCSCD_STOPPED" == "true" ]]; then
+            printf '\nThis TUI stopped the host pcscd units. Use Restore host pcscd to\nreturn them to the original state:\n  pcscd.socket  active-before: %s, enabled-state-before: %s\n  pcscd.service active-before: %s, enabled-state-before: %s\n' \
+                "$HOST_PCSCD_SOCKET_WAS_ACTIVE" "$HOST_PCSCD_SOCKET_ENABLED_STATE" \
+                "$HOST_PCSCD_SERVICE_WAS_ACTIVE" "$HOST_PCSCD_SERVICE_ENABLED_STATE"
+        fi
+    fi
     if [[ "$PROJECT_NAME" != "sealforge" ]]; then
         printf '\nHotplug installation is limited to the default project name "sealforge".\n'
     fi
@@ -1765,10 +1957,21 @@ again after the reader is re-enumerated." || return 0
         return 1
     fi
     if [[ "$DRY_RUN" != "true" ]]; then
-        local reachability
+        local reachability readers
         reachability="$(compose exec -T sealforge-worker-jsign \
             /app/SealForge.Worker.Jsign --pcsc-reachability-child /run/pcscd/pcscd.comm 2>/dev/null || true)"
         case "$reachability" in
+            "Reachable readers="*)
+                readers="${reachability#Reachable readers=}"
+                if [[ "$readers" =~ ^[0-9]+$ ]]; then
+                    if ((readers == 0)); then
+                        warn "pcscd is reachable but no reader is visible to the worker. Check USB passthrough; the host pcscd service may hold the reader."
+                    else
+                        ok "PC/SC reachable with $readers reader(s) visible."
+                    fi
+                else
+                    warn "pcscd restarted, but the reader count was not understood: ${reachability}."
+                fi ;;
             Reachable) ;;
             *) warn "pcscd restarted, but PC/SC reachability was not confirmed: ${reachability:-no response}." ;;
         esac
@@ -1792,19 +1995,29 @@ cmd_usb_menu() {
     assert_deploy_trust
     local choice
     while :; do
-        choice=$(tui_menu "USB token / hotplug" "$(usb_status_text)" \
-            install "Install / repair hotplug chain" \
-            remove "Remove hotplug chain" \
-            rescan "Rescan USB reader" \
-            restart "Restart pcscd sidecar" \
-            logs "Show hotplug logs" \
-            refresh "Refresh status" \
-            back "Back to main menu") || return 0
+        local -a usb_choices=(
+            install "Install / repair hotplug chain"
+            remove "Remove hotplug chain"
+            rescan "Rescan USB reader"
+            restart "Restart pcscd sidecar"
+            stop-host "Stop host pcscd (frees the reader)"
+        )
+        if [[ "$HOST_PCSCD_STOPPED" == "true" ]]; then
+            usb_choices+=(restore-host "Restore host pcscd")
+        fi
+        usb_choices+=(
+            logs "Show hotplug logs"
+            refresh "Refresh status"
+            back "Back to main menu"
+        )
+        choice=$(tui_menu "USB token / hotplug" "$(usb_status_text)" "${usb_choices[@]}") || return 0
         case "$choice" in
             install) cmd_usb_install ;;
             remove) cmd_usb_remove ;;
             rescan) cmd_usb_rescan ;;
             restart) cmd_usb_restart_sidecar ;;
+            stop-host) cmd_usb_stop_host_pcscd ;;
+            restore-host) cmd_usb_restore_host_pcscd ;;
             logs) cmd_usb_logs ;;
             refresh) ;;
             back) return 0 ;;
@@ -2081,6 +2294,8 @@ Inspect: docker ps -a --filter label=com.docker.compose.project=$PROJECT_NAME"
             HOTPLUG_INSTALLED=false
         fi
     fi
+
+    maybe_restore_host_pcscd
 
     save_state
 
@@ -2503,6 +2718,9 @@ self_test() {
         cmd_tls_csr cmd_tls_install_response cmd_tls_menu \
         cmd_service_control cmd_usb_menu cmd_usb_install cmd_usb_remove \
         cmd_usb_rescan cmd_usb_restart_sidecar cmd_usb_logs hotplug_chain_present \
+        cmd_usb_stop_host_pcscd cmd_usb_restore_host_pcscd \
+        maybe_restore_host_pcscd restore_host_pcscd_impl \
+        host_pcscd_enabled_state_is_disableable \
         assert_deploy_file_trust; do
         declare -F "$fn" >/dev/null || { err "Missing function: $fn"; failures=$((failures + 1)); }
     done

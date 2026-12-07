@@ -35,10 +35,10 @@ internal static class WorkerProgram
             return;
         }
 
-        if (args.Length == 2 &&
+        if (args.Length >= 2 &&
             string.Equals(args[0], IsolatedPkcs11StatusChildProcess.ChildArgument, StringComparison.Ordinal))
         {
-            Environment.ExitCode = Pkcs11StatusChildRunner.Run(args[1]);
+            Environment.ExitCode = Pkcs11StatusChildRunner.Run(args[1..]);
             return;
         }
 

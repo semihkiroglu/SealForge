@@ -1457,7 +1457,23 @@
     private string GetPcscDiagnosticLabel()
     {
         var diagnostic = GetDataString(TokenEntry, "pcscDiagnostic");
-        return string.IsNullOrWhiteSpace(diagnostic) ? "Not reported" : diagnostic;
+        if (string.IsNullOrWhiteSpace(diagnostic) || diagnostic == "—")
+            return "Not reported";
+
+        if (string.Equals(diagnostic, nameof(PcscDiagnosticStatus.Reachable), StringComparison.Ordinal))
+        {
+            var readerCount = GetDataLong(TokenEntry, "pcscReaderCount") ?? -1;
+            return readerCount switch
+            {
+                0 => "Reachable (no readers)",
+                > 0 => readerCount == 1
+                    ? "Reachable (1 reader)"
+                    : $"Reachable ({readerCount} readers)",
+                _ => "Reachable (reader count unavailable)"
+            };
+        }
+
+        return diagnostic;
     }
 
     // ── Token dialog handlers ───────────────────────────────

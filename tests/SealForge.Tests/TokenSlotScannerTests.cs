@@ -406,6 +406,47 @@ public sealed class TokenSlotScannerTests
     }
 
     [Fact]
+    public async Task DetailedReachabilityProbe_PopulatesReaderCount()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"sealforge-pcsc-diag-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+
+        try
+        {
+            var modulePath = Path.Combine(root, "opensc-pkcs11.so");
+            await File.WriteAllTextAsync(modulePath, "fixture");
+
+            var socketPath = Path.Combine(root, "pcscd.comm");
+            await File.WriteAllTextAsync(socketPath, string.Empty);
+
+            var fakeChild = new FakeChildProcess(
+                new Dictionary<string, Pkcs11ChildScanResponse>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [Path.GetFullPath(modulePath)] = Loaded(
+                        new TokenSlotInfo(1, "Token", "SERIAL", "Vendor", modulePath, TokenSlotStatus.Operable))
+                });
+            var reachabilityProbe = new FakeDetailedPcscReachabilityProbe(
+                new PcscReachabilityResult(PcscDiagnosticStatus.Reachable, ReaderCount: 2));
+
+            var scanner = CreateScanner(
+                new JsignOptions { PcscSocketPath = socketPath },
+                fakeChild,
+                modulePath,
+                reachabilityProbe);
+
+            var response = await scanner.ScanAsync();
+
+            Assert.Equal(PcscDiagnosticStatus.Reachable, response.PcscDiagnostic);
+            Assert.Equal(2, response.PcscReaderCount);
+            Assert.Equal(1, reachabilityProbe.Calls);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task NoConfiguredSocketAndDefaultPathAbsent_ReturnsNotConfigured()
     {
         var root = Path.Combine(Path.GetTempPath(), $"sealforge-pcsc-diag-{Guid.NewGuid():N}");
@@ -740,6 +781,37 @@ public sealed class TokenSlotScannerTests
             => ProbeAsync("test-socket", cancellationToken);
 
         public Task<PcscDiagnosticStatus> ProbeAsync(
+            string socketPath,
+            CancellationToken cancellationToken = default)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(socketPath));
+            cancellationToken.ThrowIfCancellationRequested();
+            Calls++;
+            return Task.FromResult(_result);
+        }
+    }
+
+    private sealed class FakeDetailedPcscReachabilityProbe : IDetailedPcscReachabilityProbe
+    {
+        private readonly PcscReachabilityResult _result;
+
+        public FakeDetailedPcscReachabilityProbe(PcscReachabilityResult result)
+        {
+            _result = result;
+        }
+
+        public int Calls { get; private set; }
+
+        public Task<PcscDiagnosticStatus> ProbeAsync(
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(_result.Status);
+
+        public Task<PcscDiagnosticStatus> ProbeAsync(
+            string socketPath,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(_result.Status);
+
+        public Task<PcscReachabilityResult> ProbeDetailedAsync(
             string socketPath,
             CancellationToken cancellationToken = default)
         {

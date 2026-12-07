@@ -70,6 +70,20 @@ provider and timestamp authority, enroll the token and certificates, then
 grant a Signing Permission. See the [TUI guide](tui-installer.md), [deployment
 guide](deployment-docker-compose.md), and [operations guide](operations.md).
 
+## Physical USB token
+
+V1 supports one registered physical token. Attach only that token; SealForge
+never falls back to another attached token for status or signing.
+
+The host's own `pcscd` can hold the reader, so the worker may see `0` readers
+even when the token is attached. The TUI **USB token / hotplug** menu shows
+host `pcscd.service` and `pcscd.socket` state, can stop and restore them after
+explicit confirmation, and reports the visible PC/SC reader count after a
+sidecar restart. A `0 readers` diagnostic means no reader is visible to the
+worker; check USB passthrough and the host `pcscd` state before rescanning.
+See the [TUI guide](tui-installer.md#usb-token--hotplug) and the [deployment
+guide](deployment-docker-compose.md#physical-usb-token-passthrough).
+
 ## Manual Docker Compose
 
 Manual Compose is available for operators who do not want the TUI. Prepare a

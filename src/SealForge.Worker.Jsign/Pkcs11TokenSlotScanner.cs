@@ -129,14 +129,15 @@ public sealed class Pkcs11TokenSlotScanner
                     "Configured PKCS#11 module path is outside the trusted directories."));
             }
 
-            var pcscDiagnostic = await DeterminePcscDiagnosticAsync(
+            var pcsc = await DeterminePcscReachabilityAsync(
                 modulePaths,
                 cancellationToken);
             return new TokenSlotsResponse(
                 Tokens: DeduplicateTokens(discoveredTokens),
                 LoadedLibraries: inventories,
                 CheckedAtUtc: DateTimeOffset.UtcNow,
-                PcscDiagnostic: pcscDiagnostic);
+                PcscDiagnostic: pcsc.Status,
+                PcscReaderCount: pcsc.ReaderCount);
         }
         finally
         {
@@ -144,31 +145,38 @@ public sealed class Pkcs11TokenSlotScanner
         }
     }
 
-    private async Task<PcscDiagnosticStatus> DeterminePcscDiagnosticAsync(
+    private async Task<PcscReachabilityResult> DeterminePcscReachabilityAsync(
         IReadOnlyList<string> modulePaths,
         CancellationToken cancellationToken)
     {
         if (!OperatingSystem.IsLinux())
-            return PcscDiagnosticStatus.NotApplicable;
+            return new PcscReachabilityResult(PcscDiagnosticStatus.NotApplicable, ReaderCount: null);
 
         var socketPath = ResolveConfiguredPcscSocketPath(_options.PcscSocketPath);
         var hasExplicitSocketContract = HasExplicitPcscSocketConfiguration(_options.PcscSocketPath);
         if (!hasExplicitSocketContract && !File.Exists(DefaultPcscSocketPath))
-            return PcscDiagnosticStatus.NotConfigured;
+            return new PcscReachabilityResult(PcscDiagnosticStatus.NotConfigured, ReaderCount: null);
 
         if (!File.Exists(socketPath))
-            return PcscDiagnosticStatus.SocketMissing;
+            return new PcscReachabilityResult(PcscDiagnosticStatus.SocketMissing, ReaderCount: null);
 
         if (modulePaths.Count == 0)
-            return PcscDiagnosticStatus.NotApplicable;
+            return new PcscReachabilityResult(PcscDiagnosticStatus.NotApplicable, ReaderCount: null);
 
         // Module load status is not PC/SC daemon reachability evidence. A module
         // can load successfully while its client socket is stale or has no
         // listener, so establish an independent system PC/SC context instead.
-        if (_pcscReachabilityProbe is IConfiguredPcscReachabilityProbe configuredProbe)
-            return await configuredProbe.ProbeAsync(socketPath, cancellationToken);
+        if (_pcscReachabilityProbe is IDetailedPcscReachabilityProbe detailedProbe)
+            return await detailedProbe.ProbeDetailedAsync(socketPath, cancellationToken);
 
-        return await _pcscReachabilityProbe.ProbeAsync(cancellationToken);
+        if (_pcscReachabilityProbe is IConfiguredPcscReachabilityProbe configuredProbe)
+            return new PcscReachabilityResult(
+                await configuredProbe.ProbeAsync(socketPath, cancellationToken),
+                ReaderCount: null);
+
+        return new PcscReachabilityResult(
+            await _pcscReachabilityProbe.ProbeAsync(cancellationToken),
+            ReaderCount: null);
     }
 
     private async Task<(IReadOnlyList<string> Allowed, IReadOnlyList<string> Rejected)>

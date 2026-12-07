@@ -908,6 +908,51 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
     }
 
     [Fact]
+    public async Task ReachableWithoutVisibleReaders_ShowsReaderVisibilityGuidance()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        UiRenderTestHelpers.AddDatabase(context);
+        var adminAuth = new UiAdminAuthorizationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(new UiTokenConfigurationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
+
+        var slotsResponse = new TokenSlotsResponse(
+            Tokens: Array.Empty<TokenSlotInfo>(),
+            LoadedLibraries: new[]
+            {
+                new Pkcs11LibraryInventory(
+                    "/usr/lib/pkcs11/opensc-pkcs11.so",
+                    Pkcs11LibraryLoadStatus.Loaded,
+                    null, null)
+            },
+            CheckedAtUtc: DateTimeOffset.UtcNow,
+            PcscDiagnostic: PcscDiagnosticStatus.Reachable,
+            PcscReaderCount: 0);
+
+        var slotsService = new WorkerTokenSlotsService(CreateSlotsClient(slotsResponse));
+        context.Services.Add(ServiceDescriptor.Singleton(slotsService));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(CreateClient())));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
+
+        var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-scan-status")));
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("no reader is visible", cut.Markup, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("USB passthrough", cut.Markup);
+            Assert.Contains("host pcscd service may hold the reader", cut.Markup);
+        });
+
+        Assert.DoesNotContain("Reachable", cut.Markup);
+    }
+
+    [Fact]
     public async Task NotApplicable_ShowsGenericFallbackGuidance()
     {
         await using var context = UiRenderTestHelpers.CreateContext();

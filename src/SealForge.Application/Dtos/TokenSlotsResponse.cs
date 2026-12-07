@@ -89,7 +89,9 @@ public sealed record TokenSlotsResponse(
     DateTimeOffset CheckedAtUtc,
     [property: JsonConverter(typeof(JsonStringEnumConverter))]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    PcscDiagnosticStatus? PcscDiagnostic = null);
+    PcscDiagnosticStatus? PcscDiagnostic = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? PcscReaderCount = null);
 
 /// <summary>
 /// Machine-readable result emitted by the isolated child process.

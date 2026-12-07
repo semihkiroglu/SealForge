@@ -70,7 +70,7 @@ starting services. It still reads Docker state for the preflight.
 | Update environment settings | Edit any deployment value and redeploy. |
 | Status and health | Compose service state and the `/health` response. |
 | Service control | Start, stop or restart all services without removing containers, volumes or images. |
-| USB token / hotplug | Show host hotplug status, install or repair the udev/systemd chain, remove it, rescan readers, restart the pcscd sidecar and show hotplug logs. |
+| USB token / hotplug | Show host hotplug and host pcscd status, install or repair the udev/systemd chain, remove it, rescan readers, restart the pcscd sidecar, stop/restore host pcscd with explicit confirmation, and show hotplug logs. |
 | Show logs | Tail 120 lines for one service or all services. |
 | Set up first administrator | Create the first Local administrator (password read without echo). |
 | TLS certificate | Show the active certificate, import a PEM pair (optionally with its CA), generate a CSR, install a signed response, roll back, or run a verified probe. |
@@ -94,11 +94,27 @@ data** for teardown.
 ### USB token / hotplug
 
 The USB menu manages only the shared host chain. It shows the USB overlay,
-chain and service state, the configured project and whether `systemd`/`udev`
-are available. **Install / repair** writes the helper, udev rule and systemd
-unit; **Remove** deletes them; **Rescan** starts the hotplug service; **Restart
-pcscd sidecar** restarts only that container directly, without Compose
-dependency propagation; **Show hotplug logs** reads the systemd journal.
+chain and service state, the configured project, host `pcscd.service` and
+`pcscd.socket` state, and whether `systemd`/`udev` are available. **Install /
+repair** writes the helper, udev rule and systemd unit; **Remove** deletes them;
+**Rescan** starts the hotplug service; **Restart pcscd sidecar** restarts only
+that container directly, without Compose dependency propagation and reports the
+visible PC/SC reader count; **Show hotplug logs** reads the systemd journal.
+
+The host `pcscd` service can hold the USB reader, so the sidecar may see no
+reader. **Stop host pcscd** stops both units only after explicit confirmation;
+it disables the socket and any unit that is enabled so activation cannot restart
+them, while a static or indirect unit is only stopped. The TUI records each
+unit's original active/enabled state in `.sealforge-tui-state` and then offers
+**Restore host pcscd**. Restore starts a unit only if it was active before, and
+re-enables it only if it was enabled before; it never starts a previously
+inactive service silently. Disabling the USB overlay or uninstalling also
+offers this restore when the TUI stopped the host units.
+
+V1 supports one registered physical token. Attach only that token; SealForge
+does not treat another attached token as the registered one. A `0 readers`
+result means the worker cannot see any PC/SC reader: check USB passthrough and
+the host `pcscd` state before rescanning.
 
 Before running the hotplug helper as root, the TUI checks the helper and every
 parent directory up to the deployment root: root ownership, no group/other

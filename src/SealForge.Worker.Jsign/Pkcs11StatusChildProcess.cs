@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -23,6 +24,16 @@ public sealed record Pkcs11StatusChildResponse(
     IReadOnlyList<string> CertificateThumbprints);
 
 /// <summary>
+/// Physical identity stored in the enabled token registration. The status
+/// child reports a token only when every part matches; an absent registration
+/// keeps the discovery behavior (first initialized token).
+/// </summary>
+public sealed record Pkcs11ExpectedTokenIdentity(
+    ulong SlotId,
+    string Serial,
+    string Manufacturer);
+
+/// <summary>
 /// Runs one PKCS#11 status probe in a process that is isolated from the
 /// worker. The parent waits on a bounded budget and kills the child on
 /// timeout, so a hung native call can never block the worker's request
@@ -32,6 +43,7 @@ public interface IPkcs11StatusChildProcess
 {
     Task<Pkcs11StatusChildResponse> ProbeAsync(
         string modulePath,
+        Pkcs11ExpectedTokenIdentity? expectedIdentity = null,
         CancellationToken cancellationToken = default);
 }
 
@@ -41,12 +53,16 @@ public interface IPkcs11StatusChildProcess
 public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
 {
     public const string ChildArgument = "--pkcs11-status-child";
+    public const string ExpectedSlotArgument = "--expected-slot";
+    public const string ExpectedSerialArgument = "--expected-serial";
+    public const string ExpectedManufacturerArgument = "--expected-manufacturer";
     private const string TrustedRootsEnvironmentVariable = "SEALFORGE_PKCS11_TRUSTED_ROOTS";
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 
     public async Task<Pkcs11StatusChildResponse> ProbeAsync(
         string modulePath,
+        Pkcs11ExpectedTokenIdentity? expectedIdentity = null,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -69,7 +85,7 @@ public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
                 "Configured PKCS#11 module path is outside the trusted directories.");
         }
 
-        using var process = StartChildProcess(resolvedModulePath);
+        using var process = StartChildProcess(resolvedModulePath, expectedIdentity);
         var stdoutTask = process.StandardOutput.ReadToEndAsync();
         var stderrTask = process.StandardError.ReadToEndAsync();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -108,7 +124,9 @@ public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
         }
     }
 
-    private static Process StartChildProcess(string modulePath)
+    private static Process StartChildProcess(
+        string modulePath,
+        Pkcs11ExpectedTokenIdentity? expectedIdentity)
     {
         var processPath = Environment.ProcessPath;
         if (string.IsNullOrWhiteSpace(processPath))
@@ -141,6 +159,15 @@ public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
             string.Join(Path.PathSeparator, Pkcs11ModuleCatalog.EffectiveTrustedRoots);
         startInfo.ArgumentList.Add(ChildArgument);
         startInfo.ArgumentList.Add(modulePath);
+        if (expectedIdentity is not null)
+        {
+            startInfo.ArgumentList.Add(ExpectedSlotArgument);
+            startInfo.ArgumentList.Add(expectedIdentity.SlotId.ToString(CultureInfo.InvariantCulture));
+            startInfo.ArgumentList.Add(ExpectedSerialArgument);
+            startInfo.ArgumentList.Add(expectedIdentity.Serial);
+            startInfo.ArgumentList.Add(ExpectedManufacturerArgument);
+            startInfo.ArgumentList.Add(expectedIdentity.Manufacturer);
+        }
         return Process.Start(startInfo)
             ?? throw new InvalidOperationException("Unable to start isolated PKCS#11 status child process.");
     }
@@ -179,6 +206,103 @@ public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
     }
 }
 
+internal enum Pkcs11TokenSelectionKind
+{
+    Matched,
+    SameSerialDifferentSlot,
+    DifferentTokenPresent,
+    NoInitializedToken,
+    TokenQueryFailed,
+    NoTokenPresent
+}
+
+/// <summary>
+/// Sanitized token metadata read from one present PKCS#11 slot.
+/// </summary>
+internal readonly record struct Pkcs11PresentToken(
+    ulong SlotId,
+    bool Initialized,
+    string? Serial,
+    string? Manufacturer);
+
+internal readonly record struct Pkcs11TokenSelection(
+    Pkcs11TokenSelectionKind Kind,
+    int MatchedIndex = -1,
+    ulong FoundSlotId = 0);
+
+/// <summary>
+/// Selects the registered token from the present tokens. Matching is strict:
+/// slot id, serial (ordinal), manufacturer (case-insensitive) and the
+/// initialized flag must all match. A mismatch never falls back to another
+/// token, so an unregistered token cannot be reported as the registered one.
+/// </summary>
+internal static class Pkcs11StatusTokenSelector
+{
+    public static Pkcs11TokenSelection Select(
+        IReadOnlyList<Pkcs11PresentToken> presentTokens,
+        int presentSlotCount,
+        Pkcs11ExpectedTokenIdentity expected)
+    {
+        for (var index = 0; index < presentTokens.Count; index++)
+        {
+            var token = presentTokens[index];
+            if (token.SlotId == expected.SlotId &&
+                token.Initialized &&
+                string.Equals(token.Serial, expected.Serial, StringComparison.Ordinal) &&
+                string.Equals(
+                    token.Manufacturer,
+                    expected.Manufacturer,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return new Pkcs11TokenSelection(
+                    Pkcs11TokenSelectionKind.Matched,
+                    MatchedIndex: index);
+            }
+        }
+
+        // The same physical token is visible under another slot id. This is a
+        // slot-registration mismatch, not an absent token and not a different
+        // token, so the operator gets an actionable rescan message.
+        foreach (var token in presentTokens)
+        {
+            if (token.SlotId != expected.SlotId &&
+                string.Equals(token.Serial, expected.Serial, StringComparison.Ordinal) &&
+                string.Equals(
+                    token.Manufacturer,
+                    expected.Manufacturer,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return new Pkcs11TokenSelection(
+                    Pkcs11TokenSelectionKind.SameSerialDifferentSlot,
+                    FoundSlotId: token.SlotId);
+            }
+        }
+
+        if (presentTokens.Any(token => token.Initialized))
+        {
+            return new Pkcs11TokenSelection(
+                Pkcs11TokenSelectionKind.DifferentTokenPresent);
+        }
+
+        // Slots exist but no token information could be read: absence of
+        // evidence is not evidence of the registered token.
+        if (presentTokens.Count == 0 && presentSlotCount > 0)
+        {
+            return new Pkcs11TokenSelection(
+                Pkcs11TokenSelectionKind.TokenQueryFailed);
+        }
+
+        if (presentTokens.Count > 0)
+        {
+            return new Pkcs11TokenSelection(
+                Pkcs11TokenSelectionKind.NoInitializedToken);
+        }
+
+        return new Pkcs11TokenSelection(
+            Pkcs11TokenSelectionKind.NoTokenPresent);
+    }
+}
+
 /// <summary>
 /// Entry point for the hidden worker child mode. The parent starts one
 /// process per status poll so native PKCS#11 global state and crashes cannot
@@ -188,8 +312,11 @@ internal static class Pkcs11StatusChildRunner
 {
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 
-    public static int Run(string modulePath)
+    public static int Run(IReadOnlyList<string> arguments)
     {
+        if (arguments.Count == 0)
+            return 2;
+
         var configuredRoots = Environment.GetEnvironmentVariable(
             "SEALFORGE_PKCS11_TRUSTED_ROOTS");
         if (!string.IsNullOrWhiteSpace(configuredRoots))
@@ -200,12 +327,81 @@ internal static class Pkcs11StatusChildRunner
                 Pkcs11ModuleCatalog.AddTrustedRootForTests(root);
         }
 
-        var response = Probe(modulePath);
+        Pkcs11StatusChildResponse response;
+        if (!TryParseExpectedIdentity(arguments, out var expectedIdentity, out var identityError))
+        {
+            // Malformed identity arguments must never fall back to the
+            // first-token discovery path.
+            response = Failed(Pkcs11ModuleFailureCode.UnknownLoadFailure, identityError);
+        }
+        else
+        {
+            response = Probe(arguments[0], expectedIdentity);
+        }
+
         Console.WriteLine(JsonSerializer.Serialize(response, JsonOptions));
         return 0;
     }
 
-    private static Pkcs11StatusChildResponse Probe(string modulePath)
+    private static bool TryParseExpectedIdentity(
+        IReadOnlyList<string> arguments,
+        out Pkcs11ExpectedTokenIdentity? expectedIdentity,
+        out string identityError)
+    {
+        expectedIdentity = null;
+        identityError = "PKCS#11 token identity arguments are invalid.";
+
+        string? slot = null;
+        string? serial = null;
+        string? manufacturer = null;
+        for (var index = 1; index < arguments.Count; index += 2)
+        {
+            if (index + 1 >= arguments.Count)
+                return false;
+
+            var value = arguments[index + 1];
+            var key = arguments[index];
+            if (string.Equals(key, IsolatedPkcs11StatusChildProcess.ExpectedSlotArgument, StringComparison.Ordinal) &&
+                slot is null)
+            {
+                slot = value;
+            }
+            else if (string.Equals(key, IsolatedPkcs11StatusChildProcess.ExpectedSerialArgument, StringComparison.Ordinal) &&
+                     serial is null)
+            {
+                serial = value;
+            }
+            else if (string.Equals(key, IsolatedPkcs11StatusChildProcess.ExpectedManufacturerArgument, StringComparison.Ordinal) &&
+                     manufacturer is null)
+            {
+                manufacturer = value;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        if (slot is null && serial is null && manufacturer is null)
+            return true;
+
+        if (!ulong.TryParse(slot, NumberStyles.None, CultureInfo.InvariantCulture, out var slotId) ||
+            string.IsNullOrWhiteSpace(serial) ||
+            string.IsNullOrWhiteSpace(manufacturer))
+        {
+            return false;
+        }
+
+        expectedIdentity = new Pkcs11ExpectedTokenIdentity(
+            slotId,
+            serial.Trim(),
+            manufacturer.Trim());
+        return true;
+    }
+
+    private static Pkcs11StatusChildResponse Probe(
+        string modulePath,
+        Pkcs11ExpectedTokenIdentity? expectedIdentity)
     {
         if (Directory.Exists(modulePath))
         {
@@ -264,6 +460,11 @@ internal static class Pkcs11StatusChildRunner
                     CertificateThumbprints: Array.Empty<string>());
             }
 
+            if (expectedIdentity is not null)
+            {
+                return ProbeExpectedToken(slots, expectedIdentity, factories);
+            }
+
             ISlot? initializedSlot = null;
             ITokenInfo? initializedTokenInfo = null;
             var tokenInfoRead = false;
@@ -308,42 +509,6 @@ internal static class Pkcs11StatusChildRunner
                     CertificateThumbprints: Array.Empty<string>());
             }
 
-            var certificateThumbprints = new List<string>();
-            try
-            {
-                using var session = initializedSlot.OpenSession(SessionType.ReadOnly);
-                var certificateObjects = FindCertificateObjects(session, factories);
-
-                foreach (var objectHandle in certificateObjects)
-                {
-                    try
-                    {
-                        var attributes = session.GetAttributeValue(
-                            objectHandle,
-                            new List<CKA> { CKA.CKA_VALUE });
-                        var value = attributes.FirstOrDefault()?.GetValueAsByteArray();
-                        if (value is not { Length: > 0 })
-                            continue;
-
-                        var thumbprint = Convert.ToHexString(SHA1.HashData(value));
-                        if (!certificateThumbprints.Contains(thumbprint, StringComparer.OrdinalIgnoreCase))
-                            certificateThumbprints.Add(thumbprint);
-                    }
-                    catch (Pkcs11Exception)
-                    {
-                        // A token may expose a certificate object without a readable value.
-                    }
-                    catch (CryptographicException)
-                    {
-                        // Keep the rest of the token status available when certificate parsing is unsupported.
-                    }
-                }
-            }
-            catch (Exception)
-            {
-                // Token metadata remains useful when a module hides certificate values.
-            }
-
             return new Pkcs11StatusChildResponse(
                 Pkcs11ModuleState.Loaded,
                 FailureCode: null,
@@ -352,7 +517,7 @@ internal static class Pkcs11StatusChildRunner
                 TokenReason: null,
                 Label: NullIfEmpty(initializedTokenInfo.Label),
                 Serial: NullIfEmpty(initializedTokenInfo.SerialNumber),
-                certificateThumbprints);
+                ReadCertificateThumbprints(initializedSlot, factories));
         }
         catch (Exception exception)
         {
@@ -361,6 +526,127 @@ internal static class Pkcs11StatusChildRunner
         }
     }
 
+    private static Pkcs11StatusChildResponse ProbeExpectedToken(
+        IReadOnlyList<ISlot> slots,
+        Pkcs11ExpectedTokenIdentity expectedIdentity,
+        Pkcs11InteropFactories factories)
+    {
+        var presentTokens = new List<Pkcs11PresentToken>(slots.Count);
+        var slotsByIndex = new List<(ISlot Slot, ITokenInfo Info)>(slots.Count);
+
+        foreach (var candidateSlot in slots)
+        {
+            try
+            {
+                var tokenInfo = candidateSlot.GetTokenInfo();
+                slotsByIndex.Add((candidateSlot, tokenInfo));
+                presentTokens.Add(new Pkcs11PresentToken(
+                    candidateSlot.SlotId,
+                    tokenInfo.TokenFlags.TokenInitialized,
+                    NullIfEmpty(tokenInfo.SerialNumber),
+                    NullIfEmpty(tokenInfo.ManufacturerId)));
+            }
+            catch (Exception)
+            {
+                // A slot whose token information cannot be read is not a
+                // registration match; keep other slots for diagnostics.
+            }
+        }
+
+        var selection = Pkcs11StatusTokenSelector.Select(
+            presentTokens,
+            slots.Count,
+            expectedIdentity);
+
+        if (selection.Kind == Pkcs11TokenSelectionKind.Matched)
+        {
+            var (matchedSlot, matchedTokenInfo) = slotsByIndex[selection.MatchedIndex];
+            // Certificate inventory is read only from the matched token.
+            return new Pkcs11StatusChildResponse(
+                Pkcs11ModuleState.Loaded,
+                FailureCode: null,
+                ModuleReason: null,
+                HardwareTokenState.TokenPresent,
+                TokenReason: null,
+                Label: NullIfEmpty(matchedTokenInfo.Label),
+                Serial: NullIfEmpty(matchedTokenInfo.SerialNumber),
+                ReadCertificateThumbprints(matchedSlot, factories));
+        }
+
+        return selection.Kind switch
+        {
+            Pkcs11TokenSelectionKind.SameSerialDifferentSlot => NoTokenPresent(
+                $"The registered token is present in PKCS#11 slot {selection.FoundSlotId} but the registration expects slot {expectedIdentity.SlotId}; rescan and re-register the token."),
+            Pkcs11TokenSelectionKind.DifferentTokenPresent => NoTokenPresent(
+                "A different PKCS#11 token is attached and the registered token is not present. Attach only the registered token."),
+            Pkcs11TokenSelectionKind.NoInitializedToken => NoTokenPresent(
+                "No initialized PKCS#11 token is present."),
+            Pkcs11TokenSelectionKind.TokenQueryFailed => new Pkcs11StatusChildResponse(
+                Pkcs11ModuleState.Loaded,
+                FailureCode: null,
+                ModuleReason: null,
+                HardwareTokenState.TokenQueryFailed,
+                TokenReason: "PKCS#11 token information could not be queried.",
+                Label: null,
+                Serial: null,
+                CertificateThumbprints: Array.Empty<string>()),
+            _ => NoTokenPresent("No PKCS#11 token is present in the configured module.")
+        };
+    }
+
+    private static Pkcs11StatusChildResponse NoTokenPresent(string reason)
+        => new(
+            Pkcs11ModuleState.Loaded,
+            FailureCode: null,
+            ModuleReason: null,
+            HardwareTokenState.NoTokenPresent,
+            TokenReason: reason,
+            Label: null,
+            Serial: null,
+            CertificateThumbprints: Array.Empty<string>());
+
+    private static List<string> ReadCertificateThumbprints(
+        ISlot slot,
+        Pkcs11InteropFactories factories)
+    {
+        var certificateThumbprints = new List<string>();
+        try
+        {
+            using var session = slot.OpenSession(SessionType.ReadOnly);
+            var certificateObjects = FindCertificateObjects(session, factories);
+
+            foreach (var objectHandle in certificateObjects)
+            {
+                try
+                {
+                    var attributes = session.GetAttributeValue(
+                        objectHandle,
+                        new List<CKA> { CKA.CKA_VALUE });
+                    var value = attributes.FirstOrDefault()?.GetValueAsByteArray();
+                    if (value is not { Length: > 0 })
+                        continue;
+
+                    var thumbprint = Convert.ToHexString(SHA1.HashData(value));
+                    if (!certificateThumbprints.Contains(thumbprint, StringComparer.OrdinalIgnoreCase))
+                        certificateThumbprints.Add(thumbprint);
+                }
+                catch (Pkcs11Exception)
+                {
+                    // A token may expose a certificate object without a readable value.
+                }
+                catch (CryptographicException)
+                {
+                    // Keep the rest of the token status available when certificate parsing is unsupported.
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // Token metadata remains useful when a module hides certificate values.
+        }
+
+        return certificateThumbprints;
+    }
 
     private static List<IObjectHandle> FindCertificateObjects(
         Net.Pkcs11Interop.HighLevelAPI.ISession session,

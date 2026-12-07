@@ -276,6 +276,92 @@ public sealed class WorkerTokenHealthCheckTests
     }
 
     [Fact]
+    public async Task CheckHealthAsync_RegisteredTokenMissingAndZeroReaders_ReportsReaderGuidance()
+    {
+        var status = UiTestData.DetectedToken() with
+        {
+            Status = HardwareTokenStatus.NotDetected,
+            TokenDetected = false,
+            Token = new HardwareTokenDetails(
+                HardwareTokenState.NoTokenPresent,
+                null,
+                null,
+                "No PC/SC reader is visible."),
+            Message = "Signing token is not available.",
+            RegisteredTokenId = Guid.NewGuid(),
+            SigningReadiness = new SigningReadinessStatus(
+                SigningReadinessState.Blocked,
+                "TOKEN_NOT_DETECTED",
+                "No PC/SC reader is visible.")
+        };
+        var slots = new TokenSlotsResponse(
+            Tokens: [],
+            LoadedLibraries: [],
+            CheckedAtUtc: DateTimeOffset.UtcNow,
+            PcscDiagnostic: PcscDiagnosticStatus.Reachable,
+            PcscReaderCount: 0);
+        using var client = new HttpClient(new StatusAndSlotsHandler(status, slots));
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Worker:StatusApiUrl"] = "http://worker.test/"
+            })
+            .Build();
+        var check = new WorkerTokenHealthCheck(new StubHttpClientFactory(client), configuration);
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.Contains("No PC/SC reader is visible", result.Description);
+        Assert.Contains("USB passthrough", result.Description);
+        Assert.Contains("pcscd", result.Description);
+        Assert.Equal(0, result.Data["pcscReaderCount"]);
+        Assert.Equal("Reachable", result.Data["pcscDiagnostic"]);
+    }
+
+    [Fact]
+    public async Task CheckHealthAsync_RegisteredTokenMissingWithVisibleReader_KeepsGenericMessage()
+    {
+        var status = UiTestData.DetectedToken() with
+        {
+            Status = HardwareTokenStatus.NotDetected,
+            TokenDetected = false,
+            Token = new HardwareTokenDetails(
+                HardwareTokenState.NoTokenPresent,
+                null,
+                null,
+                "No PKCS#11 token is present."),
+            Message = "Signing token is not available.",
+            RegisteredTokenId = Guid.NewGuid(),
+            SigningReadiness = new SigningReadinessStatus(
+                SigningReadinessState.Blocked,
+                "TOKEN_NOT_DETECTED",
+                "No PKCS#11 token is present.")
+        };
+        var slots = new TokenSlotsResponse(
+            Tokens: [],
+            LoadedLibraries: [],
+            CheckedAtUtc: DateTimeOffset.UtcNow,
+            PcscDiagnostic: PcscDiagnosticStatus.Reachable,
+            PcscReaderCount: 1);
+        using var client = new HttpClient(new StatusAndSlotsHandler(status, slots));
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Worker:StatusApiUrl"] = "http://worker.test/"
+            })
+            .Build();
+        var check = new WorkerTokenHealthCheck(new StubHttpClientFactory(client), configuration);
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.Contains("Signing token is not available.", result.Description);
+        Assert.DoesNotContain("No PC/SC reader is visible", result.Description);
+        Assert.Equal(1, result.Data["pcscReaderCount"]);
+    }
+
+    [Fact]
     public async Task CheckHealthAsync_TokenSlotsFailure_OmitsLoadedLibrariesAndKeepsStatus()
     {
         var status = UiTestData.DetectedToken();

@@ -1,8 +1,17 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using SealForge.Application.Dtos;
 
 namespace SealForge.Worker.Jsign;
+
+/// <summary>
+/// Reachability plus the number of PC/SC readers visible to the probe.
+/// A null count means the child did not report one (old or failed probe).
+/// </summary>
+public sealed record PcscReachabilityResult(
+    PcscDiagnosticStatus Status,
+    int? ReaderCount);
 
 /// <summary>
 /// Performs the active PC/SC reachability check used by token diagnostics.
@@ -24,11 +33,22 @@ public interface IConfiguredPcscReachabilityProbe : IPcscReachabilityProbe
 }
 
 /// <summary>
+/// Optional extension for probes that can report the visible reader count
+/// without changing the compatibility contract above.
+/// </summary>
+public interface IDetailedPcscReachabilityProbe : IConfiguredPcscReachabilityProbe
+{
+    Task<PcscReachabilityResult> ProbeDetailedAsync(
+        string socketPath,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>
 /// Runs the native PC/SC context probe in a short-lived child process.
 /// Native PC/SC calls cannot be cancelled from managed code; the process boundary
 /// is therefore the timeout and cancellation boundary for the long-lived worker.
 /// </summary>
-public sealed class LibPcscReachabilityProbe : IConfiguredPcscReachabilityProbe
+public sealed class LibPcscReachabilityProbe : IDetailedPcscReachabilityProbe
 {
     public const string ChildArgument = "--pcsc-reachability-child";
 
@@ -65,6 +85,11 @@ public sealed class LibPcscReachabilityProbe : IConfiguredPcscReachabilityProbe
     public async Task<PcscDiagnosticStatus> ProbeAsync(
         string socketPath,
         CancellationToken cancellationToken = default)
+        => (await ProbeDetailedAsync(socketPath, cancellationToken)).Status;
+
+    public async Task<PcscReachabilityResult> ProbeDetailedAsync(
+        string socketPath,
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(socketPath);
         cancellationToken.ThrowIfCancellationRequested();
@@ -83,9 +108,10 @@ public sealed class LibPcscReachabilityProbe : IConfiguredPcscReachabilityProbe
             await stderrTask.WaitAsync(ChildOutputDrainTimeout);
 
             if (process.ExitCode != 0)
-                return PcscDiagnosticStatus.Unknown;
+                return new PcscReachabilityResult(PcscDiagnosticStatus.Unknown, ReaderCount: null);
 
-            return ParseChildResult(stdout) ?? PcscDiagnosticStatus.Unknown;
+            return ParseChildResult(stdout) ??
+                new PcscReachabilityResult(PcscDiagnosticStatus.Unknown, ReaderCount: null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -95,12 +121,12 @@ public sealed class LibPcscReachabilityProbe : IConfiguredPcscReachabilityProbe
         catch (OperationCanceledException)
         {
             await StopProcessAsync(process);
-            return PcscDiagnosticStatus.ConnectionFailed;
+            return new PcscReachabilityResult(PcscDiagnosticStatus.ConnectionFailed, ReaderCount: null);
         }
         catch
         {
             await StopProcessAsync(process);
-            return PcscDiagnosticStatus.Unknown;
+            return new PcscReachabilityResult(PcscDiagnosticStatus.Unknown, ReaderCount: null);
         }
         finally
         {
@@ -146,8 +172,15 @@ public sealed class LibPcscReachabilityProbe : IConfiguredPcscReachabilityProbe
             ?? throw new InvalidOperationException("Unable to start isolated PC/SC child process.");
     }
 
-    private static PcscDiagnosticStatus? ParseChildResult(string? output)
-        => output switch
+    internal static PcscReachabilityResult? ParseChildResult(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+            return null;
+
+        var text = output.Trim();
+        var separator = text.IndexOf(' ');
+        var statusText = separator < 0 ? text : text[..separator];
+        var status = statusText switch
         {
             nameof(PcscDiagnosticStatus.NotApplicable) => PcscDiagnosticStatus.NotApplicable,
             nameof(PcscDiagnosticStatus.NotConfigured) => PcscDiagnosticStatus.NotConfigured,
@@ -155,8 +188,30 @@ public sealed class LibPcscReachabilityProbe : IConfiguredPcscReachabilityProbe
             nameof(PcscDiagnosticStatus.ConnectionFailed) => PcscDiagnosticStatus.ConnectionFailed,
             nameof(PcscDiagnosticStatus.Reachable) => PcscDiagnosticStatus.Reachable,
             nameof(PcscDiagnosticStatus.Unknown) => PcscDiagnosticStatus.Unknown,
-            _ => null
+            _ => (PcscDiagnosticStatus?)null
         };
+        if (status is null)
+            return null;
+
+        int? readerCount = null;
+        if (separator >= 0)
+        {
+            const string readerPrefix = "readers=";
+            var suffix = text[(separator + 1)..].Trim();
+            if (suffix.StartsWith(readerPrefix, StringComparison.Ordinal) &&
+                int.TryParse(
+                    suffix[readerPrefix.Length..],
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out var parsed) &&
+                parsed >= 0)
+            {
+                readerCount = parsed;
+            }
+        }
+
+        return new PcscReachabilityResult(status.Value, readerCount);
+    }
 
     private static async Task<string?> ReadBoundedOutputAsync(
         StreamReader reader,

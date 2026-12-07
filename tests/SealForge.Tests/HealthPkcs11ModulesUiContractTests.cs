@@ -170,7 +170,8 @@ public sealed class HealthPkcs11ModulesUiContractTests
                         "PKCS#11 module initialization failed.")
                 ],
                 CheckedAtUtc: DateTimeOffset.UtcNow,
-                PcscDiagnostic: PcscDiagnosticStatus.Reachable));
+                PcscDiagnostic: PcscDiagnosticStatus.Reachable,
+                PcscReaderCount: 1));
 
         await using var context = CreateHealthPageContext(snapshotService);
         var provider = context.Render<MudBlazor.MudDialogProvider>();
@@ -197,7 +198,7 @@ public sealed class HealthPkcs11ModulesUiContractTests
 
         // PC/SC diagnostic row from the same response.
         Assert.Contains("PC/SC diagnostic", provider.Markup);
-        Assert.Contains("Reachable", provider.Markup);
+        Assert.Contains("Reachable (1 reader)", provider.Markup);
 
         // Modules render as a stable fixed-layout table (paths wrap in-cell).
         // A failed module shows a warning icon instead of a third column; the
@@ -207,6 +208,45 @@ public sealed class HealthPkcs11ModulesUiContractTests
         Assert.Contains(">Status<", provider.Markup);
         Assert.DoesNotContain(">Failure detail<", provider.Markup);
         Assert.Single(provider.FindAll(".sf-health-modules-table__failure-icon"));
+    }
+
+    [Fact]
+    public async Task Pkcs11ModulesCard_DialogShowsNoReadersForReachableZeroReaders()
+    {
+        var markup = await RenderPcscDiagnosticAsync(readerCount: 0);
+
+        Assert.Contains("Reachable (no readers)", markup);
+    }
+
+    [Fact]
+    public async Task Pkcs11ModulesCard_DialogShowsReaderCountUnavailableForOldWorker()
+    {
+        var markup = await RenderPcscDiagnosticAsync(readerCount: null);
+
+        Assert.Contains("Reachable (reader count unavailable)", markup);
+    }
+
+    private static async Task<string> RenderPcscDiagnosticAsync(int? readerCount)
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            UiTestData.DetectedToken(),
+            new TokenSlotsResponse(
+                Tokens: [],
+                LoadedLibraries: [],
+                CheckedAtUtc: DateTimeOffset.UtcNow,
+                PcscDiagnostic: PcscDiagnosticStatus.Reachable,
+                PcscReaderCount: readerCount));
+
+        await using var context = CreateHealthPageContext(snapshotService);
+        var provider = context.Render<MudBlazor.MudDialogProvider>();
+        var cut = context.Render<HealthPage>();
+        cut.WaitForAssertion(() => Assert.NotEmpty(
+            cut.FindAll("[role='region'][aria-label='PKCS#11 modules']")));
+
+        await cut.Find("[role='region'][aria-label='PKCS#11 modules'] .sf-health-card__body")
+            .ClickAsync(new MouseEventArgs());
+        provider.WaitForAssertion(() => Assert.Contains("PC/SC diagnostic", provider.Markup));
+        return provider.Markup;
     }
 
     private static BunitContext CreateHealthPageContext(HealthSnapshotService snapshotService)

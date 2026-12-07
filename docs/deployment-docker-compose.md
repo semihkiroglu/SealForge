@@ -491,7 +491,13 @@ The signing worker must never receive `/dev/bus/usb` directly.
    accepted only under `/usr/lib/pkcs11`; there is no environment override.
 
 4. If the host's own `pcscd` has already claimed the reader, stop it for the
-   duration of the container deployment (do not disable it on shared hosts):
+   duration of the container deployment (do not disable it on shared hosts).
+   The TUI **USB token / hotplug** menu detects host `pcscd.service` and
+   `pcscd.socket`, offers **Stop host pcscd** only after explicit confirmation,
+   and records each unit's original active/enabled state for **Restore host
+   pcscd**. The TUI stop also disables enable-able units so activation cannot
+   restart them; use it only when you can restore the host service. For manual
+   Compose, stop it directly:
 
    ```bash
    sudo systemctl stop pcscd.socket pcscd.service
@@ -505,7 +511,9 @@ The signing worker must never receive `/dev/bus/usb` directly.
    ```
 
 6. When SealForge no longer owns the reader, restore the host service if it was
-   stopped:
+   stopped. The TUI offers **Restore host pcscd**; it starts a unit only if it
+   was active before and re-enables it only if it was enabled before. For manual
+   Compose, restore it directly:
 
    ```bash
    sudo systemctl start pcscd.socket pcscd.service
@@ -638,10 +646,18 @@ Compose command for physical-token deployments.
   The health check requires `/run/pcscd/pcscd.comm`.
 - **`LIBUSB_ERROR_BUSY`, `Resource busy`, or reader claim failure:** stop the
   host `pcscd`/smart-card service or detach the device from the other consumer.
-  One USB interface cannot be claimed by two resource managers.
+  One USB interface cannot be claimed by two resource managers. The TUI USB
+  menu detects host `pcscd` and offers **Stop host pcscd** / **Restore host
+  pcscd** with explicit confirmation.
 - **Socket exists but no reader is listed:** confirm `libccid` exists with
   `docker compose -f docker-compose.yml -f docker-compose.usb.yml exec sealforge-pcscd dpkg-query -W libccid`,
-  then replug the token and restart the sidecar.
+  then replug the token and restart the sidecar. Admin health and token
+  diagnostics show `Reachable (no readers)` when the daemon is reachable but no
+  reader is visible; the host `pcscd` may hold the reader. Use the TUI USB menu
+  to stop/restore it.
+- **A different token is attached:** V1 supports one registered physical token.
+  Remove the extra token and rescan; SealForge does not report another attached
+  token as the registered one.
 - **Reader is visible but PKCS#11 slot enumeration fails:** verify the module's
   in-container path (Admin → Settings → `pkcs11.modules`) and its architecture;
   inspect dependencies with `ldd ./pkcs11/your-module.so` from a compatible

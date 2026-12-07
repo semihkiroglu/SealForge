@@ -22,7 +22,9 @@ and opens the **SealForge TUI** to install, configure, inspect, update, or
 uninstall the Docker Compose deployment. Requires `python3`, `curl`, `sudo`,
 and an interactive Linux terminal; the TUI checks Docker/Compose prerequisites
 and can install supported packages. USB hotplug also requires host `systemd`
-and `udev`. A bootstrap SHA-256 check is recommended; see
+and `udev`. V1 supports one registered physical token; see the
+[physical USB token note](docs/installation.md#physical-usb-token) for host
+`pcscd` and reader visibility. A bootstrap SHA-256 check is recommended; see
 [installation](docs/installation.md).
 
 **Trust note:** The bootstrap itself runs with root privileges. The downloaded

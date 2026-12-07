@@ -2367,6 +2367,8 @@
                 return "No token was detected. Physical USB deployments require the docker-compose.usb.yml override and the pcscd socket mount. Check the USB connection and deployment configuration.";
             case PcscDiagnosticStatus.ConnectionFailed:
                 return "No token was detected. pcscd may be down, restarting, or misconfigured. Check the worker and pcscd sidecar health before scanning again.";
+            case PcscDiagnosticStatus.Reachable when response?.PcscReaderCount is 0:
+                return "The PC/SC daemon is reachable, but no reader is visible to the worker. If the token is attached through USB passthrough, check the USB device filter; the host pcscd service may hold the reader.";
             case PcscDiagnosticStatus.Reachable:
                 return "The PC/SC daemon is reachable, but no usable token slot or certificate was found. Check the token, reader, and certificate contents.";
         }
