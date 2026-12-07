@@ -365,6 +365,7 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
             "LDAP directory lookup unavailable for realm {Realm}: {Reason}", realm.Name, reason);
         return new LdapDirectoryResult(false, reason, null);
     }
+}
 
 /// <summary>
 /// Carries the LDAP operation stage together with the underlying client or
@@ -376,4 +377,3 @@ internal sealed class LdapListingException(string stage, Exception innerExceptio
     public string Stage { get; } = stage;
 }
 
-}

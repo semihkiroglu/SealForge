@@ -18,13 +18,29 @@ public sealed class WorkerCertificateKeyVerifier(HttpClient client)
         {
             using var response = await client.PostAsJsonAsync(ValidatePath, target, cancellationToken);
             if (response.IsSuccessStatusCode)
-                return await response.Content.ReadFromJsonAsync<KeyAccessResult>(cancellationToken: cancellationToken)
-                    ?? new(false, Message: "Certificate key validation returned no result.");
+            {
+                return await response.Content.ReadFromJsonAsync<KeyAccessResult>(
+                    cancellationToken: cancellationToken) ??
+                    new(false, Message: "Certificate key validation returned no result.");
+            }
+
+            return new(false, Message: ExternalServiceError.FromResponse(
+                "Certificate key validation", response));
         }
-        catch (HttpRequestException) { }
-        catch (JsonException) { }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
-        return new(false, Message: "Certificate key validation is unavailable. Provision the encrypted token PIN and retry.");
+        catch (HttpRequestException exception)
+        {
+            return new(false, Message: ExternalServiceError.FromException(
+                "Certificate key validation", exception));
+        }
+        catch (JsonException exception)
+        {
+            return new(false, Message: ExternalServiceError.FromException(
+                "Certificate key validation", exception));
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new(false, Message: "Certificate key validation: timed out.");
+        }
     }
 
     public async Task<KeyAccessResult> VerifyWithPinAsync(
@@ -40,13 +56,28 @@ public sealed class WorkerCertificateKeyVerifier(HttpClient client)
                 new CertificateKeyValidationPreviewRequest(target, encryptedPin),
                 cancellationToken);
             if (response.IsSuccessStatusCode)
+            {
                 return await response.Content.ReadFromJsonAsync<KeyAccessResult>(
                     cancellationToken: cancellationToken) ??
                     new(false, Message: "Certificate key validation returned no result.");
+            }
+
+            return new(false, Message: ExternalServiceError.FromResponse(
+                "Certificate key validation with the supplied PIN", response));
         }
-        catch (HttpRequestException) { }
-        catch (JsonException) { }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
-        return new(false, Message: "Certificate key validation with the supplied PIN is unavailable.");
+        catch (HttpRequestException exception)
+        {
+            return new(false, Message: ExternalServiceError.FromException(
+                "Certificate key validation with the supplied PIN", exception));
+        }
+        catch (JsonException exception)
+        {
+            return new(false, Message: ExternalServiceError.FromException(
+                "Certificate key validation with the supplied PIN", exception));
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new(false, Message: "Certificate key validation with the supplied PIN: timed out.");
+        }
     }
 }

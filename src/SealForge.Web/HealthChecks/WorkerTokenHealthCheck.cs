@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using SealForge.Application.Dtos;
+using SealForge.Web.Services;
 
 namespace SealForge.Web.HealthChecks;
 
@@ -45,7 +46,8 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
             {
                 return Degraded(
                     "Signing worker status is unavailable.",
-                    workerStatusApiUrl);
+                    workerStatusApiUrl,
+                    ExternalServiceError.FromResponse("Worker token status", response));
             }
 
             var status = await response.Content
@@ -55,7 +57,8 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
             {
                 return Degraded(
                     "Signing worker status is unavailable.",
-                    workerStatusApiUrl);
+                    workerStatusApiUrl,
+                    "Worker token status returned an empty response body.");
             }
 
             // Token-slots is purely informational for the health page. A failure
@@ -68,11 +71,12 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
         {
             throw;
         }
-        catch
+        catch (Exception exception)
         {
             return Degraded(
                 "Signing worker status is unavailable.",
-                workerStatusApiUrl);
+                workerStatusApiUrl,
+                ExternalServiceError.FromException("Worker token status", exception));
         }
     }
 
@@ -283,18 +287,26 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
             data: data);
     }
 
-    private static HealthCheckResult Degraded(string description, string workerStatusApiUrl)
+    private static HealthCheckResult Degraded(
+        string description,
+        string workerStatusApiUrl,
+        string? externalError = null)
     {
-        return HealthCheckResult.Degraded(
-            description,
-            data: new Dictionary<string, object>
-            {
-                ["workerStatusApiUrl"] = workerStatusApiUrl,
-                ["tokenStatus"] = "Unavailable",
-                ["pinConfigured"] = "false",
-                ["toolsReady"] = "false",
-                ["timestampReachable"] = "false",
-                ["lockedInstanceCount"] = "0"
-            });
+        var data = new Dictionary<string, object>
+        {
+            ["workerStatusApiUrl"] = workerStatusApiUrl,
+            ["tokenStatus"] = "Unavailable",
+            ["pinConfigured"] = "false",
+            ["toolsReady"] = "false",
+            ["timestampReachable"] = "false",
+            ["lockedInstanceCount"] = "0"
+        };
+        if (!string.IsNullOrWhiteSpace(externalError))
+            data["externalError"] = externalError;
+
+        var visibleDescription = string.IsNullOrWhiteSpace(externalError)
+            ? description
+            : $"{description} {externalError}";
+        return HealthCheckResult.Degraded(visibleDescription, data: data);
     }
 }

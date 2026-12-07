@@ -31,7 +31,7 @@ public sealed class WorkerTokenSlotsService
             if (response.StatusCode != HttpStatusCode.OK)
             {
                 return TokenSlotsQueryResult.Failure(
-                    "Signing worker token inventory returned an unexpected response.");
+                    ExternalServiceError.FromResponse("Worker token inventory", response));
             }
 
             var result = await response.Content.ReadFromJsonAsync<TokenSlotsResponse>(
@@ -42,15 +42,17 @@ public sealed class WorkerTokenSlotsService
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return TokenSlotsQueryResult.Failure("Signing worker token inventory timed out.");
+            return TokenSlotsQueryResult.Failure("Worker token inventory: timed out.");
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
-            return TokenSlotsQueryResult.Failure("Signing worker token inventory is unavailable.");
+            return TokenSlotsQueryResult.Failure(
+                ExternalServiceError.FromException("Worker token inventory", exception));
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
-            return TokenSlotsQueryResult.Failure("Signing worker returned an invalid token inventory.");
+            return TokenSlotsQueryResult.Failure(
+                ExternalServiceError.FromException("Worker token inventory", exception));
         }
     }
 
@@ -67,7 +69,7 @@ public sealed class WorkerTokenSlotsService
             if (response.StatusCode != HttpStatusCode.OK)
             {
                 return Pkcs11ModuleCandidatesResult.Failure(
-                    "Signing worker module discovery returned an unexpected response.");
+                    ExternalServiceError.FromResponse("Worker module discovery", response));
             }
 
             var result = await response.Content.ReadFromJsonAsync<Pkcs11ModuleCandidatesResponse>(
@@ -80,17 +82,17 @@ public sealed class WorkerTokenSlotsService
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return Pkcs11ModuleCandidatesResult.Failure(
-                "Signing worker module discovery timed out.");
+                "Worker module discovery: timed out.");
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
             return Pkcs11ModuleCandidatesResult.Failure(
-                "Signing worker module discovery is unavailable.");
+                ExternalServiceError.FromException("Worker module discovery", exception));
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
             return Pkcs11ModuleCandidatesResult.Failure(
-                "Signing worker returned an invalid module candidate list.");
+                ExternalServiceError.FromException("Worker module discovery", exception));
         }
     }
 
@@ -112,7 +114,7 @@ public sealed class WorkerTokenSlotsService
             if (response.StatusCode != HttpStatusCode.OK)
             {
                 return TokenEnrollmentInventoryResult.Failure(
-                    "Signing worker token enrollment inventory returned an unexpected response.");
+                    ExternalServiceError.FromResponse("Worker token enrollment inventory", response));
             }
 
             var token = await response.Content.ReadFromJsonAsync<TokenSlotInfo>(
@@ -129,17 +131,17 @@ public sealed class WorkerTokenSlotsService
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return TokenEnrollmentInventoryResult.Failure(
-                "Signing worker token enrollment inventory timed out.");
+                "Worker token enrollment inventory: timed out.");
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
             return TokenEnrollmentInventoryResult.Failure(
-                "Signing worker token enrollment inventory is unavailable.");
+                ExternalServiceError.FromException("Worker token enrollment inventory", exception));
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
             return TokenEnrollmentInventoryResult.Failure(
-                "Signing worker returned an invalid token enrollment inventory.");
+                ExternalServiceError.FromException("Worker token enrollment inventory", exception));
         }
     }
 
@@ -162,7 +164,7 @@ public sealed class WorkerTokenSlotsService
             if (response.StatusCode != HttpStatusCode.OK)
             {
                 return TokenEnrollmentInventoryResult.Failure(
-                    "Signing worker token enrollment preview returned an unexpected response.");
+                    ExternalServiceError.FromResponse("Worker token enrollment preview", response));
             }
 
             var token = await response.Content.ReadFromJsonAsync<TokenSlotInfo>(
@@ -179,17 +181,17 @@ public sealed class WorkerTokenSlotsService
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return TokenEnrollmentInventoryResult.Failure(
-                "Signing worker token enrollment preview timed out.");
+                "Worker token enrollment preview: timed out.");
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
             return TokenEnrollmentInventoryResult.Failure(
-                "Signing worker token enrollment preview is unavailable.");
+                ExternalServiceError.FromException("Worker token enrollment preview", exception));
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
             return TokenEnrollmentInventoryResult.Failure(
-                "Signing worker returned an invalid token enrollment preview.");
+                ExternalServiceError.FromException("Worker token enrollment preview", exception));
         }
     }
 }

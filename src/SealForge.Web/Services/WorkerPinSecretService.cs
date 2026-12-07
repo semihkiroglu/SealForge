@@ -77,7 +77,7 @@ public sealed class WorkerPinSecretService
             {
                 return new PinStoreOperationResponse(
                     false,
-                    "Worker encrypted PIN store rejected the request.");
+                    ExternalServiceError.FromResponse("Worker encrypted PIN store", response));
             }
 
             var result = await response.Content.ReadFromJsonAsync<PinStoreOperationResponse>(
@@ -88,15 +88,17 @@ public sealed class WorkerPinSecretService
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new PinStoreOperationResponse(false, "Worker encrypted PIN store timed out.");
+            return new PinStoreOperationResponse(false, "Worker encrypted PIN store: timed out.");
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
-            return new PinStoreOperationResponse(false, "Worker encrypted PIN store is unavailable.");
+            return new PinStoreOperationResponse(false,
+                ExternalServiceError.FromException("Worker encrypted PIN store", exception));
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
-            return new PinStoreOperationResponse(false, "Worker encrypted PIN store returned an invalid response.");
+            return new PinStoreOperationResponse(false,
+                ExternalServiceError.FromException("Worker encrypted PIN store", exception));
         }
     }
 
@@ -120,7 +122,8 @@ public sealed class WorkerPinSecretService
                 blob,
                 cancellationToken);
             if (response.StatusCode != HttpStatusCode.OK)
-                return new PinStoreOperationResponse(false, "Worker encrypted PIN store rejected the staged PIN.");
+                return new PinStoreOperationResponse(false,
+                    ExternalServiceError.FromResponse("Worker encrypted PIN store", response));
 
             return await response.Content.ReadFromJsonAsync<PinStoreOperationResponse>(
                 cancellationToken: cancellationToken) ??
@@ -128,15 +131,17 @@ public sealed class WorkerPinSecretService
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new PinStoreOperationResponse(false, "Worker encrypted PIN store timed out.");
+            return new PinStoreOperationResponse(false, "Worker encrypted PIN store: timed out.");
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
-            return new PinStoreOperationResponse(false, "Worker encrypted PIN store is unavailable.");
+            return new PinStoreOperationResponse(false,
+                ExternalServiceError.FromException("Worker encrypted PIN store", exception));
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
-            return new PinStoreOperationResponse(false, "Worker encrypted PIN store returned an invalid response.");
+            return new PinStoreOperationResponse(false,
+                ExternalServiceError.FromException("Worker encrypted PIN store", exception));
         }
     }
 
@@ -154,7 +159,8 @@ public sealed class WorkerPinSecretService
                 content: null,
                 cancellationToken);
             if (response.StatusCode != HttpStatusCode.OK)
-                return new PinStoreOperationResponse(false, "Worker encrypted PIN store could not activate the prepared PIN.");
+                return new PinStoreOperationResponse(false,
+                    ExternalServiceError.FromResponse("Worker encrypted PIN store", response));
 
             return await response.Content.ReadFromJsonAsync<PinStoreOperationResponse>(
                 cancellationToken: cancellationToken) ??
@@ -162,15 +168,17 @@ public sealed class WorkerPinSecretService
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new PinStoreOperationResponse(false, "Worker encrypted PIN store timed out.");
+            return new PinStoreOperationResponse(false, "Worker encrypted PIN store: timed out.");
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
-            return new PinStoreOperationResponse(false, "Worker encrypted PIN store is unavailable.");
+            return new PinStoreOperationResponse(false,
+                ExternalServiceError.FromException("Worker encrypted PIN store", exception));
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
-            return new PinStoreOperationResponse(false, "Worker encrypted PIN store returned an invalid response.");
+            return new PinStoreOperationResponse(false,
+                ExternalServiceError.FromException("Worker encrypted PIN store", exception));
         }
     }
 
@@ -185,7 +193,8 @@ public sealed class WorkerPinSecretService
         {
             using var response = await _httpClient.DeleteAsync(PreparePath, cancellationToken);
             if (response.StatusCode != HttpStatusCode.OK)
-                return new PinStoreOperationResponse(false, "Worker encrypted PIN store could not discard the prepared PIN.");
+                return new PinStoreOperationResponse(false,
+                    ExternalServiceError.FromResponse("Worker encrypted PIN store", response));
 
             return await response.Content.ReadFromJsonAsync<PinStoreOperationResponse>(
                 cancellationToken: cancellationToken) ??
@@ -193,15 +202,17 @@ public sealed class WorkerPinSecretService
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new PinStoreOperationResponse(false, "Worker encrypted PIN store timed out.");
+            return new PinStoreOperationResponse(false, "Worker encrypted PIN store: timed out.");
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
-            return new PinStoreOperationResponse(false, "Worker encrypted PIN store is unavailable.");
+            return new PinStoreOperationResponse(false,
+                ExternalServiceError.FromException("Worker encrypted PIN store", exception));
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
-            return new PinStoreOperationResponse(false, "Worker encrypted PIN store returned an invalid response.");
+            return new PinStoreOperationResponse(false,
+                ExternalServiceError.FromException("Worker encrypted PIN store", exception));
         }
     }
 
@@ -242,15 +253,17 @@ public sealed class WorkerPinSecretService
             using var response = await _httpClient.DeleteAsync(BlobPath, cancellationToken);
             return response.StatusCode == HttpStatusCode.OK
                 ? new PinStoreOperationResponse(true)
-                : new PinStoreOperationResponse(false, "Worker encrypted PIN store rejected the request.");
+                : new PinStoreOperationResponse(false,
+                    ExternalServiceError.FromResponse("Worker encrypted PIN store", response));
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new PinStoreOperationResponse(false, "Worker encrypted PIN store timed out.");
+            return new PinStoreOperationResponse(false, "Worker encrypted PIN store: timed out.");
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
-            return new PinStoreOperationResponse(false, "Worker encrypted PIN store is unavailable.");
+            return new PinStoreOperationResponse(false,
+                ExternalServiceError.FromException("Worker encrypted PIN store", exception));
         }
     }
 }

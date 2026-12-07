@@ -28,7 +28,7 @@ public sealed class WorkerTokenStatusService
             if (response.StatusCode != HttpStatusCode.OK)
             {
                 return HardwareTokenStatusResponse.TransportUnavailable(
-                    "Worker status endpoint returned an unexpected response.");
+                    ExternalServiceError.FromResponse("Worker token status", response));
             }
 
             var status = await response.Content.ReadFromJsonAsync<HardwareTokenStatusResponse>(
@@ -39,17 +39,17 @@ public sealed class WorkerTokenStatusService
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return HardwareTokenStatusResponse.TransportUnavailable(
-                "Worker status endpoint timed out.");
+                "Worker token status: timed out.");
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
             return HardwareTokenStatusResponse.TransportUnavailable(
-                "Worker status endpoint is unavailable.");
+                ExternalServiceError.FromException("Worker token status", exception));
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
             return HardwareTokenStatusResponse.TransportUnavailable(
-                "Worker status endpoint returned an invalid response.");
+                ExternalServiceError.FromException("Worker token status", exception));
         }
     }
 }

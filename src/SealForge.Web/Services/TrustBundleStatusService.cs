@@ -29,7 +29,7 @@ public sealed class TrustBundleStatusService
             if (response.StatusCode != HttpStatusCode.OK)
             {
                 return TrustBundleSummary.Unavailable(
-                    "Worker trust bundle endpoint returned an unexpected response.");
+                    ExternalServiceError.FromResponse("Worker trust bundle", response));
             }
 
             var summary = await response.Content.ReadFromJsonAsync<TrustBundleSummary>(
@@ -40,17 +40,17 @@ public sealed class TrustBundleStatusService
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return TrustBundleSummary.Unavailable(
-                "Worker trust bundle endpoint timed out.");
+                "Worker trust bundle: timed out.");
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
             return TrustBundleSummary.Unavailable(
-                "Worker trust bundle endpoint is unavailable.");
+                ExternalServiceError.FromException("Worker trust bundle", exception));
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
             return TrustBundleSummary.Unavailable(
-                "Worker trust bundle endpoint returned an invalid response.");
+                ExternalServiceError.FromException("Worker trust bundle", exception));
         }
     }
 }
