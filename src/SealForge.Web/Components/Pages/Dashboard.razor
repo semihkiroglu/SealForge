@@ -174,7 +174,7 @@ else
                             <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Error" Size="Size.Small" /></span>
                         </div>
                         <span class="sf-stat-card__value">@_statistics.SystemWide.FailedJobs</span>
-                        <div class="sf-stat-card__meta">Failed or token-blocked jobs</div>
+                        <div class="sf-stat-card__meta">Failed or awaiting admin action</div>
                         <div class="sf-stat-card__recent">@_statistics.SystemWide.FailedLast24 in the last 24 hours</div>
                     </div>
                 </MudPaper>
@@ -373,12 +373,12 @@ else
                 InProgress = group.Count(job =>
                     job.Status == SigningJobStatus.Created ||
                     job.Status == SigningJobStatus.Queued ||
-                    job.Status == SigningJobStatus.Processing ||
-                    job.Status == SigningJobStatus.AwaitingPin ||
-                    job.Status == SigningJobStatus.PendingApproval),
+                    job.Status == SigningJobStatus.Processing),
                 Failed = group.Count(job =>
                     job.Status == SigningJobStatus.Failed ||
-                    job.Status == SigningJobStatus.BlockedByTokenState),
+                    job.Status == SigningJobStatus.BlockedByTokenState ||
+                    job.Status == SigningJobStatus.AwaitingPin ||
+                    job.Status == SigningJobStatus.PendingApproval),
                 Expired = group.Count(job =>
                     job.Status == SigningJobStatus.Expired ||
                     job.Status == SigningJobStatus.Cancelled ||
@@ -389,13 +389,13 @@ else
                 InProgressLast24 = group.Count(job =>
                     (job.Status == SigningJobStatus.Created ||
                      job.Status == SigningJobStatus.Queued ||
-                     job.Status == SigningJobStatus.Processing ||
-                     job.Status == SigningJobStatus.AwaitingPin ||
-                     job.Status == SigningJobStatus.PendingApproval) &&
+                     job.Status == SigningJobStatus.Processing) &&
                     job.CreatedAt >= cutoff),
                 FailedLast24 = group.Count(job =>
                     (job.Status == SigningJobStatus.Failed ||
-                     job.Status == SigningJobStatus.BlockedByTokenState) &&
+                     job.Status == SigningJobStatus.BlockedByTokenState ||
+                     job.Status == SigningJobStatus.AwaitingPin ||
+                     job.Status == SigningJobStatus.PendingApproval) &&
                     job.CreatedAt >= cutoff),
                 ExpiredLast24 = group.Count(job =>
                     (job.Status == SigningJobStatus.Expired ||

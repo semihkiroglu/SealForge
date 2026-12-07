@@ -579,8 +579,8 @@ public sealed class HealthDashboardUiTests
 
         Assert.Equal(8, Read(personal, "TotalJobs"));
         Assert.Equal(1, Read(personal, "ReadyJobs"));
-        Assert.Equal(3, Read(personal, "InProgressJobs"));
-        Assert.Equal(2, Read(personal, "FailedJobs"));
+        Assert.Equal(2, Read(personal, "InProgressJobs"));
+        Assert.Equal(3, Read(personal, "FailedJobs"));
         Assert.Equal(2, Read(personal, "ExpiredCancelledJobs"));
         Assert.Equal(8, Read(personal, "Last24HourJobs"));
         Assert.Equal(1, personalCounter.Executions);
@@ -592,8 +592,8 @@ public sealed class HealthDashboardUiTests
 
         Assert.Equal(10, Read(systemWide, "TotalJobs"));
         Assert.Equal(2, Read(systemWide, "ReadyJobs"));
-        Assert.Equal(4, Read(systemWide, "InProgressJobs"));
-        Assert.Equal(2, Read(systemWide, "FailedJobs"));
+        Assert.Equal(3, Read(systemWide, "InProgressJobs"));
+        Assert.Equal(3, Read(systemWide, "FailedJobs"));
         Assert.Equal(2, Read(systemWide, "ExpiredCancelledJobs"));
         Assert.Equal(9, Read(systemWide, "Last24HourJobs"));
         Assert.Equal(1, systemCounter.Executions);
@@ -663,12 +663,12 @@ public sealed class HealthDashboardUiTests
             Assert.Contains("aria-label=\"All users — Total jobs\"", cut.Markup));
 
         Assert.Equal("8", Value(cut, "Total jobs"));
-        Assert.Equal("3", Value(cut, "In progress"));
+        Assert.Equal("2", Value(cut, "In progress"));
         Assert.Equal("1", Value(cut, "Ready"));
-        Assert.Equal("2", Value(cut, "Failed"));
+        Assert.Equal("3", Value(cut, "Failed"));
         Assert.Equal("2", Value(cut, "Expired"));
         Assert.Equal("10", Value(cut, "All users — Total jobs"));
-        Assert.Equal("4", Value(cut, "All users — In progress"));
+        Assert.Equal("3", Value(cut, "All users — In progress"));
         Assert.Equal("2", Value(cut, "All users — Ready"));
     }
 
