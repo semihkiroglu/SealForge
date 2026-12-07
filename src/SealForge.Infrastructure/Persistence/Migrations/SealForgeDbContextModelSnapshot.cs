@@ -17,7 +17,7 @@ namespace SealForge.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.10")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -689,6 +689,7 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(false);
 
                     b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("TokenCertificateId")
@@ -853,9 +854,6 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("bytea");
 
-                    b.Property<DateTimeOffset?>("RetiredAt")
-                        .HasColumnType("timestamp with time zone");
-
                     b.Property<string>("Fingerprint")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -873,6 +871,9 @@ namespace SealForge.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("RegisteredTokenId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("RetiredAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Thumbprint")
                         .IsRequired()
@@ -978,13 +979,13 @@ namespace SealForge.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UserId");
 
-                    b.HasIndex("AuthRealmId", "NormalizedUsername")
-                        .IsUnique()
-                        .HasFilter("\"DeletedAt\" IS NULL");
-
                     b.HasIndex("AuthRealmId", "DirectoryObjectId")
                         .IsUnique()
                         .HasFilter("\"DirectoryObjectId\" IS NOT NULL AND \"DeletedAt\" IS NULL");
+
+                    b.HasIndex("AuthRealmId", "NormalizedUsername")
+                        .IsUnique()
+                        .HasFilter("\"DeletedAt\" IS NULL");
 
                     b.ToTable("user_identities", (string)null);
                 });

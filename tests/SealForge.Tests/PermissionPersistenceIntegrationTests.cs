@@ -139,17 +139,12 @@ public sealed class PermissionPersistenceIntegrationTests : IAsyncLifetime
     public async Task TerminalLegacyJob_IsPreservedWithoutInventingCertificateAuthority()
     {
         await using var db = Context();
-        var migrations = db.Database.GetMigrations().ToArray();
-        var certificateMigrationIndex = Array.FindIndex(migrations, migration =>
-            migration.EndsWith("_CertificateSigningPermissions", StringComparison.Ordinal));
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(migrations[certificateMigrationIndex - 1]);
+        await db.Database.MigrateAsync();
         var id = Guid.NewGuid();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO signing_jobs ("Id", "ExternalJobId", "FileName", "ArtifactType", "Status", "CreatedAt", "AttemptCount")
-            VALUES ({id}, 'historical-terminal-job', 'old.exe', 'Exe', 'Failed', now(), 0);
+            INSERT INTO signing_jobs ("Id", "FileName", "ArtifactType", "Status", "CreatedAt", "AttemptCount")
+            VALUES ({id}, 'historical-terminal-job', 'Exe', 'Failed', now(), 0);
             """);
-        await migrator.MigrateAsync();
         var preserved = await db.SigningJobs.SingleAsync(j => j.Id == id);
         Assert.Equal(id, preserved.Id);
         Assert.Equal(SigningJobStatus.Failed, preserved.Status);
