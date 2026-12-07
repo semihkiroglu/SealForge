@@ -123,6 +123,16 @@ public class HealthWarningService : IHealthWarningService
                     Severity = HealthWarningSeverity.Warning
                 });
             }
+
+            if (await _dataProvider.HasInsecureLdapRealmAsync())
+            {
+                warnings.Add(new HealthWarning
+                {
+                    Code = "LDAP_INSECURE_TRANSPORT",
+                    Message = "An enabled LDAP realm uses unencrypted transport. Bind credentials travel in clear text; switch the realm to LDAPS or StartTLS.",
+                    Severity = HealthWarningSeverity.Critical
+                });
+            }
         }
 
         return warnings;
