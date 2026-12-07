@@ -167,6 +167,42 @@ public sealed class TokenMigrationUiContractTests
         Assert.False(cut.Find(".sf-token-migration-new").HasAttribute("disabled"));
     }
 
+    [Fact]
+    public async Task CurrentTokenPath_CommitMfa_LocksDialogAndShowsMigrating()
+    {
+        var migration = new UiTokenMigrationService
+        {
+            CurrentPreview = CurrentPreview() with
+            {
+                OldCertificates = [],
+                NewCertificates = [],
+                MissingFingerprints = [],
+                BlockingReason = null
+            }
+        };
+        await using var context = CreateContext(
+            Slots(SourceSlot(), TargetSlot()),
+            migration,
+            mfaFresh: false);
+        var cut = context.Render<TokensPage>();
+
+        await OpenMigrationAsync(cut);
+        await cut.Find(".sf-token-migration-current").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-migration-commit")));
+
+        await cut.Find(".sf-token-migration-commit").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Single(cut.FindAll("[role='dialog'][aria-label='MFA verification']"));
+            var commit = cut.Find(".sf-token-migration-commit");
+            Assert.Equal("Migrating…", commit.TextContent.Trim());
+            var dialog = cut.Find(".sf-token-migration-dialog");
+            Assert.All(dialog.QuerySelectorAll("button"), button =>
+                Assert.True(button.HasAttribute("disabled"), button.OuterHtml));
+        });
+    }
+
     private static async Task OpenMigrationAsync(IRenderedComponent<TokensPage> cut)
     {
         cut.WaitForAssertion(() => Assert.Single(

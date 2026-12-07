@@ -952,7 +952,17 @@
     {
         if (Source is null || _preview is null || !CanCommit)
             return;
-        await RunWithFreshMfaAsync("committing the token migration", CommitCoreAsync);
+        // Lock the dialog before the MFA checkpoint; CommitCoreAsync releases it.
+        _busy = true;
+        try
+        {
+            await RunWithFreshMfaAsync("committing the token migration", CommitCoreAsync);
+        }
+        catch
+        {
+            _busy = false;
+            throw;
+        }
     }
 
     private async Task CommitCoreAsync()
