@@ -1614,16 +1614,29 @@ html[data-theme-mode="light"] {
     overflow-wrap: anywhere;
 }
 .sf-token-migration-options {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
     gap: 1rem;
 }
-.sf-token-migration-option__copy {
-    flex: 1 1 320px;
-    min-width: 0;
+.sf-token-migration-option {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    height: 100%;
+}
+.sf-token-migration-option__icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    color: var(--sf-accent);
+    background: var(--sf-soft);
 }
 .sf-token-migration-option .mud-button-root {
-    flex-shrink: 0;
+    align-self: flex-start;
+    margin-top: auto;
 }
 .sf-token-migration-scan-status {
     margin: 0.75rem 0 1rem;

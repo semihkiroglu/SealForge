@@ -19,9 +19,9 @@
         <MudPaper Class="sf-modal sf-token-migration-dialog"
                   role="dialog"
                   aria-modal="true"
-                  aria-label="Migrate token">
+                  aria-label="Migrate Token">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">@(_completed ? "Migration completed" : "Migrate token")</MudText>
+                <MudText Typo="Typo.h5">@(_completed ? "Migration completed" : "Migrate Token")</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close"
                                Color="Color.Default"
                                OnClick="CloseAsync"
@@ -44,7 +44,7 @@
                 }
                 else
                 {
-                    @if (Source is not null)
+                    @if (_step != Step.Entry && Source is not null)
                     {
                         <MudPaper Outlined="true" Class="pa-3 sf-token-migration-source">
                             <div class="d-flex flex-wrap align-center justify-space-between gap-3">
@@ -65,16 +65,16 @@
                                 </MudChip>
                             </div>
                         </MudPaper>
-                    }
 
-                    <Pkcs11ModuleSummary Scan="_scan" />
+                        <Pkcs11ModuleSummary Scan="_scan" />
 
-                    @if (_lastScanAt is not null)
-                    {
-                        <div class="d-flex align-center flex-wrap gap-2 sf-token-migration-scan-status">
-                            <span class="sf-wizard-live-dot sf-wizard-live-dot--listening" />
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Listening...</MudText>
-                        </div>
+                        @if (_pollingTask is not null)
+                        {
+                            <div class="d-flex align-center flex-wrap gap-2 sf-token-migration-scan-status">
+                                <span class="sf-wizard-live-dot sf-wizard-live-dot--listening" />
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Listening...</MudText>
+                            </div>
+                        }
                     }
 
                     <MudStepper ActiveIndex="@StepIndex"
@@ -96,39 +96,37 @@
 
                                 <div class="sf-token-migration-options">
                                     <MudPaper Outlined="true" Class="pa-4 sf-token-migration-option">
-                                        <div class="d-flex flex-wrap align-center justify-space-between gap-3">
-                                            <div class="sf-token-migration-option__copy">
-                                                <MudText Typo="Typo.subtitle1">Move to a new token</MudText>
-                                                <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                                                    Retire the current registration, activate a different token, and move permissions through explicit certificate mapping.
-                                                </MudText>
-                                            </div>
-                                            <MudButton Variant="Variant.Filled"
-                                                       Color="Color.Primary"
-                                                       OnClick="() => ChooseModeAsync(TokenMigrationMode.NewToken)"
-                                                       Disabled="@(_busy || _scanning || Source is null)"
-                                                       Class="sf-token-migration-new">
-                                                Start
-                                            </MudButton>
+                                        <div class="sf-token-migration-option__icon">
+                                            <MudIcon Icon="@Icons.Material.Filled.SwapHoriz" />
                                         </div>
+                                        <MudText Typo="Typo.subtitle1">Move to a new token</MudText>
+                                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                                            Retire the current registration, activate a different token, and move permissions through explicit certificate mapping.
+                                        </MudText>
+                                        <MudButton Variant="Variant.Filled"
+                                                   Color="Color.Primary"
+                                                   OnClick="() => ChooseModeAsync(TokenMigrationMode.NewToken)"
+                                                   Disabled="@(_busy || _scanning || Source is null)"
+                                                   Class="sf-token-migration-new">
+                                            Start
+                                        </MudButton>
                                     </MudPaper>
 
                                     <MudPaper Outlined="true" Class="pa-4 sf-token-migration-option">
-                                        <div class="d-flex flex-wrap align-center justify-space-between gap-3">
-                                            <div class="sf-token-migration-option__copy">
-                                                <MudText Typo="Typo.subtitle1">Update certificates on the current token</MudText>
-                                                <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                                                    Keep the registered token. Add newly found certificates and explicitly map replacements for certificates that disappeared.
-                                                </MudText>
-                                            </div>
-                                            <MudButton Variant="Variant.Outlined"
-                                                       Color="Color.Primary"
-                                                       OnClick="() => ChooseModeAsync(TokenMigrationMode.CurrentTokenCertificates)"
-                                                       Disabled="@(_busy || _scanning || Source is null)"
-                                                       Class="sf-token-migration-current">
-                                                Review
-                                            </MudButton>
+                                        <div class="sf-token-migration-option__icon">
+                                            <MudIcon Icon="@Icons.Material.Filled.Sync" />
                                         </div>
+                                        <MudText Typo="Typo.subtitle1">Update certificates on the current token</MudText>
+                                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                                            Keep the registered token. Add newly found certificates and explicitly map replacements for certificates that disappeared.
+                                        </MudText>
+                                        <MudButton Variant="Variant.Outlined"
+                                                   Color="Color.Primary"
+                                                   OnClick="() => ChooseModeAsync(TokenMigrationMode.CurrentTokenCertificates)"
+                                                   Disabled="@(_busy || _scanning || Source is null)"
+                                                   Class="sf-token-migration-current">
+                                            Review
+                                        </MudButton>
                                     </MudPaper>
                                 </div>
                             </MudStep>
@@ -458,7 +456,6 @@
     private bool _showMfa;
     private string _mfaAction = "migrating the token";
     private Func<Task>? _pendingMfaAction;
-    private DateTimeOffset? _lastScanAt;
     private CancellationTokenSource? _pollingCts;
     private Task? _pollingTask;
     private readonly SemaphoreSlim _scanGate = new(1, 1);
@@ -492,15 +489,6 @@
             Reset();
             _timestampUrl = Source?.TimestampUrl ?? string.Empty;
             _pinPersist = Source?.PinPersist ?? false;
-            StartPolling();
-            try
-            {
-                await ScanAsync();
-            }
-            catch (OperationCanceledException) when (_pollingCts?.IsCancellationRequested == true)
-            {
-                // The dialog was closed while the initial scan was in flight.
-            }
         }
         else if (!Visible && _wasVisible)
         {
@@ -528,7 +516,6 @@
         _reactivate.Clear();
         _showMfa = false;
         _pendingMfaAction = null;
-        _lastScanAt = null;
     }
 
     private void StartPolling()
@@ -602,7 +589,6 @@
         try
         {
             var result = await WorkerTokenSlotsService.GetSlotsAsync(cancellationToken);
-            _lastScanAt = DateTimeOffset.UtcNow;
             if (!result.Succeeded || result.Response is null)
             {
                 if (_step is Step.Entry or Step.Target)
@@ -658,7 +644,6 @@
                 _messageIsError = true;
                 _scanFailureMessage = true;
             }
-            _lastScanAt = DateTimeOffset.UtcNow;
             return true;
         }
         finally
@@ -686,15 +671,19 @@
         _message = null;
         _messageIsError = false;
         _scanFailureMessage = false;
-        await ScanAsync();
-        if (Source is null)
-            return;
 
         if (mode == TokenMigrationMode.NewToken)
         {
+            StartPolling();
+            await ScanAsync();
             _step = Step.Target;
             return;
         }
+
+        await StopPollingAsync();
+        await ScanAsync();
+        if (Source is null)
+            return;
 
         if (!_sourceAttached)
         {
@@ -981,7 +970,10 @@
             _ => Step.Entry
         };
         if (_step == Step.Entry)
+        {
+            await StopPollingAsync();
             await ClearPinAsync();
+        }
     }
 
     private async Task CloseAsync()
