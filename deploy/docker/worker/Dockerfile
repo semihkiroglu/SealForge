@@ -52,13 +52,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     pcscd \
     && rm -rf /var/lib/apt/lists/*
 
-# pcsc-lite 2.4.1 is the pinned PC/SC runtime used by the hotplug sidecar.
+# pcsc-lite 2.5.5 is the pinned PC/SC runtime used by the hotplug sidecar.
 # The helper restarts the sidecar directly so pcscd re-enumerates USB readers
 # during startup; this does not depend on signal-based reader handling. The
 # source archive is pinned by SHA-256 and installed before OpenSC so OpenSC
 # links its PC/SC backend to this version rather than the distribution library.
-ARG PCSC_LITE_VERSION=2.4.1
-ARG PCSC_LITE_SHA256=e7b6737f68c3b9a763fb0b0370d899cea091cced9d762ca8a6032c959576d5be
+ARG PCSC_LITE_VERSION=2.5.5
+ARG PCSC_LITE_SHA256=c204c6e15ec4fbf2b65068cc854956d2a40d6f0ee1fda45ed2576d3020304945
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     flex \

@@ -9,8 +9,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
 WORKER_IMAGE="${SEALFORGE_WORKER_IMAGE:-sealforge-worker-hotplug:test}"
-MINIMUM_VERSION="2.4.1"
-PINNED_VERSION="${SEALFORGE_PCSCD_PINNED_VERSION:-2.4.1}"
+MINIMUM_VERSION="2.5.5"
+PINNED_VERSION="${SEALFORGE_PCSCD_PINNED_VERSION:-2.5.5}"
 readonly DOCKER_TIMEOUT=30
 
 # ── Docker availability ──
