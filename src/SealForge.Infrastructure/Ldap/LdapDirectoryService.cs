@@ -26,6 +26,10 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
     {
         ArgumentNullException.ThrowIfNull(realm);
 
+        _logger.LogInformation(
+            "LDAP connection test for realm {Realm}: server={Server} port={Port} transport={Transport}",
+            realm.Name, realm.LdapServer, realm.LdapPort, realm.LdapTransportMode);
+
         try
         {
             using var timeout = LdapConnectionFactory.CreateTimeoutSource(cancellationToken);
@@ -73,6 +77,10 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
                 "A bind identity and bind secret are required to look up directory users.",
                 null);
         }
+
+        _logger.LogInformation(
+            "LDAP lookup for realm {Realm}: server={Server} port={Port} transport={Transport}",
+            realm.Name, realm.LdapServer, realm.LdapPort, realm.LdapTransportMode);
 
         try
         {

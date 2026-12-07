@@ -175,8 +175,8 @@ else
                                       Error="@(_portError is not null)" ErrorText="@_portError" />
                     </MudItem>
                     <MudItem xs="12">
-                        <MudSelect T="LdapTransportMode" @bind-Value="_createTransportMode"
-                                   @bind-Value:after="OnCreateTransportModeChanged"
+                        <MudSelect T="LdapTransportMode" Value="@_createTransportMode"
+                                   ValueChanged="OnCreateTransportModeChanged"
                                    Label="Transport *"
                                    Variant="Variant.Outlined" FullWidth="true"
                                    Error="@(_createTransportModeError is not null)"
@@ -407,8 +407,8 @@ else
                                           Error="@(_editPortError is not null)" ErrorText="@_editPortError" />
                         </MudItem>
                         <MudItem xs="12">
-                            <MudSelect T="LdapTransportMode" @bind-Value="_editTransportMode"
-                                       @bind-Value:after="OnEditTransportModeChanged"
+                            <MudSelect T="LdapTransportMode" Value="@_editTransportMode"
+                                       ValueChanged="OnEditTransportModeChanged"
                                        Label="Transport *"
                                        Variant="Variant.Outlined" FullWidth="true"
                                        Error="@(_editTransportModeError is not null)"
@@ -747,10 +747,11 @@ else
 
     private AuthRealmProviderType _createProviderType = AuthRealmProviderType.Ldap;
 
-    private void OnCreateTransportModeChanged()
+    private void OnCreateTransportModeChanged(LdapTransportMode mode)
     {
+        _createTransportMode = mode;
         _createTransportModeError = null;
-        _createPort = _createTransportMode switch
+        _createPort = mode switch
         {
             LdapTransportMode.Ldaps => "636",
             LdapTransportMode.StartTls => "389",
@@ -758,10 +759,11 @@ else
         };
     }
 
-    private void OnEditTransportModeChanged()
+    private void OnEditTransportModeChanged(LdapTransportMode mode)
     {
+        _editTransportMode = mode;
         _editTransportModeError = null;
-        _editPort = _editTransportMode switch
+        _editPort = mode switch
         {
             LdapTransportMode.Ldaps => "636",
             LdapTransportMode.StartTls => "389",
