@@ -156,6 +156,10 @@ def check_base(config: dict[str, Any]) -> None:
         not forbidden_env,
         f"worker must not receive token/timestamp environment overrides: {forbidden_env}",
     )
+    expect(
+        worker.get("environment", {}).get("XDG_CACHE_HOME") == "/tmp",
+        "worker must expose a writable Jsign certificate cache under /tmp",
+    )
 
 
 def check_usb(config: dict[str, Any]) -> None:
