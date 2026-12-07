@@ -73,7 +73,8 @@
                        type="password"
                        autocomplete="off"
                        aria-label="Token PIN"
-                       class="mud-input-control mud-input-outlined" />
+                       class="mud-input-control mud-input-outlined"
+                       disabled="@isPinSaving" />
                 <button type="button"
                         class="mud-button-root mud-button mud-button-outlined mud-button-outlined-primary"
                         @onclick="StoreEncryptedPin"
@@ -100,7 +101,7 @@
     }
 
     <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
-               OnClick="RefreshTokenStatus" Disabled="@isTokenStatusLoading"
+               OnClick="RefreshTokenStatus" Disabled="@(isTokenStatusLoading || isPinSaving)"
                StartIcon="@Icons.Material.Filled.Refresh" Class="mt-4">
         @(isTokenStatusLoading ? "Refreshing..." : "Refresh")
     </MudButton>
@@ -254,22 +255,38 @@
         if (isPinSaving)
             return;
 
-        var authorization = await AdminAuth.GetCurrentAsync();
-        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+        // Lock before the first await so a second click cannot start another
+        // browser encryption or worker request.
+        isPinSaving = true;
+        try
         {
-            pinMessage = "Current administrator authentication is required to provision the token PIN.";
-            return;
-        }
+            var authorization = await AdminAuth.GetCurrentAsync();
+            if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+            {
+                pinMessage = "Current administrator authentication is required to provision the token PIN.";
+                return;
+            }
 
-        if (!authorization.IsMfaFresh)
+            if (!authorization.IsMfaFresh)
+            {
+                _pendingMfaAction = StoreEncryptedPinCore;
+                _mfaActionDescription = "provisioning the token PIN";
+                _showMfaReVerification = true;
+                return;
+            }
+
+            await StoreEncryptedPinCore();
+        }
+        catch
         {
-            _pendingMfaAction = StoreEncryptedPinCore;
-            _mfaActionDescription = "provisioning the token PIN";
-            _showMfaReVerification = true;
-            return;
+            pinMessage = "PIN provisioning could not be started.";
         }
-
-        await StoreEncryptedPinCore();
+        finally
+        {
+            // A pending MFA callback owns the lock until it runs or is cancelled.
+            if (!_showMfaReVerification)
+                isPinSaving = false;
+        }
     }
 
     private async Task StoreEncryptedPinCore()
@@ -356,7 +373,8 @@
         }
         finally
         {
-            isPinSaving = false;
+            if (!_showMfaReVerification)
+                isPinSaving = false;
             await ClearPinInput();
         }
     }
@@ -427,6 +445,7 @@
     {
         _pendingMfaAction = null;
         _mfaActionDescription = "provisioning the token PIN";
+        isPinSaving = false;
         return Task.CompletedTask;
     }
 

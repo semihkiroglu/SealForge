@@ -348,6 +348,7 @@ else
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">@_selectedRealm.Name</MudText>
                 </div>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               Disabled="@_syncBusy"
                                OnClick="@CloseDetailsDialog" aria-label="Close realm details" />
             </div>
 
@@ -439,7 +440,7 @@ else
                     @if (_editMode)
                     {
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
-                                   Disabled="@(_realmStateBusy || _testBusy)"
+                                   Disabled="@(_syncBusy || _realmStateBusy || _testBusy)"
                                    OnClick="@OpenEditTestCredentialModal">
                             @(_testBusy ? "Testing…" : "Test")
                         </MudButton>
@@ -457,21 +458,21 @@ else
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                    Color="@(_selectedRealm.Enabled ? Color.Error : Color.Success)"
                                    StartIcon="@(_selectedRealm.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
-                                   Disabled="@(_realmStateBusy || _createBusy)"
+                                   Disabled="@(_syncBusy || _realmStateBusy || _createBusy)"
                                    OnClick="@ToggleRealmEnabled">
                             @(_selectedRealm.Enabled ? "Disable" : "Enable")
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                     Color="Color.Primary"
                                     StartIcon="@Icons.Material.Filled.Edit"
-                                    Disabled="@_editMode"
+                                    Disabled="@(_syncBusy || _editMode)"
                                     OnClick="@OpenEditAsync">
                             Edit
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                     Color="Color.Error"
                                     StartIcon="@Icons.Material.Filled.Delete"
-                                    Disabled="@(_realmStateBusy || _createBusy)"
+                                    Disabled="@(_syncBusy || _realmStateBusy || _createBusy)"
                                     OnClick="@BeginDeleteAsync">
                             Delete
                         </MudButton>
@@ -493,9 +494,29 @@ else
                     }
                     else
                     {
-                        <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseDetailsDialog">Close</MudButton>
+                        <MudButton Variant="Variant.Text" Color="Color.Default"
+                                   Disabled="@_syncBusy"
+                                   OnClick="CloseDetailsDialog">Close</MudButton>
                     }
                 </div>
+            </div>
+        </MudPaper>
+    </MudOverlay>
+}
+
+@if (showDetailsDialog && _syncBusy && !_showMfaReVerification)
+{
+    <MudOverlay Visible="true" DarkBackground="true" Class="sf-modal-overlay--top">
+        <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card--sm sf-pin-busy-card"
+                  role="status"
+                  aria-live="polite"
+                  aria-label="Syncing LDAP users">
+            <div class="sf-modal__body d-flex flex-column align-center justify-center gap-3 text-center">
+                <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+                <MudText Typo="Typo.body1">Syncing LDAP users…</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Reading the directory and updating linked identities.
+                </MudText>
             </div>
         </MudPaper>
     </MudOverlay>
@@ -1009,29 +1030,39 @@ else
         if (_syncBusy || _selectedRealm is not { IsLdap: true } realm)
             return;
 
+        _syncBusy = true;
         var realmId = realm.Id;
-        var authorization = await AdminAuth.GetCurrentAsync();
-        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+        try
         {
-            StatusMessage = "An MFA-authenticated administrator session is required to sync this realm.";
+            var authorization = await AdminAuth.GetCurrentAsync();
+            if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+            {
+                StatusMessage = "An MFA-authenticated administrator session is required to sync this realm.";
+                StatusMessageIsError = true;
+                _syncBusy = false;
+                return;
+            }
+
+            if (!authorization.IsMfaFresh)
+            {
+                _pendingCreateAction = () => SyncRealmUsersCoreAsync(realmId);
+                _mfaActionDescription = "syncing LDAP users";
+                _showMfaReVerification = true;
+                return;
+            }
+
+            await SyncRealmUsersCoreAsync(realmId);
+        }
+        catch
+        {
+            StatusMessage = "LDAP synchronization failed.";
             StatusMessageIsError = true;
-            return;
+            _syncBusy = false;
         }
-
-        if (!authorization.IsMfaFresh)
-        {
-            _pendingCreateAction = () => SyncRealmUsersCoreAsync(realmId);
-            _mfaActionDescription = "syncing LDAP users";
-            _showMfaReVerification = true;
-            return;
-        }
-
-        await SyncRealmUsersCoreAsync(realmId);
     }
 
     private async Task SyncRealmUsersCoreAsync(Guid realmId)
     {
-        _syncBusy = true;
         StatusMessage = null;
         StatusMessageIsError = false;
         try
@@ -1094,6 +1125,7 @@ else
         _mfaActionDescription = "creating this LDAP realm";
         _createBusy = false;
         _realmStateBusy = false;
+        _syncBusy = false;
 
         return LoadRealmsAsync();
     }
@@ -1314,7 +1346,7 @@ else
 
     private void CloseDetailsDialog()
     {
-        if (!showDetailsDialog)
+        if (!showDetailsDialog || _syncBusy)
             return;
 
         showDetailsDialog = false;

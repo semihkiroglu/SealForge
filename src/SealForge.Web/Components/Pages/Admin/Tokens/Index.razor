@@ -182,7 +182,7 @@
                             ShowSkip="false">
                     <ActionContent />
                     <ChildContent>
-                        <MudStep Title="Scan &amp; Select">
+                        <MudStep Title="Scan &amp; Select" Disabled="@_wizardBusy">
                             <MudText Typo="Typo.h6" GutterBottom="true">Scan for a token</MudText>
                             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                                 Plug the token into the worker host. SealForge watches the worker inventory and updates this list automatically.
@@ -288,7 +288,7 @@
 
                         </MudStep>
 
-                        <MudStep Title="PIN">
+                        <MudStep Title="PIN" Disabled="@_wizardBusy">
                             <MudText Typo="Typo.h6" GutterBottom="true">Provision the token PIN</MudText>
                             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                                 The worker uses the token's PKCS#11 user PIN to read the full certificate inventory.
@@ -368,7 +368,7 @@
 
                         </MudStep>
 
-                        <MudStep Title="Verify &amp; Save">
+                        <MudStep Title="Verify &amp; Save" Disabled="@_wizardBusy">
                             <MudText Typo="Typo.h6" GutterBottom="true">Verify and save</MudText>
                             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                                 Confirm the token details and PIN persistence choice. Save sends the encrypted PIN to the worker before reading the full certificate inventory.
@@ -472,6 +472,24 @@
                     }
                 </div>
             </div>
+            </MudPaper>
+        </MudOverlay>
+    }
+
+    @if (_wizardBusy && !_showMfaReVerification)
+    {
+        <MudOverlay Visible="true" DarkBackground="true" Class="sf-modal-overlay--top">
+            <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card--sm sf-pin-busy-card"
+                      role="status"
+                      aria-live="polite"
+                      aria-label="Saving token">
+                <div class="sf-modal__body d-flex flex-column align-center justify-center gap-3 text-center">
+                    <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+                    <MudText Typo="Typo.body1">@(_wizardStep == 1 ? "Encrypting PIN…" : "Saving token…")</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                        Keep this window open until the worker confirms the operation.
+                    </MudText>
+                </div>
             </MudPaper>
         </MudOverlay>
     }
@@ -876,6 +894,7 @@
     private bool _wizardMessageIsError;
     private bool _messageHasHardwareTokenLink;
     private bool _pinProvisioning;
+    private bool _pinActionBusy;
     private bool _pinEditing;
     private Dictionary<Guid, string> _reEnabledByNames = new();
     private bool _pendingPinProvision;
@@ -1147,7 +1166,10 @@
             _selectedTokenRow = row.RowKey == _selectedTokenRow.RowKey ? row : null;
     }
 
-    private bool IsTokenDetailsBusy => _reEnabling || _removing || _pinProvisioning || _settingsSaving;
+    private bool IsTokenDetailsMutationBusy =>
+        _reEnabling || _removing || _pinProvisioning || _settingsSaving;
+
+    private bool IsTokenDetailsBusy => IsTokenDetailsMutationBusy || _pinActionBusy;
 
     private bool HasTimestampDraftChanged =>
         _persistedSelection is not null &&
@@ -2373,31 +2395,39 @@
             return;
         }
 
-        bool hasInput;
+        _pinActionBusy = true;
         try
         {
-            hasInput = await JSRuntime.InvokeAsync<bool>("SealForge.tokenPinHasInput", "token-pin-input");
-        }
-        catch (JSException)
-        {
-            _detailsMessage = "The browser PIN input is unavailable.";
-            _detailsMessageIsError = true;
-            return;
-        }
+            bool hasInput;
+            try
+            {
+                hasInput = await JSRuntime.InvokeAsync<bool>("SealForge.tokenPinHasInput", "token-pin-input");
+            }
+            catch (JSException)
+            {
+                _detailsMessage = "The browser PIN input is unavailable.";
+                _detailsMessageIsError = true;
+                return;
+            }
 
-        if (!hasInput)
-        {
-            _pinEditing = false;
-            await ClearTokenPinInputAsync();
-            return;
-        }
+            if (!hasInput)
+            {
+                _pinEditing = false;
+                await ClearTokenPinInputAsync();
+                return;
+            }
 
-        await ReplaceTokenPinAsync();
+            await ReplaceTokenPinAsync();
+        }
+        finally
+        {
+            _pinActionBusy = false;
+        }
     }
 
     private async Task ReplaceTokenPinAsync()
     {
-        if (_selectedTokenRow is null || _persistedSelection is null || IsTokenDetailsBusy)
+        if (_selectedTokenRow is null || _persistedSelection is null || IsTokenDetailsMutationBusy)
             return;
 
         _detailsMessageTabIndex = 1;

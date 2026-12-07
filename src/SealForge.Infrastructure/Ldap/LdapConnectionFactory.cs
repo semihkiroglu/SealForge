@@ -34,6 +34,8 @@ internal static class LdapConnectionFactory
     {
         ArgumentNullException.ThrowIfNull(realm);
 
+        LdapLinuxInterop.EnableRestartOnInterrupt();
+
         if (!realm.IsLdap ||
             string.IsNullOrWhiteSpace(realm.LdapServer) ||
             realm.LdapPort is null ||
