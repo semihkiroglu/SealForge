@@ -55,7 +55,7 @@
                                 ShowSkip="false">
                         <ActionContent />
                         <ChildContent>
-                            <MudStep Title="Choose path">
+                            <MudStep Title="Choose path" Disabled="@_busy">
                                 <MudText Typo="Typo.h6" GutterBottom="true">Choose what to migrate</MudText>
                                 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                                     Nothing is written until the final confirmation. The source token stays visible throughout.
@@ -98,7 +98,7 @@
                                 </div>
                             </MudStep>
 
-                            <MudStep Title="Scan &amp; Select">
+                            <MudStep Title="Scan &amp; Select" Disabled="@_busy">
                                 @if (Source is not null)
                                 {
                                     <MudPaper Outlined="true" Class="pa-3 mb-4 sf-token-migration-source">
@@ -210,7 +210,7 @@
                                 }
                             </MudStep>
 
-                            <MudStep Title="PIN">
+                            <MudStep Title="PIN" Disabled="@_busy">
                                 <MudText Typo="Typo.h6" GutterBottom="true">New token PIN and settings</MudText>
                                 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                                     The new token must be attached. The PIN is encrypted in the browser; plaintext never reaches PostgreSQL.
@@ -258,7 +258,7 @@
                                 </MudPaper>
                             </MudStep>
 
-                            <MudStep Title="Map certificates">
+                            <MudStep Title="Map certificates" Disabled="@_busy">
                                 <MudText Typo="Typo.h6" GutterBottom="true">Map certificates</MudText>
                                 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                                     A target is required for every certificate with enabled permissions.
@@ -314,7 +314,7 @@
                                 }
                             </MudStep>
 
-                            <MudStep Title="Review">
+                            <MudStep Title="Review" Disabled="@_busy">
                                 <MudText Typo="Typo.h6" GutterBottom="true">Review migration</MudText>
                                 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                                     Confirm the source, target, and certificate mapping before the database transaction runs.

@@ -183,12 +183,22 @@ public sealed class TokenMigrationUiContractTests
         await using var context = CreateContext(
             Slots(SourceSlot(), TargetSlot()),
             migration,
-            mfaFresh: false);
+            mfaFresh: true);
         var cut = context.Render<TokensPage>();
 
         await OpenMigrationAsync(cut);
         await cut.Find(".sf-token-migration-current").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-migration-commit")));
+
+        var auth = (UiAdminAuthorizationService)context.Services
+            .GetRequiredService<IAdminActionAuthorizationService>();
+        auth.Current = new AdminActionAuthorization
+        {
+            IsAdmin = true,
+            IsMfaAuthenticated = true,
+            IsMfaFresh = false,
+            AdminUserId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        };
 
         await cut.Find(".sf-token-migration-commit").ClickAsync(new MouseEventArgs());
 
