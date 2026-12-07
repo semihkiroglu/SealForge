@@ -417,6 +417,14 @@ public sealed class AdminTokenMigrationService(
             return TokenConfigurationResult.Failure(
                 "The mapping would create duplicate permissions for the same principal and certificate. Choose a different target.");
 
+        if (!await SnapshotStillMatchesAsync(
+                commandDb,
+                request.Snapshot,
+                registration.Id,
+                cancellationToken))
+            return TokenConfigurationResult.Failure(
+                "The registration or permission set changed during validation. Review again.");
+
         var added = 0;
         var newByFingerprint = new Dictionary<string, TokenCertificate>(StringComparer.Ordinal);
         foreach (var certificateInfo in inventory.Certificates)
@@ -768,6 +776,14 @@ public sealed class AdminTokenMigrationService(
             newByFingerprint[certificateInfo.Fingerprint] = certificate;
         }
 
+        if (!await SnapshotStillMatchesAsync(
+                commandDb,
+                request.Snapshot,
+                source.Id,
+                cancellationToken))
+            return TokenConfigurationResult.Failure(
+                "The registration or permission set changed during validation. Review again.");
+
         var prepared = await pinSecretService.PrepareEncryptedBlobAsync(
             request.EncryptedPin,
             cancellationToken);
@@ -987,6 +1003,38 @@ public sealed class AdminTokenMigrationService(
             observed.SourceLib,
             target.SourceLib,
             StringComparison.OrdinalIgnoreCase);
+
+    private static async Task<bool> SnapshotStillMatchesAsync(
+        SealForgeDbContext commandDb,
+        TokenMigrationSnapshot snapshot,
+        Guid registrationId,
+        CancellationToken cancellationToken)
+    {
+        var certificates = await commandDb.TokenCertificates.AsNoTracking()
+            .Where(certificate => certificate.RegisteredTokenId == registrationId)
+            .Select(certificate => certificate.Fingerprint)
+            .ToListAsync(cancellationToken);
+        if (!certificates.ToHashSet(StringComparer.Ordinal).SetEquals(
+                snapshot.SourceCertificateFingerprints ?? []))
+            return false;
+
+        var assignments = await commandDb.SigningAssignments.AsNoTracking()
+            .Where(assignment =>
+                assignment.TokenCertificate.RegisteredTokenId == registrationId)
+            .Select(assignment => new TokenMigrationAssignmentRevision(
+                assignment.Id,
+                assignment.Revision))
+            .ToListAsync(cancellationToken);
+        var current = assignments
+            .OrderBy(item => item.AssignmentId)
+            .ThenBy(item => item.Revision)
+            .ToArray();
+        var expected = (snapshot.Assignments ?? [])
+            .OrderBy(item => item.AssignmentId)
+            .ThenBy(item => item.Revision)
+            .ToArray();
+        return current.SequenceEqual(expected);
+    }
 
     private static bool SnapshotMatches(
         TokenMigrationSnapshot snapshot,
