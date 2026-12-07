@@ -51,6 +51,7 @@ public interface IUserManagementService
         Guid targetUserId,
         string displayName,
         string? username,
+        bool refreshLdapIdentity = false,
         CancellationToken cancellationToken = default);
 
     Task<UserManagementResult> CreateUserAsync(

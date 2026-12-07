@@ -237,13 +237,16 @@ public sealed class AdminUserManagementService : IUserManagementService
 
     /// <summary>
     /// Updates the display name for any live user and, when a local identity
-    /// exists, the local username. LDAP usernames remain directory-owned.
+    /// exists, the local username. LDAP usernames remain directory-owned;
+    /// when <paramref name="refreshLdapIdentity"/> is set, the linked DN is
+    /// re-resolved from the directory before the save.
     /// A username change rotates the security stamp and revokes sessions.
     /// </summary>
     public async Task<UserManagementResult> UpdateUserAsync(
         Guid targetUserId,
         string displayName,
         string? username,
+        bool refreshLdapIdentity = false,
         CancellationToken cancellationToken = default)
     {
         var authorizationFailure = await AuthorizeAsync(cancellationToken);
@@ -266,6 +269,34 @@ public sealed class AdminUserManagementService : IUserManagementService
 
         var localIdentity = target.Identities
             .FirstOrDefault(identity => identity.DeletedAt == null && identity.AuthRealm?.IsLocal == true);
+        var ldapIdentity = target.Identities
+            .FirstOrDefault(identity => identity.DeletedAt == null && identity.AuthRealm?.IsLdap == true);
+
+        string? refreshedDistinguishedName = null;
+        if (refreshLdapIdentity && ldapIdentity is not null)
+        {
+            if (_ldapDirectoryService is null)
+            {
+                return UserManagementResult.Failure(
+                    "LDAP directory lookups are not available.");
+            }
+
+            var lookup = await _ldapDirectoryService.ResolveDistinguishedNameAsync(
+                ldapIdentity.AuthRealm!, ldapIdentity.Username, cancellationToken);
+            if (!lookup.Succeeded || string.IsNullOrWhiteSpace(lookup.DistinguishedName))
+            {
+                return UserManagementResult.Failure(
+                    lookup.FailureReason ?? "The LDAP directory account could not be refreshed.");
+            }
+
+            refreshedDistinguishedName = lookup.DistinguishedName.Trim();
+        }
+
+        var distinguishedNameChanged = refreshedDistinguishedName is not null &&
+            ldapIdentity is not null &&
+            !string.Equals(
+                ldapIdentity.DistinguishedName, refreshedDistinguishedName, StringComparison.OrdinalIgnoreCase);
+
         var normalizedUsername = username?.Trim();
         var usernameChanged = false;
         var displayNameChanged = !string.Equals(
@@ -299,7 +330,7 @@ public sealed class AdminUserManagementService : IUserManagementService
                 localIdentity.Username, normalizedUsername, StringComparison.Ordinal);
         }
 
-        if (!displayNameChanged && !usernameChanged)
+        if (!displayNameChanged && !usernameChanged && !distinguishedNameChanged)
             return UserManagementResult.Success(changed: false);
 
         var adminUserId = await GetAdminUserIdAsync();
@@ -342,6 +373,24 @@ public sealed class AdminUserManagementService : IUserManagementService
                     ["OldUsername"] = previousUsername,
                     ["NewUsername"] = normalizedUsername,
                     ["AuthRealmId"] = localIdentity.AuthRealmId
+                }));
+        }
+
+        if (distinguishedNameChanged && ldapIdentity is not null)
+        {
+            var previousDistinguishedName = ldapIdentity.DistinguishedName;
+            ldapIdentity.ChangeDistinguishedName(refreshedDistinguishedName!);
+            auditRecords.Add(new AuditRecord(
+                "UserManagement",
+                AuditEventTypes.UserDirectoryIdentityRefreshed,
+                AuditOutcomes.Success,
+                AuditActorTypes.AdminUser,
+                ActorUserId: adminUserId,
+                Metadata: new Dictionary<string, object?>(metadataBase)
+                {
+                    ["OldDistinguishedName"] = previousDistinguishedName,
+                    ["NewDistinguishedName"] = refreshedDistinguishedName,
+                    ["AuthRealmId"] = ldapIdentity.AuthRealmId
                 }));
         }
 

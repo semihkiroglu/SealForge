@@ -151,6 +151,7 @@ internal sealed class UiUserManagementService : IUserManagementService
         Guid targetUserId,
         string displayName,
         string? username,
+        bool refreshLdapIdentity = false,
         CancellationToken cancellationToken = default)
         => Task.FromResult(UserManagementResult.Success(true));
 

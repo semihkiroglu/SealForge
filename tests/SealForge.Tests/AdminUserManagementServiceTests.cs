@@ -821,6 +821,65 @@ public sealed class AdminUserManagementServiceTests
     }
 
     [Fact]
+    public async Task UpdateUserAsync_RefreshLdapIdentity_UpdatesChangedDistinguishedName()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Directory User");
+        var realm = CreateLdapRealm();
+        target.AddIdentity(new UserIdentity(
+            "directory.user", realm, "CN=Old Place,OU=People,DC=corp,DC=test", isLdap: true));
+        db.Users.AddRange(admin, target);
+        db.AuthRealms.Add(realm);
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+        var resolver = new StubLdapDirectoryService
+        {
+            ResolveResult = new LdapDirectoryResult(
+                true, null, "CN=New Place,OU=People,DC=corp,DC=test")
+        };
+        var service = CreateService(db, FreshAdmin(admin.Id), audit, resolver);
+
+        var result = await service.UpdateUserAsync(
+            target.Id, "Directory User", null, refreshLdapIdentity: true);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(1, resolver.ResolveCalls);
+        var identity = await db.UserIdentities.SingleAsync(candidate => candidate.UserId == target.Id);
+        Assert.Equal("CN=New Place,OU=People,DC=corp,DC=test", identity.DistinguishedName);
+        Assert.Contains(audit.Records, record =>
+            record.EventType == AuditEventTypes.UserDirectoryIdentityRefreshed);
+    }
+
+    [Fact]
+    public async Task UpdateUserAsync_RefreshLdapIdentity_LookupFailureLeavesStoredDn()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Directory User");
+        var realm = CreateLdapRealm();
+        target.AddIdentity(new UserIdentity(
+            "directory.user", realm, "CN=Old Place,OU=People,DC=corp,DC=test", isLdap: true));
+        db.Users.AddRange(admin, target);
+        db.AuthRealms.Add(realm);
+        await db.SaveChangesAsync();
+        var resolver = new StubLdapDirectoryService
+        {
+            ResolveResult = new LdapDirectoryResult(
+                false, "The LDAP directory account could not be resolved.", null)
+        };
+        var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService(), resolver);
+
+        var result = await service.UpdateUserAsync(
+            target.Id, "Directory Display", null, refreshLdapIdentity: true);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("could not be resolved", result.Error, StringComparison.OrdinalIgnoreCase);
+        var identity = await db.UserIdentities.SingleAsync(candidate => candidate.UserId == target.Id);
+        Assert.Equal("CN=Old Place,OU=People,DC=corp,DC=test", identity.DistinguishedName);
+    }
+
+    [Fact]
     public async Task UpdateUserAsync_StaleMfaIsDeniedWithoutMutation()
     {
         await using var db = CreateDbContext();

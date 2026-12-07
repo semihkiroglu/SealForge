@@ -1149,6 +1149,7 @@ public sealed class UserActionLockTests
             Guid targetUserId,
             string displayName,
             string? username,
+            bool refreshLdapIdentity = false,
             CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _updateUserCalls);

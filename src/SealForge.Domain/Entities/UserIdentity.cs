@@ -96,6 +96,23 @@ public class UserIdentity
         Username = username;
     }
 
+    /// <summary>
+    /// Updates the directory-owned distinguished name after a live LDAP
+    /// re-read. Local identities never carry a directory DN.
+    /// </summary>
+    public void ChangeDistinguishedName(string distinguishedName)
+    {
+        if (DeletedAt.HasValue)
+            return;
+
+        if (AuthRealm?.IsLdap != true)
+            throw new InvalidOperationException(
+                "Distinguished names apply only to LDAP identities.");
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(distinguishedName);
+        DistinguishedName = distinguishedName.Trim();
+    }
+
     public void SetEnabled(bool enabled)
     {
         if (!DeletedAt.HasValue)
