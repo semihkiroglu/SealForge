@@ -1026,7 +1026,9 @@
         string? statusLabel = null,
         Color? statusColor = null,
         IReadOnlyList<LockedInstanceDetail>? lockedInstances = null,
-        List<ModuleDetailRow>? moduleRows = null)
+        List<ModuleDetailRow>? moduleRows = null,
+        string? shortcutText = null,
+        string? shortcutHref = null)
     {
         var parameters = new DialogParameters<HealthCardDetailsDialog>
         {
@@ -1038,7 +1040,9 @@
             { d => d.LockedInstances, lockedInstances?.ToList() ?? [] },
             { d => d.InlineAlert, inlineAlert },
             { d => d.Volumes, volumes ?? [] },
-            { d => d.ModuleRows, moduleRows ?? [] }
+            { d => d.ModuleRows, moduleRows ?? [] },
+            { d => d.ShortcutText, shortcutText },
+            { d => d.ShortcutHref, shortcutHref }
         };
 
         var options = new DialogOptions
@@ -1492,7 +1496,9 @@
                     new("Timestamp authority", GetTsaValue(), ValueColor: GetTsaColor())
                 },
                 statusLabel: GetTokenStatusLabel(),
-                statusColor: GetTokenStatusColor());
+                statusColor: GetTokenStatusColor(),
+                shortcutText: "Open token settings",
+                shortcutHref: "/admin/tokens");
             return;
         }
 
@@ -1535,7 +1541,9 @@
             TokenEntry,
             details,
             inlineAlert,
-            lockedInstances: lockedInstances);
+            lockedInstances: lockedInstances,
+            shortcutText: "Open token settings",
+            shortcutHref: "/admin/tokens");
     }
 
     private async Task OpenModulesDialogAsync()
@@ -1573,7 +1581,9 @@
             details,
             statusLabel: GetModulesLabel(),
             statusColor: GetModulesColor(),
-            moduleRows: rows);
+            moduleRows: rows,
+            shortcutText: "Open module settings",
+            shortcutHref: "/admin/settings?section=modules");
     }
 
     private async Task OpenTrustBundleDialogAsync()

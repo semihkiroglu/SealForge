@@ -1,5 +1,6 @@
 @using Microsoft.Extensions.Diagnostics.HealthChecks
 @using MudBlazor
+@inject NavigationManager Navigation
 
 <MudDialog Class="sf-modal sf-health-details-dialog">
     <TitleContent>
@@ -113,6 +114,19 @@
         }
     </DialogContent>
     <DialogActions>
+        @if (!string.IsNullOrWhiteSpace(ShortcutHref))
+        {
+            <div class="sf-modal__secondary-actions">
+                <MudButton Variant="Variant.Outlined"
+                           Size="Size.Small"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Settings"
+                           OnClick="OpenShortcut"
+                           Class="sf-health-details-shortcut">
+                    @ShortcutText
+                </MudButton>
+            </div>
+        }
         <div class="sf-modal__primary-actions">
             <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => MudDialog.Close())">Close</MudButton>
         </div>
@@ -132,6 +146,17 @@
     [Parameter] public List<HealthVolumeMetric> Volumes { get; set; } = [];
     [Parameter] public string? InlineAlert { get; set; }
     [Parameter] public List<ModuleDetailRow> ModuleRows { get; set; } = [];
+    [Parameter] public string? ShortcutText { get; set; }
+    [Parameter] public string? ShortcutHref { get; set; }
+
+    private void OpenShortcut()
+    {
+        if (string.IsNullOrWhiteSpace(ShortcutHref))
+            return;
+
+        MudDialog.Close();
+        Navigation.NavigateTo(ShortcutHref);
+    }
 
     private static string FormatPercentage(double? value) =>
         value.HasValue ? $"{value.Value:0.##}%" : "—";
