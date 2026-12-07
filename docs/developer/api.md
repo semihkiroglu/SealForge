@@ -36,11 +36,11 @@ MFA and the `Admin` role.
 ## API Flow
 
 ```
-GET  /api/v1/signing-permissions    → List your own available permissions
-POST /api/v1/jobs           → Submit the artifact for signing
-GET  /api/v1/jobs/{jobId}   → Check the job status
-POST /api/v1/jobs/{jobId}/cancel → Cancel a job the worker is not handling
-GET  /api/v1/jobs/{jobId}/download → Download the signed artifact
+GET  /api/v1/signing-permissions        → List your own available permissions
+POST /api/v1/jobs                       → Submit the artifact for signing
+GET  /api/v1/jobs/{jobId}               → Check the job status
+POST /api/v1/jobs/{jobId}/cancel        → Cancel a job the worker is not handling
+GET  /api/v1/jobs/{jobId}/download      → Download the signed artifact
 ```
 
 There is **no synchronous endpoint**. Clients must poll status after submission.
@@ -361,7 +361,8 @@ curl --request POST \
 ## Download Signed Artifact
 
 Available only while the status is `ReadyForDownload`. Other statuses return
-`403 Forbidden` (empty body). This endpoint requires the `download` scope.
+`403 Forbidden` with a JSON error body. This endpoint requires the `download`
+scope.
 
 ```http
 GET /api/v1/jobs/{jobId}/download
@@ -392,7 +393,7 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/jobs/a1b2c3d4-e5f6-
 **Response** `200 OK`, `application/octet-stream` binary content.
 
 **Response** `403 Forbidden` — when the status is not `ReadyForDownload`;
-returns an empty body (ASP.NET Core default Forbid result).
+returns `{"error":"Download is not available for this job."}`.
 
 **Response** `404 Not Found` — when the job does not exist or the output
 artifact is not ready (`{"error":"Artifact not available."}`).
@@ -724,8 +725,7 @@ System backup and recovery are [host TUI operations](../operator/tui-installer.m
 | `503 Service Unavailable` | Temporary service issue |
 | `507 Insufficient Storage` | Storage volume does not have enough capacity to process this artifact |
 
-All error responses except the `403 Forbidden` on the download endpoint follow a
-consistent JSON format:
+All error responses follow a consistent JSON format:
 
 ```json
 {

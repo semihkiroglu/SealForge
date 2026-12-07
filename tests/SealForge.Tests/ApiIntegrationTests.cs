@@ -4,7 +4,6 @@ using System.Net.Http.Json;
 using System.Net.Mime;
 using System.Reflection;
 using System.Security.Cryptography;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -119,10 +118,6 @@ public class ApiIntegrationTests : IAsyncLifetime
                         services.Remove(rateDesc);
                     services.AddSingleton<IApiClientRateLimiter>(
                         new TestPermissiveRateLimiter());
-
-                    // Ensure Results.Forbid() uses the ApiKey scheme (not Cookie redirect)
-                    services.Configure<AuthenticationOptions>(options =>
-                        options.DefaultForbidScheme = AuthConstants.ApiKeyScheme);
 
                     // Override artifact storage with temp-dir-backed implementation
                     var storageDesc = services.SingleOrDefault(

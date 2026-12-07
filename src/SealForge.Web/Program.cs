@@ -928,7 +928,8 @@ var v1Api = app.MapGroup("/api/v1")
 v1Api.MapGet("/signing-permissions", async (HttpContext context, SealForgeDbContext db,
     ISigningPermissionAuthorizationService permissions, CancellationToken ct) =>
 {
-    if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var clientId)) return Results.Forbid();
+    if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var clientId))
+        return Results.Json(new { error = "API client identity is required." }, statusCode: StatusCodes.Status403Forbidden);
     var ids = await db.SigningAssignments.AsNoTracking().Where(p => p.ApiClientId == clientId && p.Enabled)
         .Select(p => p.Id).ToListAsync(ct);
     var allowed = new List<object>();
@@ -988,7 +989,7 @@ v1Api.MapPost("/jobs", async (
     {
         await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Denied, 403,
             metadata: new Dictionary<string, object?> { ["reason"] = "Signing permission denied", ["assignmentId"] = assignmentId }, cancellationToken: ct);
-        return Results.Forbid();
+        return Results.Json(new { error = "Signing permission denied." }, statusCode: StatusCodes.Status403Forbidden);
     }
 
     if (file == null || file.Length == 0)
@@ -1103,7 +1104,7 @@ v1Api.MapPost("/jobs", async (
         await storage.DeleteAsync(inputArtifactReference, CancellationToken.None);
         await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Denied, 403,
             metadata: new Dictionary<string, object?> { ["reason"] = "Signing permission changed during upload" }, cancellationToken: ct);
-        return Results.Forbid();
+        return Results.Json(new { error = "Signing permission changed during upload." }, statusCode: StatusCodes.Status403Forbidden);
     }
     var job = new SigningJob(
         file.FileName,
@@ -1240,7 +1241,7 @@ v1Api.MapGet("/jobs/{jobId:guid}/download", async (
             jobId: job.Id,
             clientCorrelationId: job.ClientCorrelationId,
             metadata: new Dictionary<string, object?> { ["status"] = job.Status.ToString(), ["reason"] = "Download gate denied" }, cancellationToken: ct);
-        return Results.Forbid();
+        return Results.Json(new { error = "Download is not available for this job." }, statusCode: StatusCodes.Status403Forbidden);
     }
 
     if (string.IsNullOrEmpty(job.OutputArtifactReference))

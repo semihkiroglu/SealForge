@@ -423,7 +423,7 @@
                             <tr><td><span class="sf-status sf-status-success">2xx</span></td><td>Success</td><td>Request completed.</td></tr>
                             <tr><td><span class="sf-status sf-status-error">400</span></td><td>Bad Request</td><td>Missing field or invalid artifact content.</td></tr>
                             <tr><td><span class="sf-status sf-status-error">401</span></td><td>Unauthorized</td><td>Missing or invalid Bearer API key.</td></tr>
-                            <tr><td><span class="sf-status sf-status-error">403</span></td><td>Forbidden</td><td>API scope is missing or download is not ready.</td></tr>
+                            <tr><td><span class="sf-status sf-status-error">403</span></td><td>Forbidden</td><td>API scope is missing, signing permission is denied, or download is not ready.</td></tr>
                             <tr><td><span class="sf-status sf-status-error">404</span></td><td>Not Found</td><td>Job or output artifact does not exist.</td></tr>
                             <tr><td><span class="sf-status sf-status-warning">413</span></td><td>Payload Too Large</td><td>Artifact exceeds the configured upload limit.</td></tr>
                             <tr><td><span class="sf-status sf-status-warning">415</span></td><td>Unsupported Artifact Type</td><td>Extension is not one of .exe, .dll, .msi, or .nupkg.</td></tr>
@@ -436,7 +436,7 @@
   "error": "Human-readable error message"
 }</code></pre>
                         <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                            The download endpoint may return an empty body for <code>403 Forbidden</code>; treat the status code as authoritative.
+                            <code>403 Forbidden</code> responses also use this standard JSON body.
                         </MudText>
                     </div>
                 </MudPaper>

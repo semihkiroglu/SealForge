@@ -4,7 +4,6 @@ using System.Net.Http.Json;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -57,7 +56,6 @@ public class ReadyForDownloadE2ETests : IAsyncLifetime
                 svcs.AddDbContext<SealForgeDbContext>(o => o.UseNpgsql(cs));
                 var rd = svcs.SingleOrDefault(d => d.ServiceType == typeof(IApiClientRateLimiter)); if (rd != null) svcs.Remove(rd);
                 svcs.AddSingleton<IApiClientRateLimiter>(new TestPermissiveRateLimiter());
-                svcs.Configure<AuthenticationOptions>(o => o.DefaultForbidScheme = AuthConstants.ApiKeyScheme);
                 var sd = svcs.SingleOrDefault(d => d.ServiceType == typeof(IArtifactStorage)); if (sd != null) svcs.Remove(sd);
                 svcs.AddSingleton<IArtifactStorage>(s);
                 var dd = svcs.SingleOrDefault(d => d.ServiceType == typeof(IArtifactTypeDetector)); if (dd != null) svcs.Remove(dd);
