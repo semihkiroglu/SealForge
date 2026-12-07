@@ -587,7 +587,7 @@
     private bool IsMappingRequired(TokenMigrationOldCertificate certificate)
     {
         if (_mode == TokenMigrationMode.NewToken)
-            return certificate.Assignments.EnabledCount > 0;
+            return !certificate.IsRetired && certificate.Assignments.EnabledCount > 0;
         return !certificate.IsRetired &&
             _preview is not null &&
             _preview.MissingFingerprints.Contains(certificate.Fingerprint) &&
