@@ -1010,6 +1010,10 @@ public sealed class AdminTokenMigrationService(
         Guid registrationId,
         CancellationToken cancellationToken)
     {
+        if (!await commandDb.RegisteredTokens.AsNoTracking()
+                .AnyAsync(token => token.Id == registrationId && token.Enabled, cancellationToken))
+            return false;
+
         var certificates = await commandDb.TokenCertificates.AsNoTracking()
             .Where(certificate => certificate.RegisteredTokenId == registrationId)
             .Select(certificate => certificate.Fingerprint)
