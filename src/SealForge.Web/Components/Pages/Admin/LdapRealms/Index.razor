@@ -202,7 +202,7 @@ else
                     <MudItem xs="12" md="6">
                         <MudTextField @bind-Value="_createBindDn" Label="@CreateBindDnLabel"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      HelperText="DN, UPN, DOMAIN\\account, or a bare account name. Bare names become name@<Base DN domain>."
+                                      HelperText="@BindIdentityHelperText"
                                       Error="@(_bindDnError is not null)" ErrorText="@_bindDnError" />
                     </MudItem>
                     <MudItem xs="12" md="6">
@@ -433,7 +433,7 @@ else
                         <MudItem xs="12" md="6">
                             <MudTextField @bind-Value="_editBindDn" Label="@EditBindDnLabel"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                          HelperText="DN, UPN, DOMAIN\\account, or a bare account name. Bare names become name@<Base DN domain>."
+                                          HelperText="@BindIdentityHelperText"
                                           Error="@(_editBindDnError is not null)" ErrorText="@_editBindDnError" />
                         </MudItem>
                         <MudItem xs="12" md="6">
@@ -669,6 +669,9 @@ else
     private bool _showDisableConfirmation;
     private LdapRealmDeletionImpact? _deleteImpact;
     private string? _deleteError;
+
+    private const string BindIdentityHelperText =
+        "DN, UPN, DOMAIN\\account, or a bare account name. Bare names become name@<Base DN domain>.";
 
     private string CreateBindDnLabel =>
         $"Bind identity{(string.IsNullOrEmpty(_createBindSecret) ? string.Empty : " *")}";
