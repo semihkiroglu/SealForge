@@ -381,7 +381,7 @@ class NativePostgresTests(unittest.TestCase):
                     (directory / ".env").write_text("POSTGRES_USER=fixture\nPOSTGRES_PASSWORD=fixture-db-only\n")
                     (directory / backup.COMPOSE).write_text("""services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?required}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
@@ -396,7 +396,7 @@ class NativePostgresTests(unittest.TestCase):
                     stacks.append(stack)
                     stack.compose("up", "-d", "--wait", "--wait-timeout", "40", timeout=60)
                     self.assertEqual(1, len(stack.validate_container_scope()))
-                    stack.postgres16()
+                    stack.postgres_current()
                 source, target = stacks
                 source.pg("psql", "-v", "ON_ERROR_STOP=1", "-c",
                           "CREATE TABLE fixture (value text); INSERT INTO fixture VALUES ('restored data');")
@@ -406,7 +406,7 @@ class NativePostgresTests(unittest.TestCase):
                 dump.seek(0)
                 dump.flush()
                 listing = backup.docker("run", "--rm", "--network", "none", "--pull", "never", "-i",
-                                        "postgres:16-alpine", "pg_restore", "--list", stdin=dump, timeout=30)
+                                        "postgres:18-alpine", "pg_restore", "--list", stdin=dump, timeout=30)
                 self.assertEqual(0, listing.returncode)
                 self.assertIn(b"fixture", listing.stdout)
                 dump.seek(0)

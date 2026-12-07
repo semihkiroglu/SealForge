@@ -58,7 +58,7 @@ publication, and digest recording are described in
 | `sealforge-worker-ca-init` | Same immutable worker image | none; `network_mode: none` | Root-only, one-shot CA validation/import into the shared trust volume |
 | `sealforge-pcscd` | Same immutable worker image | none; `network_mode: none` | Dedicated USB/CCID resource manager, activated by the physical-token override |
 | `sealforge-worker-jsign` | Build (local) / immutable `docker.io/sealforge/worker-jsign:<version>@sha256:<register-digest>` (production) | none (8081 internal only) | Non-root Jsign signing/verification and token status; accesses pcscd only through a Unix socket |
-| `postgres` | postgres:16-alpine | none (internal) | Database |
+| `postgres` | postgres:18-alpine | none (internal) | Database |
 
 ## Proxy Trust Boundary
 

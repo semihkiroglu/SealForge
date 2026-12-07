@@ -14,7 +14,7 @@ namespace SealForge.Tests;
 /// <summary>Real PostgreSQL constraints, least-privilege execution and atomic upgrade refusal.</summary>
 public sealed class PermissionPersistenceIntegrationTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:16-alpine")
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:18-alpine")
         .WithDatabase("sealforge").WithUsername("sealforge").WithPassword("test_password")
         .WithCleanUp(true).WithAutoRemove(true).Build();
 

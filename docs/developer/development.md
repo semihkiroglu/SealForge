@@ -4,7 +4,7 @@ SealForge consists of four components that work together:
 
 | Component | Role | How to debug |
 |---|---|---|
-| **PostgreSQL 16** | Database | Docker container (always) |
+| **PostgreSQL 18** | Database | Docker container (always) |
 | **nginx** | nginx TLS termination | Docker container |
 | **sealforge-web** | Blazor Server UI + REST API | VS F5 / `dotnet run` |
 | **sealforge-worker-jsign** | Background signing worker | Docker container (or `dotnet run`) |
@@ -610,7 +610,7 @@ dotnet test -v detailed
 ```
 
 Tests use **Testcontainers** for PostgreSQL — no Docker Compose is needed for
-the database. Testcontainers starts a fresh `postgres:16-alpine` container
+the database. Testcontainers starts a fresh `postgres:18-alpine` container
 for each test run.
 
 SoftHSM-based integration tests require `softhsm2` installed on the host. The

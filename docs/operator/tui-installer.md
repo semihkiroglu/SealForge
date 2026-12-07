@@ -397,7 +397,7 @@ architecture and a trusted installer with the matching Compose recipe.
 
 **Create** asks for a new output file in a root-controlled directory outside
 the installation. Let signing work finish first. The TUI pauses Web, nginx
-and the Worker, dumps PostgreSQL 16 and captures the files while application
+and the Worker, dumps PostgreSQL 18 and captures the files while application
 writes are stopped. It restarts the previously running writers after the
 operation. The `age` passphrase is entered in the terminal and never stored.
 The resulting archive is mode `600`. Copy it off the host and store the

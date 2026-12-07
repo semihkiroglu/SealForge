@@ -16,7 +16,7 @@ dotnet test
 ```
 
 **Docker is required for full verification.** PostgreSQL Testcontainers starts
-`postgres:16-alpine` containers for the relevant test fixtures.
+`postgres:18-alpine` containers for the relevant test fixtures.
 
 Without Docker, PostgreSQL-backed tests fail intentionally. A Docker-free
 "full verification" is INVALID and is never silently accepted as success.
@@ -52,7 +52,7 @@ Docker-backed tests. Select subsets explicitly by real class name.
 
 | Fixture | Backend | Docker required | Scope |
 |---------|---------|----------------|--------|
-| PostgreSQL Testcontainers | postgres:16-alpine | Yes | PostgreSQL persistence and API integration tests |
+| PostgreSQL Testcontainers | postgres:18-alpine | Yes | PostgreSQL persistence and API integration tests |
 | EF Core InMemory | In-memory | No | Domain/unit tests |
 
 Relational persistence, migrations, and database constraints are tested against

@@ -41,12 +41,12 @@ public static class PostgreSqlFixture
 {
     /// <summary>
     /// Creates a PostgreSql container with reasonable defaults for test use.
-    /// Uses PostgreSQL 16 (current stable) with a temporary database.
+    /// Uses PostgreSQL 18 (current stable) with a temporary database.
     /// </summary>
     public static PostgreSqlContainer CreateContainer()
     {
-        return new PostgreSqlBuilder("postgres:16-alpine")
-            .WithImage("postgres:16-alpine")
+        return new PostgreSqlBuilder("postgres:18-alpine")
+            .WithImage("postgres:18-alpine")
             .WithDatabase("sealforge_test")
             .WithUsername("sealforge")
             .WithPassword("test_password")

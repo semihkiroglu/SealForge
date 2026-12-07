@@ -415,7 +415,7 @@ class Stack:
                             '--username="$POSTGRES_USER" --dbname=sealforge "$@"',
                             "sealforge-backup", command, *args, stdout=stdout, stdin=stdin, timeout=timeout)
 
-    def postgres16(self):
+    def postgres_current(self):
         # The image's initialization server listens only on a Unix socket.
         deadline = time.monotonic() + 30
         while True:
@@ -426,7 +426,7 @@ class Stack:
             except (BackupError, subprocess.TimeoutExpired):
                 require(time.monotonic() < deadline, "PostgreSQL is not ready or did not accept its credentials.")
                 time.sleep(1)
-        require(version.isdigit() and int(version) // 10000 == 16, "PostgreSQL 16 is required.")
+        require(version.isdigit() and int(version) // 10000 == 18, "PostgreSQL 18 is required.")
 
     def quiesce(self, running):
         ingress = [name for name in running if name in WRITERS[:2]]
@@ -550,7 +550,7 @@ def create(source, target, installer):
                     "Required application key material is missing or invalid.")
     running = stack.running()
     require("postgres" in running, "The source database must be running.")
-    stack.postgres16()
+    stack.postgres_current()
     with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".sealforge-", delete=False) as encrypted:
         partial = Path(encrypted.name)
         try:
@@ -658,7 +658,7 @@ def activate(candidate, previous, dump, values, target):
             previous.compose("down", "--timeout", "60", timeout=180)
         candidate_started = True
         candidate.compose(*up, "--wait", "--wait-timeout", "60", "postgres", timeout=100)
-        candidate.postgres16()
+        candidate.postgres_current()
         dump.seek(0)
         candidate.pg("pg_restore", "--single-transaction", "--exit-on-error", "--no-owner", "--no-acl",
                      stdin=dump)
@@ -761,7 +761,7 @@ def restore(backup, destination, installer, replace):
             dump.seek(0)
             dump.flush()
             result = docker("run", "--rm", "--network", "none", "--pull", "never", "-i",
-                            "postgres:16-alpine", "pg_restore", "--list",
+                            "postgres:18-alpine", "pg_restore", "--list",
                             stdin=dump, stdout=subprocess.DEVNULL, timeout=30)
             require(result.returncode == 0, "PostgreSQL archive validation failed.")
             activate(candidate, previous, dump, values, target)

@@ -247,14 +247,16 @@ services:
     logging: *default-logging
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: sealforge
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # PostgreSQL 18 images use version-specific data directories under
+      # /var/lib/postgresql; mount the parent, not the pre-18 data path.
+      - pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
