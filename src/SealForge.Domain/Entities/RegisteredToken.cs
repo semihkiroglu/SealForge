@@ -20,7 +20,7 @@ public sealed class RegisteredToken
     public RegisteredToken(ulong slotId, string modulePath, string label, string serial, string manufacturer)
     {
         if (string.IsNullOrWhiteSpace(modulePath) || !Path.IsPathFullyQualified(modulePath) ||
-            !IsSharedObjectPath(modulePath) || modulePath.Any(c => char.IsControl(c) || c is '"' or '\''))
+            !modulePath.EndsWith(".so", StringComparison.Ordinal) || modulePath.Any(c => char.IsControl(c) || c is '"' or '\''))
             throw new ArgumentException("An absolute Linux PKCS#11 module path is required.", nameof(modulePath));
         if (string.IsNullOrWhiteSpace(serial) || string.IsNullOrWhiteSpace(manufacturer))
             throw new ArgumentException("A token serial and manufacturer are required for stable identity.");
@@ -44,20 +44,4 @@ public sealed class RegisteredToken
     }
 
     public void Retire() => Enabled = false;
-
-    // Versioned vendor modules such as libeToken.so.10.9.6885 are valid load targets.
-    private static bool IsSharedObjectPath(string path)
-    {
-        var fileName = Path.GetFileName(path);
-        var marker = fileName.LastIndexOf(".so", StringComparison.Ordinal);
-        if (marker <= 0)
-            return false;
-        var suffix = fileName[(marker + 3)..];
-        if (suffix.Length == 0)
-            return true;
-        if (suffix[0] != '.')
-            return false;
-        return suffix[1..].Split('.', StringSplitOptions.None)
-            .All(part => part.Length > 0 && part.All(char.IsAsciiDigit));
-    }
 }
