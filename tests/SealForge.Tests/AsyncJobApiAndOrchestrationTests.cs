@@ -511,9 +511,9 @@ public class SigningJobProcessorTests
         // Assert
         Assert.True(keyAccessState.IsLocked);
         Assert.False(keyAccessState.CanSign);
-        Assert.Equal(SigningJobStatus.AwaitingPin, result);
-        // Verify the job is held for PIN recovery, not automatically retried.
-        Assert.Equal(SigningJobStatus.AwaitingPin, job.Status);
+        Assert.Equal(SigningJobStatus.BlockedByTokenState, result);
+        // A soft-lock is terminal for this job; recovery requires an admin re-enable.
+        Assert.Equal(SigningJobStatus.BlockedByTokenState, job.Status);
     }
 
     [Fact]
@@ -542,12 +542,12 @@ public class SigningJobProcessorTests
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
 
         // Assert
-        Assert.Equal(SigningJobStatus.AwaitingPin, result);
+        Assert.Equal(SigningJobStatus.BlockedByTokenState, result);
         Assert.True(keyAccessState.IsLocked);
         var tokenSoftLock = Assert.Single(audit.AuditRecords,
             r => r.EventType == AuditEventTypes.TokenSoftLock);
         var blocked = Assert.Single(audit.AuditRecords,
-            r => r.EventType == AuditEventTypes.JobAwaitingPin);
+            r => r.EventType == AuditEventTypes.JobBlockedByTokenState);
         Assert.Equal("TokenState", tokenSoftLock.Category);
         Assert.Equal("TokenState", blocked.Category);
         Assert.Equal(AuditOutcomes.Failure, tokenSoftLock.Outcome);
@@ -658,7 +658,7 @@ public class SigningJobProcessorTests
 
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
 
-        Assert.Equal(SigningJobStatus.AwaitingPin, result);
+        Assert.Equal(SigningJobStatus.BlockedByTokenState, result);
         Assert.True(keyAccessState.IsLocked);
         Assert.Equal(2, keyAccess.CallCount);
         Assert.Contains(audit.AuditRecords, record =>
@@ -699,7 +699,7 @@ public class SigningJobProcessorTests
 
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
 
-        Assert.Equal(SigningJobStatus.AwaitingPin, result);
+        Assert.Equal(SigningJobStatus.BlockedByTokenState, result);
         Assert.True(keyAccessState.IsLocked);
         Assert.Equal(1, keyAccessCalls);
         Assert.DoesNotContain("jsign-test-pin", keyAccessState.SanitizedSummary ?? string.Empty);
@@ -774,7 +774,7 @@ public class SigningJobProcessorTests
 
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
 
-        Assert.Equal(SigningJobStatus.AwaitingPin, result);
+        Assert.Equal(SigningJobStatus.BlockedByTokenState, result);
         Assert.True(keyAccessState.IsLocked);
         Assert.Equal(1, keyAccessCalls);
     }

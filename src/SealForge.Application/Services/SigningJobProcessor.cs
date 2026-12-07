@@ -401,17 +401,19 @@ public class SigningJobProcessor
         var keyResult = await _keyAccessProvider.SelectKeyAsync(target, cancellationToken);
         if (!keyResult.Success)
         {
-            // Soft-lock the key access state — no automatic retry
+            // Soft-lock the key access state — no automatic retry. The job is
+            // terminal because recovery requires an admin re-enable, not only
+            // a PIN re-entry.
             var message = keyResult.Message ?? "Key access error";
             keyAccessState.SoftLock(message);
             await ZeroizePinAfterTokenFailureAsync(job);
-            job.AwaitPin("PIN zeroized after token access failure; administrator PIN re-entry is required.");
+            job.BlockByTokenState();
             await RecordTokenAuditAsync(
                 job, keyAccessState, AuditEventTypes.TokenSoftLock, AuditOutcomes.Failure,
                 "KeyAccess", message, cancellationToken);
             await RecordTokenAuditAsync(
-                job, keyAccessState, AuditEventTypes.JobAwaitingPin, AuditOutcomes.Blocked,
-                "KeyAccessPinZeroized", keyAccessState.SanitizedSummary, cancellationToken);
+                job, keyAccessState, AuditEventTypes.JobBlockedByTokenState, AuditOutcomes.Blocked,
+                "KeyAccessSoftLock", keyAccessState.SanitizedSummary, cancellationToken);
             return new KeyAccessOutcome(null, job.Status);
         }
 
@@ -442,13 +444,13 @@ public class SigningJobProcessor
             var tokenMessage = signResult.Message ?? "Jsign reported a PKCS#11 key access failure.";
             keyAccessState.SoftLock(tokenMessage);
             await ZeroizePinAfterTokenFailureAsync(job);
-            job.AwaitPin("PIN zeroized after token access failure; administrator PIN re-entry is required.");
+            job.BlockByTokenState();
             await RecordTokenAuditAsync(
                 job, keyAccessState, AuditEventTypes.TokenSoftLock, AuditOutcomes.Failure,
                 "JsignTokenAccess", tokenMessage, cancellationToken);
             await RecordTokenAuditAsync(
-                job, keyAccessState, AuditEventTypes.JobAwaitingPin, AuditOutcomes.Blocked,
-                "JsignTokenAccessPinZeroized", keyAccessState.SanitizedSummary, cancellationToken);
+                job, keyAccessState, AuditEventTypes.JobBlockedByTokenState, AuditOutcomes.Blocked,
+                "JsignTokenAccessSoftLock", keyAccessState.SanitizedSummary, cancellationToken);
             await CleanupFailedArtifacts(job, cancellationToken);
             return job.Status;
         }
@@ -463,13 +465,13 @@ public class SigningJobProcessor
             var tokenMessage = postSigningKeyResult.Message ?? "Key access error after signing failure";
             keyAccessState.SoftLock(tokenMessage);
             await ZeroizePinAfterTokenFailureAsync(job);
-            job.AwaitPin("PIN zeroized after token access failure; administrator PIN re-entry is required.");
+            job.BlockByTokenState();
             await RecordTokenAuditAsync(
                 job, keyAccessState, AuditEventTypes.TokenSoftLock, AuditOutcomes.Failure,
                 "PostSigningKeyAccess", tokenMessage, cancellationToken);
             await RecordTokenAuditAsync(
-                job, keyAccessState, AuditEventTypes.JobAwaitingPin, AuditOutcomes.Blocked,
-                "PostSigningKeyAccessPinZeroized", keyAccessState.SanitizedSummary, cancellationToken);
+                job, keyAccessState, AuditEventTypes.JobBlockedByTokenState, AuditOutcomes.Blocked,
+                "PostSigningKeyAccessSoftLock", keyAccessState.SanitizedSummary, cancellationToken);
             await CleanupFailedArtifacts(job, cancellationToken);
             return job.Status;
         }
