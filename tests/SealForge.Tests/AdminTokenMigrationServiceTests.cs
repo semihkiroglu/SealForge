@@ -347,6 +347,7 @@ public sealed class AdminTokenMigrationServiceTests
         var assignment = Assignment("Alice Release", user.Id, retired, enabled: true);
         db.AddRange(token, user, assignment);
         await db.SaveChangesAsync();
+        var oldRevision = assignment.Revision;
         var service = CreateService(db, FreshAdmin(admin.Id), Slot(token, retired));
         var preview = await service.PreviewCurrentTokenAsync(token.Id);
         Assert.True(preview.Succeeded, preview.Error);
@@ -362,6 +363,7 @@ public sealed class AdminTokenMigrationServiceTests
         Assert.False(retired.IsRetired);
         Assert.Equal(retired.Id, assignment.TokenCertificateId);
         Assert.True(assignment.Enabled);
+        Assert.NotEqual(oldRevision, assignment.Revision);
     }
 
     [Fact]

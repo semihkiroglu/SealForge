@@ -330,6 +330,10 @@
             .Where(certificate => certificate.Assignments.TotalCount > 0)
             .ToArray() ?? [];
 
+    private bool HasMappingContent =>
+        MappingRows.Count > 0 ||
+        _preview is { ReactivatableFingerprints.Count: > 0 };
+
     private bool CanContinueMapping =>
         MappingRows
             .Where(IsMappingRequired)
@@ -577,9 +581,7 @@
             _messageIsError = true;
         }
 
-        _step = MappingRows.Count == 0 && _preview.ReactivatableFingerprints.Count == 0
-            ? Step.Review
-            : Step.Mapping;
+        _step = HasMappingContent ? Step.Mapping : Step.Review;
     }
 
     private bool IsMappingRequired(TokenMigrationOldCertificate certificate)
@@ -703,7 +705,8 @@
         {
             Step.Pin => Step.Target,
             Step.Mapping => _mode == TokenMigrationMode.NewToken ? Step.Pin : Step.Entry,
-            Step.Review => Step.Mapping,
+            Step.Review when HasMappingContent => Step.Mapping,
+            Step.Review => _mode == TokenMigrationMode.NewToken ? Step.Pin : Step.Entry,
             _ => Step.Entry
         };
         if (_step == Step.Entry)

@@ -464,6 +464,7 @@ public sealed class AdminTokenMigrationService(
         }
 
         var reactivated = 0;
+        var updated = 0;
         foreach (var fingerprint in reactivate)
         {
             var certificate = registration.Certificates.Single(
@@ -471,11 +472,24 @@ public sealed class AdminTokenMigrationService(
             if (certificate.IsRetired)
             {
                 certificate.Reactivate();
+                foreach (var assignment in assignments.Where(
+                    candidate => candidate.TokenCertificateId == certificate.Id))
+                {
+                    // Authority returns with the reactivated certificate.
+                    // Bump every bound revision so in-flight jobs fail closed.
+                    assignment.Configure(
+                        assignment.Name,
+                        assignment.UserId,
+                        assignment.ApiClientId,
+                        certificate.Id,
+                        assignment.Enabled,
+                        assignment.RequiresAdminApproval);
+                    updated++;
+                }
                 reactivated++;
             }
         }
 
-        var updated = 0;
         foreach (var assignment in assignments)
         {
             if (!mappingByOld.TryGetValue(
