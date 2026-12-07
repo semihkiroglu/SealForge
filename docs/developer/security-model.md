@@ -275,11 +275,12 @@ exists.
   identity requires an explicit new bind secret and a connection check before
   saving; a stored secret is never sent to a different target implicitly. Base
   DN and search filter remain fixed in this scope.
-- LDAP credentials are never sent over cleartext. Port 636 uses LDAPS and is
-  the recommended default; other ports require a successful StartTLS
-  negotiation before the bind. The `LdapUseTls` column defaults to true and is
-  set by the authentication migration; the only cleartext exception is a
-  loopback test directory.
+- LDAP transport is explicit: `LDAPS` (recommended default, normally port 636),
+  `StartTLS` (normally port 389), or `Insecure` (no transport encryption).
+  `Insecure` is a deliberate operator opt-in: the realm form warns that bind
+  credentials travel in clear text, the health page raises a critical
+  `LDAP_INSECURE_TRANSPORT` warning, and the choice is audited. The default is
+  `LDAPS`; no mode is inferred from the port.
 - Deleting an LDAP realm archives it, clears its stored bind secret, and
   retires its SealForge identities. Accounts with no other active identity are
   soft-deleted; accounts with another realm identity keep their account and MFA

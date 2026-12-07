@@ -282,10 +282,12 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
-                    b.Property<bool>("LdapUseTls")
+                    b.Property<string>("LdapTransportMode")
+                        .IsRequired()
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(true);
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Ldaps");
 
                     b.Property<string>("Name")
                         .IsRequired()

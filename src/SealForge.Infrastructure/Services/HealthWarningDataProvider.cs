@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SealForge.Application.Interfaces;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 
 namespace SealForge.Infrastructure.Services;
@@ -41,6 +42,24 @@ public sealed class HealthWarningDataProvider : IHealthWarningDataProvider
         {
             return await _db.ApiClients
                 .AnyAsync(c => c.DeletedAt == null && string.IsNullOrWhiteSpace(c.IpAllowlist), cancellationToken);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public async Task<bool> HasInsecureLdapRealmAsync(
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await _db.AuthRealms.AnyAsync(
+                realm => realm.DeletedAt == null &&
+                    realm.Enabled &&
+                    realm.ProviderType == AuthRealmProviderType.Ldap &&
+                    realm.LdapTransportMode == LdapTransportMode.Insecure,
+                cancellationToken);
         }
         catch
         {

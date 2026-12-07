@@ -971,5 +971,9 @@ public sealed class HealthWarningServiceTokenTests
         public Task<bool> HasApiClientWithoutIpAllowlistAsync(
             CancellationToken cancellationToken = default)
             => Task.FromResult(_apiClientWithoutAllowlist);
+
+        public Task<bool> HasInsecureLdapRealmAsync(
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(false);
     }
 }

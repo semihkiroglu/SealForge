@@ -219,9 +219,9 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
             : realm.LdapFilter;
         filter = filter.Replace("{0}", "*", StringComparison.Ordinal);
         _logger.LogInformation(
-            "LDAP listing for realm {Realm}: server={Server} effective={EffectiveServer} port={Port} tls={Tls} base={BaseDn} filter={Filter}",
+            "LDAP listing for realm {Realm}: server={Server} effective={EffectiveServer} port={Port} transport={Transport} base={BaseDn} filter={Filter}",
             realm.Name, realm.LdapServer, LdapConnectionFactory.SelectReachableHost(realm),
-            realm.LdapPort, realm.LdapUseTls, realm.LdapBaseDn, filter);
+            realm.LdapPort, realm.LdapTransportMode, realm.LdapBaseDn, filter);
 
         var stage = "creating the LDAP connection";
         try

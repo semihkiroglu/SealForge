@@ -89,6 +89,7 @@ public sealed class RealmMigrationPostgreSqlTests : IAsyncLifetime
             Assert.True(ldap.Enabled);
             Assert.Equal("ldap.example.test", ldap.LdapServer);
             Assert.Equal(636, ldap.LdapPort);
+            Assert.Equal(LdapTransportMode.Ldaps, ldap.LdapTransportMode);
             Assert.Equal("dc=example,dc=test", ldap.LdapBaseDn);
             Assert.Equal("cn=svc,dc=example,dc=test", ldap.LdapBindDn);
             Assert.Equal("fixture-envelope", ldap.LdapBindSecret);

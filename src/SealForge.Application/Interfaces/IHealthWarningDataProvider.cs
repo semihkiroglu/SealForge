@@ -12,4 +12,7 @@ public interface IHealthWarningDataProvider
 
     /// <summary>True when at least one API client has no IP allowlist configured.</summary>
     Task<bool> HasApiClientWithoutIpAllowlistAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>True when an enabled LDAP realm uses unencrypted transport.</summary>
+    Task<bool> HasInsecureLdapRealmAsync(CancellationToken cancellationToken = default);
 }

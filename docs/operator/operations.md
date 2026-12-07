@@ -19,9 +19,15 @@ SealForge stores these fields locally but does not provide an edit form for
 them. Use **Admin → Users → Sync from realm** for one user, or **Admin →
 Realms → Sync users** for every linked identity in a realm.
 
-Prefer port 636 (LDAPS) for Active Directory. Port 389 requires StartTLS;
-some .NET LDAP clients fail that handshake even when the directory and CA are
-correct.
+Choose the LDAP transport explicitly in Add/Edit Realm:
+`LDAPS` (recommended, normally port 636), `StartTLS` (normally port 389), or
+`Insecure` (no transport encryption). `Insecure` sends the bind identity and
+secret in clear text; use it only in an isolated lab, never on a shared
+network. The admin health page raises a critical warning while an enabled realm
+uses it.
+
+Prefer LDAPS for Active Directory. Some .NET LDAP clients fail the StartTLS
+handshake even when the directory and CA are correct.
 
 The first sync stores the directory's immutable object ID (`objectGUID` for
 Active Directory, `entryUUID` for OpenLDAP). Later syncs match by that ID, so a

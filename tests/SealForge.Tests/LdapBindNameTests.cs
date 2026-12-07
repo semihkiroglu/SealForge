@@ -76,20 +76,23 @@ public sealed class LdapBindNameTests
     }
 
     [Fact]
-    public void NewRealm_RequiresTlsByDefault()
+    public void NewRealm_DefaultsToStartTlsOnPort389()
     {
-        Assert.True(Realm("DC=c2tech,DC=local").LdapUseTls);
+        Assert.Equal(
+            LdapTransportMode.StartTls,
+            Realm("DC=c2tech,DC=local").LdapTransportMode);
     }
 
     [Fact]
-    public void CleartextBind_ToRemoteDirectory_IsRejectedBeforeConnecting()
+    public void InsecureTransport_IsExplicitlyAllowed()
     {
         var realm = new AuthRealm("Corp", AuthRealmProviderType.Ldap);
         realm.ConfigureLdap(
-            "ldap.example.com", 389, "DC=example,DC=com", null, null, null,
-            useTls: false);
+            "127.0.0.1", 389, "DC=example,DC=com", null, null, null,
+            transportMode: LdapTransportMode.Insecure);
 
-        Assert.Throws<InvalidOperationException>(() => LdapConnectionFactory.Create(realm));
+        using var connection = LdapConnectionFactory.Create(realm);
+        Assert.NotEqual(LdapTransportMode.Ldaps, realm.LdapTransportMode);
     }
 
     [Fact]

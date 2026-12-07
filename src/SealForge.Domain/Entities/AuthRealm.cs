@@ -30,7 +30,7 @@ public class AuthRealm
 
     public string? LdapServer { get; private set; }
     public int? LdapPort { get; private set; }
-    public bool LdapUseTls { get; private set; } = true;
+    public LdapTransportMode LdapTransportMode { get; private set; } = SealForge.Domain.Enums.LdapTransportMode.Ldaps;
     public string? LdapBindDn { get; private set; }
     public string? LdapBindSecret { get; private set; } // Encrypted at rest in DB
     public string? LdapBaseDn { get; private set; }
@@ -79,7 +79,7 @@ public class AuthRealm
         string? bindDn,
         string? bindSecret,
         string? filter,
-        bool useTls = true)
+        LdapTransportMode? transportMode = null)
     {
         if (!IsLdap)
             throw new InvalidOperationException("The built-in local realm cannot be configured as an LDAP realm.");
@@ -93,9 +93,15 @@ public class AuthRealm
         if (string.IsNullOrWhiteSpace(baseDn))
             throw new ArgumentException("Base DN is required.", nameof(baseDn));
 
+        if (transportMode is { } mode && !Enum.IsDefined(mode))
+            throw new ArgumentOutOfRangeException(nameof(transportMode), "Unknown LDAP transport mode.");
+
         LdapServer = server.Trim();
         LdapPort = port;
-        LdapUseTls = useTls;
+        LdapTransportMode = transportMode ??
+            (port == 636
+                ? SealForge.Domain.Enums.LdapTransportMode.Ldaps
+                : SealForge.Domain.Enums.LdapTransportMode.StartTls);
         LdapBaseDn = baseDn.Trim();
         LdapBindDn = string.IsNullOrWhiteSpace(bindDn) ? null : bindDn.Trim();
         // Plaintext stays on the entity; the DbContext converter protects it at rest.
@@ -113,7 +119,7 @@ public class AuthRealm
         string? bindDn,
         string? bindSecret,
         string? filter,
-        bool useTls = true)
+        LdapTransportMode? transportMode = null)
     {
         if (!IsLdap)
             throw new InvalidOperationException("The built-in local realm cannot be configured as an LDAP realm.");
@@ -124,9 +130,15 @@ public class AuthRealm
         if (port is < 1 or > 65535)
             throw new ArgumentOutOfRangeException(nameof(port), "LDAP port must be between 1 and 65535.");
 
+        if (transportMode is { } mode && !Enum.IsDefined(mode))
+            throw new ArgumentOutOfRangeException(nameof(transportMode), "Unknown LDAP transport mode.");
+
         LdapServer = server.Trim();
         LdapPort = port;
-        LdapUseTls = useTls;
+        LdapTransportMode = transportMode ??
+            (port == 636
+                ? SealForge.Domain.Enums.LdapTransportMode.Ldaps
+                : SealForge.Domain.Enums.LdapTransportMode.StartTls);
         LdapBindDn = string.IsNullOrWhiteSpace(bindDn) ? null : bindDn.Trim();
         // Plaintext stays on the entity; the DbContext converter protects it at rest.
         LdapBindSecret = string.IsNullOrEmpty(bindSecret) ? null : bindSecret;

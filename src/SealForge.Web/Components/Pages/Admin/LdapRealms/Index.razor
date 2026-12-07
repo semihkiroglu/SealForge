@@ -176,6 +176,24 @@ else
                                       Error="@(_portError is not null)" ErrorText="@_portError" />
                     </MudItem>
                     <MudItem xs="12">
+                        <MudSelect T="LdapTransportMode" @bind-Value="_createTransportMode"
+                                   @bind-Value:after="OnCreateTransportModeChanged"
+                                   Label="Transport *"
+                                   Variant="Variant.Outlined" FullWidth="true"
+                                   Error="@(_createTransportModeError is not null)"
+                                   ErrorText="@_createTransportModeError">
+                            <MudSelectItem T="LdapTransportMode" Value="@LdapTransportMode.Ldaps">LDAPS (recommended)</MudSelectItem>
+                            <MudSelectItem T="LdapTransportMode" Value="@LdapTransportMode.StartTls">StartTLS</MudSelectItem>
+                            <MudSelectItem T="LdapTransportMode" Value="@LdapTransportMode.Insecure">Insecure — no transport encryption</MudSelectItem>
+                        </MudSelect>
+                        @if (_createTransportMode == LdapTransportMode.Insecure)
+                        {
+                            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                                Bind DN and bind secret will travel over the network in clear text. Use only in an isolated lab network.
+                            </MudAlert>
+                        }
+                    </MudItem>
+                    <MudItem xs="12">
                         <MudTextField @bind-Value="_createBaseDn" Label="Base DN *"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       Placeholder="DC=example,DC=com"
@@ -391,6 +409,24 @@ else
                                           Error="@(_editPortError is not null)" ErrorText="@_editPortError" />
                         </MudItem>
                         <MudItem xs="12">
+                            <MudSelect T="LdapTransportMode" @bind-Value="_editTransportMode"
+                                       @bind-Value:after="OnEditTransportModeChanged"
+                                       Label="Transport *"
+                                       Variant="Variant.Outlined" FullWidth="true"
+                                       Error="@(_editTransportModeError is not null)"
+                                       ErrorText="@_editTransportModeError">
+                                <MudSelectItem T="LdapTransportMode" Value="@LdapTransportMode.Ldaps">LDAPS (recommended)</MudSelectItem>
+                                <MudSelectItem T="LdapTransportMode" Value="@LdapTransportMode.StartTls">StartTLS</MudSelectItem>
+                                <MudSelectItem T="LdapTransportMode" Value="@LdapTransportMode.Insecure">Insecure — no transport encryption</MudSelectItem>
+                            </MudSelect>
+                            @if (_editTransportMode == LdapTransportMode.Insecure)
+                            {
+                                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                                    Bind DN and bind secret will travel over the network in clear text. Use only in an isolated lab network.
+                                </MudAlert>
+                            }
+                        </MudItem>
+                        <MudItem xs="12">
                             <MudTextField T="string" Value="@(_selectedRealm.LdapBaseDn ?? "—")" Label="Base DN"
                                           Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
                         </MudItem>
@@ -429,6 +465,7 @@ else
                     {
                         <DetailField Label="LDAP Server" Value="@(_selectedRealm.LdapServer ?? "—")" />
                         <DetailField Label="LDAP Port" Value="@(_selectedRealm.LdapPort?.ToString() ?? "—")" />
+                        <DetailField Label="LDAP Transport" Value="@_selectedRealm.LdapTransportMode.ToString()" />
                         <DetailField Label="Base DN" Value="@(_selectedRealm.LdapBaseDn ?? "—")" />
                         <DetailField Label="Bind DN" Value="@(_selectedRealm.LdapBindDn ?? "—")" />
                         <DetailField Label="Search Filter" Value="@(_selectedRealm.LdapFilter ?? "—")" />
@@ -580,6 +617,8 @@ else
     private string _createName = string.Empty;
     private string _createServer = string.Empty;
     private string _createPort = "636";
+    private LdapTransportMode _createTransportMode = LdapTransportMode.Ldaps;
+    private string? _createTransportModeError;
     private string _createBaseDn = string.Empty;
     private string _createBindDn = string.Empty;
     private string _createBindSecret = string.Empty;
@@ -612,6 +651,8 @@ else
     private string _editName = string.Empty;
     private string _editServer = string.Empty;
     private string _editPort = "636";
+    private LdapTransportMode _editTransportMode = LdapTransportMode.Ldaps;
+    private string? _editTransportModeError;
     private string _editBindDn = string.Empty;
     private string _editBindSecret = string.Empty;
     private string _editFilter = AuthRealm.DefaultLdapFilter;
@@ -704,6 +745,28 @@ else
 
     private AuthRealmProviderType _createProviderType = AuthRealmProviderType.Ldap;
 
+    private void OnCreateTransportModeChanged()
+    {
+        _createTransportModeError = null;
+        _createPort = _createTransportMode switch
+        {
+            LdapTransportMode.Ldaps => "636",
+            LdapTransportMode.StartTls => "389",
+            _ => "389"
+        };
+    }
+
+    private void OnEditTransportModeChanged()
+    {
+        _editTransportModeError = null;
+        _editPort = _editTransportMode switch
+        {
+            LdapTransportMode.Ldaps => "636",
+            LdapTransportMode.StartTls => "389",
+            _ => "389"
+        };
+    }
+
     private void OpenCreateDialog(AuthRealmProviderType providerType)
     {
         if (_createBusy)
@@ -735,6 +798,8 @@ else
         _createName = string.Empty;
         _createServer = string.Empty;
         _createPort = "636";
+        _createTransportMode = LdapTransportMode.Ldaps;
+        _createTransportModeError = null;
         _createBaseDn = string.Empty;
         _createBindDn = string.Empty;
         _createBindSecret = string.Empty;
@@ -911,13 +976,15 @@ else
                     ? (string.IsNullOrWhiteSpace(_editName) ? "connection-test" : _editName.Trim())
                     : string.IsNullOrWhiteSpace(_createName) ? "connection-test" : _createName.Trim();
                 probe = new AuthRealm(name, AuthRealmProviderType.Ldap);
+                var transportMode = _testForEdit ? _editTransportMode : _createTransportMode;
                 probe.ConfigureLdap(
                     normalizedServer,
                     port,
                     baseDn,
                     normalizedBindDn,
                     configuredSecret,
-                    filter);
+                    filter,
+                    transportMode);
                 if (_testForEdit && _selectedRealm is { Enabled: false })
                     probe.SetEnabled(false);
             }
@@ -999,7 +1066,8 @@ else
             _createBindDn,
             _createBindSecret,
             _createFilter,
-            _createEnabled));
+            _createEnabled,
+            _createTransportMode));
 
         if (!result.Succeeded)
         {
@@ -1025,6 +1093,7 @@ else
         _bindDnError = errors.GetValueOrDefault("BindDn");
         _bindSecretError = errors.GetValueOrDefault("BindSecret");
         _filterError = errors.GetValueOrDefault("SearchFilter");
+        _createTransportModeError = errors.GetValueOrDefault("TransportMode");
     }
 
     private async Task SyncRealmUsersAsync()
@@ -1142,6 +1211,8 @@ else
         _editName = _selectedRealm.Name;
         _editServer = _selectedRealm.LdapServer ?? string.Empty;
         _editPort = _selectedRealm.LdapPort?.ToString() ?? "636";
+        _editTransportMode = _selectedRealm.LdapTransportMode;
+        _editTransportModeError = null;
         _editBindDn = _selectedRealm.LdapBindDn ?? string.Empty;
         _editBindSecret = string.Empty;
         _editFilter = _selectedRealm.LdapFilter ?? AuthRealm.DefaultLdapFilter;
@@ -1191,6 +1262,7 @@ else
         var editBindDn = _editBindDn;
         var editBindSecret = _editBindSecret;
         var editFilter = _editFilter;
+        var editTransportMode = _editTransportMode;
 
         try
         {
@@ -1203,13 +1275,13 @@ else
 
             if (!authorization.IsMfaFresh)
             {
-                _pendingCreateAction = () => SaveRealmEditCoreAsync(realmId, editName, editServer, editPort, editBindDn, editBindSecret, editFilter);
+                _pendingCreateAction = () => SaveRealmEditCoreAsync(realmId, editName, editServer, editPort, editBindDn, editBindSecret, editFilter, editTransportMode);
                 _mfaActionDescription = "editing this realm";
                 _showMfaReVerification = true;
                 return;
             }
 
-            await SaveRealmEditCoreAsync(realmId, editName, editServer, editPort, editBindDn, editBindSecret, editFilter);
+            await SaveRealmEditCoreAsync(realmId, editName, editServer, editPort, editBindDn, editBindSecret, editFilter, editTransportMode);
         }
         catch (Exception)
         {
@@ -1226,7 +1298,15 @@ else
         }
     }
 
-    private async Task SaveRealmEditCoreAsync(Guid realmId, string editName, string editServer, string editPort, string editBindDn, string editBindSecret, string editFilter)
+    private async Task SaveRealmEditCoreAsync(
+        Guid realmId,
+        string editName,
+        string editServer,
+        string editPort,
+        string editBindDn,
+        string editBindSecret,
+        string editFilter,
+        LdapTransportMode editTransportMode)
     {
         var result = await RealmService.UpdateLdapRealmAsync(realmId, new EditLdapRealmRequest(
             editName,
@@ -1234,7 +1314,8 @@ else
             editPort,
             editBindDn,
             editBindSecret,
-            editFilter));
+            editFilter,
+            editTransportMode));
 
         if (!result.Succeeded)
         {
@@ -1244,6 +1325,7 @@ else
             _editBindDnError = result.FieldErrors.GetValueOrDefault("BindDn");
             _editBindSecretError = result.FieldErrors.GetValueOrDefault("BindSecret");
             _editFilterError = result.FieldErrors.GetValueOrDefault("SearchFilter");
+            _editTransportModeError = result.FieldErrors.GetValueOrDefault("TransportMode");
             if (result.FieldErrors.Count == 0)
                 _editError = result.Error ?? "Realm update failed.";
 

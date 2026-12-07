@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Authentication;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 
 namespace SealForge.Infrastructure.Ldap;
 
@@ -61,21 +62,21 @@ internal static class LdapConnectionFactory
 
         connection.SessionOptions.ProtocolVersion = 3;
 
-        if (realm.LdapPort == 636)
+        switch (realm.LdapTransportMode)
         {
-            connection.SessionOptions.SecureSocketLayer = true;
-        }
-        else if (realm.LdapUseTls)
-        {
-            // Fail closed: a directory that does not negotiate StartTLS cannot
-            // receive a basic bind over cleartext.
-            connection.SessionOptions.StartTransportLayerSecurity(
-                new DirectoryControlCollection());
-        }
-        else if (!IsLoopbackDirectory(realm.LdapServer))
-        {
-            throw new InvalidOperationException(
-                "LDAP TLS is required for a non-loopback directory.");
+            case LdapTransportMode.Ldaps:
+                connection.SessionOptions.SecureSocketLayer = true;
+                break;
+            case LdapTransportMode.StartTls:
+                connection.SessionOptions.StartTransportLayerSecurity(
+                    new DirectoryControlCollection());
+                break;
+            case LdapTransportMode.Insecure:
+                // Explicit operator opt-in. The realm form warns that bind
+                // credentials travel in clear on this mode.
+                break;
+            default:
+                throw new InvalidOperationException("Unknown LDAP transport mode.");
         }
 
         if (credential is not null)
@@ -206,9 +207,6 @@ internal static class LdapConnectionFactory
             return false;
         }
     }
-
-    private static bool IsLoopbackDirectory(string server) =>
-        server is "localhost" or "127.0.0.1" or "::1" or "[::1]";
 
     /// <summary>
     /// Builds the service-bind credential, or null when the realm has none.

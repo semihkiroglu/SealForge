@@ -20,7 +20,8 @@ public sealed record CreateLdapRealmRequest(
     string? BindDn,
     string? BindSecret,
     string? SearchFilter,
-    bool Enabled = true);
+    bool Enabled = true,
+    LdapTransportMode? TransportMode = null);
 
 /// <summary>
 /// Result of an LDAP realm create attempt. Field errors are keyed by form field
@@ -51,7 +52,8 @@ public sealed record EditLdapRealmRequest(
     string? Port,
     string? BindDn,
     string? BindSecret,
-    string? SearchFilter);
+    string? SearchFilter,
+    LdapTransportMode? TransportMode = null);
 
 /// <summary>
 /// Result of an LDAP realm edit attempt. Field errors are keyed by form field
@@ -200,6 +202,11 @@ public sealed class AdminAuthRealmService
             port is < 1 or > 65535)
             errors["Port"] = "Port must be between 1 and 65535.";
 
+        var transportMode = request.TransportMode ??
+            (port == 636 ? LdapTransportMode.Ldaps : LdapTransportMode.StartTls);
+        if (!Enum.IsDefined(transportMode))
+            errors["TransportMode"] = "Select a valid LDAP transport mode.";
+
         if (baseDn.Length == 0)
             errors["BaseDn"] = "Base DN is required.";
         else if (baseDn.Length > 500)
@@ -229,7 +236,7 @@ public sealed class AdminAuthRealmService
                 errors);
 
         var realm = new AuthRealm(name, AuthRealmProviderType.Ldap);
-        realm.ConfigureLdap(server, port, baseDn, bindDn, request.BindSecret, filter);
+        realm.ConfigureLdap(server, port, baseDn, bindDn, request.BindSecret, filter, transportMode);
         realm.SetEnabled(request.Enabled);
 
         // The name check, insert and audit share one serializable transaction on
@@ -261,6 +268,7 @@ public sealed class AdminAuthRealmService
                         ["RealmName"] = realm.Name,
                         ["LdapServer"] = realm.LdapServer,
                         ["LdapPort"] = realm.LdapPort,
+                        ["LdapTransportMode"] = realm.LdapTransportMode.ToString(),
                         ["Enabled"] = realm.Enabled
                     }),
                     cancellationToken);
@@ -369,6 +377,10 @@ public sealed class AdminAuthRealmService
             port is < 1 or > 65535)
             errors["Port"] = "Port must be between 1 and 65535.";
 
+        var transportMode = request.TransportMode ?? realm.LdapTransportMode;
+        if (!Enum.IsDefined(transportMode))
+            errors["TransportMode"] = "Select a valid LDAP transport mode.";
+
         if (bindDn is { Length: > 500 })
             errors["BindDn"] = "Bind DN must be 500 characters or fewer.";
 
@@ -386,16 +398,19 @@ public sealed class AdminAuthRealmService
         var endpointChanged = server.Length > 0 &&
             (server != realm.LdapServer ||
              (request.Port is { } && int.TryParse(request.Port.Trim(), out var newPort) && newPort != realm.LdapPort));
+        var transportChanged = transportMode != realm.LdapTransportMode;
 
         var bindIdentityChanged = bindDn != realm.LdapBindDn;
 
         // Require a new explicit secret only for a changed destination or bind
         // identity; unchanged endpoint/bind keeps the stored secret when blank.
         var hasNewSecret = !string.IsNullOrWhiteSpace(newSecret);
-        if (bindDn is not null && !hasNewSecret && (endpointChanged || bindIdentityChanged))
+        if (bindDn is not null && !hasNewSecret && (endpointChanged || transportChanged || bindIdentityChanged))
             errors["BindSecret"] = endpointChanged
                 ? "Bind secret is required when the server or port changes."
-                : "Bind secret is required when the bind DN changes.";
+                : transportChanged
+                    ? "Bind secret is required when the transport mode changes."
+                    : "Bind secret is required when the bind DN changes.";
         if (bindDn is null && hasNewSecret)
             errors["BindDn"] = "Bind DN is required when a bind secret is configured.";
 
@@ -417,7 +432,8 @@ public sealed class AdminAuthRealmService
                 realm.LdapBaseDn!,
                 bindDn,
                 newSecret,
-                null);
+                null,
+                transportMode);
 
             var testResult = await _ldapDirectoryService.TestConnectionAsync(probe, cancellationToken);
             if (!testResult.Reachable)
@@ -456,7 +472,8 @@ public sealed class AdminAuthRealmService
             // identity are unchanged.
             realm.UpdateLdap(server, port, bindDn,
                 hasNewSecret ? newSecret : (bindDn is null ? null : realm.LdapBindSecret),
-                filter);
+                filter,
+                transportMode);
 
             await _db.SaveChangesAsync(cancellationToken);
 
@@ -478,6 +495,8 @@ public sealed class AdminAuthRealmService
                     ["CurrentLdapBindDn"] = realm.LdapBindDn,
                     ["PreviousLdapFilter"] = oldFilter,
                     ["CurrentLdapFilter"] = realm.LdapFilter,
+                    ["PreviousLdapTransportMode"] = oldTransportMode.ToString(),
+                    ["CurrentLdapTransportMode"] = realm.LdapTransportMode.ToString(),
                     ["BindSecretChanged"] = secretChanged
                 }),
                 cancellationToken);

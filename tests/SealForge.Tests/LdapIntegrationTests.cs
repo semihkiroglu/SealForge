@@ -64,7 +64,7 @@ public sealed class LdapIntegrationTests
             RequiredEnvironment("SF_LDAP_TEST_BIND_DN"),
             RequiredEnvironment("SF_LDAP_TEST_BIND_SECRET"),
             null,
-            useTls: false);
+            transportMode: LdapTransportMode.Insecure);
 
         var directory = new LdapDirectoryService(NullLogger<LdapDirectoryService>.Instance);
         var resolved = await directory.ResolveDistinguishedNameAsync(
