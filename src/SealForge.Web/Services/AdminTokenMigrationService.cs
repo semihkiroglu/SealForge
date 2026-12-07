@@ -21,6 +21,8 @@ public sealed class AdminTokenMigrationService(
     ISessionAuthorizationGuard sessionGuard,
     WorkerTokenSlotsService workerInventory,
     ICertificateKeyVerifier keyVerifier,
+    ICertificateKeyVerifierWithPin transientKeyVerifier,
+    WorkerPinSecretService pinSecretService,
     IServiceScopeFactory scopeFactory) : ITokenMigrationService
 {
     private static readonly TokenMigrationAssignmentSummary EmptySummary =
@@ -218,8 +220,7 @@ public sealed class AdminTokenMigrationService(
             canonicalTarget);
         var requiresMapping = oldCertificates.Any(certificate =>
             !certificate.IsRetired &&
-            certificate.Assignments.EnabledCount > 0 &&
-            !targetFingerprints.Contains(certificate.Fingerprint));
+            certificate.Assignments.EnabledCount > 0);
         var blockingReason = requiresMapping &&
             !parsed.Certificates.Any(certificate => certificate.Eligible)
                 ? "The target token has no code-signing-eligible certificate for the permissions that need mapping."
@@ -547,11 +548,317 @@ public sealed class AdminTokenMigrationService(
             Warning: $"Certificate migration completed: {added} added, {retired} retired, {reactivated} reactivated, {updated} permissions updated.");
     }
 
-    public Task<TokenConfigurationResult> CommitNewTokenAsync(
+    public async Task<TokenConfigurationResult> CommitNewTokenAsync(
         TokenNewTokenCommitRequest request,
         CancellationToken cancellationToken = default)
-        => Task.FromResult(TokenConfigurationResult.Failure(
-            "New-token migration commit is not available yet."));
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var adminId = await AuthorizeAsync(cancellationToken);
+        if (adminId is null)
+            return TokenConfigurationResult.Failure(
+                "A fresh MFA-authenticated administrator session is required.");
+        if (string.IsNullOrWhiteSpace(request.Target.Serial) ||
+            string.IsNullOrWhiteSpace(request.Target.Manufacturer) ||
+            string.IsNullOrWhiteSpace(request.Target.SourceLib))
+            return TokenConfigurationResult.Failure(
+                "The target token identity is incomplete. Scan again.");
+        if (!TimestampAuthorityUrl.TryNormalize(
+                request.Settings.TimestampUrl,
+                out var timestampUrl,
+                out _))
+            return TokenConfigurationResult.Failure(
+                "The timestamp authority URL is invalid.");
+
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var commandDb = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        var commandAudit = scope.ServiceProvider.GetRequiredService<IAuditService>();
+        var source = await commandDb.RegisteredTokens
+            .Include(token => token.Certificates)
+            .SingleOrDefaultAsync(
+                token => token.Enabled && token.Id == request.SourceRegistrationId,
+                cancellationToken);
+        if (source is null)
+            return TokenConfigurationResult.Failure(
+                "The current token registration is stale. Reload and retry.");
+        if (SamePhysicalToken(source, request.Target))
+            return TokenConfigurationResult.Failure(
+                "The selected target is the current registered token. Use the current-token certificate path.");
+
+        var assignments = await commandDb.SigningAssignments
+            .Where(assignment =>
+                assignment.TokenCertificate.RegisteredTokenId == source.Id)
+            .ToListAsync(cancellationToken);
+        if (!SnapshotMatches(request.Snapshot, source, assignments))
+            return TokenConfigurationResult.Failure(
+                "The registration, certificate inventory, or permission set changed since preview. Review again.");
+
+        var inventory = await workerInventory.GetEnrollmentInventoryWithPinAsync(
+            new TokenSlotInfo(
+                request.Target.SlotId,
+                request.Target.Label ?? string.Empty,
+                request.Target.Serial,
+                request.Target.Manufacturer,
+                request.Target.SourceLib,
+                TokenSlotStatus.PinRequired),
+            request.EncryptedPin,
+            cancellationToken);
+        if (!inventory.Succeeded || inventory.Token is null)
+            return TokenConfigurationResult.Failure(
+                inventory.Error ?? "The authenticated target token inventory failed.");
+        var observed = inventory.Token;
+        if (!TargetMatches(request.Target, observed))
+            return TokenConfigurationResult.Failure(
+                "The worker returned a different physical token identity. Migration was not applied.");
+        var parsed = ParseInventory(observed);
+        if (!parsed.Succeeded)
+            return TokenConfigurationResult.Failure(parsed.Error!);
+        var targetFingerprints = parsed.Certificates
+            .Select(certificate => certificate.Fingerprint)
+            .ToHashSet(StringComparer.Ordinal);
+        if (!targetFingerprints.SetEquals(request.Snapshot.TargetCertificateFingerprints))
+            return TokenConfigurationResult.Failure(
+                "The token certificate inventory changed since preview. Review again.");
+
+        var oldById = source.Certificates.ToDictionary(certificate => certificate.Id);
+        var assignmentsByCertificate = assignments
+            .GroupBy(assignment => assignment.TokenCertificateId)
+            .ToDictionary(group => group.Key, group => group.ToArray());
+        var mappingByOld = new Dictionary<Guid, string>();
+        foreach (var mapping in request.Mappings ?? [])
+        {
+            if (!oldById.TryGetValue(mapping.OldCertificateId, out var oldCertificate))
+                return TokenConfigurationResult.Failure(
+                    "A mapping references a certificate outside the source registration.");
+            if (string.IsNullOrWhiteSpace(mapping.NewCertificateFingerprint))
+                return TokenConfigurationResult.Failure(
+                    "A mapping is missing its target certificate.");
+            if (!mappingByOld.TryAdd(oldCertificate.Id, mapping.NewCertificateFingerprint))
+                return TokenConfigurationResult.Failure(
+                    $"Duplicate mapping for certificate '{oldCertificate.Label}'.");
+            if (!targetFingerprints.Contains(mapping.NewCertificateFingerprint))
+                return TokenConfigurationResult.Failure(
+                    $"The target certificate for '{oldCertificate.Label}' is not present on the token.");
+            if (!assignmentsByCertificate.TryGetValue(oldCertificate.Id, out var oldAssignments) ||
+                oldAssignments.Length == 0)
+                return TokenConfigurationResult.Failure(
+                    $"Certificate '{oldCertificate.Label}' has no permissions to migrate.");
+            var targetInfo = parsed.Sources[mapping.NewCertificateFingerprint];
+            if (string.IsNullOrWhiteSpace(targetInfo.KeyId))
+                return TokenConfigurationResult.Failure(
+                    $"The target certificate for '{oldCertificate.Label}' has no private key identity.");
+            var eligibility = CodeSigningCertificatePolicy.Validate(
+                targetInfo.Der!,
+                DateTimeOffset.UtcNow);
+            if (eligibility is not null)
+                return TokenConfigurationResult.Failure(
+                    $"The target certificate for '{oldCertificate.Label}' is not eligible: {eligibility}");
+            var target = new SigningTarget(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                observed.SourceLib ?? request.Target.SourceLib,
+                observed.SlotId,
+                observed.Serial!,
+                observed.Manufacturer!,
+                targetInfo.Thumbprint!,
+                mapping.NewCertificateFingerprint,
+                targetInfo.Label ?? string.Empty,
+                targetInfo.KeyId!,
+                timestampUrl);
+            var key = await transientKeyVerifier.VerifyWithPinAsync(
+                target,
+                request.EncryptedPin,
+                cancellationToken);
+            if (!key.Success ||
+                !string.Equals(key.KeyId, targetInfo.KeyId, StringComparison.Ordinal) ||
+                !string.Equals(
+                    key.CertificateLabel,
+                    targetInfo.Label ?? string.Empty,
+                    StringComparison.Ordinal))
+                return TokenConfigurationResult.Failure(
+                    $"The target certificate '{targetInfo.Label}' did not pass live private-key validation.");
+        }
+
+        foreach (var oldCertificate in source.Certificates)
+        {
+            if (oldCertificate.IsRetired)
+                continue;
+            var certificateAssignments = assignmentsByCertificate.GetValueOrDefault(
+                oldCertificate.Id) ?? [];
+            if (certificateAssignments.Any(assignment => assignment.Enabled) &&
+                !mappingByOld.ContainsKey(oldCertificate.Id))
+                return TokenConfigurationResult.Failure(
+                    $"A certificate with enabled permissions requires a mapping: '{oldCertificate.Label}'.");
+        }
+
+        var projectedAssignments = assignments
+            .Where(assignment => mappingByOld.ContainsKey(assignment.TokenCertificateId))
+            .Select(assignment => new
+            {
+                assignment.UserId,
+                assignment.ApiClientId,
+                TargetFingerprint = mappingByOld[assignment.TokenCertificateId]
+            })
+            .ToArray();
+        if (projectedAssignments
+            .GroupBy(item => new
+            {
+                item.UserId,
+                item.ApiClientId,
+                item.TargetFingerprint
+            })
+            .Any(group => group.Count() > 1))
+            return TokenConfigurationResult.Failure(
+                "The mapping would create duplicate permissions for the same principal and certificate. Choose a different target.");
+
+        RegisteredToken newToken;
+        try
+        {
+            newToken = new RegisteredToken(
+                observed.SlotId,
+                observed.SourceLib ?? request.Target.SourceLib,
+                observed.Label ?? request.Target.Label ?? string.Empty,
+                observed.Serial!,
+                observed.Manufacturer!);
+        }
+        catch (ArgumentException)
+        {
+            return TokenConfigurationResult.Failure(
+                "The target token identity is invalid. Migration was not applied.");
+        }
+        newToken.SetOperationalSettings(timestampUrl, request.Settings.PinPersist);
+        var newByFingerprint = new Dictionary<string, TokenCertificate>(
+            StringComparer.Ordinal);
+        foreach (var certificateInfo in parsed.Certificates)
+        {
+            var sourceInfo = parsed.Sources[certificateInfo.Fingerprint];
+            TokenCertificate certificate;
+            try
+            {
+                certificate = new TokenCertificate(
+                    newToken.Id,
+                    sourceInfo.Label,
+                    sourceInfo.Der!,
+                    sourceInfo.KeyId);
+            }
+            catch (Exception error) when (error is ArgumentException or CryptographicException)
+            {
+                return TokenConfigurationResult.Failure(
+                    "A target certificate is invalid. Migration was not applied.");
+            }
+
+            if (certificate.Fingerprint != certificateInfo.Fingerprint ||
+                certificate.Thumbprint != certificateInfo.Thumbprint)
+                return TokenConfigurationResult.Failure(
+                    "Certificate inventory fingerprint validation failed. Migration was not applied.");
+            newToken.Certificates.Add(certificate);
+            newByFingerprint[certificateInfo.Fingerprint] = certificate;
+        }
+
+        var prepared = await pinSecretService.PrepareEncryptedBlobAsync(
+            request.EncryptedPin,
+            cancellationToken);
+        if (!prepared.Success)
+            return TokenConfigurationResult.Failure(
+                prepared.Message ?? "The new token PIN could not be staged.");
+
+        var added = parsed.Certificates.Count;
+        var updated = 0;
+        try
+        {
+            await using var transaction = commandDb.Database.IsRelational()
+                ? await commandDb.Database.BeginTransactionAsync(cancellationToken)
+                : null;
+            try
+            {
+                source.Retire();
+                foreach (var certificate in source.Certificates)
+                    certificate.Retire();
+                await commandDb.SaveChangesAsync(cancellationToken);
+
+                commandDb.RegisteredTokens.Add(newToken);
+                foreach (var certificate in newByFingerprint.Values)
+                    commandDb.TokenCertificates.Add(certificate);
+                foreach (var assignment in assignments)
+                {
+                    if (!mappingByOld.TryGetValue(
+                        assignment.TokenCertificateId,
+                        out var targetFingerprint))
+                        continue;
+                    var target = newByFingerprint[targetFingerprint];
+                    assignment.Configure(
+                        assignment.Name,
+                        assignment.UserId,
+                        assignment.ApiClientId,
+                        target.Id,
+                        assignment.Enabled,
+                        assignment.RequiresAdminApproval);
+                    updated++;
+                }
+
+                await commandDb.SaveChangesAsync(cancellationToken);
+                await commandAudit.RecordAuditAsync(new AuditRecord(
+                    "TokenMigration",
+                    "TokenMigrated",
+                    AuditOutcomes.Success,
+                    AuditActorTypes.AdminUser,
+                    ActorUserId: adminId.Value,
+                    Metadata: new Dictionary<string, object?>
+                    {
+                        ["oldRegistrationId"] = source.Id,
+                        ["newRegistrationId"] = newToken.Id,
+                        ["oldSerial"] = source.Serial,
+                        ["newSerial"] = newToken.Serial,
+                        ["added"] = added,
+                        ["updated"] = updated,
+                        ["mappings"] = mappingByOld.ToDictionary(
+                            pair => oldById[pair.Key].Fingerprint,
+                            pair => pair.Value)
+                    }), cancellationToken);
+                if (transaction is not null)
+                    await transaction.CommitAsync(cancellationToken);
+            }
+            catch (DbUpdateException)
+            {
+                if (transaction is not null)
+                    await transaction.RollbackAsync(CancellationToken.None);
+                await DiscardPreparedPinAsync();
+                return TokenConfigurationResult.Failure(
+                    "The token migration conflicted with another operation. Migration was not applied.");
+            }
+            catch
+            {
+                if (transaction is not null)
+                    await transaction.RollbackAsync(CancellationToken.None);
+                await DiscardPreparedPinAsync();
+                throw;
+            }
+        }
+        catch (Exception error) when (error is ArgumentException or CryptographicException)
+        {
+            await DiscardPreparedPinAsync();
+            return TokenConfigurationResult.Failure(
+                "The token migration could not be completed. Migration was not applied.");
+        }
+
+        var activation = await pinSecretService.ActivatePreparedBlobAsync(cancellationToken);
+        var warning = $"Token replaced: {added} certificate(s) added, {updated} permission(s) updated.";
+        if (!activation.Success)
+            warning += " PIN activation failed; the new token is active but signing is blocked until the PIN is re-entered.";
+        return new TokenConfigurationResult(true, Warning: warning);
+    }
+
+    private async Task DiscardPreparedPinAsync()
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await pinSecretService.DiscardPreparedBlobAsync(timeout.Token);
+        }
+        catch
+        {
+            // The staged blob is encrypted and inert; activation can be retried.
+        }
+    }
 
     private async Task<InventoryReadResult> ReadInventoryAsync(
         RegisteredToken registration,

@@ -467,6 +467,64 @@ app.MapPost(
     return Results.Ok(inventory);
 }).WithName("WorkerTokenEnrollmentInventoryPreview");
 
+app.MapPost(
+    "/api/v1/certificates/validate-preview",
+    async (CertificateKeyValidationPreviewRequest? request,
+        IEncryptedPinStore pinStore,
+        Pkcs11KeyAccessProvider provider,
+        IAuditService audit,
+        CancellationToken cancellationToken) =>
+{
+    if (request is null)
+        return Results.BadRequest(new KeyAccessResult(
+            false,
+            Message: "The certificate validation preview request is invalid."));
+
+    SecretFileLease? lease = null;
+    KeyAccessResult result;
+    try
+    {
+        lease = await pinStore.MaterializeEncryptedBlobAsync(
+            request.EncryptedPin,
+            "migration-target-validation",
+            cancellationToken);
+        result = await provider.ValidateWithLeaseAsync(
+            request.Target,
+            lease,
+            cancellationToken);
+    }
+    catch (OperationCanceledException)
+    {
+        throw;
+    }
+    catch (Exception error) when (error is CryptographicException or
+        ArgumentException or FormatException or InvalidOperationException)
+    {
+        result = new KeyAccessResult(
+            false,
+            Message: "The supplied PIN could not be used for certificate validation.");
+    }
+    finally
+    {
+        if (lease is not null)
+            await lease.DisposeAsync();
+    }
+
+    await audit.RecordAuditAsync(new AuditRecord(
+        Category: "TokenMigration",
+        EventType: "CertificateKeyValidated",
+        Outcome: result.Success ? AuditOutcomes.Success : AuditOutcomes.Denied,
+        ActorType: AuditActorTypes.Worker,
+        Metadata: new Dictionary<string, object?>
+        {
+            ["tokenSerial"] = request.Target.TokenSerial,
+            ["certificateFingerprint"] = request.Target.CertificateFingerprint,
+            ["keyId"] = request.Target.KeyId
+        }), cancellationToken);
+
+    return Results.Ok(result);
+}).WithName("WorkerCertificateKeyValidatePreview");
+
 app.MapPost("/api/v1/certificates/validate", async (SigningTarget target, SealForgeDbContext db,
     IKeyAccessProvider provider, ISecretFileLeaseProvider pins, IAuditService audit, CancellationToken ct) =>
 {

@@ -37,3 +37,15 @@ public interface ICertificateKeyVerifier
 {
     Task<KeyAccessResult> VerifyAsync(SigningTarget target, CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// Verifies a target with a caller-supplied encrypted PIN. Used by migration
+/// before the target token or certificate exists in PostgreSQL.
+/// </summary>
+public interface ICertificateKeyVerifierWithPin
+{
+    Task<KeyAccessResult> VerifyWithPinAsync(
+        SigningTarget target,
+        EncryptedPinBlob encryptedPin,
+        CancellationToken cancellationToken = default);
+}

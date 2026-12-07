@@ -7,3 +7,11 @@ namespace SealForge.Application.Dtos;
 public sealed record TokenEnrollmentInventoryPreviewRequest(
     TokenSlotInfo Selected,
     EncryptedPinBlob EncryptedPin);
+
+/// <summary>
+/// Live target validation with a transient encrypted PIN. The target token does
+/// not need to be registered; the worker checks the exact live identity.
+/// </summary>
+public sealed record CertificateKeyValidationPreviewRequest(
+    SigningTarget Target,
+    EncryptedPinBlob EncryptedPin);

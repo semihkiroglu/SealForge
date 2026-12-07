@@ -365,6 +365,278 @@ public sealed class AdminTokenMigrationServiceTests
     }
 
     [Fact]
+    public async Task CommitNewToken_ReplacesTokenAndRepointsPermissions()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var source = SigningTestInventory.Token();
+        var oldCertificate = SigningTestInventory.Certificate(source, "Release");
+        source.Certificates.Add(oldCertificate);
+        var user = new User("Alice");
+        var assignment = Assignment("Alice Release", user.Id, oldCertificate, enabled: true);
+        db.AddRange(source, user, assignment);
+        await db.SaveChangesAsync();
+        var oldRevision = assignment.Revision;
+        var target = new RegisteredToken(
+            9, "/usr/lib/pkcs11/libeToken.so", "New Token", "NEW-SERIAL", "SafeNet");
+        var renewed = SigningTestInventory.Certificate(
+            SigningTestInventory.Token(), "Release 2027");
+        var targetSlot = Slot(target, renewed);
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), targetSlot, audit: audit);
+        var targetIdentity = TargetOf(targetSlot);
+        var pin = new EncryptedPinBlob("key", "wrapped", "nonce", "cipher");
+        var preview = await service.PreviewNewTokenAsync(source.Id, targetIdentity, pin);
+        Assert.True(preview.Succeeded, preview.Error);
+
+        var result = await service.CommitNewTokenAsync(new TokenNewTokenCommitRequest(
+            source.Id,
+            targetIdentity,
+            new TokenMigrationSettings(string.Empty, false),
+            pin,
+            [new TokenCertificateMapping(oldCertificate.Id, renewed.Fingerprint)],
+            preview.Preview!.Snapshot));
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Contains("replaced", result.Warning, StringComparison.OrdinalIgnoreCase);
+        Assert.False(source.Enabled);
+        Assert.True(oldCertificate.IsRetired);
+        var active = await db.RegisteredTokens.Include(token => token.Certificates)
+            .SingleAsync(token => token.Enabled);
+        Assert.Equal("NEW-SERIAL", active.Serial);
+        var newCertificate = Assert.Single(
+            active.Certificates,
+            certificate => certificate.Fingerprint == renewed.Fingerprint);
+        Assert.Equal(newCertificate.Id, assignment.TokenCertificateId);
+        Assert.NotEqual(oldRevision, assignment.Revision);
+        Assert.True(assignment.Enabled);
+        Assert.Contains(audit.Records, record =>
+            record.EventType == "TokenMigrated" &&
+            record.Metadata is not null &&
+            record.Metadata["updated"] is 1);
+    }
+
+    [Fact]
+    public async Task CommitNewToken_RequiresMappingForEnabledPermission()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var source = SigningTestInventory.Token();
+        var oldCertificate = SigningTestInventory.Certificate(source, "Release");
+        source.Certificates.Add(oldCertificate);
+        var user = new User("Alice");
+        var assignment = Assignment("Alice Release", user.Id, oldCertificate, enabled: true);
+        db.AddRange(source, user, assignment);
+        await db.SaveChangesAsync();
+        var target = new RegisteredToken(
+            9, "/usr/lib/pkcs11/libeToken.so", "New Token", "NEW-SERIAL", "SafeNet");
+        var renewed = SigningTestInventory.Certificate(
+            SigningTestInventory.Token(), "Release 2027");
+        var targetSlot = Slot(target, renewed);
+        var service = CreateService(db, FreshAdmin(admin.Id), targetSlot);
+        var targetIdentity = TargetOf(targetSlot);
+        var pin = new EncryptedPinBlob("key", "wrapped", "nonce", "cipher");
+        var preview = await service.PreviewNewTokenAsync(source.Id, targetIdentity, pin);
+        Assert.True(preview.Succeeded, preview.Error);
+
+        var result = await service.CommitNewTokenAsync(new TokenNewTokenCommitRequest(
+            source.Id,
+            targetIdentity,
+            new TokenMigrationSettings(string.Empty, false),
+            pin,
+            Mappings: [],
+            preview.Preview!.Snapshot));
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("mapping", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.True(source.Enabled);
+        Assert.False(oldCertificate.IsRetired);
+        Assert.DoesNotContain(db.RegisteredTokens, token => token.Enabled && token.Serial == "NEW-SERIAL");
+    }
+
+    [Fact]
+    public async Task CommitNewToken_WhenPreparationFails_DoesNotChangeDatabase()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var source = SigningTestInventory.Token();
+        var oldCertificate = SigningTestInventory.Certificate(source, "Release");
+        source.Certificates.Add(oldCertificate);
+        var user = new User("Alice");
+        var assignment = Assignment("Alice Release", user.Id, oldCertificate, enabled: true);
+        db.AddRange(source, user, assignment);
+        await db.SaveChangesAsync();
+        var target = new RegisteredToken(
+            9, "/usr/lib/pkcs11/libeToken.so", "New Token", "NEW-SERIAL", "SafeNet");
+        var renewed = SigningTestInventory.Certificate(
+            SigningTestInventory.Token(), "Release 2027");
+        var targetSlot = Slot(target, renewed);
+        var service = CreateService(
+            db,
+            FreshAdmin(admin.Id),
+            targetSlot,
+            pinHandler: request => request.RequestUri?.AbsolutePath == "/api/v1/pin/blob/prepare"
+                ? new HttpResponseMessage(HttpStatusCode.BadRequest)
+                : new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new PinStoreOperationResponse(true))
+                });
+        var targetIdentity = TargetOf(targetSlot);
+        var pin = new EncryptedPinBlob("key", "wrapped", "nonce", "cipher");
+        var preview = await service.PreviewNewTokenAsync(source.Id, targetIdentity, pin);
+        Assert.True(preview.Succeeded, preview.Error);
+
+        var result = await service.CommitNewTokenAsync(new TokenNewTokenCommitRequest(
+            source.Id,
+            targetIdentity,
+            new TokenMigrationSettings(string.Empty, false),
+            pin,
+            [new TokenCertificateMapping(oldCertificate.Id, renewed.Fingerprint)],
+            preview.Preview!.Snapshot));
+
+        Assert.False(result.Succeeded);
+        Assert.True(source.Enabled);
+        Assert.False(oldCertificate.IsRetired);
+        Assert.DoesNotContain(db.RegisteredTokens, token => token.Enabled && token.Serial == "NEW-SERIAL");
+    }
+
+    [Fact]
+    public async Task CommitNewToken_WhenActivationFails_CommitsWithWarning()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var source = SigningTestInventory.Token();
+        var oldCertificate = SigningTestInventory.Certificate(source, "Release");
+        source.Certificates.Add(oldCertificate);
+        var user = new User("Alice");
+        var assignment = Assignment("Alice Release", user.Id, oldCertificate, enabled: true);
+        db.AddRange(source, user, assignment);
+        await db.SaveChangesAsync();
+        var target = new RegisteredToken(
+            9, "/usr/lib/pkcs11/libeToken.so", "New Token", "NEW-SERIAL", "SafeNet");
+        var renewed = SigningTestInventory.Certificate(
+            SigningTestInventory.Token(), "Release 2027");
+        var targetSlot = Slot(target, renewed);
+        var service = CreateService(
+            db,
+            FreshAdmin(admin.Id),
+            targetSlot,
+            pinHandler: request => request.RequestUri?.AbsolutePath == "/api/v1/pin/blob/activate"
+                ? new HttpResponseMessage(HttpStatusCode.BadRequest)
+                : new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new PinStoreOperationResponse(true))
+                });
+        var targetIdentity = TargetOf(targetSlot);
+        var pin = new EncryptedPinBlob("key", "wrapped", "nonce", "cipher");
+        var preview = await service.PreviewNewTokenAsync(source.Id, targetIdentity, pin);
+        Assert.True(preview.Succeeded, preview.Error);
+
+        var result = await service.CommitNewTokenAsync(new TokenNewTokenCommitRequest(
+            source.Id,
+            targetIdentity,
+            new TokenMigrationSettings(string.Empty, false),
+            pin,
+            [new TokenCertificateMapping(oldCertificate.Id, renewed.Fingerprint)],
+            preview.Preview!.Snapshot));
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Contains("PIN activation", result.Warning, StringComparison.OrdinalIgnoreCase);
+        Assert.False(source.Enabled);
+        var active = await db.RegisteredTokens.Include(token => token.Certificates)
+            .SingleAsync(token => token.Enabled);
+        Assert.Equal("NEW-SERIAL", active.Serial);
+        Assert.Equal(
+            active.Certificates.Single(certificate => certificate.Fingerprint == renewed.Fingerprint).Id,
+            assignment.TokenCertificateId);
+    }
+
+    [Fact]
+    public async Task CommitNewToken_WhenTargetKeyVerificationFails_DoesNotChangeDatabase()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var source = SigningTestInventory.Token();
+        var oldCertificate = SigningTestInventory.Certificate(source, "Release");
+        source.Certificates.Add(oldCertificate);
+        var user = new User("Alice");
+        var assignment = Assignment("Alice Release", user.Id, oldCertificate, enabled: true);
+        db.AddRange(source, user, assignment);
+        await db.SaveChangesAsync();
+        var target = new RegisteredToken(
+            9, "/usr/lib/pkcs11/libeToken.so", "New Token", "NEW-SERIAL", "SafeNet");
+        var renewed = SigningTestInventory.Certificate(
+            SigningTestInventory.Token(), "Release 2027");
+        var targetSlot = Slot(target, renewed);
+        var service = CreateService(
+            db,
+            FreshAdmin(admin.Id),
+            targetSlot,
+            transientKeyVerifier: new FailingCertificateKeyVerifierWithPin());
+        var targetIdentity = TargetOf(targetSlot);
+        var pin = new EncryptedPinBlob("key", "wrapped", "nonce", "cipher");
+        var preview = await service.PreviewNewTokenAsync(source.Id, targetIdentity, pin);
+        Assert.True(preview.Succeeded, preview.Error);
+
+        var result = await service.CommitNewTokenAsync(new TokenNewTokenCommitRequest(
+            source.Id,
+            targetIdentity,
+            new TokenMigrationSettings(string.Empty, false),
+            pin,
+            [new TokenCertificateMapping(oldCertificate.Id, renewed.Fingerprint)],
+            preview.Preview!.Snapshot));
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("private-key", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.True(source.Enabled);
+        Assert.False(oldCertificate.IsRetired);
+        Assert.DoesNotContain(db.RegisteredTokens, token => token.Enabled && token.Serial == "NEW-SERIAL");
+    }
+
+    [Fact]
+    public async Task CommitNewToken_DuplicatePrincipalTargetFails()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var source = SigningTestInventory.Token();
+        var first = SigningTestInventory.Certificate(source, "Release");
+        var second = SigningTestInventory.Certificate(source, "Backup");
+        source.Certificates.Add(first);
+        source.Certificates.Add(second);
+        var user = new User("Alice");
+        var firstAssignment = Assignment("Alice Release", user.Id, first, enabled: true);
+        var secondAssignment = Assignment("Alice Backup", user.Id, second, enabled: true);
+        db.AddRange(source, user, firstAssignment, secondAssignment);
+        await db.SaveChangesAsync();
+        var target = new RegisteredToken(
+            9, "/usr/lib/pkcs11/libeToken.so", "New Token", "NEW-SERIAL", "SafeNet");
+        var renewed = SigningTestInventory.Certificate(
+            SigningTestInventory.Token(), "Combined");
+        var targetSlot = Slot(target, renewed);
+        var service = CreateService(db, FreshAdmin(admin.Id), targetSlot);
+        var targetIdentity = TargetOf(targetSlot);
+        var pin = new EncryptedPinBlob("key", "wrapped", "nonce", "cipher");
+        var preview = await service.PreviewNewTokenAsync(source.Id, targetIdentity, pin);
+        Assert.True(preview.Succeeded, preview.Error);
+
+        var result = await service.CommitNewTokenAsync(new TokenNewTokenCommitRequest(
+            source.Id,
+            targetIdentity,
+            new TokenMigrationSettings(string.Empty, false),
+            pin,
+            [
+                new TokenCertificateMapping(first.Id, renewed.Fingerprint),
+                new TokenCertificateMapping(second.Id, renewed.Fingerprint)
+            ],
+            preview.Preview!.Snapshot));
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("duplicate", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.True(source.Enabled);
+        Assert.DoesNotContain(db.RegisteredTokens, token => token.Enabled && token.Serial == "NEW-SERIAL");
+    }
+
+    [Fact]
     public async Task PreviewNewToken_ReturnsSourceAssignmentsAndTargetCertificates()
     {
         await using var db = CreateDbContext();
@@ -556,7 +828,9 @@ public sealed class AdminTokenMigrationServiceTests
         TokenSlotInfo? slot = null,
         bool failure = false,
         StubAuditService? audit = null,
-        ICertificateKeyVerifier? keyVerifier = null)
+        ICertificateKeyVerifier? keyVerifier = null,
+        ICertificateKeyVerifierWithPin? transientKeyVerifier = null,
+        Func<HttpRequestMessage, HttpResponseMessage>? pinHandler = null)
     {
         var inventory = new WorkerTokenSlotsService(new HttpClient(new UiHttpMessageHandler(_ =>
         {
@@ -570,14 +844,27 @@ public sealed class AdminTokenMigrationServiceTests
         {
             BaseAddress = new Uri("http://localhost/")
         });
+        var authorizationService = new StubAdminActionAuthorizationService(authorization);
+        var pinSecrets = new WorkerPinSecretService(
+            new HttpClient(new UiHttpMessageHandler(pinHandler ?? (_ =>
+                new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new PinStoreOperationResponse(true))
+                })))
+            {
+                BaseAddress = new Uri("http://localhost/")
+            },
+            authorizationService);
         audit ??= new StubAuditService();
 
         return new AdminTokenMigrationService(
             db,
-            new StubAdminActionAuthorizationService(authorization),
+            authorizationService,
             new StubSessionAuthorizationGuard(),
             inventory,
             keyVerifier ?? new StubCertificateKeyVerifier(),
+            transientKeyVerifier ?? new StubCertificateKeyVerifierWithPin(),
+            pinSecrets,
             new TestScopeFactory(db, audit));
     }
 
@@ -609,4 +896,27 @@ public sealed class AdminTokenMigrationServiceTests
         IsMfaFresh = true,
         AdminUserId = adminId.ToString()
     };
+}
+
+internal sealed class StubCertificateKeyVerifierWithPin : ICertificateKeyVerifierWithPin
+{
+    public Task<KeyAccessResult> VerifyWithPinAsync(
+        SigningTarget target,
+        EncryptedPinBlob encryptedPin,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(new KeyAccessResult(
+            true,
+            target.KeyId,
+            CertificateLabel: target.CertificateLabel));
+}
+
+internal sealed class FailingCertificateKeyVerifierWithPin : ICertificateKeyVerifierWithPin
+{
+    public Task<KeyAccessResult> VerifyWithPinAsync(
+        SigningTarget target,
+        EncryptedPinBlob encryptedPin,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(new KeyAccessResult(
+            false,
+            Message: "validation failed"));
 }

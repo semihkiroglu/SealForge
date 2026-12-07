@@ -266,6 +266,12 @@ builder.Services.AddHttpClient<ICertificateKeyVerifier, WorkerCertificateKeyVeri
     client.Timeout = TimeSpan.FromSeconds(Math.Clamp(workerStatusApiTimeoutSeconds, 1, 30));
 }).AddHttpMessageHandler<WorkerInternalAuthHandler>();
 
+builder.Services.AddHttpClient<ICertificateKeyVerifierWithPin, WorkerCertificateKeyVerifier>(client =>
+{
+    client.BaseAddress = new Uri(workerStatusApiUrl, UriKind.Absolute);
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(workerStatusApiTimeoutSeconds, 1, 30));
+}).AddHttpMessageHandler<WorkerInternalAuthHandler>();
+
 builder.Services.AddHttpClient<WorkerTokenSlotsService>(client =>
 {
     client.BaseAddress = new Uri(workerStatusApiUrl, UriKind.Absolute);
