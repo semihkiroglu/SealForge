@@ -13,9 +13,14 @@ RUN dotnet restore src/SealForge.Web/SealForge.Web.csproj
 
 # Copy source and build
 COPY . .
+# Build before publish so Razor/static-web-assets targets materialize
+# _framework/blazor.web.js in the publish output. Fail the image build if the
+# framework asset is missing instead of shipping a UI that cannot boot.
 # Release bundle files are 0640 root:root; make the publish output readable by
 # the non-root runtime without making it writable or executable.
-RUN dotnet publish src/SealForge.Web/SealForge.Web.csproj -c Release -o /app/publish --no-restore \
+RUN dotnet build src/SealForge.Web/SealForge.Web.csproj -c Release --no-restore \
+    && dotnet publish src/SealForge.Web/SealForge.Web.csproj -c Release -o /app/publish --no-restore \
+    && test -f /app/publish/wwwroot/_framework/blazor.web.js \
     && chmod -R a+rX,go-w /app/publish
 
 # Runtime image
