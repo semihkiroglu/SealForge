@@ -824,6 +824,24 @@
     </MudAlert>
 </ConfirmActionDialog>
 
+@if (_pinProvisioning && !_showMfaReVerification)
+{
+    <MudOverlay Visible="true" DarkBackground="true" Class="sf-token-details-overlay sf-modal-overlay--top">
+        <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card--sm sf-pin-busy-card"
+                  role="status"
+                  aria-live="polite"
+                  aria-label="Saving PIN">
+            <div class="sf-modal__body d-flex flex-column align-center justify-center gap-3 text-center">
+                <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+                <MudText Typo="Typo.body1">Saving PIN…</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Encrypting the PIN in the browser and delivering it to the signing worker.
+                </MudText>
+            </div>
+        </MudPaper>
+    </MudOverlay>
+}
+
 @if (_showTokenMigration)
 {
     <TokenMigrationDialog @bind-Visible="_showTokenMigration"
