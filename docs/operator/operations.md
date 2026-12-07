@@ -19,6 +19,10 @@ SealForge stores these fields locally but does not provide an edit form for
 them. Use **Admin → Users → Sync from realm** for one user, or **Admin →
 Realms → Sync users** for every linked identity in a realm.
 
+Prefer port 636 (LDAPS) for Active Directory. Port 389 requires StartTLS;
+some .NET LDAP clients fail that handshake even when the directory and CA are
+correct.
+
 The first sync stores the directory's immutable object ID (`objectGUID` for
 Active Directory, `entryUUID` for OpenLDAP). Later syncs match by that ID, so a
 renamed DN or username updates the existing SealForge user instead of creating

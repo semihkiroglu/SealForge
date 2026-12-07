@@ -172,6 +172,7 @@ else
                         <MudTextField @bind-Value="_createPort" Label="Port *"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       InputType="InputType.Number"
+                                      HelperText="636 uses LDAPS (recommended). Port 389 requires StartTLS."
                                       Error="@(_portError is not null)" ErrorText="@_portError" />
                     </MudItem>
                     <MudItem xs="12">
@@ -386,6 +387,7 @@ else
                             <MudTextField @bind-Value="_editPort" Label="Port *"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           InputType="InputType.Number"
+                                          HelperText="636 uses LDAPS (recommended). Port 389 requires StartTLS."
                                           Error="@(_editPortError is not null)" ErrorText="@_editPortError" />
                         </MudItem>
                         <MudItem xs="12">
@@ -577,7 +579,7 @@ else
     private bool _createBusy;
     private string _createName = string.Empty;
     private string _createServer = string.Empty;
-    private string _createPort = "389";
+    private string _createPort = "636";
     private string _createBaseDn = string.Empty;
     private string _createBindDn = string.Empty;
     private string _createBindSecret = string.Empty;
@@ -609,7 +611,7 @@ else
     private bool _editMode;
     private string _editName = string.Empty;
     private string _editServer = string.Empty;
-    private string _editPort = "389";
+    private string _editPort = "636";
     private string _editBindDn = string.Empty;
     private string _editBindSecret = string.Empty;
     private string _editFilter = AuthRealm.DefaultLdapFilter;
@@ -732,7 +734,7 @@ else
     {
         _createName = string.Empty;
         _createServer = string.Empty;
-        _createPort = "389";
+        _createPort = "636";
         _createBaseDn = string.Empty;
         _createBindDn = string.Empty;
         _createBindSecret = string.Empty;
@@ -1139,7 +1141,7 @@ else
         _editMode = true;
         _editName = _selectedRealm.Name;
         _editServer = _selectedRealm.LdapServer ?? string.Empty;
-        _editPort = _selectedRealm.LdapPort?.ToString() ?? "389";
+        _editPort = _selectedRealm.LdapPort?.ToString() ?? "636";
         _editBindDn = _selectedRealm.LdapBindDn ?? string.Empty;
         _editBindSecret = string.Empty;
         _editFilter = _selectedRealm.LdapFilter ?? AuthRealm.DefaultLdapFilter;
