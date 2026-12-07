@@ -21,6 +21,11 @@ material. The worker passes the rebuilt bundle to its verifiers (in Compose,
 `Worker__VerificationTrustStorePath` points at this bundle); importing a CA
 alone is not a substitute for artifact verification.
 
+Public code-signing certificates still need their issuing root here. Jsign can
+download missing intermediate certificates, but signature verification fails
+closed if the root is not trusted (for example, a GlobalSign EV certificate
+needs the GlobalSign Code Signing Root R45).
+
 ## Directory Structure
 
 Place one PEM-encoded X.509 certificate in each `.crt` file:
