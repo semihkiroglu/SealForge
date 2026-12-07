@@ -14,12 +14,14 @@ public static class TotpQrGenerator
 
     /// <summary>
     /// Generates a base64-encoded PNG QR code for TOTP enrollment.
-    /// Account label is <c>username@realmName</c>.
+    /// The realm in the account label is trimmed, lower-cased, and has spaces
+    /// replaced with underscores: <c>username@realm_name</c>.
     /// </summary>
     public static string GenerateQrCodeBase64(string username, string realmName, string secretBase32)
     {
         var issuer = Uri.EscapeDataString(Issuer);
-        var account = Uri.EscapeDataString($"{username}@{realmName}");
+        var normalizedRealm = realmName.Trim().ToLowerInvariant().Replace(' ', '_');
+        var account = Uri.EscapeDataString($"{username}@{normalizedRealm}");
         var otpauthUri = $"otpauth://totp/{issuer}:{account}?secret={secretBase32}&issuer={issuer}&algorithm={Algorithm}&digits={Digits}&period={Period}";
 
         using var qrGenerator = new QRCoder.QRCodeGenerator();

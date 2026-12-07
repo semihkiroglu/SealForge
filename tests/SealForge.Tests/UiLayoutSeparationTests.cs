@@ -526,13 +526,13 @@ public class UiLayoutSeparationTests
     [Fact]
     public async Task TotpQrGenerator_UrlHasCorrectContract()
     {
-        var base64 = TotpQrGenerator.GenerateQrCodeBase64("alice", "local", "JBSWY3DPEHPK3PXP");
+        var base64 = TotpQrGenerator.GenerateQrCodeBase64("alice", "Corp Realm", "JBSWY3DPEHPK3PXP");
         Assert.NotNull(base64);
         Assert.StartsWith("iVBORw0KGgo", base64, StringComparison.Ordinal);
 
         // Verify the QR encodes the correct otpauth URI by regenerating.
         var issuer = Uri.EscapeDataString("SealForge");
-        var account = Uri.EscapeDataString("alice@local");
+        var account = Uri.EscapeDataString("alice@corp_realm");
         var expectedUri = $"otpauth://totp/{issuer}:{account}?secret=JBSWY3DPEHPK3PXP&issuer={issuer}&algorithm=SHA1&digits=6&period=30";
 
         using var qrGenerator = new QRCoder.QRCodeGenerator();

@@ -34,18 +34,6 @@
             Manage the PKCS#11 token used by the signing worker.
         </MudText>
         <div class="d-flex flex-wrap align-center gap-2">
-            <MudTooltip Text="@(_registrationLoaded
-                                   ? "V1 supports a single registered token; remove the registered token to add another"
-                                   : "Checking whether a token is registered")"
-                        Disabled="@(_registrationLoaded && !HasConfiguredToken)">
-                <MudButton Variant="Variant.Filled"
-                           Color="Color.Primary"
-                           StartIcon="@Icons.Material.Filled.Add"
-                           OnClick="AddTokenAsync"
-                           Disabled="@(!_registrationLoaded || HasConfiguredToken)">
-                    Add
-                </MudButton>
-            </MudTooltip>
             @if (HasConfiguredToken)
             {
                 <MudButton Variant="Variant.Outlined"
@@ -57,6 +45,18 @@
                     Migrate
                 </MudButton>
             }
+            <MudTooltip Text="@(_registrationLoaded
+                                   ? "Multiple registered tokens are not supported in this version; remove the registered token to add another"
+                                   : "Checking whether a token is registered")"
+                        Disabled="@(_registrationLoaded && !HasConfiguredToken)">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Add"
+                           OnClick="AddTokenAsync"
+                           Disabled="@(!_registrationLoaded || HasConfiguredToken)">
+                    Add
+                </MudButton>
+            </MudTooltip>
         </div>
     </div>
 
