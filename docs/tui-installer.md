@@ -114,7 +114,8 @@ offers this restore when the TUI stopped the host units.
 V1 supports one registered physical token. Attach only that token; SealForge
 does not treat another attached token as the registered one. A `0 readers`
 result means the worker cannot see any PC/SC reader: check USB passthrough and
-the host `pcscd` state before rescanning.
+the host `pcscd` state before rescanning. Certificate renewal and token
+replacement are managed in **Admin → Tokens → Migrate**, not from this TUI.
 
 Before running the hotplug helper as root, the TUI checks the helper and every
 parent directory up to the deployment root: root ownership, no group/other

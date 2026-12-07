@@ -155,14 +155,14 @@ exists.
   same job be signed again. `ReadyForDownload`, its completion audit event and
   the key-access changes are saved in one transaction; uploaded input deletion
   follows that commit.
-- A token refresh or permission migration re-checks the acting administrator
+- A token or certificate migration re-checks the acting administrator
   immediately before saving. A role or session revoked while the worker was
   responding aborts the change.
-- Certificate inventory refresh retires missing certificates instead of deleting
-  them. Authorization denies a retired certificate even when its permission row
-  is still enabled. Token replacement permission migration is explicit,
-  label-unique, transactional and revision-bumping; it never transfers authority
-  silently.
+- Migration retires missing or superseded certificates instead of deleting them.
+  Authorization denies a retired certificate even when its permission row is
+  still enabled. Mapping is explicit by SHA-256 DER fingerprint, transactional
+  and revision-bumping; labels are display-only. It never transfers authority
+  without an operator mapping. The Add Token path is unchanged.
 - PIN zeroization is fail-closed. If the worker cannot delete the encrypted
   blob, it tries to truncate the file, reports failure if both operations fail,
   keeps the in-memory zeroized barrier closed, and refuses new leases until a

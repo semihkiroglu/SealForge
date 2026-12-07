@@ -26,7 +26,7 @@ UI + PostgreSQL is the only source of UI-managed runtime settings. Token/slot/mo
 
 Infrastructure/bootstrap values such as DB connections, internal authentication, and secret/lease paths remain in ENV/files where needed. PIN handling is browser WebCrypto → encrypted envelope → short-lived Worker lease; plaintext never moves into DB/runtime configuration. PIN zeroization, token-scoped soft-lock, fresh-MFA re-enable, and audit remain enforced.
 
-V1 supports one **enabled physical token**, multiple certificates, and multiple permissions. The one-token limit is enforced by the enabled-registration unique index in `registered_tokens`, not by permission count. Persistent token/certificate/job identities prepare the data model for V2 multi-token support; multiple Workers/topologies are outside this work. Token removal retires its registration rather than deleting audit/certificate/permission history. Re-enrollment receives a new ID and inherits no old permissions.
+V1 supports one **enabled physical token**, multiple certificates, and multiple permissions. The one-token limit is enforced by the enabled-registration unique index in `registered_tokens`, not by permission count. Persistent token/certificate/job identities prepare the data model for V2 multi-token support; multiple Workers/topologies are outside this work. Token removal retires its registration rather than deleting audit/certificate/permission history. Re-enrollment receives a new ID and inherits no old permissions; token or certificate migration copies authority only through an explicit operator mapping by SHA-256 DER fingerprint, never by label.
 
 ## Compatibility and acceptance
 

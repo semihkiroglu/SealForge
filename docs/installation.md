@@ -67,7 +67,10 @@ Nginx pin is updated through a new verified release bundle or installer.
 
 After the stack starts, complete administrator setup, configure the PKCS#11
 provider and timestamp authority, enroll the token and certificates, then
-grant a Signing Permission. See the [TUI guide](tui-installer.md), [deployment
+grant a Signing Permission. Certificate renewal and physical-token replacement
+use **Admin → Tokens → Migrate**; see the [operations
+guide](operations.md#certificate-renewal-and-token-replacement). See also the
+[TUI guide](tui-installer.md), [deployment
 guide](deployment-docker-compose.md), and [operations guide](operations.md).
 
 ## Physical USB token

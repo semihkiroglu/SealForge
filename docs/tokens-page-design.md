@@ -27,15 +27,18 @@ The details modal displays physical registration identity, slot/module, complete
 
 Token retirement does not transfer certificates/permissions to another physical token. Permissions targeting a retired registration fail closed at runtime. Historical audit/jobs remain; re-enrollment creates a new persistent identity.
 
-## Certificate inventory refresh
+## Migration
 
-The details view offers **Refresh certificate inventory**. The service re-reads the authenticated inventory for the same physical identity (module, slot, serial and manufacturer). Existing certificate fingerprints keep their IDs and permissions; new fingerprints are added without implicit authority; missing fingerprints are retired, not deleted. Permissions targeting a retired certificate fail closed. A reappearing fingerprint is reactivated with its original durable ID.
+The Tokens page has one **Migrate** action. It opens an explicit wizard with two paths:
 
-This is the certificate-renewal path for a token that is still present. A different physical token still follows the removal/re-enrollment path.
+- **Move to a new token.** The current registration is shown first as the source even when it is not attached. Other discovered tokens are listed below; exactly one target is selected. The new token PIN and operational settings are entered, then the certificate mapping is reviewed, then the source is retired and the target is activated.
+- **Update certificates on the current token.** The current token must be attached. Known and found certificates are compared; new certificates are added without permissions, missing certificates are retired, and permissions are moved only through explicit mapping.
 
-## Permission migration after token replacement
+Certificate identity is the SHA-256 DER fingerprint. Labels are display-only. Every old certificate referenced by a permission is shown, including disabled permissions, so the operator can move it now instead of doing manual cleanup later. A target is required for every certificate with enabled permissions; disabled-only mappings are optional. A target must pass code-signing eligibility and live private-key verification against the target token. Duplicate principal/certificate results abort the operation.
 
-After a token replacement, **Migrate permissions** can map permissions from the most recently retired registration to the current one. The mapping is exact and unique by certificate label; ambiguous labels abort the whole operation. Permission IDs are preserved and their revisions are bumped, so API clients keep their `assignmentId`. A missing or ambiguous certificate label aborts the whole migration. Before any row changes, every mapped new certificate must pass live private-key validation through the Worker; missing PIN or a failed challenge also aborts the whole migration. In-flight jobs bound to the old revision fail closed and must be resubmitted. No permission authority is inherited silently; permissions on retired certificates already fail closed.
+No database change occurs before the final confirmation. The commit re-reads the registration, re-scans the token, and compares the preview snapshot; a changed token or permission set aborts the operation. New-token replacement retires the old registration and certificates, activates the new registration and certificates, and repoints mapped permissions in one PostgreSQL transaction. Permission IDs are preserved and revisions are bumped, so in-flight jobs bound to the old revision fail closed and must be resubmitted. The old registration is a soft-delete; audit and certificate history remain.
+
+PIN transition is staged: the new PIN is validated and prepared, the database transaction commits, then the prepared PIN is activated. If activation fails, the new token is active but blocked and the PIN can be re-entered. The Add Token flow is unchanged and remains the only path for first enrollment.
 
 ## Security acceptance
 

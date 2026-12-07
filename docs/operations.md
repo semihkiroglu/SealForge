@@ -14,19 +14,31 @@ Healthy status does not grant a signing permission or prove physical-token E2E s
 
 ## Certificate renewal and token replacement
 
-For a certificate renewal on the same physical token, open Admin → Tokens →
-Token Details and choose **Refresh certificate inventory**. The registration ID
-and unchanged certificate IDs are preserved. Missing certificates are retired;
-new certificates receive no permission until an admin creates one. Signing jobs
-bound to a retired certificate fail closed.
+Use **Admin → Tokens → Migrate** for both cases. The wizard asks whether the
+certificates on the current token are changing or the deployment is moving to a
+new physical token.
 
-For a new physical token, prepare a maintenance window. Record the current
-token/permission inventory, remove the old token, enroll the new token, then use
-**Migrate permissions**. Migration matches old and new certificates by exact,
-unique label; it preserves permission IDs and bumps revisions. API clients keep
-their `assignmentId`. Ambiguous labels abort the whole operation. Review the
-result and run a test signature before resuming production traffic. A failed
-migration never silently transfers authority.
+- **Current token:** attach the registered token. The wizard compares the
+  authenticated inventory with the known certificates. New certificates are
+  added without permissions; missing certificates are retired; permissions move
+  only when the operator maps an old certificate to a new one.
+- **New token:** attach the new token. The current registration stays visible as
+  the source. Enter the new token PIN and settings, then map every old
+  certificate that has permissions. A certificate with enabled permissions
+  requires a target; disabled permissions are visible and can be moved now.
+
+Certificate mapping uses the SHA-256 DER fingerprint, never the label. A target
+must pass code-signing eligibility and live private-key verification. The final
+step is one database transaction: the old registration and certificates are
+retired, the new registration and certificates are activated, and mapped
+permissions are repointed with a revision bump. API clients keep their
+`assignmentId`; in-flight jobs bound to the old revision fail closed and must be
+resubmitted. Review the result and run a test signature before resuming
+production traffic.
+
+The new-token PIN is staged before the commit and activated after it. If
+activation fails, the new token is active but blocked; open Token Details and
+re-enter the PIN. No permission authority moves without an explicit mapping.
 
 ## Startup
 
