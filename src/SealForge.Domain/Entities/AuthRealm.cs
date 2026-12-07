@@ -31,7 +31,7 @@ public class AuthRealm
     public string? LdapServer { get; private set; }
     public int? LdapPort { get; private set; }
     public LdapTransportMode LdapTransportMode { get; private set; } = SealForge.Domain.Enums.LdapTransportMode.Ldaps;
-    public string? LdapBindDn { get; private set; }
+    public string? LdapBindIdentity { get; private set; }
     public string? LdapBindSecret { get; private set; } // Encrypted at rest in DB
     public string? LdapBaseDn { get; private set; }
     public string? LdapFilter { get; private set; }
@@ -76,7 +76,7 @@ public class AuthRealm
         string server,
         int port,
         string baseDn,
-        string? bindDn,
+        string? bindIdentity,
         string? bindSecret,
         string? filter,
         LdapTransportMode? transportMode = null)
@@ -103,7 +103,7 @@ public class AuthRealm
                 ? SealForge.Domain.Enums.LdapTransportMode.Ldaps
                 : SealForge.Domain.Enums.LdapTransportMode.StartTls);
         LdapBaseDn = baseDn.Trim();
-        LdapBindDn = string.IsNullOrWhiteSpace(bindDn) ? null : bindDn.Trim();
+        LdapBindIdentity = string.IsNullOrWhiteSpace(bindIdentity) ? null : bindIdentity.Trim();
         // Plaintext stays on the entity; the DbContext converter protects it at rest.
         LdapBindSecret = string.IsNullOrEmpty(bindSecret) ? null : bindSecret;
         LdapFilter = string.IsNullOrWhiteSpace(filter) ? DefaultLdapFilter : filter.Trim();
@@ -116,7 +116,7 @@ public class AuthRealm
     public void UpdateLdap(
         string server,
         int port,
-        string? bindDn,
+        string? bindIdentity,
         string? bindSecret,
         string? filter,
         LdapTransportMode? transportMode = null)
@@ -139,7 +139,7 @@ public class AuthRealm
             (port == 636
                 ? SealForge.Domain.Enums.LdapTransportMode.Ldaps
                 : SealForge.Domain.Enums.LdapTransportMode.StartTls);
-        LdapBindDn = string.IsNullOrWhiteSpace(bindDn) ? null : bindDn.Trim();
+        LdapBindIdentity = string.IsNullOrWhiteSpace(bindIdentity) ? null : bindIdentity.Trim();
         // Plaintext stays on the entity; the DbContext converter protects it at rest.
         LdapBindSecret = string.IsNullOrEmpty(bindSecret) ? null : bindSecret;
         LdapFilter = string.IsNullOrWhiteSpace(filter) ? DefaultLdapFilter : filter.Trim();

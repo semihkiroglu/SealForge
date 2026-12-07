@@ -263,7 +263,7 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
-                    b.Property<string>("LdapBindDn")
+                    b.Property<string>("LdapBindIdentity")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 

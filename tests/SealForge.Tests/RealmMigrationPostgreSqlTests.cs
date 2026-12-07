@@ -91,7 +91,7 @@ public sealed class RealmMigrationPostgreSqlTests : IAsyncLifetime
             Assert.Equal(636, ldap.LdapPort);
             Assert.Equal(LdapTransportMode.Ldaps, ldap.LdapTransportMode);
             Assert.Equal("dc=example,dc=test", ldap.LdapBaseDn);
-            Assert.Equal("cn=svc,dc=example,dc=test", ldap.LdapBindDn);
+            Assert.Equal("cn=svc,dc=example,dc=test", ldap.LdapBindIdentity);
             Assert.Equal("fixture-envelope", ldap.LdapBindSecret);
             Assert.Equal("(uid={0})", ldap.LdapFilter);
             Assert.Null(ldap.DeletedAt);

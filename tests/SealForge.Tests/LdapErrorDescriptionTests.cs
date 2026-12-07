@@ -52,7 +52,7 @@ public sealed class LdapErrorDescriptionTests
 
         Assert.Contains("LDAP result 1", message, StringComparison.Ordinal);
         Assert.Contains("refuses anonymous requests", message, StringComparison.Ordinal);
-        Assert.Contains("bind DN and bind secret", message, StringComparison.Ordinal);
+        Assert.Contains("bind identity and bind secret", message, StringComparison.Ordinal);
     }
 
     [Fact]

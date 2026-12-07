@@ -17,7 +17,7 @@ public sealed record CreateLdapRealmRequest(
     string? LdapServer,
     string? Port,
     string? BaseDn,
-    string? BindDn,
+    string? BindIdentity,
     string? BindSecret,
     string? SearchFilter,
     bool Enabled = true,
@@ -50,7 +50,7 @@ public sealed record EditLdapRealmRequest(
     string? Name,
     string? LdapServer,
     string? Port,
-    string? BindDn,
+    string? BindIdentity,
     string? BindSecret,
     string? SearchFilter,
     LdapTransportMode? TransportMode = null);
@@ -184,7 +184,7 @@ public sealed class AdminAuthRealmService
         var name = request.Name?.Trim() ?? string.Empty;
         var server = request.LdapServer?.Trim() ?? string.Empty;
         var baseDn = request.BaseDn?.Trim() ?? string.Empty;
-        var bindDn = string.IsNullOrWhiteSpace(request.BindDn) ? null : request.BindDn.Trim();
+        var bindIdentity = string.IsNullOrWhiteSpace(request.BindIdentity) ? null : request.BindIdentity.Trim();
         var filter = string.IsNullOrWhiteSpace(request.SearchFilter) ? null : request.SearchFilter.Trim();
         var errors = new Dictionary<string, string>();
 
@@ -212,13 +212,13 @@ public sealed class AdminAuthRealmService
         else if (baseDn.Length > 500)
             errors["BaseDn"] = "Base DN must be 500 characters or fewer.";
 
-        if (bindDn is { Length: > 500 })
-            errors["BindDn"] = "Bind DN must be 500 characters or fewer.";
+        if (bindIdentity is { Length: > 500 })
+            errors["BindIdentity"] = "Bind identity must be 500 characters or fewer.";
 
-        if (!string.IsNullOrEmpty(bindDn) && string.IsNullOrEmpty(request.BindSecret))
-            errors["BindSecret"] = "Bind secret is required when a bind DN is configured.";
-        else if (string.IsNullOrEmpty(bindDn) && !string.IsNullOrEmpty(request.BindSecret))
-            errors["BindDn"] = "Bind DN is required when a bind secret is configured.";
+        if (!string.IsNullOrEmpty(bindIdentity) && string.IsNullOrEmpty(request.BindSecret))
+            errors["BindSecret"] = "Bind secret is required when a bind identity is configured.";
+        else if (string.IsNullOrEmpty(bindIdentity) && !string.IsNullOrEmpty(request.BindSecret))
+            errors["BindIdentity"] = "Bind identity is required when a bind secret is configured.";
         else if (request.BindSecret is { } bindSecret &&
                  Encoding.UTF8.GetByteCount(bindSecret) > MaxBindSecretBytes)
             errors["BindSecret"] = $"Bind secret must be {MaxBindSecretBytes} bytes or fewer.";
@@ -236,7 +236,7 @@ public sealed class AdminAuthRealmService
                 errors);
 
         var realm = new AuthRealm(name, AuthRealmProviderType.Ldap);
-        realm.ConfigureLdap(server, port, baseDn, bindDn, request.BindSecret, filter, transportMode);
+        realm.ConfigureLdap(server, port, baseDn, bindIdentity, request.BindSecret, filter, transportMode);
         realm.SetEnabled(request.Enabled);
 
         // The name check, insert and audit share one serializable transaction on
@@ -358,7 +358,7 @@ public sealed class AdminAuthRealmService
 
         var name = request.Name?.Trim() ?? string.Empty;
         var server = request.LdapServer?.Trim() ?? string.Empty;
-        var bindDn = string.IsNullOrWhiteSpace(request.BindDn) ? null : request.BindDn.Trim();
+        var bindIdentity = string.IsNullOrWhiteSpace(request.BindIdentity) ? null : request.BindIdentity.Trim();
         var newSecret = request.BindSecret;
         var filter = string.IsNullOrWhiteSpace(request.SearchFilter) ? null : request.SearchFilter.Trim();
         var errors = new Dictionary<string, string>();
@@ -381,8 +381,8 @@ public sealed class AdminAuthRealmService
         if (!Enum.IsDefined(transportMode))
             errors["TransportMode"] = "Select a valid LDAP transport mode.";
 
-        if (bindDn is { Length: > 500 })
-            errors["BindDn"] = "Bind DN must be 500 characters or fewer.";
+        if (bindIdentity is { Length: > 500 })
+            errors["BindIdentity"] = "Bind identity must be 500 characters or fewer.";
 
         if (newSecret is { } && Encoding.UTF8.GetByteCount(newSecret) > MaxBindSecretBytes)
             errors["BindSecret"] = $"Bind secret must be {MaxBindSecretBytes} bytes or fewer.";
@@ -393,26 +393,26 @@ public sealed class AdminAuthRealmService
             errors["SearchFilter"] = "Search filter must contain the {0} username placeholder.";
 
         // Require a new explicit secret when the destination (host or port) or bind
-        // identity changes.  If endpoint and bind DN are unchanged and the secret
+        // identity changes. If endpoint and bind identity are unchanged and the secret
         // input is empty, retain the stored secret silently.
         var endpointChanged = server.Length > 0 &&
             (server != realm.LdapServer ||
              (request.Port is { } && int.TryParse(request.Port.Trim(), out var newPort) && newPort != realm.LdapPort));
         var transportChanged = transportMode != realm.LdapTransportMode;
 
-        var bindIdentityChanged = bindDn != realm.LdapBindDn;
+        var bindIdentityChanged = bindIdentity != realm.LdapBindIdentity;
 
         // Require a new explicit secret only for a changed destination or bind
         // identity; unchanged endpoint/bind keeps the stored secret when blank.
         var hasNewSecret = !string.IsNullOrWhiteSpace(newSecret);
-        if (bindDn is not null && !hasNewSecret && (endpointChanged || transportChanged || bindIdentityChanged))
+        if (bindIdentity is not null && !hasNewSecret && (endpointChanged || transportChanged || bindIdentityChanged))
             errors["BindSecret"] = endpointChanged
                 ? "Bind secret is required when the server or port changes."
                 : transportChanged
                     ? "Bind secret is required when the transport mode changes."
-                    : "Bind secret is required when the bind DN changes.";
-        if (bindDn is null && hasNewSecret)
-            errors["BindDn"] = "Bind DN is required when a bind secret is configured.";
+                    : "Bind secret is required when the bind identity changes.";
+        if (bindIdentity is null && hasNewSecret)
+            errors["BindIdentity"] = "Bind identity is required when a bind secret is configured.";
 
         if (errors.Count > 0)
             return new LdapRealmEditResult(
@@ -430,7 +430,7 @@ public sealed class AdminAuthRealmService
                 server,
                 port,
                 realm.LdapBaseDn!,
-                bindDn,
+                bindIdentity,
                 newSecret,
                 null,
                 transportMode);
@@ -445,11 +445,11 @@ public sealed class AdminAuthRealmService
         // Determine which values actually change for the audit log.
         var oldServer = realm.LdapServer;
         var oldPort = realm.LdapPort;
-        var oldBindDn = realm.LdapBindDn;
+        var oldBindIdentity = realm.LdapBindIdentity;
         var oldFilter = realm.LdapFilter;
         var oldTransportMode = realm.LdapTransportMode;
 
-        var secretChanged = hasNewSecret || (bindDn is null && oldBindDn is not null);
+        var secretChanged = hasNewSecret || (bindIdentity is null && oldBindIdentity is not null);
 
         IDbContextTransaction? transaction = null;
         var committed = false;
@@ -471,8 +471,8 @@ public sealed class AdminAuthRealmService
             // Apply LDAP endpoint, bind identity and search filter change. Blank
             // secret keeps the stored value only when the destination and bind
             // identity are unchanged.
-            realm.UpdateLdap(server, port, bindDn,
-                hasNewSecret ? newSecret : (bindDn is null ? null : realm.LdapBindSecret),
+            realm.UpdateLdap(server, port, bindIdentity,
+                hasNewSecret ? newSecret : (bindIdentity is null ? null : realm.LdapBindSecret),
                 filter,
                 transportMode);
 
@@ -492,8 +492,8 @@ public sealed class AdminAuthRealmService
                     ["CurrentLdapServer"] = realm.LdapServer,
                     ["PreviousLdapPort"] = oldPort,
                     ["CurrentLdapPort"] = realm.LdapPort,
-                    ["PreviousLdapBindDn"] = oldBindDn,
-                    ["CurrentLdapBindDn"] = realm.LdapBindDn,
+                    ["PreviousLdapBindIdentity"] = oldBindIdentity,
+                    ["CurrentLdapBindIdentity"] = realm.LdapBindIdentity,
                     ["PreviousLdapFilter"] = oldFilter,
                     ["CurrentLdapFilter"] = realm.LdapFilter,
                     ["PreviousLdapTransportMode"] = oldTransportMode.ToString(),
@@ -764,14 +764,14 @@ public sealed class AdminAuthRealmService
                 "Password is required.",
                 searchFilterUsed: false);
 
-        var hasBindDn = !string.IsNullOrWhiteSpace(realm.LdapBindDn);
+        var hasBindIdentity = !string.IsNullOrWhiteSpace(realm.LdapBindIdentity);
         var hasBindSecret = !string.IsNullOrEmpty(realm.LdapBindSecret);
-        if (hasBindDn != hasBindSecret)
+        if (hasBindIdentity != hasBindSecret)
             return LdapTestAuthenticationResult.Failure(
-                "Bind DN and Bind Secret must both be configured or both be empty.",
+                "Bind identity and Bind Secret must both be configured or both be empty.",
                 searchFilterUsed: false);
 
-        var usesServiceBind = hasBindDn && hasBindSecret;
+        var usesServiceBind = hasBindIdentity && hasBindSecret;
 
         var distinguishedName = normalizedUsername;
         if (usesServiceBind)

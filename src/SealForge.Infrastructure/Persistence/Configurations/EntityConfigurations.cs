@@ -132,7 +132,7 @@ public class AuthRealmConfiguration : IEntityTypeConfiguration<AuthRealm>
             .HasConversion<string>()
             .HasMaxLength(20)
             .HasDefaultValue(LdapTransportMode.Ldaps);
-        builder.Property(e => e.LdapBindDn).HasMaxLength(500);
+        builder.Property(e => e.LdapBindIdentity).HasMaxLength(500);
         builder.Property(e => e.LdapBindSecret).HasMaxLength(2000);
         builder.Property(e => e.LdapBaseDn).HasMaxLength(500);
         builder.Property(e => e.LdapFilter).HasMaxLength(500);

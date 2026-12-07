@@ -140,7 +140,7 @@ public sealed class LdapAuthenticator : ILdapAuthenticator
     }
 
     internal static bool HasServiceBind(AuthRealm realm) =>
-        !string.IsNullOrWhiteSpace(realm.LdapBindDn) &&
+        !string.IsNullOrWhiteSpace(realm.LdapBindIdentity) &&
         !string.IsNullOrEmpty(realm.LdapBindSecret);
 
     internal static string BuildFilter(AuthRealm realm, string username)

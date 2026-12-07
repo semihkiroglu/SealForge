@@ -176,7 +176,7 @@ public sealed class LdapRealmsUiTests
         Assert.Equal("ldap.corp.example", realm.LdapServer);
         Assert.Equal(636, realm.LdapPort);
         Assert.Equal("DC=corp,DC=example", realm.LdapBaseDn);
-        Assert.Equal("CN=svc-sealforge,DC=corp,DC=example", realm.LdapBindDn);
+        Assert.Equal("CN=svc-sealforge,DC=corp,DC=example", realm.LdapBindIdentity);
         Assert.Equal("(sAMAccountName={0})", realm.LdapFilter);
         Assert.Equal("s3cr3t!", realm.LdapBindSecret);
 
@@ -350,18 +350,18 @@ public sealed class LdapRealmsUiTests
 
         await page.OpenCreateDialogAsync();
 
-        Assert.Equal("Bind DN or account name", page.Field("Bind DN or account name").Label);
+        Assert.Equal("Bind identity", page.Field("Bind identity").Label);
         Assert.Equal("Bind Secret", page.Field("Bind Secret").Label);
 
-        await page.SetFieldAsync("Bind DN or account name", "cn=svc,dc=corp,dc=example");
+        await page.SetFieldAsync("Bind identity", "cn=svc,dc=corp,dc=example");
         Assert.Equal("Bind Secret *", page.Field("Bind Secret").Label);
 
-        await page.SetFieldAsync("Bind DN or account name", string.Empty);
+        await page.SetFieldAsync("Bind identity", string.Empty);
         await page.SetFieldAsync("Bind Secret", "secret");
-        Assert.Equal("Bind DN or account name *", page.Field("Bind DN or account name").Label);
+        Assert.Equal("Bind identity *", page.Field("Bind identity").Label);
 
         await page.SetFieldAsync("Bind Secret", "   ");
-        Assert.Equal("Bind DN or account name *", page.Field("Bind DN or account name").Label);
+        Assert.Equal("Bind identity *", page.Field("Bind identity").Label);
     }
 
     [Fact]
@@ -374,7 +374,7 @@ public sealed class LdapRealmsUiTests
         var gridItems = dialog.QuerySelectorAll(".mud-grid .mud-grid-item");
         var expectedLabels = new[]
         {
-            "Name *", "LDAP Server *", "Port *", "Base DN", "Bind DN", "Bind Secret", "Search Filter"
+            "Name *", "LDAP Server *", "Port *", "Base DN", "Bind identity", "Bind Secret", "Search Filter"
         };
         Assert.Equal(expectedLabels.Length, gridItems.Length);
         for (var i = 0; i < expectedLabels.Length; i++)
@@ -413,7 +413,7 @@ public sealed class LdapRealmsUiTests
 
         var bindSecret = page.Field("Bind Secret");
         Assert.Contains("blank", bindSecret.HelperText, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("server, port, and bind DN", bindSecret.HelperText);
+        Assert.Contains("server, port, transport, and bind identity", bindSecret.HelperText);
         Assert.Contains("unchanged", bindSecret.HelperText);
     }
 
@@ -427,13 +427,13 @@ public sealed class LdapRealmsUiTests
         await page.SetFieldAsync("LDAP Server", "ldap.changed.example");
         Assert.Equal("Bind Secret *", page.Field("Bind Secret").Label);
 
-        await page.SetFieldAsync("Bind DN", string.Empty);
+        await page.SetFieldAsync("Bind identity", string.Empty);
         Assert.Equal("Bind Secret", page.Field("Bind Secret").Label);
 
-        await page.SetFieldAsync("Bind DN", "cn=other,dc=corp,dc=example");
+        await page.SetFieldAsync("Bind identity", "cn=other,dc=corp,dc=example");
         Assert.Equal("Bind Secret *", page.Field("Bind Secret").Label);
         await page.SetFieldAsync("Bind Secret", "rotated-secret");
-        Assert.Equal("Bind DN *", page.Field("Bind DN").Label);
+        Assert.Equal("Bind identity *", page.Field("Bind identity").Label);
     }
 
     [Fact]
@@ -708,7 +708,7 @@ public sealed class LdapRealmsUiTests
             && f.QuerySelector("strong")!.TextContent.Trim() == "636");
         Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "Base DN"
             && f.QuerySelector("strong")!.TextContent.Trim() == "DC=corp,DC=example");
-        Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "Bind DN"
+        Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "Bind identity"
             && f.QuerySelector("strong")!.TextContent.Trim() == "CN=svc-sealforge,DC=corp,DC=example");
         Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "Search Filter"
             && f.QuerySelector("strong")!.TextContent.Trim() == "(sAMAccountName={0})");
@@ -907,7 +907,7 @@ public sealed class LdapRealmsUiTests
             await SetFieldAsync("LDAP Server", server);
             await SetFieldAsync("Port", port);
             await SetFieldAsync("Base DN", baseDn);
-            await SetFieldAsync("Bind DN or account name", bindDn ?? string.Empty);
+            await SetFieldAsync("Bind identity", bindDn ?? string.Empty);
             await SetFieldAsync("Bind Secret", bindSecret ?? string.Empty);
             await SetFieldAsync("Search Filter", filter);
         }
@@ -1145,7 +1145,7 @@ public sealed class LdapRealmsUiTests
         Assert.Equal("ldap.test.example", authenticatedRealm.LdapServer);
         Assert.Equal<int?>(636, authenticatedRealm.LdapPort);
         Assert.Equal("OU=test,DC=example", authenticatedRealm.LdapBaseDn);
-        Assert.Equal("CN=svc,DC=example", authenticatedRealm.LdapBindDn);
+        Assert.Equal("CN=svc,DC=example", authenticatedRealm.LdapBindIdentity);
         Assert.Equal("b1ndS3cr3t", authenticatedRealm.LdapBindSecret);
         Assert.Equal("(sAMAccountName={0})", authenticatedRealm.LdapFilter);
         Assert.Equal(string.Empty, page.Cut.FindComponents<MudTextField<string>>()
@@ -1312,7 +1312,7 @@ public sealed class LdapRealmsUiTests
         await page.OpenEditDialogAsync();
         var protectedValueCount = page.Protector.ProtectedValues.Count;
         await page.SetFieldAsync("LDAP Server", "ldap.changed.example");
-        await page.SetFieldAsync("Bind DN", "CN=svc-new,DC=corp,DC=example");
+        await page.SetFieldAsync("Bind identity", "CN=svc-new,DC=corp,DC=example");
 
         await FindButton(page.Cut, "Test").ClickAsync(new MouseEventArgs());
         page.Cut.WaitForAssertion(() =>
@@ -1327,7 +1327,7 @@ public sealed class LdapRealmsUiTests
 
         await page.CloseTestCredentialModalAsync();
         await page.SetFieldAsync("LDAP Server", "ldap.corp.example");
-        await page.SetFieldAsync("Bind DN", "CN=svc-sealforge,DC=corp,DC=example");
+        await page.SetFieldAsync("Bind identity", "CN=svc-sealforge,DC=corp,DC=example");
         await FindButton(page.Cut, "Test").ClickAsync(new MouseEventArgs());
         await page.SetCredentialFieldAsync("Username", "edit-user");
         await page.SetCredentialFieldAsync("Password", "edit-password");
@@ -1335,7 +1335,7 @@ public sealed class LdapRealmsUiTests
 
         var realm = Assert.IsType<AuthRealm>(page.Authenticator.Realm);
         Assert.Equal("ldap.corp.example", realm.LdapServer);
-        Assert.Equal("CN=svc-sealforge,DC=corp,DC=example", realm.LdapBindDn);
+        Assert.Equal("CN=svc-sealforge,DC=corp,DC=example", realm.LdapBindIdentity);
         Assert.Equal("s3cr3t!", realm.LdapBindSecret);
         Assert.Empty(page.Audit.AuditRecords);
         Assert.Equal(protectedValueCount, page.Protector.ProtectedValues.Count);
@@ -1346,7 +1346,7 @@ public sealed class LdapRealmsUiTests
     [Theory]
     [InlineData("LDAP Server", "ldap.changed.example")]
     [InlineData("Port", "637")]
-    [InlineData("Bind DN", "CN=svc-new,DC=corp,DC=example")]
+    [InlineData("Bind identity", "CN=svc-new,DC=corp,DC=example")]
     public async Task EditTest_ChangedBindFieldRequiresNewSecret(string field, string value)
     {
         await using var page = await PageFixture.CreateAsync(seedLdapRealm: true);
@@ -1368,7 +1368,7 @@ public sealed class LdapRealmsUiTests
         await using var page = await PageFixture.CreateAsync(seedLdapRealm: true);
         await page.OpenEditDialogAsync();
         await page.SetFieldAsync("LDAP Server", " ldap.corp.example ");
-        await page.SetFieldAsync("Bind DN", " CN=svc-sealforge,DC=corp,DC=example ");
+        await page.SetFieldAsync("Bind identity", " CN=svc-sealforge,DC=corp,DC=example ");
         await FindButton(page.Cut, "Test").ClickAsync(new MouseEventArgs());
         await page.SetCredentialFieldAsync("Username", "edit-user");
         await page.SetCredentialFieldAsync("Password", "edit-password");
@@ -1376,24 +1376,24 @@ public sealed class LdapRealmsUiTests
 
         var realm = Assert.IsType<AuthRealm>(page.Authenticator.Realm);
         Assert.Equal("ldap.corp.example", realm.LdapServer);
-        Assert.Equal("CN=svc-sealforge,DC=corp,DC=example", realm.LdapBindDn);
+        Assert.Equal("CN=svc-sealforge,DC=corp,DC=example", realm.LdapBindIdentity);
         Assert.Equal("s3cr3t!", realm.LdapBindSecret);
         Assert.Equal(1, page.Authenticator.CallCount);
     }
 
     [Fact]
-    public async Task EditTest_SecretWithoutBindDnRejectedBeforeLdapCalls()
+    public async Task EditTest_SecretWithoutBindIdentityRejectedBeforeLdapCalls()
     {
         await using var page = await PageFixture.CreateAsync(seedLdapRealm: true);
         await page.OpenEditDialogAsync();
-        await page.SetFieldAsync("Bind DN", string.Empty);
+        await page.SetFieldAsync("Bind identity", string.Empty);
         await page.SetFieldAsync("Bind Secret", "orphan-secret");
         await FindButton(page.Cut, "Test").ClickAsync(new MouseEventArgs());
         await page.SetCredentialFieldAsync("Username", "edit-user");
         await page.SetCredentialFieldAsync("Password", "edit-password");
         await page.ClickTestCredentialAsync();
 
-        Assert.Contains("Bind DN and Bind Secret must both be configured", page.Cut.Markup);
+        Assert.Contains("Bind identity and Bind Secret must both be configured", page.Cut.Markup);
         Assert.Equal(0, page.Directory.ResolveCalls);
         Assert.Equal(0, page.Authenticator.CallCount);
     }
@@ -1420,7 +1420,7 @@ public sealed class LdapRealmsUiTests
         await using var page = await PageFixture.CreateAsync(seedLdapRealm: true);
         await page.OpenEditDialogAsync();
         await page.SetFieldAsync("LDAP Server", "ldap.edit.example");
-        await page.SetFieldAsync("Bind DN", string.Empty);
+        await page.SetFieldAsync("Bind identity", string.Empty);
         await page.SetFieldAsync("Search Filter", "(uid={0})");
         await FindButton(page.Cut, "Test").ClickAsync(new MouseEventArgs());
 
@@ -1433,7 +1433,7 @@ public sealed class LdapRealmsUiTests
         var identity = Assert.IsType<UserIdentity>(page.Authenticator.Identity);
         Assert.Equal("ldap.edit.example", realm.LdapServer);
         Assert.Equal("(uid={0})", realm.LdapFilter);
-        Assert.Null(realm.LdapBindDn);
+        Assert.Null(realm.LdapBindIdentity);
         Assert.Equal("alice@corp.example", identity.DistinguishedName);
         Assert.Equal("direct-password", page.Authenticator.Password);
         Assert.Equal(string.Empty, page.Field("Password").GetState(x => x.Value));
@@ -1533,7 +1533,7 @@ public sealed class AdminAuthRealmServiceTests
             LdapServer: "",
             Port: "",
             BaseDn: "",
-            BindDn: null,
+            BindIdentity: null,
             BindSecret: null,
             SearchFilter: null));
 
@@ -1595,7 +1595,7 @@ public sealed class AdminAuthRealmServiceTests
 
         var result = await fixture.Service.CreateLdapRealmAsync(ServiceFixture.ValidRequest() with
         {
-            BindDn = "CN=svc-sealforge,DC=corp,DC=example",
+            BindIdentity = "CN=svc-sealforge,DC=corp,DC=example",
             BindSecret = secret
         });
 
@@ -1966,7 +1966,7 @@ public sealed class AdminAuthRealmServiceTests
     {
         await using var fixture = await ServiceFixture.CreateAsync();
 
-        var realmWithDnOnly = new AuthRealm("Partial Bind DN", AuthRealmProviderType.Ldap);
+        var realmWithDnOnly = new AuthRealm("Partial Bind Identity", AuthRealmProviderType.Ldap);
         realmWithDnOnly.ConfigureLdap(
             "ldap.corp.example",
             636,
@@ -1990,9 +1990,9 @@ public sealed class AdminAuthRealmServiceTests
             realmWithSecretOnly, "alice", "secret");
 
         Assert.False(dnOnlyResult.Succeeded);
-        Assert.Contains("Bind DN and Bind Secret must both be configured", dnOnlyResult.Message);
+        Assert.Contains("Bind identity and Bind Secret must both be configured", dnOnlyResult.Message);
         Assert.False(secretOnlyResult.Succeeded);
-        Assert.Contains("Bind DN and Bind Secret must both be configured", secretOnlyResult.Message);
+        Assert.Contains("Bind identity and Bind Secret must both be configured", secretOnlyResult.Message);
         Assert.Empty(fixture.LdapCalls);
     }
 
@@ -2143,7 +2143,7 @@ public sealed class AdminAuthRealmServiceTests
             LdapServer: "ldap.corp.example",
             Port: "389",
             BaseDn: "DC=corp,DC=example",
-            BindDn: null,
+            BindIdentity: null,
             BindSecret: null,
             SearchFilter: null);
 
@@ -2151,7 +2151,7 @@ public sealed class AdminAuthRealmServiceTests
             Name: "Corporate EU",
             LdapServer: "ldap.corp.example",
             Port: "636",
-            BindDn: null,
+            BindIdentity: null,
             BindSecret: null,
             SearchFilter: searchFilter);
 

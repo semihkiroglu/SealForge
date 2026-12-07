@@ -216,7 +216,7 @@ internal static class LdapConnectionFactory
         ArgumentNullException.ThrowIfNull(realm);
 
         return LdapAuthenticator.HasServiceBind(realm)
-            ? new NetworkCredential(ResolveBindName(realm, realm.LdapBindDn!), realm.LdapBindSecret)
+            ? new NetworkCredential(ResolveBindName(realm, realm.LdapBindIdentity!), realm.LdapBindSecret)
             : null;
     }
 
@@ -379,7 +379,7 @@ internal static class LdapError
     private static readonly (string Phrase, string Meaning)[] DiagnosticHints =
     [
         ("successful bind must be completed",
-            "The directory refuses anonymous requests; set a bind DN and bind secret."),
+            "The directory refuses anonymous requests; set a bind identity and bind secret."),
         ("AcceptSecurityContext error",
             "The bind reached the directory but the credentials were rejected.")
     ];

@@ -189,7 +189,7 @@ else
                         @if (_createTransportMode == LdapTransportMode.Insecure)
                         {
                             <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
-                                Bind DN and bind secret will travel over the network in clear text. Use only in an isolated lab network.
+                                Bind identity and bind secret will travel over the network in clear text. Use only in an isolated lab network.
                             </MudAlert>
                         }
                     </MudItem>
@@ -202,14 +202,14 @@ else
                     <MudItem xs="12" md="6">
                         <MudTextField @bind-Value="_createBindDn" Label="@CreateBindDnLabel"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      HelperText="Optional — leave empty for anonymous search"
+                                      HelperText="DN, UPN, DOMAIN\\account, or a bare account name. Bare names become name@<Base DN domain>."
                                       Error="@(_bindDnError is not null)" ErrorText="@_bindDnError" />
                     </MudItem>
                     <MudItem xs="12" md="6">
                         <MudTextField @bind-Value="_createBindSecret" Label="@CreateBindSecretLabel"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       InputType="InputType.Password"
-                                      HelperText="Required when a bind DN is configured."
+                                      HelperText="Required when a bind identity is configured."
                                       UserAttributes='PasswordManagerAttributes.Create()'
                                       Error="@(_bindSecretError is not null)" ErrorText="@_bindSecretError" />
                     </MudItem>
@@ -422,7 +422,7 @@ else
                             @if (_editTransportMode == LdapTransportMode.Insecure)
                             {
                                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
-                                    Bind DN and bind secret will travel over the network in clear text. Use only in an isolated lab network.
+                                    Bind identity and bind secret will travel over the network in clear text. Use only in an isolated lab network.
                                 </MudAlert>
                             }
                         </MudItem>
@@ -433,13 +433,14 @@ else
                         <MudItem xs="12" md="6">
                             <MudTextField @bind-Value="_editBindDn" Label="@EditBindDnLabel"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          HelperText="DN, UPN, DOMAIN\\account, or a bare account name. Bare names become name@<Base DN domain>."
                                           Error="@(_editBindDnError is not null)" ErrorText="@_editBindDnError" />
                         </MudItem>
                         <MudItem xs="12" md="6">
                             <MudTextField @bind-Value="_editBindSecret" Label="@EditBindSecretLabel"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           InputType="InputType.Password"
-                                          HelperText="Leave blank to keep the current secret only when the server, port, and bind DN stay unchanged."
+                                          HelperText="Leave blank only when the server, port, transport, and bind identity stay unchanged."
                                           UserAttributes='PasswordManagerAttributes.Create()'
                                           Error="@(_editBindSecretError is not null)" ErrorText="@_editBindSecretError" />
                         </MudItem>
@@ -467,7 +468,7 @@ else
                         <DetailField Label="LDAP Port" Value="@(_selectedRealm.LdapPort?.ToString() ?? "—")" />
                         <DetailField Label="LDAP Transport" Value="@_selectedRealm.LdapTransportMode.ToString()" />
                         <DetailField Label="Base DN" Value="@(_selectedRealm.LdapBaseDn ?? "—")" />
-                        <DetailField Label="Bind DN" Value="@(_selectedRealm.LdapBindDn ?? "—")" />
+                        <DetailField Label="Bind identity" Value="@(_selectedRealm.LdapBindIdentity ?? "—")" />
                         <DetailField Label="Search Filter" Value="@(_selectedRealm.LdapFilter ?? "—")" />
                         <DetailField Label="Bind Secret" Value="@(string.IsNullOrEmpty(_selectedRealm.LdapBindSecret) ? "Not configured" : "Configured (encrypted at rest)")" />
                     }
@@ -670,13 +671,13 @@ else
     private string? _deleteError;
 
     private string CreateBindDnLabel =>
-        $"Bind DN or account name{(string.IsNullOrEmpty(_createBindSecret) ? string.Empty : " *")}";
+        $"Bind identity{(string.IsNullOrEmpty(_createBindSecret) ? string.Empty : " *")}";
 
     private string CreateBindSecretLabel =>
         $"Bind Secret{(string.IsNullOrWhiteSpace(_createBindDn) ? string.Empty : " *")}";
 
     private string EditBindDnLabel =>
-        $"Bind DN{(string.IsNullOrWhiteSpace(_editBindSecret) ? string.Empty : " *")}";
+        $"Bind identity{(string.IsNullOrWhiteSpace(_editBindSecret) ? string.Empty : " *")}";
 
     private string EditBindSecretLabel => $"Bind Secret{(IsEditBindSecretRequired ? " *" : string.Empty)}";
 
@@ -695,7 +696,7 @@ else
             var endpointChanged = server.Length > 0 &&
                 (server != _selectedRealm.LdapServer ||
                  int.TryParse(_editPort.Trim(), out var port) && port != _selectedRealm.LdapPort);
-            var bindIdentityChanged = bindDn != _selectedRealm.LdapBindDn;
+            var bindIdentityChanged = bindDn != _selectedRealm.LdapBindIdentity;
             return endpointChanged || bindIdentityChanged;
         }
     }
@@ -872,12 +873,12 @@ else
         var hasBindSecret = !string.IsNullOrWhiteSpace(_createBindSecret);
         if (hasBindDn && !hasBindSecret)
         {
-            _bindSecretError = "Bind secret is required when a bind DN is configured.";
+            _bindSecretError = "Bind secret is required when a bind identity is configured.";
             valid = false;
         }
         else if (!hasBindDn && hasBindSecret)
         {
-            _bindDnError = "Bind DN is required when a bind secret is configured.";
+            _bindDnError = "Bind identity is required when a bind secret is configured.";
             valid = false;
         }
 
@@ -950,7 +951,7 @@ else
             var hasBindSecret = !string.IsNullOrWhiteSpace(bindSecret);
             if (hasBindDn != hasBindSecret && !(_testForEdit && hasBindDn && !hasBindSecret))
             {
-                _testError = "Bind DN and Bind Secret must both be configured.";
+                _testError = "Bind identity and Bind Secret must both be configured.";
                 return;
             }
 
@@ -960,9 +961,9 @@ else
                 && (_selectedRealm is null
                     || !string.Equals(normalizedServer, _selectedRealm.LdapServer, StringComparison.Ordinal)
                     || port != _selectedRealm.LdapPort
-                    || !string.Equals(normalizedBindDn, _selectedRealm.LdapBindDn, StringComparison.Ordinal)))
+                    || !string.Equals(normalizedBindDn, _selectedRealm.LdapBindIdentity, StringComparison.Ordinal)))
             {
-                _testError = "Enter a new Bind Secret when the server, port, or bind DN changes.";
+                _testError = "Enter a new Bind Secret when the server, port, transport, or bind identity changes.";
                 return;
             }
 
@@ -1090,7 +1091,7 @@ else
         _serverError = errors.GetValueOrDefault("LdapServer");
         _portError = errors.GetValueOrDefault("Port");
         _baseDnError = errors.GetValueOrDefault("BaseDn");
-        _bindDnError = errors.GetValueOrDefault("BindDn");
+        _bindDnError = errors.GetValueOrDefault("BindIdentity");
         _bindSecretError = errors.GetValueOrDefault("BindSecret");
         _filterError = errors.GetValueOrDefault("SearchFilter");
         _createTransportModeError = errors.GetValueOrDefault("TransportMode");
@@ -1213,7 +1214,7 @@ else
         _editPort = _selectedRealm.LdapPort?.ToString() ?? "636";
         _editTransportMode = _selectedRealm.LdapTransportMode;
         _editTransportModeError = null;
-        _editBindDn = _selectedRealm.LdapBindDn ?? string.Empty;
+        _editBindDn = _selectedRealm.LdapBindIdentity ?? string.Empty;
         _editBindSecret = string.Empty;
         _editFilter = _selectedRealm.LdapFilter ?? AuthRealm.DefaultLdapFilter;
         _editError = null;
@@ -1322,7 +1323,7 @@ else
             _editNameError = result.FieldErrors.GetValueOrDefault("Name");
             _editServerError = result.FieldErrors.GetValueOrDefault("LdapServer");
             _editPortError = result.FieldErrors.GetValueOrDefault("Port");
-            _editBindDnError = result.FieldErrors.GetValueOrDefault("BindDn");
+            _editBindDnError = result.FieldErrors.GetValueOrDefault("BindIdentity");
             _editBindSecretError = result.FieldErrors.GetValueOrDefault("BindSecret");
             _editFilterError = result.FieldErrors.GetValueOrDefault("SearchFilter");
             _editTransportModeError = result.FieldErrors.GetValueOrDefault("TransportMode");

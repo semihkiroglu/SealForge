@@ -42,11 +42,11 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
             // point of the test button.
             var message = LdapError.Describe(exception);
             if (LdapAuthenticator.HasServiceBind(realm) &&
-                LdapConnectionFactory.ResolveBindName(realm, realm.LdapBindDn!) !=
-                realm.LdapBindDn!.Trim())
+                LdapConnectionFactory.ResolveBindName(realm, realm.LdapBindIdentity!) !=
+                realm.LdapBindIdentity!.Trim())
             {
                 message +=
-                    $" The bind account was sent as {LdapConnectionFactory.ResolveBindName(realm, realm.LdapBindDn)}, " +
+                    $" The bind account was sent as {LdapConnectionFactory.ResolveBindName(realm, realm.LdapBindIdentity)}, " +
                     "expanded from the base DN; enter the full distinguished name if it is not a UPN.";
             }
 
@@ -70,7 +70,7 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
         {
             return new LdapDirectoryResult(
                 false,
-                "A bind DN and bind secret are required to look up directory users.",
+                "A bind identity and bind secret are required to look up directory users.",
                 null);
         }
 
@@ -106,7 +106,7 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
         {
             return new LdapDirectoryListResult(
                 false,
-                "A bind DN and bind secret are required to list directory users.",
+                "A bind identity and bind secret are required to list directory users.",
                 []);
         }
 
