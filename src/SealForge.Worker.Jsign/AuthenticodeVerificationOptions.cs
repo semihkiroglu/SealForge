@@ -5,8 +5,8 @@ namespace SealForge.Worker.Jsign;
 ///
 /// The configured trust bundle is the CA material imported by the worker
 /// entrypoint. It is used explicitly by osslsigncode for Authenticode signer
-/// and timestamp-authority chain verification. NuGet verification uses the
-/// operating-system trust store populated from the same mounted certificates.
+/// and timestamp-authority chain verification. NuGet verification currently
+/// uses the .NET SDK's built-in code-signing roots, not this bundle.
 /// </summary>
 public sealed class AuthenticodeVerificationOptions
 {

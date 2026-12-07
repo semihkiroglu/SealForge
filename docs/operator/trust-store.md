@@ -198,9 +198,10 @@ those.
 
 ## Artifact Verification
 
-The signing pipeline uses this rebuilt bundle for every verification step and
-fails closed on an unsigned artifact, an untrusted signer, an untrusted
-timestamp signer, a missing timestamp, or a verifier execution error.
+The EXE/DLL/MSI signing path uses this rebuilt bundle and fails closed on an
+unsigned artifact, an untrusted signer, an untrusted timestamp signer, a missing
+timestamp, or a verifier execution error. NUPKG verification has a current
+limitation described below.
 
 For EXE, DLL, and MSI artifacts, the worker uses the equivalent of the
 following command (including the mandatory expected-signer fingerprint flag):
@@ -221,8 +222,10 @@ successfully. The worker does not use `-ignore-timestamp`, and it rejects
 output that does not explicitly report successful signer and timestamp
 verification.
 
-For NuGet packages, the worker invokes the equivalent of the following command
-against the same system trust store:
+For NuGet packages, the worker invokes the equivalent of the following command.
+The .NET SDK verifier uses its own bundled code-signing trust roots, not the
+SealForge `ca-store` bundle, and a missing timestamp is reported as a warning
+rather than a hard failure in this release:
 
 ```bash
 EXPECTED_SIGNER_SHA256='<64-character SHA-256 fingerprint of the permission certificate>'
