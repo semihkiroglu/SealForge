@@ -112,7 +112,8 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
 
         try
         {
-            using var timeout = LdapConnectionFactory.CreateTimeoutSource(cancellationToken);
+            using var timeout = LdapConnectionFactory.CreateTimeoutSource(
+                cancellationToken, TimeSpan.FromSeconds(60));
             return await Task.Run(
                     () => ListCore(realm),
                     timeout.Token)
@@ -189,8 +190,29 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
 
     private static LdapDirectoryListResult ListCore(AuthRealm realm)
     {
+        var attempt = 1;
+        while (true)
+        {
+            try
+            {
+                return new LdapDirectoryListResult(true, null, ListPageSet(realm));
+            }
+            catch (Exception exception) when (attempt < 3 && LdapError.IsTransient(exception))
+            {
+                Thread.Sleep(TimeSpan.FromMilliseconds(400 * attempt));
+                attempt++;
+            }
+        }
+    }
+
+    private static List<LdapDirectoryAccount> ListPageSet(AuthRealm realm)
+    {
+        const int pageSize = 250;
+
         using var connection = LdapConnectionFactory.Create(
             realm, LdapConnectionFactory.CreateServiceCredential(realm));
+        // A bulk page can take longer than a login bind.
+        connection.Timeout = TimeSpan.FromSeconds(30);
         connection.Bind();
 
         var filter = string.IsNullOrWhiteSpace(realm.LdapFilter)
@@ -198,17 +220,21 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
             : realm.LdapFilter;
         filter = filter.Replace("{0}", "*", StringComparison.Ordinal);
 
-        var request = new SearchRequest(
-            realm.LdapBaseDn,
-            filter,
-            SearchScope.Subtree,
-            AccountAttributes);
-        var pageRequest = new PageResultRequestControl(500);
-        request.Controls.Add(pageRequest);
-
         var accounts = new List<LdapDirectoryAccount>();
+        byte[]? cookie = null;
+        var pages = 0;
         while (true)
         {
+            var request = new SearchRequest(
+                realm.LdapBaseDn,
+                filter,
+                SearchScope.Subtree,
+                AccountAttributes);
+            var pageRequest = new PageResultRequestControl(pageSize);
+            if (cookie is { Length: > 0 })
+                pageRequest.Cookie = cookie;
+            request.Controls.Add(pageRequest);
+
             var response = (SearchResponse)connection.SendRequest(request);
             foreach (SearchResultEntry entry in response.Entries)
             {
@@ -217,16 +243,19 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
                     accounts.Add(account);
             }
 
-            var pageResponse = response.Controls
+            cookie = response.Controls
                 .OfType<PageResultResponseControl>()
-                .FirstOrDefault();
-            if (pageResponse is null || pageResponse.Cookie.Length == 0)
-                break;
+                .FirstOrDefault()?
+                .Cookie;
+            if (cookie is not { Length: > 0 })
+                return accounts;
 
-            pageRequest.Cookie = pageResponse.Cookie;
+            if (++pages >= 1000)
+            {
+                throw new InvalidOperationException(
+                    "The LDAP server did not finish paging the directory listing.");
+            }
         }
-
-        return new LdapDirectoryListResult(true, null, accounts);
     }
 
     private static readonly string[] AccountAttributes =

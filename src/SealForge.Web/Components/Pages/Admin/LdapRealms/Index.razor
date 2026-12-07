@@ -343,7 +343,10 @@ else
     <MudOverlay Visible="true" DarkBackground="true">
         <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@($"Realm details — {_selectedRealm.Name}")">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">Realm — @_selectedRealm.Name</MudText>
+                <div>
+                    <MudText Typo="Typo.h5">Realm</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@_selectedRealm.Name</MudText>
+                </div>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="@CloseDetailsDialog" aria-label="Close realm details" />
             </div>
@@ -449,7 +452,7 @@ else
                                    Disabled="@(_syncBusy || _realmStateBusy || _createBusy)"
                                    OnClick="SyncRealmUsersAsync"
                                    Class="sf-realm-sync-users">
-                            @(_syncBusy ? "Syncing…" : "Sync users")
+                            @(_syncBusy ? "Syncing…" : "Sync")
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                    Color="@(_selectedRealm.Enabled ? Color.Error : Color.Success)"

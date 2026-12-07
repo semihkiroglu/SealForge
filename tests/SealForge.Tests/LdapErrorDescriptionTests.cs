@@ -105,6 +105,41 @@ public sealed class LdapErrorDescriptionTests
     }
 
     [Fact]
+    public void ServerBusy_NamesTheBusyResult()
+    {
+        var exception = new LdapException(51, "Busy", string.Empty);
+
+        var message = LdapError.Describe(exception);
+
+        Assert.Contains("LDAP result 51", message, StringComparison.Ordinal);
+        Assert.Contains("server is busy", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ServerDown_NamesTheLostConnection()
+    {
+        var exception = new LdapException(81, "Server down", string.Empty);
+
+        var message = LdapError.Describe(exception);
+
+        Assert.Contains("LDAP result 81", message, StringComparison.Ordinal);
+        Assert.Contains("connection was lost", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("busy", message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(51)]
+    [InlineData(52)]
+    [InlineData(81)]
+    [InlineData(85)]
+    [InlineData(91)]
+    public void TransientDirectoryFailures_AreRetryable(int errorCode)
+    {
+        Assert.True(LdapError.IsTransient(
+            new LdapException(errorCode, "transient", string.Empty)));
+    }
+
+    [Fact]
     public void UnknownResultCode_StillReportsTheCodeAndDiagnostic()
     {
         var exception = new LdapException(1234, "Odd", "server diagnostic line");

@@ -17,10 +17,12 @@ internal static class LdapConnectionFactory
     /// Bounds a directory call. The connection timeout alone does not cover a
     /// blackholed server: the OS keeps retrying the TCP connect for minutes.
     /// </summary>
-    public static CancellationTokenSource CreateTimeoutSource(CancellationToken cancellationToken)
+    public static CancellationTokenSource CreateTimeoutSource(
+        CancellationToken cancellationToken,
+        TimeSpan? timeout = null)
     {
         var source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        source.CancelAfter(ConnectionTimeout);
+        source.CancelAfter(timeout ?? ConnectionTimeout);
         return source;
     }
 
@@ -131,7 +133,18 @@ internal static class LdapError
 {
     public static bool IsUnavailable(Exception exception) =>
         exception is SocketException or TimeoutException or IOException ||
-        exception is LdapException { ErrorCode: 81 or 85 or 91 };
+        exception is LdapException { ErrorCode: 51 or 52 or 81 or 85 or 91 };
+
+    /// <summary>
+    /// Directory failures that a retry can clear without changing the request.
+    /// </summary>
+    public static bool IsTransient(Exception exception) =>
+        exception is SocketException or TimeoutException or IOException ||
+        exception is LdapException { ErrorCode: 51 or 52 or 81 or 85 or 91 } ||
+        exception is DirectoryOperationException
+        {
+            Response.ResultCode: ResultCode.Busy or ResultCode.Unavailable
+        };
 
     public static bool IsInvalidCredentials(Exception exception) =>
         exception is LdapException { ErrorCode: 49 };
@@ -174,9 +187,10 @@ internal static class LdapError
         49 => "the bind credentials were rejected (invalidCredentials)",
         50 => "the bound account is not allowed to perform this search; anonymous search is " +
               "usually disabled (insufficientAccessRights)",
+        51 => "the server is busy",
         52 => "the server is unavailable",
         53 => "the server refused to perform the operation (unwillingToPerform)",
-        81 => "the server is busy",
+        81 => "the directory connection was lost (serverDown)",
         85 => "the server timed out",
         89 => "the server rejected a request parameter",
         91 => "the server could not be reached (connectError)",

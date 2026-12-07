@@ -459,8 +459,9 @@ public sealed class AdminListUiConsistencyTests
         await row.QuerySelectorAll("button")
             .Single(button => button.TextContent.Trim() == "Details")
             .ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("Realm — Local authentication", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Realm", cut.Markup));
         var dialog = cut.Find("[role='dialog'][aria-label^='Realm details']");
+        Assert.Contains("Local authentication", dialog.TextContent);
         Assert.Contains("Type", dialog.TextContent);
         Assert.Contains("Local", dialog.TextContent);
         Assert.DoesNotContain("Built-in", dialog.TextContent);
