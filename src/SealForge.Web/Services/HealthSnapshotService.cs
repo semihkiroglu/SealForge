@@ -39,6 +39,8 @@ public sealed class HealthSnapshotService : BackgroundService
     /// has not yet completed (practically impossible at runtime because the
     /// first tick runs immediately on startup).
     /// </summary>
+    public event Action<HealthSnapshot>? SnapshotChanged;
+
     public HealthSnapshot? GetCurrent()
     {
         lock (_lock)
@@ -60,6 +62,15 @@ public sealed class HealthSnapshotService : BackgroundService
         lock (_lock)
         {
             _current = snapshot;
+        }
+
+        try
+        {
+            SnapshotChanged?.Invoke(snapshot);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "A health snapshot subscriber failed");
         }
 
         return snapshot;
