@@ -24,7 +24,7 @@ RUN dotnet restore src/SealForge.Worker.Jsign/SealForge.Worker.Jsign.csproj
 COPY . .
 # Release bundle files are 0640 root:root; make the publish output readable by
 # the non-root runtime without making it writable or executable.
-RUN dotnet publish src/SealForge.Worker.Jsign/SealForge.Worker.Jsign.csproj -c Release -o /app/publish \
+RUN dotnet publish src/SealForge.Worker.Jsign/SealForge.Worker.Jsign.csproj -c Release -o /app/publish --no-restore \
     && chmod -R a+rX,go-w /app/publish
 
 # Runtime image. The SDK is required for `dotnet nuget verify --all`.
