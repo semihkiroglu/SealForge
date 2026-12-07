@@ -447,6 +447,7 @@ public sealed class AdminAuthRealmService
         var oldPort = realm.LdapPort;
         var oldBindDn = realm.LdapBindDn;
         var oldFilter = realm.LdapFilter;
+        var oldTransportMode = realm.LdapTransportMode;
 
         var secretChanged = hasNewSecret || (bindDn is null && oldBindDn is not null);
 
