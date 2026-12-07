@@ -198,7 +198,7 @@
                 .Where(notification => notification.Source == NotificationSource.Signing)
                 .ToArray();
             var admin = NotificationService.Notifications
-                .Where(notification => notification.Source == NotificationSource.Health)
+                .Where(notification => notification.Source is NotificationSource.Health or NotificationSource.AdminJob)
                 .ToArray();
 
             if (signing.Length > 0)

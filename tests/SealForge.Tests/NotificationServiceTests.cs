@@ -78,6 +78,32 @@ public sealed class NotificationServiceTests
     }
 
     [Fact]
+    public async Task RefreshAsync_AdminGetsAttentionNoticeForAnotherUsersPinHold()
+    {
+        var adminId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        using var fixture = CreateFixture(adminId, new StubHealthWarningService(), isAdmin: true);
+        var job = CreateQueuedJob(ownerId, "pin-held.exe");
+        job.AwaitPin("PIN required.");
+        fixture.Database.SigningJobs.Add(job);
+        await fixture.Database.SaveChangesAsync();
+
+        await fixture.Service.RefreshAsync();
+
+        var notification = Assert.Single(fixture.Service.Notifications);
+        Assert.Equal(NotificationSource.AdminJob, notification.Source);
+        Assert.Equal(NotificationKind.Warning, notification.Kind);
+        Assert.Contains("awaiting PIN", notification.Message, StringComparison.OrdinalIgnoreCase);
+
+        job.RequeueAfterPin();
+        await fixture.Database.SaveChangesAsync();
+        await fixture.Service.RefreshAsync();
+
+        Assert.DoesNotContain(fixture.Service.Notifications,
+            item => item.Source == NotificationSource.AdminJob);
+    }
+
+    [Fact]
     public async Task RefreshAsync_RemovesResolvedHealthWarnings_AndMarkAllAsReadUpdatesUnreadCount()
     {
         var health = new StubHealthWarningService

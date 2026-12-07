@@ -131,9 +131,9 @@
         </MudTd>
         <MudTd DataLabel="Audience">
             <MudChip T="string"
-                     Color="@(notification.Source == NotificationSource.Health ? Color.Warning : Color.Default)"
+                     Color="@(notification.Source is NotificationSource.Health or NotificationSource.AdminJob ? Color.Warning : Color.Default)"
                      Size="Size.Small">
-                @(notification.Source == NotificationSource.Health ? "Admin" : "User")
+                @(notification.Source is NotificationSource.Health or NotificationSource.AdminJob ? "Admin" : "User")
             </MudChip>
         </MudTd>
         <MudTd DataLabel="Time">@DisplayTimeZone.Format(notification.Timestamp)</MudTd>

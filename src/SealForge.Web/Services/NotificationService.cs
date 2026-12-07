@@ -27,6 +27,12 @@ public sealed class NotificationService(
         SigningJobStatus.Expired
     ];
 
+    private static readonly SigningJobStatus[] AdminAttentionStatuses =
+    [
+        SigningJobStatus.AwaitingPin,
+        SigningJobStatus.PendingApproval
+    ];
+
     private readonly SemaphoreSlim _updateLock = new(1);
 
     public IReadOnlyList<NotificationItem> Notifications { get; private set; } = [];
@@ -188,6 +194,7 @@ public sealed class NotificationService(
                 [userId],
                 await health.GetWarningsAsync(),
                 ct);
+            await SynchronizeAdminJobAttentionAsync(db, userId, ct);
         }
 
         var jobs = await db.SigningJobs.AsNoTracking()
@@ -205,6 +212,61 @@ public sealed class NotificationService(
         await LoadMenuAsync(db, userId, isAdmin, ct);
     }
 
+    private static async Task SynchronizeAdminJobAttentionAsync(
+        SealForgeDbContext db,
+        Guid adminUserId,
+        CancellationToken ct)
+    {
+        var jobs = await db.SigningJobs.AsNoTracking()
+            .Where(job => AdminAttentionStatuses.Contains(job.Status))
+            .OrderByDescending(job => job.CreatedAt)
+            .ThenByDescending(job => job.Id)
+            .Take(SigningJobBatchSize)
+            .ToListAsync(ct);
+        var open = await db.Notifications
+            .Where(entry => entry.UserId == adminUserId &&
+                entry.JobId != null &&
+                (entry.JobStatus == SigningJobStatus.AwaitingPin ||
+                 entry.JobStatus == SigningJobStatus.PendingApproval) &&
+                entry.ResolvedAt == null)
+            .ToListAsync(ct);
+
+        var current = jobs.ToDictionary(job => job.Id);
+        var now = DateTimeOffset.UtcNow;
+        foreach (var entry in open)
+        {
+            if (entry.JobId is { } jobId &&
+                current.TryGetValue(jobId, out var job) &&
+                job.Status == entry.JobStatus)
+            {
+                continue;
+            }
+
+            entry.Resolve(now);
+        }
+
+        var openKeys = open
+            .Where(entry => entry.ResolvedAt == null)
+            .Select(entry => (entry.JobId!.Value, entry.JobStatus!.Value))
+            .ToHashSet();
+        foreach (var job in jobs)
+        {
+            if (openKeys.Contains((job.Id, job.Status)))
+                continue;
+            db.Notifications.Add(NotificationEntry.ForSigning(
+                adminUserId,
+                job,
+                AdminAttentionMessage(job)));
+        }
+    }
+
+    private static string AdminAttentionMessage(SigningJob job) => job.Status switch
+    {
+        SigningJobStatus.AwaitingPin => $"Job awaiting PIN: {job.FileName}",
+        SigningJobStatus.PendingApproval => $"Job awaiting approval: {job.FileName}",
+        _ => throw new InvalidOperationException($"Unexpected admin attention status: {job.Status}.")
+    };
+
     private async Task LoadMenuAsync(SealForgeDbContext db, Guid userId, bool isAdmin, CancellationToken ct)
     {
         var query = VisibleEntries(db, userId, isAdmin).AsNoTracking()
@@ -217,7 +279,9 @@ public sealed class NotificationService(
 
     private static IQueryable<NotificationEntry> VisibleEntries(SealForgeDbContext db, Guid userId, bool isAdmin) =>
         db.Notifications.Where(entry => entry.UserId == userId && entry.DismissedAt == null &&
-            (isAdmin || entry.JobId != null));
+            (isAdmin || (entry.JobId != null &&
+                entry.JobStatus != SigningJobStatus.AwaitingPin &&
+                entry.JobStatus != SigningJobStatus.PendingApproval)));
 
     private static IOrderedQueryable<NotificationEntry> NewestFirst(IQueryable<NotificationEntry> query) =>
         query.OrderByDescending(entry => entry.Timestamp).ThenByDescending(entry => entry.Id);
@@ -235,13 +299,16 @@ public sealed class NotificationService(
 
     private static NotificationItem ToItem(NotificationEntry entry) => new(
         entry.Id,
-        entry.JobId.HasValue ? NotificationSource.Signing : NotificationSource.Health,
+        entry.JobId.HasValue
+            ? IsAdminAttention(entry.JobStatus) ? NotificationSource.AdminJob : NotificationSource.Signing
+            : NotificationSource.Health,
         entry.JobId.HasValue
             ? entry.JobStatus switch
             {
                 SigningJobStatus.ReadyForDownload => NotificationKind.Success,
                 SigningJobStatus.Failed => NotificationKind.Error,
-                SigningJobStatus.Cancelled or SigningJobStatus.Rejected or SigningJobStatus.Expired => NotificationKind.Warning,
+                SigningJobStatus.Cancelled or SigningJobStatus.Rejected or SigningJobStatus.Expired
+                    or SigningJobStatus.AwaitingPin or SigningJobStatus.PendingApproval => NotificationKind.Warning,
                 _ => NotificationKind.Critical
             }
             : HealthNotificationPolicy.KindFor(entry.HealthCode ?? string.Empty),
@@ -251,6 +318,9 @@ public sealed class NotificationService(
         entry.JobId is { } jobId ? $"/jobs?jobId={jobId}" : "/admin/health",
         entry.ReadAt.HasValue,
         entry.ResolvedAt.HasValue);
+
+    private static bool IsAdminAttention(SigningJobStatus? status) =>
+        status is SigningJobStatus.AwaitingPin or SigningJobStatus.PendingApproval;
 
     private async Task<(Guid? UserId, bool IsAdmin)> GetIdentityAsync()
     {

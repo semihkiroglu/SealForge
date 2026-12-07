@@ -6,7 +6,8 @@ namespace SealForge.Web.Services;
 public enum NotificationSource
 {
     Health,
-    Signing
+    Signing,
+    AdminJob
 }
 
 /// <summary>
