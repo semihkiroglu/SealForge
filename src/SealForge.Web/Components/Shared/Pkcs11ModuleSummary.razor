@@ -21,7 +21,9 @@
                              library.FailureCode is not null)
                         {
                             <MudText Typo="Typo.caption" Class="mud-text-secondary sf-token-module__detail">
-                                @(library.FailureCode is null ? library.Message : $"{library.FailureCode}: {library.Message}")
+                                @(library.FailureCode is null
+                                    ? library.Message
+                                    : $"{FailureLabel(library.FailureCode.Value)}: {library.Message}")
                             </MudText>
                         }
                     </div>
@@ -50,11 +52,11 @@
     private static string StatusLabel(Pkcs11LibraryLoadStatus status) =>
         status switch
         {
-            Pkcs11LibraryLoadStatus.Loaded => "Loaded",
-            Pkcs11LibraryLoadStatus.LoadFailed => "Load failed",
-            Pkcs11LibraryLoadStatus.ArchitectureMismatch => "Architecture mismatch",
-            Pkcs11LibraryLoadStatus.Missing => "Missing",
-            _ => "Unknown"
+            Pkcs11LibraryLoadStatus.Loaded => "module loaded",
+            Pkcs11LibraryLoadStatus.LoadFailed => "load failed",
+            Pkcs11LibraryLoadStatus.ArchitectureMismatch => "architecture mismatch",
+            Pkcs11LibraryLoadStatus.Missing => "module missing",
+            _ => "state unavailable"
         };
 
     private static Color StatusColor(Pkcs11LibraryLoadStatus status) =>
@@ -70,11 +72,25 @@
     private static string PcscLabel(PcscDiagnosticStatus status) =>
         status switch
         {
-            PcscDiagnosticStatus.NotApplicable => "Not applicable",
-            PcscDiagnosticStatus.NotConfigured => "Not configured",
-            PcscDiagnosticStatus.SocketMissing => "Socket missing",
-            PcscDiagnosticStatus.ConnectionFailed => "Connection failed",
-            PcscDiagnosticStatus.Reachable => "Reachable",
-            _ => "Unknown"
+            PcscDiagnosticStatus.NotApplicable => "not used",
+            PcscDiagnosticStatus.NotConfigured => "not configured",
+            PcscDiagnosticStatus.SocketMissing => "socket unavailable",
+            PcscDiagnosticStatus.ConnectionFailed => "connection failed",
+            PcscDiagnosticStatus.Reachable => "connected",
+            _ => "state unavailable"
+        };
+
+    private static string FailureLabel(Pkcs11ModuleFailureCode code) =>
+        code switch
+        {
+            Pkcs11ModuleFailureCode.FileNotFound => "file not found",
+            Pkcs11ModuleFailureCode.PermissionDenied => "permission denied",
+            Pkcs11ModuleFailureCode.InvalidBinary => "invalid binary",
+            Pkcs11ModuleFailureCode.ArchitectureMismatch => "architecture mismatch",
+            Pkcs11ModuleFailureCode.DependencyMissing => "dependency missing",
+            Pkcs11ModuleFailureCode.MissingPkcs11EntryPoint => "PKCS#11 entry point missing",
+            Pkcs11ModuleFailureCode.InitializationFailed => "initialization failed",
+            Pkcs11ModuleFailureCode.SlotQueryFailed => "slot query failed",
+            _ => "load failed"
         };
 }

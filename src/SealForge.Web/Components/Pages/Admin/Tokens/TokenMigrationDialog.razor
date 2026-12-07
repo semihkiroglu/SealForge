@@ -44,39 +44,6 @@
                 }
                 else
                 {
-                    @if (_step != Step.Entry && Source is not null)
-                    {
-                        <MudPaper Outlined="true" Class="pa-3 sf-token-migration-source">
-                            <div class="d-flex flex-wrap align-center justify-space-between gap-3">
-                                <div>
-                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Source (current registered)</MudText>
-                                    <MudText Typo="Typo.body1">@(Source.TokenLabel ?? "—")</MudText>
-                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                        @(Source.TokenSerial ?? "—") · @(Source.TokenManufacturer ?? "—")
-                                    </MudText>
-                                    <MudText Typo="Typo.caption" Class="mud-text-secondary sf-token-migration-source__module">
-                                        <code title="@Source.SourceLib">@ModuleName(Source.SourceLib)</code>
-                                    </MudText>
-                                </div>
-                                <MudChip T="string"
-                                         Color="@(_sourceAttached ? Color.Success : Color.Default)"
-                                         Size="Size.Small">
-                                    @(_sourceAttached ? "Attached" : "Not attached")
-                                </MudChip>
-                            </div>
-                        </MudPaper>
-
-                        <Pkcs11ModuleSummary Scan="_scan" />
-
-                        @if (_pollingTask is not null)
-                        {
-                            <div class="d-flex align-center flex-wrap gap-2 sf-token-migration-scan-status">
-                                <span class="sf-wizard-live-dot sf-wizard-live-dot--listening" />
-                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Listening...</MudText>
-                            </div>
-                        }
-                    }
-
                     <MudStepper ActiveIndex="@StepIndex"
                                 ActiveIndexChanged="GoToStep"
                                 NonLinear="true"
@@ -131,11 +98,42 @@
                                 </div>
                             </MudStep>
 
-                            <MudStep Title="Select token">
-                                <MudText Typo="Typo.h6" GutterBottom="true">Select the new token</MudText>
+                            <MudStep Title="Scan &amp; Select">
+                                @if (Source is not null)
+                                {
+                                    <MudPaper Outlined="true" Class="pa-3 mb-4 sf-token-migration-source">
+                                        <div class="d-flex flex-wrap align-center justify-space-between gap-3">
+                                            <div>
+                                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Source (current registered)</MudText>
+                                                <MudText Typo="Typo.body1">@(Source.TokenLabel ?? "—")</MudText>
+                                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                                    @(Source.TokenSerial ?? "—") · @(Source.TokenManufacturer ?? "—")
+                                                </MudText>
+                                                <MudText Typo="Typo.caption" Class="mud-text-secondary sf-token-migration-source__module">
+                                                    <code title="@Source.SourceLib">@ModuleName(Source.SourceLib)</code>
+                                                </MudText>
+                                            </div>
+                                            <MudChip T="string"
+                                                     Color="@(_sourceAttached ? Color.Success : Color.Default)"
+                                                     Size="Size.Small">
+                                                @(_sourceAttached ? "Attached" : "Not attached")
+                                            </MudChip>
+                                        </div>
+                                    </MudPaper>
+                                }
+
+                                <MudText Typo="Typo.h6" GutterBottom="true">Scan for a token</MudText>
                                 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                                    Only tokens different from the source are listed. SealForge watches the worker inventory and updates this list automatically.
+                                    Plug the token into the worker host. SealForge watches the worker inventory and updates this list automatically.
                                 </MudText>
+
+                                @if (_pollingTask is not null)
+                                {
+                                    <div class="d-flex align-center flex-wrap gap-2 mb-2 sf-token-wizard-scan-status">
+                                        <span class="sf-wizard-live-dot sf-wizard-live-dot--listening" />
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Listening...</MudText>
+                                    </div>
+                                }
 
                                 @if (_scan is null)
                                 {
@@ -163,19 +161,55 @@
                                     <TokenInventoryTable Tokens="_targetTokens"
                                                         OnSelect="SelectTarget"
                                                         CanSelect="CanSelectTarget"
+                                                        IsSelected="IsTargetSelected"
                                                         TableClass="sf-token-migration-detected"
                                                         SelectClass="sf-token-migration-target-select"
                                                         RowClass="sf-token-migration-target" />
                                 }
 
-                                <MudButton Variant="Variant.Text"
-                                           Color="Color.Default"
-                                           StartIcon="@Icons.Material.Filled.Refresh"
-                                           OnClick="RescanAsync"
-                                           Disabled="@_scanning"
-                                           Class="mt-2">
-                                    Rescan
-                                </MudButton>
+                                <Pkcs11ModuleSummary Scan="_scan" />
+
+                                @if (_selectedTargetSlot is not null)
+                                {
+                                    var selectedCertificates = _selectedTargetSlot.Certificates ?? Array.Empty<TokenCertificateInfo>();
+                                    <MudPaper Class="pa-4 mt-4 sf-token-wizard-selection" Outlined="true">
+                                        <MudGrid>
+                                            <MudItem xs="12" sm="6">
+                                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Token Label</MudText>
+                                                <MudText Typo="Typo.body2">@Display(_selectedTargetSlot.Label)</MudText>
+                                            </MudItem>
+                                            <MudItem xs="12" sm="6">
+                                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Serial number</MudText>
+                                                <MudText Typo="Typo.body2"><code>@Display(_selectedTargetSlot.Serial)</code></MudText>
+                                            </MudItem>
+                                            <MudItem xs="12">
+                                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                                    Detected certificates (@selectedCertificates.Count)
+                                                </MudText>
+                                                @if (selectedCertificates.Count == 0)
+                                                {
+                                                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                                                        No public certificates detected. If this token stores them behind a PIN, they are read after the PIN step; otherwise enrollment cannot continue.
+                                                    </MudAlert>
+                                                }
+                                                else
+                                                {
+                                                    <div class="mt-1">
+                                                        @foreach (var certificate in selectedCertificates)
+                                                        {
+                                                            <div class="sf-token-certificate">
+                                                                <MudText Typo="Typo.body2">@Display(certificate.Label)</MudText>
+                                                                <MudText Typo="Typo.caption" Class="mud-text-secondary sf-token-certificate__thumbprint">
+                                                                    <code>@certificate.Thumbprint</code>
+                                                                </MudText>
+                                                            </div>
+                                                        }
+                                                    </div>
+                                                }
+                                            </MudItem>
+                                        </MudGrid>
+                                    </MudPaper>
+                                }
                             </MudStep>
 
                             <MudStep Title="PIN">
@@ -183,20 +217,6 @@
                                 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                                     The new token must be attached. The PIN is encrypted in the browser; plaintext never reaches PostgreSQL.
                                 </MudText>
-
-                                @if (_selectedTargetSlot is not null)
-                                {
-                                    <MudPaper Outlined="true" Class="pa-3 mb-4 sf-token-migration-target-summary">
-                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">New token</MudText>
-                                        <MudText Typo="Typo.body1">
-                                            @Display(_selectedTargetSlot.Label) · @Display(_selectedTargetSlot.Serial)
-                                        </MudText>
-                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                            @Display(_selectedTargetSlot.Manufacturer) ·
-                                            <code title="@_selectedTargetSlot.SourceLib">@ModuleName(_selectedTargetSlot.SourceLib)</code>
-                                        </MudText>
-                                    </MudPaper>
-                                }
 
                                 <MudPaper Outlined="true" Class="pa-4 sf-token-wizard-pin-settings">
                                     <MudTextField Label="Timestamp authority URL"
@@ -375,7 +395,17 @@
                                    Color="Color.Default"
                                    OnClick="CloseAsync"
                                    Disabled="@_busy">Cancel</MudButton>
-                        @if (_step == Step.Pin)
+                        @if (_step == Step.Target)
+                        {
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       OnClick="ContinueToPinAsync"
+                                       Disabled="@(_busy || _scanning || _selectedTargetSlot is null)"
+                                       Class="sf-token-migration-target-next">
+                                Next
+                            </MudButton>
+                        }
+                        else if (_step == Step.Pin)
                         {
                             <MudButton Variant="Variant.Filled"
                                        Color="Color.Primary"
@@ -660,10 +690,14 @@
         _step = (Step)index;
     }
 
-    private Task RescanAsync() => ScanAsync();
-
     private bool CanSelectTarget(TokenSlotInfo token) =>
         !_busy && token.Status is TokenSlotStatus.Operable or TokenSlotStatus.PinRequired;
+
+    private bool IsTargetSelected(TokenSlotInfo token)
+    {
+        var selected = _selectedTargetSlot;
+        return selected is not null && SameTarget(token, selected);
+    }
 
     private async Task ChooseModeAsync(TokenMigrationMode mode)
     {
@@ -700,10 +734,19 @@
         if (!CanSelectTarget(token))
             return;
         _selectedTargetSlot = token;
-        _step = Step.Pin;
         _message = null;
         _messageIsError = false;
         _scanFailureMessage = false;
+    }
+
+    private Task ContinueToPinAsync()
+    {
+        if (_selectedTargetSlot is null)
+            return Task.CompletedTask;
+        _step = Step.Pin;
+        _message = null;
+        _messageIsError = false;
+        return Task.CompletedTask;
     }
 
     private async Task PreviewNewTokenAsync()

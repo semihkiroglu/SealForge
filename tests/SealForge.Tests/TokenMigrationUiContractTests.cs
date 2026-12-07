@@ -77,6 +77,13 @@ public sealed class TokenMigrationUiContractTests
 
         cut.WaitForAssertion(() =>
         {
+            Assert.Single(cut.FindAll(".sf-token-wizard-selection"));
+            Assert.Contains("Detected certificates", cut.Markup);
+        });
+        await cut.Find(".sf-token-migration-target-next").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() =>
+        {
             Assert.Single(cut.FindAll("#token-migration-pin-input"));
             Assert.Contains("New token PIN and settings", cut.Markup);
         });
