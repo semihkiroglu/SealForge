@@ -15,6 +15,8 @@ public sealed class WorkerPinSecretService
 {
     private const string PublicKeyPath = "api/v1/pin/public-key";
     private const string BlobPath = "api/v1/pin/blob";
+    private const string PreparePath = "api/v1/pin/blob/prepare";
+    private const string ActivatePath = "api/v1/pin/blob/activate";
     private readonly HttpClient _httpClient;
     private readonly IAdminActionAuthorizationService _adminAuthorization;
     private readonly ISessionAuthorizationGuard? _sessionGuard;
@@ -83,6 +85,111 @@ public sealed class WorkerPinSecretService
             return result ?? new PinStoreOperationResponse(
                 false,
                 "Worker encrypted PIN store returned an empty response.");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new PinStoreOperationResponse(false, "Worker encrypted PIN store timed out.");
+        }
+        catch (HttpRequestException)
+        {
+            return new PinStoreOperationResponse(false, "Worker encrypted PIN store is unavailable.");
+        }
+        catch (JsonException)
+        {
+            return new PinStoreOperationResponse(false, "Worker encrypted PIN store returned an invalid response.");
+        }
+    }
+
+    /// <summary>
+    /// Stages a new PIN without activating it. The active blob remains usable
+    /// until <see cref="ActivatePreparedBlobAsync"/> succeeds.
+    /// </summary>
+    public async Task<PinStoreOperationResponse> PrepareEncryptedBlobAsync(
+        EncryptedPinBlob blob,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(blob);
+        var authorizationError = await AuthorizeMutationAsync(cancellationToken);
+        if (authorizationError is not null)
+            return new PinStoreOperationResponse(false, authorizationError);
+
+        try
+        {
+            using var response = await _httpClient.PutAsJsonAsync(
+                PreparePath,
+                blob,
+                cancellationToken);
+            if (response.StatusCode != HttpStatusCode.OK)
+                return new PinStoreOperationResponse(false, "Worker encrypted PIN store rejected the staged PIN.");
+
+            return await response.Content.ReadFromJsonAsync<PinStoreOperationResponse>(
+                cancellationToken: cancellationToken) ??
+                new PinStoreOperationResponse(false, "Worker encrypted PIN store returned an empty response.");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new PinStoreOperationResponse(false, "Worker encrypted PIN store timed out.");
+        }
+        catch (HttpRequestException)
+        {
+            return new PinStoreOperationResponse(false, "Worker encrypted PIN store is unavailable.");
+        }
+        catch (JsonException)
+        {
+            return new PinStoreOperationResponse(false, "Worker encrypted PIN store returned an invalid response.");
+        }
+    }
+
+    public async Task<PinStoreOperationResponse> ActivatePreparedBlobAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var authorizationError = await AuthorizeMutationAsync(cancellationToken);
+        if (authorizationError is not null)
+            return new PinStoreOperationResponse(false, authorizationError);
+
+        try
+        {
+            using var response = await _httpClient.PostAsync(
+                ActivatePath,
+                content: null,
+                cancellationToken);
+            if (response.StatusCode != HttpStatusCode.OK)
+                return new PinStoreOperationResponse(false, "Worker encrypted PIN store could not activate the prepared PIN.");
+
+            return await response.Content.ReadFromJsonAsync<PinStoreOperationResponse>(
+                cancellationToken: cancellationToken) ??
+                new PinStoreOperationResponse(false, "Worker encrypted PIN store returned an empty response.");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new PinStoreOperationResponse(false, "Worker encrypted PIN store timed out.");
+        }
+        catch (HttpRequestException)
+        {
+            return new PinStoreOperationResponse(false, "Worker encrypted PIN store is unavailable.");
+        }
+        catch (JsonException)
+        {
+            return new PinStoreOperationResponse(false, "Worker encrypted PIN store returned an invalid response.");
+        }
+    }
+
+    public async Task<PinStoreOperationResponse> DiscardPreparedBlobAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var authorizationError = await AuthorizeMutationAsync(cancellationToken);
+        if (authorizationError is not null)
+            return new PinStoreOperationResponse(false, authorizationError);
+
+        try
+        {
+            using var response = await _httpClient.DeleteAsync(PreparePath, cancellationToken);
+            if (response.StatusCode != HttpStatusCode.OK)
+                return new PinStoreOperationResponse(false, "Worker encrypted PIN store could not discard the prepared PIN.");
+
+            return await response.Content.ReadFromJsonAsync<PinStoreOperationResponse>(
+                cancellationToken: cancellationToken) ??
+                new PinStoreOperationResponse(false, "Worker encrypted PIN store returned an empty response.");
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

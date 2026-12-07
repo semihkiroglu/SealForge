@@ -67,6 +67,136 @@ public sealed class EncryptedPinStoreTests
     }
 
     [Fact]
+    public async Task PrepareAndActivate_ChangesActiveBlobOnlyAtActivation()
+    {
+        var root = Directory.CreateTempSubdirectory("sealforge-pin-prepare-");
+        try
+        {
+            var blobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob");
+            using var store = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = blobPath,
+                LeaseDirectory = Path.Combine(root.FullName, "leases")
+            });
+            var activePin = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            var preparedPin = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            await store.StoreEncryptedBlobAsync(Encrypt(store.PublicKey, activePin));
+
+            await store.PrepareEncryptedBlobAsync(Encrypt(store.PublicKey, preparedPin));
+
+            var before = await store.AcquireLeaseAsync("token_pin");
+            Assert.NotNull(before);
+            Assert.Equal(activePin, await File.ReadAllTextAsync(before!.FilePath));
+            await before.DisposeAsync();
+            var preparedPath = blobPath + ".migration.pending";
+            Assert.True(File.Exists(preparedPath));
+
+            await store.ActivatePreparedBlobAsync();
+
+            Assert.False(File.Exists(preparedPath));
+            var after = await store.AcquireLeaseAsync("token_pin");
+            Assert.NotNull(after);
+            Assert.Equal(preparedPin, await File.ReadAllTextAsync(after!.FilePath));
+            await after.DisposeAsync();
+            Assert.True((await store.GetStatusAsync("token_pin")).Available);
+        }
+        finally
+        {
+            TryDeleteDirectory(root.FullName);
+        }
+    }
+
+    [Fact]
+    public async Task DiscardPreparedBlob_LeavesActivePinUnchanged()
+    {
+        var root = Directory.CreateTempSubdirectory("sealforge-pin-discard-");
+        try
+        {
+            var blobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob");
+            using var store = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = blobPath,
+                LeaseDirectory = Path.Combine(root.FullName, "leases")
+            });
+            var activePin = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            await store.StoreEncryptedBlobAsync(Encrypt(store.PublicKey, activePin));
+            await store.PrepareEncryptedBlobAsync(
+                Encrypt(store.PublicKey, Convert.ToHexString(RandomNumberGenerator.GetBytes(16))));
+
+            await store.DiscardPreparedBlobAsync();
+
+            Assert.False(File.Exists(blobPath + ".migration.pending"));
+            var lease = await store.AcquireLeaseAsync("token_pin");
+            Assert.NotNull(lease);
+            Assert.Equal(activePin, await File.ReadAllTextAsync(lease!.FilePath));
+            await lease.DisposeAsync();
+        }
+        finally
+        {
+            TryDeleteDirectory(root.FullName);
+        }
+    }
+
+    [Fact]
+    public async Task ActivatePreparedBlob_WithoutPreparation_FailsAndKeepsActivePin()
+    {
+        var root = Directory.CreateTempSubdirectory("sealforge-pin-activate-missing-");
+        try
+        {
+            var blobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob");
+            using var store = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = blobPath,
+                LeaseDirectory = Path.Combine(root.FullName, "leases")
+            });
+            var activePin = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            await store.StoreEncryptedBlobAsync(Encrypt(store.PublicKey, activePin));
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => store.ActivatePreparedBlobAsync());
+
+            var lease = await store.AcquireLeaseAsync("token_pin");
+            Assert.NotNull(lease);
+            Assert.Equal(activePin, await File.ReadAllTextAsync(lease!.FilePath));
+            await lease.DisposeAsync();
+        }
+        finally
+        {
+            TryDeleteDirectory(root.FullName);
+        }
+    }
+
+    [Fact]
+    public async Task PrepareEncryptedBlob_InvalidBlob_DoesNotChangeActiveOrStage()
+    {
+        var root = Directory.CreateTempSubdirectory("sealforge-pin-prepare-invalid-");
+        try
+        {
+            var blobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob");
+            using var store = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = blobPath,
+                LeaseDirectory = Path.Combine(root.FullName, "leases")
+            });
+            var activePin = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            await store.StoreEncryptedBlobAsync(Encrypt(store.PublicKey, activePin));
+
+            await Assert.ThrowsAnyAsync<Exception>(() => store.PrepareEncryptedBlobAsync(
+                new EncryptedPinBlob("wrong-key", "wrapped", "nonce", "cipher")));
+
+            Assert.False(File.Exists(blobPath + ".migration.pending"));
+            var lease = await store.AcquireLeaseAsync("token_pin");
+            Assert.NotNull(lease);
+            Assert.Equal(activePin, await File.ReadAllTextAsync(lease!.FilePath));
+            await lease.DisposeAsync();
+        }
+        finally
+        {
+            TryDeleteDirectory(root.FullName);
+        }
+    }
+
+    [Fact]
     public async Task MaterializeEncryptedBlob_UsesProvidedPinWithoutChangingActiveBlob()
     {
         var root = Directory.CreateTempSubdirectory("sealforge-pin-transient-");

@@ -665,6 +665,80 @@ app.MapPut(
     })
     .WithName("WorkerPinBlob");
 
+app.MapPut(
+    "/api/v1/pin/blob/prepare",
+    async (EncryptedPinBlob? blob, IEncryptedPinStore store, CancellationToken cancellationToken) =>
+    {
+        if (blob is null)
+        {
+            return Results.BadRequest(new PinStoreOperationResponse(
+                false,
+                "Encrypted PIN blob is required."));
+        }
+
+        try
+        {
+            await store.PrepareEncryptedBlobAsync(blob, cancellationToken);
+            return Results.Ok(new PinStoreOperationResponse(true));
+        }
+        catch (CryptographicException)
+        {
+            return Results.BadRequest(new PinStoreOperationResponse(
+                false,
+                "Encrypted PIN blob could not be authenticated."));
+        }
+        catch (Exception error) when (error is ArgumentException or FormatException)
+        {
+            return Results.BadRequest(new PinStoreOperationResponse(
+                false,
+                "Encrypted PIN blob format is invalid."));
+        }
+        catch (InvalidOperationException)
+        {
+            return Results.BadRequest(new PinStoreOperationResponse(
+                false,
+                "Encrypted PIN blob could not be staged."));
+        }
+    })
+    .WithName("WorkerPinBlobPrepare");
+
+app.MapPost(
+    "/api/v1/pin/blob/activate",
+    async (IEncryptedPinStore store, CancellationToken cancellationToken) =>
+    {
+        try
+        {
+            await store.ActivatePreparedBlobAsync(cancellationToken);
+            return Results.Ok(new PinStoreOperationResponse(true));
+        }
+        catch (Exception error) when (error is CryptographicException or
+            ArgumentException or FormatException or InvalidOperationException)
+        {
+            return Results.BadRequest(new PinStoreOperationResponse(
+                false,
+                "No prepared PIN blob could be activated."));
+        }
+    })
+    .WithName("WorkerPinBlobActivate");
+
+app.MapDelete(
+    "/api/v1/pin/blob/prepare",
+    async (IEncryptedPinStore store, CancellationToken cancellationToken) =>
+    {
+        try
+        {
+            await store.DiscardPreparedBlobAsync(cancellationToken);
+            return Results.Ok(new PinStoreOperationResponse(true));
+        }
+        catch (InvalidOperationException)
+        {
+            return Results.BadRequest(new PinStoreOperationResponse(
+                false,
+                "The prepared PIN blob could not be removed."));
+        }
+    })
+    .WithName("WorkerPinBlobDiscard");
+
 app.MapDelete(
     "/api/v1/pin/blob",
     async (IEncryptedPinStore store, CancellationToken cancellationToken) =>

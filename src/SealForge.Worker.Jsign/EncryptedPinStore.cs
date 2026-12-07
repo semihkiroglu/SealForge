@@ -171,11 +171,22 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         try
         {
             await EnsureReadyCoreAsync(cancellationToken);
+            await StoreEncryptedBlobCoreAsync(blob, cancellationToken);
+        }
+        finally
+        {
+            _stateGate.Release();
+        }
+    }
 
-            ValidateEnvelope(blob);
-            var plaintext = DecryptEnvelope(blob);
-            try
-            {
+    private async Task StoreEncryptedBlobCoreAsync(
+        EncryptedPinBlob blob,
+        CancellationToken cancellationToken)
+    {
+        ValidateEnvelope(blob);
+        var plaintext = DecryptEnvelope(blob);
+        try
+        {
             var serialized = JsonSerializer.SerializeToUtf8Bytes(blob, JsonOptions);
             try
             {
@@ -251,15 +262,115 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
                 CryptographicOperations.ZeroMemory(serialized);
             }
 
-                lock (_sync)
+            lock (_sync)
+            {
+                _zeroized = false;
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+        }
+    }
+
+    /// <summary>
+    /// Validates and stages a PIN blob for a later atomic activation. The active
+    /// blob, its zeroization markers, and the active lease are untouched.
+    /// </summary>
+    public async Task PrepareEncryptedBlobAsync(
+        EncryptedPinBlob blob,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(blob);
+        cancellationToken.ThrowIfCancellationRequested();
+        await _stateGate.WaitAsync(cancellationToken);
+        try
+        {
+            await EnsureReadyCoreAsync(cancellationToken);
+            ValidateEnvelope(blob);
+            var plaintext = DecryptEnvelope(blob);
+            try
+            {
+                var serialized = JsonSerializer.SerializeToUtf8Bytes(blob, JsonOptions);
+                try
                 {
-                    _zeroized = false;
+                    var preparedPath = _blobPath + ".migration.pending";
+                    await WriteAtomicallyAsync(serialized, preparedPath, cancellationToken);
+                    if (!TrySyncDirectory(_blobDirectory))
+                        throw new InvalidOperationException(
+                            "The prepared PIN blob directory could not be synchronized.");
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(serialized);
                 }
             }
             finally
             {
                 CryptographicOperations.ZeroMemory(plaintext);
             }
+        }
+        finally
+        {
+            _stateGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Publishes the staged migration PIN through the same activation barrier as
+    /// the normal store path. The database must already point at the new token.
+    /// </summary>
+    public async Task ActivatePreparedBlobAsync(
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        cancellationToken.ThrowIfCancellationRequested();
+        await _stateGate.WaitAsync(cancellationToken);
+        try
+        {
+            await EnsureReadyCoreAsync(cancellationToken);
+            var preparedPath = _blobPath + ".migration.pending";
+            if (!TryGetPathState(preparedPath, out var exists, out _) || !exists)
+                throw new InvalidOperationException("No prepared PIN blob is available.");
+            if (IsSymlink(preparedPath))
+                throw new InvalidOperationException("Encrypted PIN blob symlinks are not allowed.");
+
+            var bytes = await File.ReadAllBytesAsync(preparedPath, cancellationToken);
+            try
+            {
+                var blob = JsonSerializer.Deserialize<EncryptedPinBlob>(bytes, JsonOptions)
+                    ?? throw new InvalidOperationException("The prepared PIN blob is invalid.");
+                await StoreEncryptedBlobCoreAsync(blob, cancellationToken);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(bytes);
+            }
+
+            if (!TryDeleteFileStrict(preparedPath))
+                throw new InvalidOperationException(
+                    "The prepared PIN blob could not be removed after activation.");
+        }
+        finally
+        {
+            _stateGate.Release();
+        }
+    }
+
+    /// <summary>Removes a staged migration PIN without touching the active blob.</summary>
+    public async Task DiscardPreparedBlobAsync(
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        cancellationToken.ThrowIfCancellationRequested();
+        await _stateGate.WaitAsync(cancellationToken);
+        try
+        {
+            var preparedPath = _blobPath + ".migration.pending";
+            if (!TryDeleteFileStrict(preparedPath))
+                throw new InvalidOperationException(
+                    "The prepared PIN blob could not be removed.");
         }
         finally
         {
@@ -496,6 +607,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             // Remove unpublished/partial encrypted PIN and key material.
             // A crash can leave these files even though finally did not run.
             removed = TryDeleteFileStrict(_blobPath + ".pending") && removed;
+            removed = TryDeleteFileStrict(_blobPath + ".migration.pending") && removed;
             removed = TryDeleteTemporaryFiles(
                 _blobDirectory, ".encrypted-pin-*.tmp") && removed;
             removed = TryDeleteTemporaryFiles(

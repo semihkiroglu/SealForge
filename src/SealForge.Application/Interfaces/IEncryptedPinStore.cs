@@ -22,4 +22,17 @@ public interface IEncryptedPinStore : ISecretFileLeaseProvider
         EncryptedPinBlob blob,
         string purpose,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Validates and stages a PIN blob without activating it.</summary>
+    Task PrepareEncryptedBlobAsync(
+        EncryptedPinBlob blob,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Atomically publishes a staged PIN blob.</summary>
+    Task ActivatePreparedBlobAsync(
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Removes a staged PIN blob without touching the active blob.</summary>
+    Task DiscardPreparedBlobAsync(
+        CancellationToken cancellationToken = default);
 }
