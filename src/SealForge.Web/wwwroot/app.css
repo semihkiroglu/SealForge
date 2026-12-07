@@ -1638,31 +1638,6 @@ html[data-theme-mode="light"] {
     align-self: flex-start;
     margin-top: auto;
 }
-.sf-token-modules {
-    margin-top: 0;
-}
-.sf-token-module-list {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-    margin-top: 0.25rem;
-}
-.sf-token-module {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-    min-width: 0;
-}
-.sf-token-module code {
-    overflow-wrap: anywhere;
-}
-.sf-token-module__detail {
-    flex-basis: 100%;
-}
-.sf-token-pcsc {
-    margin-top: 0.5rem;
-}
 .sf-wizard-live-dot {
     width: 8px;
     height: 8px;
