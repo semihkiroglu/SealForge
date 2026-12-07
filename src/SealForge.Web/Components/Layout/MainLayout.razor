@@ -292,8 +292,16 @@
 
     private Task OpenNotificationAsync(NotificationItem notification) => RunNotificationActionAsync(async ct =>
     {
-        if (await NotificationService.SetReadAsync(notification.Id, isRead: true, ct))
+        try
+        {
+            await NotificationService.SetReadAsync(notification.Id, isRead: true, ct);
+        }
+        finally
+        {
+            // The target is the action itself. Read-state bookkeeping must not
+            // swallow navigation for an already-read or resolved notification.
             Navigation.NavigateTo(notification.TargetUrl);
+        }
     });
 
     private Task MarkAllNotificationsAsRead() =>

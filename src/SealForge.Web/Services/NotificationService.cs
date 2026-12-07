@@ -140,7 +140,14 @@ public sealed class NotificationService(
 
             var entries = await query.ToListAsync(ct);
             if (ids is { Count: > 0 } && entries.Count == 0)
-                return 0;
+            {
+                // The explicit notification may already be in the requested
+                // read state (or resolved). It is still a visible target: the
+                // caller must be able to navigate to the linked job.
+                var exists = await VisibleEntries(db, userId.Value, isAdmin)
+                    .AnyAsync(entry => ids.Contains(entry.Id), ct);
+                return exists ? 1 : 0;
+            }
 
             var now = DateTimeOffset.UtcNow;
             foreach (var entry in entries)

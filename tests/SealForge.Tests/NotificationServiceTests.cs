@@ -354,6 +354,7 @@ public sealed class NotificationServiceTests
         Assert.Equal($"/jobs?jobId={job.Id}", expired.TargetUrl);
         Assert.True(await fixture.Service.SetReadAsync(expired.Id, isRead: true));
         Assert.Empty(fixture.Service.Notifications);
+        Assert.True(await fixture.Service.SetReadAsync(expired.Id, isRead: true));
 
         using var reloaded = fixture.CreateService();
         await reloaded.RefreshAsync();

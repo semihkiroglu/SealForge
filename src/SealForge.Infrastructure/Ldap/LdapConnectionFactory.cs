@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.DirectoryServices.Protocols;
 using System.Net;
 using System.Net.Sockets;
@@ -12,6 +13,10 @@ namespace SealForge.Infrastructure.Ldap;
 internal static class LdapConnectionFactory
 {
     private static readonly TimeSpan ConnectionTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan HostProbeTimeout = TimeSpan.FromMilliseconds(600);
+    private static readonly TimeSpan HostCacheLifetime = TimeSpan.FromMinutes(2);
+    private static readonly ConcurrentDictionary<(string Host, int Port), (string Host, DateTimeOffset Expires)>
+        SelectedHosts = new();
 
     /// <summary>
     /// Bounds a directory call. The connection timeout alone does not cover a
@@ -47,7 +52,7 @@ internal static class LdapConnectionFactory
         }
 
         var connection = new LdapConnection(
-            new LdapDirectoryIdentifier(realm.LdapServer, realm.LdapPort.Value))
+            new LdapDirectoryIdentifier(SelectReachableHost(realm), realm.LdapPort.Value))
         {
             AuthType = credential is null ? AuthType.Anonymous : AuthType.Basic,
             AutoBind = false,
@@ -77,6 +82,102 @@ internal static class LdapConnectionFactory
             connection.Credential = credential;
 
         return connection;
+    }
+
+    /// <summary>
+    /// A realm may name a DNS alias with several domain-controller addresses.
+    /// libldap uses the first address and does not fail over, so an unreachable
+    /// DC hidden behind the alias makes every bind and search time out. Probe
+    /// the addresses and prefer a reachable controller's own DNS name; keeping
+    /// a DNS name (rather than an IP) preserves TLS certificate validation.
+    /// </summary>
+    private static string SelectReachableHost(AuthRealm realm)
+    {
+        var configured = realm.LdapServer!.Trim();
+        var port = realm.LdapPort!.Value;
+        if (IPAddress.TryParse(configured, out _))
+            return configured;
+
+        var key = (configured.ToLowerInvariant(), port);
+        if (SelectedHosts.TryGetValue(key, out var cached) &&
+            cached.Expires > DateTimeOffset.UtcNow)
+        {
+            return cached.Host;
+        }
+
+        var selected = configured;
+        try
+        {
+            var addresses = Dns.GetHostAddresses(configured);
+            if (addresses.Length > 1)
+            {
+                foreach (var address in addresses)
+                {
+                    if (!CanConnect(address, port))
+                        continue;
+
+                    selected = PreferredHostName(configured, address);
+                    break;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is SocketException or ArgumentException)
+        {
+            // Let libldap surface its normal connection error.
+        }
+
+        SelectedHosts[key] = (selected, DateTimeOffset.UtcNow.Add(HostCacheLifetime));
+        return selected;
+    }
+
+    private static string PreferredHostName(string configured, IPAddress address)
+    {
+        try
+        {
+            var candidate = Dns.GetHostEntry(address).HostName.TrimEnd('.');
+            if (SameDnsZone(configured.TrimEnd('.'), candidate))
+                return candidate;
+        }
+        catch (SocketException)
+        {
+            // Reverse DNS is optional.
+        }
+
+        return configured;
+    }
+
+    private static bool SameDnsZone(string first, string second)
+    {
+        var firstLabels = first.Split('.');
+        var secondLabels = second.Split('.');
+        var common = 0;
+        for (var i = firstLabels.Length - 1, j = secondLabels.Length - 1;
+             i >= 0 && j >= 0 &&
+             string.Equals(firstLabels[i], secondLabels[j], StringComparison.OrdinalIgnoreCase);
+             i--, j--)
+        {
+            common++;
+        }
+
+        return common >= 2;
+    }
+
+    private static bool CanConnect(IPAddress address, int port)
+    {
+        try
+        {
+            using var client = new TcpClient(address.AddressFamily);
+            using var timeout = new CancellationTokenSource(HostProbeTimeout);
+            client.ConnectAsync(address, port, timeout.Token)
+                .AsTask()
+                .GetAwaiter()
+                .GetResult();
+            return true;
+        }
+        catch (Exception exception) when (exception is SocketException or OperationCanceledException)
+        {
+            return false;
+        }
     }
 
     private static bool IsLoopbackDirectory(string server) =>

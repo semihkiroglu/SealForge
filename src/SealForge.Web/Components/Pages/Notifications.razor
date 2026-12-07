@@ -418,13 +418,8 @@
         _actionError = null;
         try
         {
-            var found = await NotificationService.SetReadAsync(notification.Id, isRead);
-            if (found && open)
-            {
-                Navigation.NavigateTo(notification.TargetUrl);
-                return;
-            }
-            if (_table is not null)
+            await NotificationService.SetReadAsync(notification.Id, isRead);
+            if (!open && _table is not null)
                 await _table.ReloadServerData();
         }
         catch (Exception ex)
@@ -435,6 +430,13 @@
         finally
         {
             _busy = false;
+        }
+
+        if (open)
+        {
+            // Navigate to the linked action even if the notice was already read
+            // or resolved; the read-state mutation is best effort.
+            Navigation.NavigateTo(notification.TargetUrl);
         }
     }
 
