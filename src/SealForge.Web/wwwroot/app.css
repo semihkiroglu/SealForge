@@ -1591,6 +1591,89 @@ html[data-theme-mode="light"] {
     }
 }
 
+/* Admin Tokens Migrate wizard — same shell and width as Add Token. */
+.sf-token-migration-overlay {
+    background-color: rgba(33, 33, 33, 0.5);
+}
+.sf-token-migration-dialog {
+    width: min(96vw, 1100px);
+    max-height: calc(100vh - 64px);
+    margin: 0;
+    overflow: hidden;
+}
+.sf-token-migration-dialog .mud-stepper-content {
+    padding-bottom: 0;
+}
+.sf-token-migration-dialog .mud-table-container {
+    overflow-x: auto;
+}
+.sf-token-migration-source {
+    margin-bottom: 0.75rem;
+}
+.sf-token-migration-source__module code {
+    overflow-wrap: anywhere;
+}
+.sf-token-migration-options {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+.sf-token-migration-option__copy {
+    flex: 1 1 320px;
+    min-width: 0;
+}
+.sf-token-migration-option .mud-button-root {
+    flex-shrink: 0;
+}
+.sf-token-migration-scan-status {
+    margin: 0.75rem 0 1rem;
+}
+.sf-token-modules {
+    margin-top: 0.75rem;
+}
+.sf-token-module-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin-top: 0.25rem;
+}
+.sf-token-module {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+}
+.sf-token-module code {
+    overflow-wrap: anywhere;
+}
+.sf-token-module__detail {
+    flex-basis: 100%;
+}
+.sf-token-pcsc {
+    margin-top: 0.5rem;
+}
+.sf-wizard-live-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: var(--mud-palette-warning);
+    animation: sf-wizard-pulse 1.5s ease-in-out infinite;
+}
+.sf-wizard-live-dot--listening {
+    background-color: var(--mud-palette-success);
+}
+@keyframes sf-wizard-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(0.8); }
+}
+@media (max-width: 600px) {
+    .sf-token-migration-dialog {
+        width: 100%;
+        max-height: 100vh;
+    }
+}
+
 /* Admin signing job details dialog — keep L1/L2 and long audit payloads readable. */
 .sf-job-details-dialog {
     width: min(96vw, 1200px);

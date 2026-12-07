@@ -236,38 +236,15 @@
                             }
                             else
                             {
-                                <div>
-                                    <MudTable Items="@_response.Tokens" Hover="true" Striped="true" Class="sf-token-wizard-detected">
-                                        <HeaderContent>
-                                            <MudTh>Token label</MudTh>
-                                            <MudTh>Serial</MudTh>
-                                            <MudTh>Module</MudTh>
-                                            <MudTh>Status</MudTh>
-                                            <MudTh>Action</MudTh>
-                                        </HeaderContent>
-                                        <RowTemplate>
-                                            <MudTd DataLabel="Token label">@DisplayValue(context.Label)</MudTd>
-                                            <MudTd DataLabel="Serial"><code>@DisplayValue(context.Serial)</code></MudTd>
-                                            <MudTd DataLabel="Module"><code>@Path.GetFileName(context.SourceLib)</code></MudTd>
-                                            <MudTd DataLabel="Status">
-                                                <MudChip T="string" Color="@GetStatusColor(context.Status)" Size="Size.Small">
-                                                    @GetStatusLabel(context)
-                                                </MudChip>
-                                            </MudTd>
-                                            <MudTd DataLabel="Action">
-                                                <MudButton Size="Size.Small"
-                                                           Variant="Variant.Outlined"
-                                                           Color="Color.Primary"
-                                                           OnClick="@(() => SelectWizardToken(context))"
-                                                           Disabled="@(!CanEnrollToken(context))"
-                                                           Class="sf-token-wizard-select">
-                                                    @(IsWizardSelected(context) ? "Selected" : "Select")
-                                                </MudButton>
-                                            </MudTd>
-                                        </RowTemplate>
-                                    </MudTable>
-                                </div>
+                                <TokenInventoryTable Tokens="_response.Tokens"
+                                                    OnSelect="SelectWizardToken"
+                                                    CanSelect="CanEnrollToken"
+                                                    IsSelected="IsWizardSelected"
+                                                    TableClass="sf-token-wizard-detected"
+                                                    SelectClass="sf-token-wizard-select" />
                             }
+
+                            <Pkcs11ModuleSummary Scan="_response" />
 
                             @if (_wizardSelectedToken is not null)
                             {
@@ -491,22 +468,6 @@
                 </div>
             </div>
             </MudPaper>
-            <style>
-                .sf-wizard-live-dot {
-                    width: 8px;
-                    height: 8px;
-                    border-radius: 50%;
-                    background-color: var(--mud-palette-warning);
-                    animation: sf-wizard-pulse 1.5s ease-in-out infinite;
-                }
-                .sf-wizard-live-dot--listening {
-                    background-color: var(--mud-palette-success);
-                }
-                @@keyframes sf-wizard-pulse {
-                    0%, 100% { opacity: 1; transform: scale(1); }
-                    50% { opacity: 0.4; transform: scale(0.8); }
-                }
-            </style>
         </MudOverlay>
     }
 
@@ -2527,26 +2488,6 @@
 
     private static string DisplayValue(string? value)
         => string.IsNullOrWhiteSpace(value) ? "—" : value;
-
-    private static string GetStatusLabel(TokenSlotInfo token)
-        => token.Status switch
-        {
-            TokenSlotStatus.Operable => "Operable",
-            TokenSlotStatus.PinRequired => "PIN required",
-            TokenSlotStatus.Error => string.IsNullOrWhiteSpace(token.ErrorCode)
-                ? "Error"
-                : $"Error ({token.ErrorCode})",
-            _ => "Unknown"
-        };
-
-    private static Color GetStatusColor(TokenSlotStatus status)
-        => status switch
-        {
-            TokenSlotStatus.Operable => Color.Success,
-            TokenSlotStatus.PinRequired => Color.Warning,
-            TokenSlotStatus.Error => Color.Error,
-            _ => Color.Default
-        };
 
     public async ValueTask DisposeAsync()
     {

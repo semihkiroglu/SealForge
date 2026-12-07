@@ -1,0 +1,80 @@
+@using System.IO
+@using SealForge.Application.Dtos
+
+@if (Scan is not null && (Scan.LoadedLibraries.Count > 0 || Scan.PcscDiagnostic is not null))
+{
+    <div class="sf-token-modules">
+        @if (Scan.LoadedLibraries.Count > 0)
+        {
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">PKCS#11 modules</MudText>
+            <div class="sf-token-module-list">
+                @foreach (var library in Scan.LoadedLibraries)
+                {
+                    <div class="sf-token-module">
+                        <code title="@library.SourceLib">@ModuleName(library.SourceLib)</code>
+                        <MudChip T="string"
+                                 Color="@StatusColor(library.Status)"
+                                 Size="Size.Small">
+                            @StatusLabel(library.Status)
+                        </MudChip>
+                        @if (!string.IsNullOrWhiteSpace(library.Message) ||
+                             library.FailureCode is not null)
+                        {
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary sf-token-module__detail">
+                                @(library.FailureCode is null ? library.Message : $"{library.FailureCode}: {library.Message}")
+                            </MudText>
+                        }
+                    </div>
+                }
+            </div>
+        }
+        @if (Scan.PcscDiagnostic is not null)
+        {
+            <MudText Typo="Typo.caption" Class="mud-text-secondary sf-token-pcsc">
+                PC/SC: @PcscLabel(Scan.PcscDiagnostic.Value)
+                @if (Scan.PcscReaderCount is int readerCount)
+                {
+                    <span> · @readerCount reader(s)</span>
+                }
+            </MudText>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public TokenSlotsResponse? Scan { get; set; }
+
+    private static string ModuleName(string sourceLib) =>
+        string.IsNullOrWhiteSpace(sourceLib) ? "—" : Path.GetFileName(sourceLib);
+
+    private static string StatusLabel(Pkcs11LibraryLoadStatus status) =>
+        status switch
+        {
+            Pkcs11LibraryLoadStatus.Loaded => "Loaded",
+            Pkcs11LibraryLoadStatus.LoadFailed => "Load failed",
+            Pkcs11LibraryLoadStatus.ArchitectureMismatch => "Architecture mismatch",
+            Pkcs11LibraryLoadStatus.Missing => "Missing",
+            _ => "Unknown"
+        };
+
+    private static Color StatusColor(Pkcs11LibraryLoadStatus status) =>
+        status switch
+        {
+            Pkcs11LibraryLoadStatus.Loaded => Color.Success,
+            Pkcs11LibraryLoadStatus.LoadFailed => Color.Error,
+            Pkcs11LibraryLoadStatus.ArchitectureMismatch => Color.Error,
+            Pkcs11LibraryLoadStatus.Missing => Color.Warning,
+            _ => Color.Default
+        };
+
+    private static string PcscLabel(PcscDiagnosticStatus status) =>
+        status switch
+        {
+            PcscDiagnosticStatus.NotApplicable => "Not applicable",
+            PcscDiagnosticStatus.NotConfigured => "Not configured",
+            PcscDiagnosticStatus.SocketMissing => "Socket missing",
+            PcscDiagnosticStatus.ConnectionFailed => "Connection failed",
+            PcscDiagnosticStatus.Reachable => "Reachable",
+            _ => "Unknown"
+        };
+}
