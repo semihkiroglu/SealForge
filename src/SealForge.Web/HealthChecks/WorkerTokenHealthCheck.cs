@@ -167,6 +167,15 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
                 ["reasonCode"] = signingReadiness.ReasonCode ?? string.Empty,
                 ["reason"] = signingReadiness.Reason ?? string.Empty
             };
+
+            if (tokenRegistered &&
+                signingReadiness.State == SigningReadinessState.Blocked &&
+                signingReadiness.ReasonCode is
+                    "PIN_REQUIRED_REENTRY" or "PIN_SECRET_MISSING" or "PIN_PERMISSIONS_TOO_BROAD")
+            {
+                issues.Add(signingReadiness.Reason
+                    ?? "Token PIN requires administrator attention.");
+            }
         }
 
         var moduleUnavailable = status.Pkcs11Module?.State is

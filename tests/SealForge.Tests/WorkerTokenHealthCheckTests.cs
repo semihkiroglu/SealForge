@@ -225,6 +225,35 @@ public sealed class WorkerTokenHealthCheckTests
     }
 
     [Fact]
+    public async Task CheckHealthAsync_RegisteredTokenWithPinReentryRequired_IsDegraded()
+    {
+        var status = UiTestData.DetectedToken() with
+        {
+            PinConfigured = false,
+            PinZeroized = true,
+            PinLifecycleReason = "PIN zeroized — re-enter required.",
+            SigningReadiness = new SigningReadinessStatus(
+                SigningReadinessState.Blocked,
+                "PIN_REQUIRED_REENTRY",
+                "PIN zeroized — re-enter it in the token review panel.")
+        };
+        using var client = new HttpClient(new StubHandler(status));
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Worker:StatusApiUrl"] = "http://worker.test/"
+            })
+            .Build();
+        var check = new WorkerTokenHealthCheck(new StubHttpClientFactory(client), configuration);
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.Contains("PIN", result.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("re-enter", result.Description, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task CheckHealthAsync_TokenSlotsSuccess_PopulatesLoadedLibraries()
     {
         var status = UiTestData.DetectedToken();
