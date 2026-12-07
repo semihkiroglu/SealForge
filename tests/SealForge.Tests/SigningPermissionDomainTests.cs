@@ -61,5 +61,9 @@ public sealed class SigningPermissionDomainTests
     {
         Assert.Throws<ArgumentException>(() => new RegisteredToken(0, "/module.so", "Token", "", "Vendor"));
         Assert.Throws<ArgumentException>(() => new RegisteredToken(0, "/module.so\nslot=1", "Token", "serial", "Vendor"));
+        Assert.Throws<ArgumentException>(() => new RegisteredToken(0, "/module.txt", "Token", "serial", "Vendor"));
+        var versioned = new RegisteredToken(
+            0, "/usr/lib/pkcs11/libeToken.so.10.9.6885", "Token", "serial", "Vendor");
+        Assert.Equal("/usr/lib/pkcs11/libeToken.so.10.9.6885", versioned.ModulePath);
     }
 }
