@@ -395,8 +395,9 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/jobs/a1b2c3d4-e5f6-
 **Response** `403 Forbidden` — when the status is not `ReadyForDownload`;
 returns `{"error":"Download is not available for this job."}`.
 
-**Response** `404 Not Found` — when the job does not exist or the output
-artifact is not ready (`{"error":"Artifact not available."}`).
+**Response** `404 Not Found` — when the job does not exist, belongs to
+another client, or its output artifact reference is unavailable
+(`{"error":"Artifact not available."}`).
 
 ## Health Endpoint
 
@@ -725,7 +726,8 @@ System backup and recovery are [host TUI operations](../operator/tui-installer.m
 | `503 Service Unavailable` | Temporary service issue |
 | `507 Insufficient Storage` | Storage volume does not have enough capacity to process this artifact |
 
-All error responses follow a consistent JSON format:
+Application-level error responses use a consistent JSON format. An unexpected
+`500 Internal Server Error` may use ASP.NET Core `ProblemDetails` instead:
 
 ```json
 {
