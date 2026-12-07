@@ -747,70 +747,8 @@ namespace SealForge.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.Sql(
-                """
-                DROP TRIGGER IF EXISTS trg_access_events_append_only ON access_events;
-                DROP FUNCTION IF EXISTS sealforge_access_append_only();
-                DROP TRIGGER IF EXISTS trg_audit_events_append_only ON audit_events;
-                DROP FUNCTION IF EXISTS sealforge_audit_append_only();
-                """);
-
-            migrationBuilder.DropTable(
-                name: "access_events");
-
-            migrationBuilder.DropTable(
-                name: "active_rate_limit_blocks");
-
-            migrationBuilder.DropTable(
-                name: "audit_events");
-
-            migrationBuilder.DropTable(
-                name: "job_events");
-
-            migrationBuilder.DropTable(
-                name: "key_access_states");
-
-            migrationBuilder.DropTable(
-                name: "mfa_states");
-
-            migrationBuilder.DropTable(
-                name: "notifications");
-
-            migrationBuilder.DropTable(
-                name: "password_reset_codes");
-
-            migrationBuilder.DropTable(
-                name: "recovery_codes");
-
-            migrationBuilder.DropTable(
-                name: "revoked_sessions");
-
-            migrationBuilder.DropTable(
-                name: "runtime_configuration");
-
-            migrationBuilder.DropTable(
-                name: "signing_permissions");
-
-            migrationBuilder.DropTable(
-                name: "user_identities");
-
-            migrationBuilder.DropTable(
-                name: "signing_jobs");
-
-            migrationBuilder.DropTable(
-                name: "api_clients");
-
-            migrationBuilder.DropTable(
-                name: "token_certificates");
-
-            migrationBuilder.DropTable(
-                name: "auth_realms");
-
-            migrationBuilder.DropTable(
-                name: "users");
-
-            migrationBuilder.DropTable(
-                name: "registered_tokens");
+            throw new NotSupportedException(
+                "The SealForge Initial baseline is not reversible. Restore a verified backup instead of running a destructive migration rollback.");
         }
     }
 }

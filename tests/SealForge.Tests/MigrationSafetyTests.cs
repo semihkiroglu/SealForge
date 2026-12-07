@@ -165,17 +165,13 @@ public sealed class MigrationSafetyTests
     // ───────────────────────────────────────────────────────────────────
 
     [Fact]
-    public void InitialMigration_Down_DropsAllV1Tables()
+    public void InitialMigration_Down_FailsClosed()
     {
         var migrationText = GetMigrationFileContent();
 
-        foreach (var table in RequiredV1Tables)
-        {
-            // The migration builder format:
-            //   migrationBuilder.DropTable(
-            //       name: "table_name");
-            AssertTableDropped(migrationText, table);
-        }
+        Assert.Contains("NotSupportedException", migrationText);
+        Assert.Contains("not reversible", migrationText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("DropTable", migrationText);
     }
 
     // ───────────────────────────────────────────────────────────────────

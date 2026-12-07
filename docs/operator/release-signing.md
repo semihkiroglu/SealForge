@@ -172,11 +172,13 @@ bash tests/ci/build-release-metadata.sh \
   --web-digest 'sha256:<web index digest>' \
   --worker-digest 'sha256:<worker index digest>' \
   --signing-key /path/to/minisign.key \
+  --tag-signer-fingerprint '<full GPG fingerprint from the protected register>' \
   --output-dir ./dist/release
 ```
 
-The generator requires the release tag to point exactly at HEAD, validates both
-digest formats, writes the tag/commit/repositories/platforms, signs the metadata
+The generator requires an annotated release tag that points exactly at HEAD,
+verifies its GPG signature against the pinned fingerprint, validates both digest
+formats, writes the tag/commit/repositories/platforms, signs the metadata
 with the same minisign key used for the release manifest, and verifies that the
 embedded public keys in `bootstrap.sh` and `tui/sealforge-tui.sh` match the
 signing key. Upload `release-metadata.json` and

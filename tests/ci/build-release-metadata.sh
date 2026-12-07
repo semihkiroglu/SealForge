@@ -13,6 +13,7 @@ VERSION=""
 WEB_DIGEST=""
 WORKER_DIGEST=""
 SIGNING_KEY=""
+TAG_SIGNER_FINGERPRINT=""
 OUTPUT_DIR=""
 
 usage() {
@@ -24,6 +25,8 @@ Options:
   --web-digest DIGEST      Web image index digest, sha256:<64-hex> (required).
   --worker-digest DIGEST   Worker image index digest, sha256:<64-hex> (required).
   --signing-key FILE       Minisign secret key (required).
+  --tag-signer-fingerprint FP
+                           Pinned GPG fingerprint for the annotated release tag (required).
   --output-dir DIR         Destination directory (default: ./dist/release).
   --help, -h               Show this help.
 EOF
@@ -35,6 +38,7 @@ while [[ $# -gt 0 ]]; do
         --web-digest) WEB_DIGEST="$2"; shift 2 ;;
         --worker-digest) WORKER_DIGEST="$2"; shift 2 ;;
         --signing-key) SIGNING_KEY="$2"; shift 2 ;;
+        --tag-signer-fingerprint) TAG_SIGNER_FINGERPRINT="$2"; shift 2 ;;
         --output-dir) OUTPUT_DIR="$2"; shift 2 ;;
         --help|-h) usage; exit 0 ;;
         *) printf 'ERROR: unknown option: %s\n' "$1" >&2; exit 2 ;;
@@ -45,6 +49,7 @@ done
 is_strict_semver "$VERSION" || { printf 'ERROR: invalid release version: %s\n' "$VERSION" >&2; exit 1; }
 [[ -n "$WEB_DIGEST" && -n "$WORKER_DIGEST" ]] || { printf '%s\n' 'ERROR: both --web-digest and --worker-digest are required.' >&2; exit 1; }
 [[ -n "$SIGNING_KEY" && -f "$SIGNING_KEY" ]] || { printf '%s\n' 'ERROR: --signing-key is required and must be a file.' >&2; exit 1; }
+[[ "$TAG_SIGNER_FINGERPRINT" =~ ^[0-9A-Fa-f]{16,64}$ ]] || { printf '%s\n' 'ERROR: --tag-signer-fingerprint is required and must be a GPG fingerprint.' >&2; exit 1; }
 command -v minisign >/dev/null 2>&1 || { printf '%s\n' 'ERROR: minisign is required.' >&2; exit 1; }
 command -v python3 >/dev/null 2>&1 || { printf '%s\n' 'ERROR: python3 is required.' >&2; exit 1; }
 OUTPUT_DIR="${OUTPUT_DIR:-$ROOT/dist/release}"
@@ -63,8 +68,21 @@ WORKER_DIGEST="$(normalize_digest "$WORKER_DIGEST")"
 
 git show-ref --verify --quiet "refs/tags/$VERSION" \
     || { printf 'ERROR: release tag is missing locally: %s\n' "$VERSION" >&2; exit 1; }
+[[ "$(git -C "$ROOT" cat-file -t "refs/tags/$VERSION")" == tag ]] \
+    || { printf 'ERROR: release tag must be annotated and signed: %s\n' "$VERSION" >&2; exit 1; }
 [[ "$(git -C "$ROOT" rev-parse "refs/tags/$VERSION^{commit}")" == "$(git -C "$ROOT" rev-parse HEAD)" ]] \
     || { printf 'ERROR: release tag %s does not point at HEAD.\n' "$VERSION" >&2; exit 1; }
+status_output="$(git -C "$ROOT" verify-tag --raw "$VERSION" 2>&1)" \
+    || { printf 'ERROR: release tag signature verification failed: %s\n' "$VERSION" >&2; printf '%s\n' "$status_output" >&2; exit 1; }
+actual_fingerprint="$(printf '%s\n' "$status_output" | python3 -c '
+import sys
+for line in sys.stdin:
+    if line.startswith("[GNUPG:] VALIDSIG "):
+        print(line.split()[2].upper())
+        break
+')"
+[[ "$actual_fingerprint" == "${TAG_SIGNER_FINGERPRINT^^}" ]] \
+    || { printf 'ERROR: release tag signer fingerprint mismatch (expected %s, got %s)\n' "$TAG_SIGNER_FINGERPRINT" "${actual_fingerprint:-none}" >&2; exit 1; }
 
 commit="$(git -C "$ROOT" rev-parse HEAD)"
 mkdir -p -- "$OUTPUT_DIR"
