@@ -562,7 +562,7 @@ public sealed class AdminTokenRegistrationInventoryTests
 
         return new AdminTokenConfigurationService(
             db, authorization, guard, worker, pinSecrets,
-            new StubCertificateKeyVerifier(), new TestScopeFactory(db, audit));
+            new TestScopeFactory(db, audit));
     }
 
     private static TokenOperationalSettings Settings() => new(string.Empty, false);

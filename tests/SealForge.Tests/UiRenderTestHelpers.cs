@@ -30,7 +30,6 @@ internal static class UiRenderTestHelpers
         context.Services.AddScoped<SigningJobActions>();
         context.Services.AddSingleton<ISessionAuthorizationGuard, StubSessionAuthorizationGuard>();
         context.Services.AddSingleton<IAdminActionAuthorizationService, UiAdminAuthorizationService>();
-        context.Services.AddSingleton<ITokenLifecycleService, UiTokenLifecycleService>();
         context.Services.AddSingleton<IPasswordResetRateLimiter>(new UiPasswordResetRateLimiter());
         context.Services.AddSingleton<IRateLimitBlockPersistence>(new UiRateLimitBlockPersistence());
         context.Services.AddScoped<AdminRuntimeConfigurationService>();

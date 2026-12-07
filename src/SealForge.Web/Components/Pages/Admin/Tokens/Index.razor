@@ -17,7 +17,6 @@
 @inject WorkerTokenStatusService WorkerTokenStatusService
 @inject WorkerPinSecretService WorkerPinSecretService
 @inject ITokenConfigurationService TokenConfigurationService
-@inject ITokenLifecycleService TokenLifecycleService
 @inject IRuntimeConfigurationService RuntimeConfiguration
 @inject IAdminActionAuthorizationService AdminAuth
 @inject SealForgeDbContext Db
@@ -815,14 +814,6 @@
                         </MudText>
                         <div class="sf-detail-actions mt-3">
                             <MudButton Variant="Variant.Outlined" Size="Size.Small"
-                                       Color="Color.Primary"
-                                       StartIcon="@Icons.Material.Filled.Refresh"
-                                       OnClick="RefreshInventoryAsync"
-                                       Disabled="@IsTokenDetailsBusy"
-                                       Class="sf-token-refresh-inventory">
-                                Refresh certificate inventory
-                            </MudButton>
-                            <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                        Color="Color.Error"
                                        StartIcon="@Icons.Material.Filled.Delete"
                                        OnClick="BeginRemoveToken"
@@ -859,9 +850,12 @@
     </MudAlert>
 </ConfirmActionDialog>
 
-<TokenMigrationDialog @bind-Visible="_showTokenMigration"
-                      Source="_persistedSelection"
-                      OnCompleted="OnTokenMigrationCompleted" />
+@if (_showTokenMigration)
+{
+    <TokenMigrationDialog @bind-Visible="_showTokenMigration"
+                          Source="_persistedSelection"
+                          OnCompleted="OnTokenMigrationCompleted" />
+}
 
 <MfaReVerificationModal Visible="@_showMfaReVerification"
                          VisibleChanged="@OnMfaVisibilityChanged"
@@ -924,8 +918,6 @@
     private Func<Task>? _pendingMfaAction;
     private bool _pendingKeyReEnable;
     private bool _pendingTokenRemoval;
-    private bool _pendingTokenRefresh;
-    private bool _refreshingInventory;
     private string ConfirmationPhrase { get; set; } = string.Empty;
     private AdminActionAuthorization _keyAdminAuthorization = AdminActionAuthorization.Denied;
     private bool _isKeyMfaFresh;
@@ -1164,7 +1156,7 @@
             _selectedTokenRow = row.RowKey == _selectedTokenRow.RowKey ? row : null;
     }
 
-    private bool IsTokenDetailsBusy => _reEnabling || _removing || _pinProvisioning || _settingsSaving || _refreshingInventory;
+    private bool IsTokenDetailsBusy => _reEnabling || _removing || _pinProvisioning || _settingsSaving;
 
     private bool HasTimestampDraftChanged =>
         _persistedSelection is not null &&
@@ -1681,95 +1673,6 @@
         string.Equals(_wizardSelectedToken.SourceLib, token.SourceLib, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(_wizardSelectedToken.Serial, token.Serial, StringComparison.OrdinalIgnoreCase);
 
-    private async Task RefreshInventoryAsync()
-    {
-        if (_persistedSelection is null || IsTokenDetailsBusy)
-            return;
-
-        _detailsMessageTabIndex = 2;
-        _detailsMessage = null;
-        _detailsMessageIsError = false;
-        _refreshingInventory = true;
-        try
-        {
-            var authorization = await AdminAuth.GetCurrentAsync();
-            if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
-            {
-                _detailsMessage = "An MFA-authenticated administrator session is required to refresh the token inventory.";
-                _detailsMessageIsError = true;
-                _refreshingInventory = false;
-                return;
-            }
-
-            if (!authorization.IsMfaFresh)
-            {
-                _pendingTokenRefresh = true;
-                RequestWizardMfa("refreshing the token certificate inventory", RefreshInventoryCoreAsync);
-                return;
-            }
-
-            await RefreshInventoryCoreAsync();
-        }
-        catch
-        {
-            _detailsMessage = "The token inventory could not be refreshed.";
-            _detailsMessageIsError = true;
-            _refreshingInventory = false;
-        }
-    }
-
-    private async Task RefreshInventoryCoreAsync()
-    {
-        if (_persistedSelection is not { } registration)
-            return;
-
-        _refreshingInventory = true;
-        _detailsMessageTabIndex = 2;
-        _detailsMessage = null;
-        _detailsMessageIsError = false;
-        try
-        {
-            var authorization = await AdminAuth.GetCurrentAsync();
-            if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated || !authorization.IsMfaFresh)
-            {
-                _detailsMessage = "Fresh MFA verification is required to refresh the token inventory.";
-                _detailsMessageIsError = true;
-                return;
-            }
-
-            var requested = new TokenSlotInfo(
-                SlotId: registration.SlotId,
-                Label: registration.TokenLabel,
-                Serial: registration.TokenSerial,
-                Manufacturer: registration.TokenManufacturer,
-                SourceLib: registration.SourceLib,
-                Status: TokenSlotStatus.Operable);
-            var result = await TokenLifecycleService.RefreshInventoryAsync(registration.Id, requested);
-            if (!result.Succeeded)
-            {
-                _detailsMessage = result.Error ?? "The token inventory could not be refreshed.";
-                _detailsMessageIsError = true;
-                return;
-            }
-
-            _persistedSelection = await TokenConfigurationService.GetRegistrationAsync();
-            _selectedTokenRow = null;
-            await RefreshKeyAccessStatesAsync();
-            RefreshTokenRows();
-            _detailsMessage = result.Warning ?? "Certificate inventory refreshed.";
-            _detailsMessageIsError = false;
-        }
-        catch
-        {
-            _detailsMessage = "The token inventory could not be refreshed.";
-            _detailsMessageIsError = true;
-        }
-        finally
-        {
-            _refreshingInventory = false;
-        }
-    }
-
     private void BeginRemoveToken()
     {
         if (_persistedSelection is null || _selectedTokenRow is null || IsTokenDetailsBusy)
@@ -2167,7 +2070,6 @@
         _pendingMfaAction = null;
         _pendingKeyReEnable = false;
         _pendingTokenRemoval = false;
-        _pendingTokenRefresh = false;
         _pendingPinProvision = false;
         _pendingSettingsSave = false;
         _showMfaReVerification = false;
@@ -2181,14 +2083,12 @@
 
         var pendingKeyReEnable = _pendingKeyReEnable;
         var pendingTokenRemoval = _pendingTokenRemoval;
-        var pendingTokenRefresh = _pendingTokenRefresh;
         var pendingPinProvision = _pendingPinProvision;
         var pendingSettingsSave = _pendingSettingsSave;
         var actionDescription = _mfaActionDescription;
         _pendingMfaAction = null;
         _pendingKeyReEnable = false;
         _pendingTokenRemoval = false;
-        _pendingTokenRefresh = false;
         _pendingPinProvision = false;
         _pendingSettingsSave = false;
         if (pendingKeyReEnable)
@@ -2200,9 +2100,6 @@
 
         if (pendingTokenRemoval)
             _removing = false;
-
-        if (pendingTokenRefresh)
-            _refreshingInventory = false;
 
         if (pendingSettingsSave)
         {
