@@ -130,6 +130,7 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
         {
             var reason = LdapError.Describe(exception);
             _logger.LogWarning(
+                exception,
                 "LDAP directory listing failed for realm {Realm}: {Reason}",
                 realm.Name, reason);
             return new LdapDirectoryListResult(false, reason, []);
@@ -200,6 +201,7 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
             catch (Exception exception) when (attempt < 3 && LdapError.IsTransient(exception))
             {
                 _logger.LogWarning(
+                    exception,
                     "LDAP listing attempt {Attempt} failed for realm {Realm}: {Reason}",
                     attempt, realm.Name, LdapError.Describe(exception));
                 Thread.Sleep(TimeSpan.FromMilliseconds(400 * attempt));

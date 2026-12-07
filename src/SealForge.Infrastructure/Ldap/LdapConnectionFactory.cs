@@ -286,18 +286,40 @@ internal static class LdapError
     /// </summary>
     public static string Describe(Exception exception) => exception switch
     {
-        LdapException ldap => DescribeResult(ldap.ErrorCode, ldap.ServerErrorMessage),
+        // StartTLS surfaces certificate and hostname failures here before a bind.
+        TlsOperationException tls => "TLS negotiation failed: " +
+                                     OneLine(tls.Message) + InnerDetail(tls),
+        LdapException ldap => DescribeResult(ldap.ErrorCode, ldap.ServerErrorMessage) +
+                              InnerDetail(ldap),
         // Searches surface the directory reply as a DirectoryOperationException
         // whose message already carries the server diagnostic.
         DirectoryOperationException operation => DescribeResult(
             operation.Response is null ? 0 : (int)operation.Response.ResultCode,
             OneLine(operation.Message).Replace(
-                "An operation error occurred. ", string.Empty, StringComparison.Ordinal)),
-        AuthenticationException tls => $"TLS negotiation failed: {OneLine(tls.Message)}",
-        SocketException socket => $"The TCP connection failed: {OneLine(socket.Message)}",
+                "An operation error occurred. ", string.Empty, StringComparison.Ordinal)) +
+            InnerDetail(operation),
+        AuthenticationException tls => "TLS negotiation failed: " +
+                                       OneLine(tls.Message) + InnerDetail(tls),
+        SocketException socket => $"The TCP connection failed: {OneLine(socket.Message)}" +
+                                  InnerDetail(socket),
         TimeoutException => "The LDAP server did not respond in time.",
-        _ => OneLine(exception.Message)
+        _ => $"{exception.GetType().Name}: {OneLine(exception.Message)}" + InnerDetail(exception)
     };
+
+    private static string InnerDetail(Exception exception)
+    {
+        var causes = new List<string>();
+        for (var inner = exception.InnerException;
+             inner is not null && causes.Count < 3;
+             inner = inner.InnerException)
+        {
+            var message = OneLine(inner.Message);
+            if (message.Length > 0)
+                causes.Add($"{inner.GetType().Name}: {message}");
+        }
+
+        return causes.Count == 0 ? string.Empty : $" Cause: {string.Join(" -> ", causes)}";
+    }
 
     /// <summary>
     /// Result codes an administrator can act on. Anything else falls back to the
@@ -320,7 +342,7 @@ internal static class LdapError
         51 => "the server is busy",
         52 => "the server is unavailable",
         53 => "the server refused to perform the operation (unwillingToPerform)",
-        81 => "the directory connection was lost (serverDown)",
+        81 => "the client lost the directory connection (serverDown); TCP, TLS, or the server may have closed it",
         85 => "the server timed out",
         89 => "the server rejected a request parameter",
         91 => "the server could not be reached (connectError)",
