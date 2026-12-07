@@ -48,14 +48,14 @@
                         <MudButton Variant="Variant.Filled"
                                    Color="Color.Primary"
                                    OnClick="() => ChooseModeAsync(TokenMigrationMode.NewToken)"
-                                   Disabled="@(_busy || Source is null)"
+                                   Disabled="@(_busy || _scanning || Source is null)"
                                    Class="sf-token-migration-new">
                             Move to a new token
                         </MudButton>
                         <MudButton Variant="Variant.Outlined"
                                    Color="Color.Primary"
                                    OnClick="() => ChooseModeAsync(TokenMigrationMode.CurrentTokenCertificates)"
-                                   Disabled="@(_busy || Source is null)"
+                                   Disabled="@(_busy || _scanning || Source is null)"
                                    Class="sf-token-migration-current">
                             Update certificates on the current token
                         </MudButton>
@@ -571,6 +571,12 @@
             return;
         }
 
+        if (_preview.BlockingReason is not null)
+        {
+            _message = _preview.BlockingReason;
+            _messageIsError = true;
+        }
+
         _step = MappingRows.Count == 0 && _preview.ReactivatableFingerprints.Count == 0
             ? Step.Review
             : Step.Mapping;
@@ -602,17 +608,29 @@
     private void SetMapping(TokenMigrationOldCertificate certificate, string fingerprint)
     {
         if (string.IsNullOrWhiteSpace(fingerprint))
+        {
             _mappingTargets.Remove(certificate.CertificateId);
-        else
-            _mappingTargets[certificate.CertificateId] = fingerprint;
+            return;
+        }
+
+        _mappingTargets[certificate.CertificateId] = fingerprint;
+        _reactivate.Remove(certificate.Fingerprint);
     }
 
     private void ToggleReactivate(string fingerprint, bool value)
     {
         if (value)
+        {
             _reactivate.Add(fingerprint);
+            var certificate = _preview?.OldCertificates.FirstOrDefault(
+                candidate => candidate.Fingerprint == fingerprint);
+            if (certificate is not null)
+                _mappingTargets.Remove(certificate.CertificateId);
+        }
         else
+        {
             _reactivate.Remove(fingerprint);
+        }
     }
 
     private Task ContinueFromMappingAsync()

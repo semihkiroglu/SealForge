@@ -348,9 +348,10 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
                 CryptographicOperations.ZeroMemory(bytes);
             }
 
-            if (!TryDeleteFileStrict(preparedPath))
-                throw new InvalidOperationException(
-                    "The prepared PIN blob could not be removed after activation.");
+            // The active PIN is already published. A leftover encrypted staged
+            // copy is inert and is removed by the next prepare/discard/zeroize;
+            // it must not turn a successful activation into a failure.
+            TryDeleteFileStrict(preparedPath);
         }
         finally
         {
