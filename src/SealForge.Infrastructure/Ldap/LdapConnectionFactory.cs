@@ -91,13 +91,10 @@ internal static class LdapConnectionFactory
     /// the addresses and prefer a reachable controller's own DNS name; keeping
     /// a DNS name (rather than an IP) preserves TLS certificate validation.
     /// </summary>
-    private static string SelectReachableHost(AuthRealm realm)
+    internal static string SelectReachableHost(AuthRealm realm)
     {
         var configured = realm.LdapServer!.Trim();
         var port = realm.LdapPort!.Value;
-        if (IPAddress.TryParse(configured, out _))
-            return configured;
-
         var key = (configured.ToLowerInvariant(), port);
         if (SelectedHosts.TryGetValue(key, out var cached) &&
             cached.Expires > DateTimeOffset.UtcNow)
@@ -106,24 +103,33 @@ internal static class LdapConnectionFactory
         }
 
         var selected = configured;
-        try
+        if (IPAddress.TryParse(configured, out var configuredAddress))
         {
-            var addresses = Dns.GetHostAddresses(configured);
-            if (addresses.Length > 1)
+            // An IP literal cannot match a certificate's DNS SAN. Use the
+            // address's verified reverse name so TLS validates the DC name.
+            selected = PreferredHostNameForAddress(configured, configuredAddress);
+        }
+        else
+        {
+            try
             {
-                foreach (var address in addresses)
+                var addresses = Dns.GetHostAddresses(configured);
+                if (addresses.Length > 1)
                 {
-                    if (!CanConnect(address, port))
-                        continue;
+                    foreach (var address in addresses)
+                    {
+                        if (!CanConnect(address, port))
+                            continue;
 
-                    selected = PreferredHostName(configured, address);
-                    break;
+                        selected = PreferredHostName(configured, address);
+                        break;
+                    }
                 }
             }
-        }
-        catch (Exception exception) when (exception is SocketException or ArgumentException)
-        {
-            // Let libldap surface its normal connection error.
+            catch (Exception exception) when (exception is SocketException or ArgumentException)
+            {
+                // Let libldap surface its normal connection error.
+            }
         }
 
         SelectedHosts[key] = (selected, DateTimeOffset.UtcNow.Add(HostCacheLifetime));
@@ -141,6 +147,27 @@ internal static class LdapConnectionFactory
         catch (SocketException)
         {
             // Reverse DNS is optional.
+        }
+
+        return configured;
+    }
+
+    private static string PreferredHostNameForAddress(string configured, IPAddress address)
+    {
+        try
+        {
+            var candidate = Dns.GetHostEntry(address).HostName.TrimEnd('.');
+            if (string.IsNullOrWhiteSpace(candidate))
+                return configured;
+
+            // Trust a reverse name only when it resolves back to the same IP.
+            var forward = Dns.GetHostAddresses(candidate);
+            if (forward.Any(candidateAddress => candidateAddress.Equals(address)))
+                return candidate;
+        }
+        catch (SocketException)
+        {
+            // No verified reverse name; keep the configured IP.
         }
 
         return configured;
