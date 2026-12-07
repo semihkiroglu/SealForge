@@ -694,6 +694,24 @@ else
     </MudOverlay>
 }
 
+@if (showDetailDialog && _ldapSyncBusy && !_showMfaReVerification)
+{
+    <MudOverlay Visible="true" DarkBackground="true" Class="sf-modal-overlay--top">
+        <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card--sm sf-pin-busy-card"
+                  role="status"
+                  aria-live="polite"
+                  aria-label="Syncing LDAP user">
+            <div class="sf-modal__body d-flex flex-column align-center justify-center gap-3 text-center">
+                <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+                <MudText Typo="Typo.body1">Syncing LDAP user…</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Reading the directory and updating this identity.
+                </MudText>
+            </div>
+        </MudPaper>
+    </MudOverlay>
+}
+
 <MfaReVerificationModal @bind-Visible="_showMfaReVerification"
                          ActionDescription="@_mfaActionDescription"
                          OnVerified="HandleMfaVerified"
@@ -850,6 +868,7 @@ else
     private string _mfaActionDescription = "this action";
     private Func<Task>? _pendingReVerificationAction;
     private bool _userActionBusy;
+    private bool _ldapSyncBusy;
     private MfaAction _pendingMfaAction;
 
     private IEnumerable<UserRow> FilteredUsers
@@ -1325,12 +1344,26 @@ else
         if (_userActionBusy || _selectedUser is null || _selectedHasLocalIdentity)
             return;
 
+        // Lock before the first await; a pending MFA callback keeps it locked.
+        _userActionBusy = true;
+        _ldapSyncBusy = true;
         var targetUserId = _selectedUser.Id;
-        if (await EnsureFreshMfaAsync(
-                () => SyncSelectedLdapUserCoreAsync(targetUserId),
-                "syncing this LDAP user"))
+        try
         {
-            await SyncSelectedLdapUserCoreAsync(targetUserId);
+            if (await EnsureFreshMfaAsync(
+                    () => SyncSelectedLdapUserCoreAsync(targetUserId),
+                    "syncing this LDAP user"))
+            {
+                await SyncSelectedLdapUserCoreAsync(targetUserId);
+            }
+        }
+        finally
+        {
+            if (!_showMfaReVerification)
+            {
+                _ldapSyncBusy = false;
+                ReleaseUserActionLock();
+            }
         }
     }
 
@@ -1360,7 +1393,11 @@ else
         }
         finally
         {
-            ReleaseUserActionLock();
+            if (!_showMfaReVerification)
+            {
+                _ldapSyncBusy = false;
+                ReleaseUserActionLock();
+            }
         }
     }
 
@@ -1572,6 +1609,7 @@ else
 
         ClearPendingReVerification();
         _pendingMfaAction = MfaAction.None;
+        _ldapSyncBusy = false;
         _userActionBusy = false;
         return Task.CompletedTask;
     }
