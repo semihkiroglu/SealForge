@@ -172,7 +172,6 @@ else
                         <MudTextField @bind-Value="_createPort" Label="Port *"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       InputType="InputType.Number"
-                                      HelperText="636 uses LDAPS (recommended). Port 389 requires StartTLS."
                                       Error="@(_portError is not null)" ErrorText="@_portError" />
                     </MudItem>
                     <MudItem xs="12">
@@ -405,7 +404,6 @@ else
                             <MudTextField @bind-Value="_editPort" Label="Port *"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           InputType="InputType.Number"
-                                          HelperText="636 uses LDAPS (recommended). Port 389 requires StartTLS."
                                           Error="@(_editPortError is not null)" ErrorText="@_editPortError" />
                         </MudItem>
                         <MudItem xs="12">
