@@ -151,7 +151,7 @@ internal static class LdapConnectionFactory
         var firstLabels = first.Split('.');
         var secondLabels = second.Split('.');
         var common = 0;
-        for (var i = firstLabels.Length - 1, j = secondLabels.Length - 1;
+        for (int i = firstLabels.Length - 1, j = secondLabels.Length - 1;
              i >= 0 && j >= 0 &&
              string.Equals(firstLabels[i], secondLabels[j], StringComparison.OrdinalIgnoreCase);
              i--, j--)
