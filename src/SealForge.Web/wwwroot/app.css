@@ -1639,7 +1639,7 @@ html[data-theme-mode="light"] {
     margin-top: auto;
 }
 .sf-token-modules {
-    margin-top: 0.75rem;
+    margin-top: 0;
 }
 .sf-token-module-list {
     display: flex;

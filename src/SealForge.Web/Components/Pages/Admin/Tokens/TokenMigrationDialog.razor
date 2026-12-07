@@ -119,6 +119,8 @@
                                                 @(_sourceAttached ? "Attached" : "Not attached")
                                             </MudChip>
                                         </div>
+                                        <MudDivider Class="my-3" />
+                                        <Pkcs11ModuleSummary Scan="_scan" />
                                     </MudPaper>
                                 }
 
@@ -166,8 +168,6 @@
                                                         SelectClass="sf-token-migration-target-select"
                                                         RowClass="sf-token-migration-target" />
                                 }
-
-                                <Pkcs11ModuleSummary Scan="_scan" />
 
                                 @if (_selectedTargetSlot is not null)
                                 {
