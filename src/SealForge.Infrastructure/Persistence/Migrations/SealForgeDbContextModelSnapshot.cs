@@ -459,7 +459,7 @@ namespace SealForge.Infrastructure.Persistence.Migrations
 
                     b.ToTable("notifications", null, t =>
                         {
-                            t.HasCheckConstraint("CK_notifications_source", "(\"JobId\" IS NOT NULL AND \"JobStatus\" IS NOT NULL AND \"HealthCode\" IS NULL AND \"ResolvedAt\" IS NULL)\nOR (\"JobId\" IS NULL AND \"JobStatus\" IS NULL AND \"HealthCode\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_notifications_source", "(\"JobId\" IS NOT NULL AND \"JobStatus\" IS NOT NULL AND \"HealthCode\" IS NULL)\nOR (\"JobId\" IS NULL AND \"JobStatus\" IS NULL AND \"HealthCode\" IS NOT NULL)");
                         });
                 });
 

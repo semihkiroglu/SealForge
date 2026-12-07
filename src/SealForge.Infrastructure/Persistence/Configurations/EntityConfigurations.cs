@@ -69,7 +69,7 @@ public class NotificationEntryConfiguration : IEntityTypeConfiguration<Notificat
     {
         builder.ToTable("notifications", table => table.HasCheckConstraint("CK_notifications_source",
             """
-            ("JobId" IS NOT NULL AND "JobStatus" IS NOT NULL AND "HealthCode" IS NULL AND "ResolvedAt" IS NULL)
+            ("JobId" IS NOT NULL AND "JobStatus" IS NOT NULL AND "HealthCode" IS NULL)
             OR ("JobId" IS NULL AND "JobStatus" IS NULL AND "HealthCode" IS NOT NULL)
             """));
         builder.HasKey(e => e.Id);
