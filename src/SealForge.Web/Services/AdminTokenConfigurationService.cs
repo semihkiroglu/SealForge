@@ -5,6 +5,7 @@ using SealForge.Application;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 
 namespace SealForge.Web.Services;
@@ -274,6 +275,13 @@ public sealed class AdminTokenConfigurationService(
                     confirmationPhrase: confirmationPhrase,
                     adminUserId: adminId.Value.ToString());
 
+                var blockedJobs = await commandDb.SigningJobs
+                    .Where(job => job.Status == SigningJobStatus.BlockedByTokenState &&
+                        job.RegisteredTokenId == registration.Id)
+                    .ToListAsync(cancellationToken);
+                foreach (var job in blockedJobs)
+                    job.RequeueAfterTokenReEnable();
+
                 await commandDb.SaveChangesAsync(cancellationToken);
                 await commandAudit.RecordAuditAsync(new AuditRecord(
                     "TokenReEnable",
@@ -286,12 +294,17 @@ public sealed class AdminTokenConfigurationService(
                         ["keyInstanceId"] = state.KeyInstanceId,
                         ["displayName"] = state.DisplayName,
                         ["mfaAuthenticated"] = true,
-                        ["mfaFresh"] = true
+                        ["mfaFresh"] = true,
+                        ["requeuedJobCount"] = blockedJobs.Count
                     }), cancellationToken);
                 if (transaction is not null)
                     await transaction.CommitAsync(cancellationToken);
 
-                return TokenConfigurationResult.Success();
+                return new TokenConfigurationResult(
+                    true,
+                    Warning: blockedJobs.Count > 0
+                        ? $"{blockedJobs.Count} token-blocked job(s) requeued."
+                        : null);
             }
             catch (DbUpdateConcurrencyException)
             {

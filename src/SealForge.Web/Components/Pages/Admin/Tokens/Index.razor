@@ -1446,7 +1446,8 @@
                 return;
             }
 
-            _keyMessage = $"Token \"{selectedKeyState.DisplayName}\" re-enabled successfully.";
+            _keyMessage = $"Token \"{selectedKeyState.DisplayName}\" re-enabled successfully." +
+                (string.IsNullOrWhiteSpace(reEnableResult.Warning) ? string.Empty : $" {reEnableResult.Warning}");
             _keyMessageIsError = false;
 
             // Refresh list

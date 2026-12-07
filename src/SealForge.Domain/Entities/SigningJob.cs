@@ -316,6 +316,22 @@ public class SigningJob
     }
 
     /// <summary>
+    /// Re-queues a token-blocked job after an administrator explicitly
+    /// re-enabled the key access state. The job is retried from the queue.
+    /// </summary>
+    public void RequeueAfterTokenReEnable()
+    {
+        if (Status != SigningJobStatus.BlockedByTokenState)
+            throw new InvalidOperationException(
+                $"Cannot requeue a token-blocked job in status {Status}.");
+
+        Status = SigningJobStatus.Queued;
+        FailureReason = null;
+        ReleaseLease();
+        _events.Add(new ValueObjects.JobEvent(Id, "RequeuedAfterTokenReEnable"));
+    }
+
+    /// <summary>
     /// Holds a job until an administrator provisions a usable PIN. The worker
     /// must not retry the signing pipeline while the PIN is unavailable.
     /// </summary>

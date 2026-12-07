@@ -286,6 +286,33 @@ public sealed class AdminTokenConfigurationServiceTests
     }
 
     [Fact]
+    public async Task ReEnableKeyAccessAsync_RequeuesTokenBlockedJobs()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var seeded = SeedRegistration(db);
+        var state = new KeyAccessState($"token:{seeded.Id:N}", seeded.Label);
+        state.SoftLock("CKR_PIN_LOCKED");
+        db.KeyAccessStates.Add(state);
+        var job = new SigningJob("blocked.exe", ArtifactType.Exe);
+        job.AssignToUser(Guid.NewGuid());
+        job.Enqueue();
+        job.BlockByTokenState();
+        typeof(SigningJob).GetProperty(nameof(SigningJob.RegisteredTokenId))!
+            .SetValue(job, seeded.Id);
+        db.SigningJobs.Add(job);
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db, FreshAdmin(admin.Id), new StubAuditService())
+            .ReEnableKeyAccessAsync(state.Id, KeyAccessState.ReEnableConfirmationPhrase);
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Contains("requeued", result.Warning, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(SigningJobStatus.Queued, job.Status);
+        Assert.Null(job.FailureReason);
+    }
+
+    [Fact]
     public async Task UpdateSettingsAsync_RejectsClearingTimestampOnceConfigured()
     {
         await using var db = CreateDbContext();
