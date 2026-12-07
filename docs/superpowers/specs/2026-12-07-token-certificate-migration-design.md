@@ -403,8 +403,8 @@ Update:
 - `docs/installation.md`
 - `docs/tui-installer.md`
 
-The public website is a separate repository (`SealForgeProject/site`) and needs
-its own copy change.
+The public website is a separate repository
+(`semihkiroglu/sealforge-site`) and has its own copy change.
 
 ## Rollout
 

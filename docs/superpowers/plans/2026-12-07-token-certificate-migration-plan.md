@@ -24,7 +24,7 @@ visible and can be mapped now. Add Token stays unchanged.
 - Automatic permission transfer.
 - Draining in-flight jobs.
 - Changes to `AddTokenAsync`, `SaveWizardAsync`, or `RegisterAsync`.
-- Website (`SealForgeProject/site`) copy changes.
+- Website (`semihkiroglu/sealforge-site`) copy changes.
 
 ## Acceptance Criteria
 
