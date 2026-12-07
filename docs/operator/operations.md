@@ -12,6 +12,25 @@ curl --cacert /path/to/https-ca.pem https://sealforge.example.com/health
 
 Healthy status does not grant a signing permission or prove physical-token E2E success. There is no global signing certificate. Do not put a PIN/API key in command arguments, logs, or support output. The [API contract](../developer/api.md) is authoritative.
 
+## LDAP user synchronization
+
+LDAP owns the username, display name, and distinguished name for its users.
+SealForge stores these fields locally but does not provide an edit form for
+them. Use **Admin → Users → Sync from realm** for one user, or **Admin →
+Realms → Sync users** for every linked identity in a realm.
+
+The first sync stores the directory's immutable object ID (`objectGUID` for
+Active Directory, `entryUUID` for OpenLDAP). Later syncs match by that ID, so a
+renamed DN or username updates the existing SealForge user instead of creating
+a duplicate. A username change rotates the security stamp and revokes the
+user's sessions. If the ID is missing, the first sync falls back to the stored
+DN, then the stored username.
+
+Sync never provisions a new user. Missing accounts, ambiguous matches, and a
+reused DN that points to a different immutable ID are reported as missing or
+conflicting and are left unchanged for manual review. Until a rename is synced,
+the old username or DN cannot sign in.
+
 ## Certificate renewal and token replacement
 
 Use **Admin → Tokens → Migrate** for both cases. The wizard asks whether the

@@ -1462,6 +1462,12 @@ public sealed class LdapRealmsUiTests
             return Task.FromResult(new LdapDirectoryResult(
                 true, null, "CN=resolved,DC=test,DC=example"));
         }
+
+        public Task<LdapDirectoryListResult> ListAccountsAsync(
+            AuthRealm realm,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(new LdapDirectoryListResult(
+                false, "Bulk directory listing is not used by this test.", []));
     }
 
     private sealed class UiLdapAuthenticator : ILdapAuthenticator
@@ -2276,6 +2282,12 @@ public sealed class AdminAuthRealmServiceTests
             LastCancellationToken = cancellationToken;
             return Task.FromResult(result);
         }
+
+        public Task<LdapDirectoryListResult> ListAccountsAsync(
+            AuthRealm realm,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(new LdapDirectoryListResult(
+                false, "Bulk directory listing is not used by this test.", []));
     }
 
     private sealed class RecordingLdapAuthenticator(

@@ -228,6 +228,7 @@ builder.Services.AddScoped<CircuitRequestContext>();
 
 // Admin management services for user enable/disable/role and signing assignment CRUD
 builder.Services.AddScoped<IUserManagementService, AdminUserManagementService>();
+builder.Services.AddScoped<ILdapUserSyncService, LdapUserSyncService>();
 builder.Services.AddScoped<AdminAuthRealmService>();
 builder.Services.AddScoped<ISigningAssignmentManagementService, AdminSigningAssignmentManagementService>();
 builder.Services.AddScoped<AdminApiClientService>();

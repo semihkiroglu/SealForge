@@ -16,6 +16,7 @@ public class UserIdentity
     public string Username { get; private set; } = null!;
     public string? PasswordHash { get; private set; } // Non-null only for local users
     public string? DistinguishedName { get; private set; } // Non-null only for LDAP users
+    public string? DirectoryObjectId { get; private set; } // Immutable LDAP object identity
     public bool Enabled { get; private set; } = true;
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? DeletedAt { get; private set; }
@@ -111,6 +112,19 @@ public class UserIdentity
 
         ArgumentException.ThrowIfNullOrWhiteSpace(distinguishedName);
         DistinguishedName = distinguishedName.Trim();
+    }
+
+    /// <summary>
+    /// Stores the immutable directory identity (objectGUID/entryUUID).
+    /// </summary>
+    public void SetDirectoryObjectId(string? directoryObjectId)
+    {
+        if (DeletedAt.HasValue)
+            return;
+
+        DirectoryObjectId = string.IsNullOrWhiteSpace(directoryObjectId)
+            ? null
+            : directoryObjectId.Trim();
     }
 
     public void SetEnabled(bool enabled)

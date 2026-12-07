@@ -13,6 +13,7 @@
 @inject AdminAuthRealmService RealmService
 @inject IAdminActionAuthorizationService AdminAuth
 @inject ILdapDirectoryService LdapDirectoryService
+@inject ILdapUserSyncService LdapUserSyncService
 @inject DisplayTimeZoneFormatter DisplayTimeZone
 
 <MudText Typo="Typo.h4" GutterBottom="true">Realms</MudText>
@@ -443,6 +444,14 @@ else
                     else if (_selectedRealm.IsLdap)
                     {
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                                   Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Sync"
+                                   Disabled="@(_syncBusy || _realmStateBusy || _createBusy)"
+                                   OnClick="SyncRealmUsersAsync"
+                                   Class="sf-realm-sync-users">
+                            @(_syncBusy ? "Syncing…" : "Sync users")
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                    Color="@(_selectedRealm.Enabled ? Color.Error : Color.Success)"
                                    StartIcon="@(_selectedRealm.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
                                    Disabled="@(_realmStateBusy || _createBusy)"
@@ -570,6 +579,7 @@ else
     private string? StatusMessage;
     private bool StatusMessageIsError;
     private bool _showMfaReVerification;
+    private bool _syncBusy;
     private string _mfaActionDescription = "creating this LDAP realm";
     private Func<Task>? _pendingCreateAction;
     private bool _editMode;
@@ -989,6 +999,62 @@ else
         _bindDnError = errors.GetValueOrDefault("BindDn");
         _bindSecretError = errors.GetValueOrDefault("BindSecret");
         _filterError = errors.GetValueOrDefault("SearchFilter");
+    }
+
+    private async Task SyncRealmUsersAsync()
+    {
+        if (_syncBusy || _selectedRealm is not { IsLdap: true } realm)
+            return;
+
+        var realmId = realm.Id;
+        var authorization = await AdminAuth.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+        {
+            StatusMessage = "An MFA-authenticated administrator session is required to sync this realm.";
+            StatusMessageIsError = true;
+            return;
+        }
+
+        if (!authorization.IsMfaFresh)
+        {
+            _pendingCreateAction = () => SyncRealmUsersCoreAsync(realmId);
+            _mfaActionDescription = "syncing LDAP users";
+            _showMfaReVerification = true;
+            return;
+        }
+
+        await SyncRealmUsersCoreAsync(realmId);
+    }
+
+    private async Task SyncRealmUsersCoreAsync(Guid realmId)
+    {
+        _syncBusy = true;
+        StatusMessage = null;
+        StatusMessageIsError = false;
+        try
+        {
+            var result = await LdapUserSyncService.SyncRealmAsync(realmId);
+            if (!result.Succeeded)
+            {
+                StatusMessage = result.Error ?? "LDAP synchronization failed.";
+                StatusMessageIsError = true;
+                return;
+            }
+
+            StatusMessage =
+                $"LDAP sync: {result.Updated} updated, {result.Unchanged} unchanged, " +
+                $"{result.Missing} missing, {result.Conflicts} conflict(s).";
+            StatusMessageIsError = result.Missing > 0 || result.Conflicts > 0;
+        }
+        catch
+        {
+            StatusMessage = "LDAP synchronization failed.";
+            StatusMessageIsError = true;
+        }
+        finally
+        {
+            _syncBusy = false;
+        }
     }
 
     private async Task HandleMfaVerified()

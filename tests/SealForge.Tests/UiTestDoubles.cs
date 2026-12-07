@@ -182,6 +182,12 @@ internal sealed class UiLdapDirectoryService : ILdapDirectoryService
         CancellationToken cancellationToken = default)
         => Task.FromResult(new LdapDirectoryResult(
             false, "LDAP is not configured in this render test.", null));
+
+    public Task<LdapDirectoryListResult> ListAccountsAsync(
+        AuthRealm realm,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(new LdapDirectoryListResult(
+            false, "LDAP is not configured in this render test.", []));
 }
 
 internal sealed class UiSigningAssignmentManagementService : ISigningAssignmentManagementService

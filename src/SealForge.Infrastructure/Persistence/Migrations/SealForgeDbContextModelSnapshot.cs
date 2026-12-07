@@ -941,6 +941,10 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("DeletedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("DirectoryObjectId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
                     b.Property<string>("DistinguishedName")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
@@ -975,6 +979,10 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.HasIndex("AuthRealmId", "NormalizedUsername")
                         .IsUnique()
                         .HasFilter("\"DeletedAt\" IS NULL");
+
+                    b.HasIndex("AuthRealmId", "DirectoryObjectId")
+                        .IsUnique()
+                        .HasFilter("\"DirectoryObjectId\" IS NOT NULL AND \"DeletedAt\" IS NULL");
 
                     b.ToTable("user_identities", (string)null);
                 });

@@ -14,7 +14,23 @@ public sealed record LdapDirectoryResult(
     bool Succeeded,
     string? FailureReason,
     string? DistinguishedName,
-    string? DisplayName = null);
+    string? DisplayName = null,
+    string? DirectoryObjectId = null,
+    string? Username = null);
+
+/// <summary>
+/// One directory account returned for bulk synchronization.
+/// </summary>
+public sealed record LdapDirectoryAccount(
+    string Username,
+    string DistinguishedName,
+    string? DisplayName,
+    string? DirectoryObjectId);
+
+public sealed record LdapDirectoryListResult(
+    bool Succeeded,
+    string? FailureReason,
+    IReadOnlyList<LdapDirectoryAccount> Accounts);
 
 /// <summary>
 /// Admin-only directory operations used to configure and provision LDAP
@@ -30,5 +46,9 @@ public interface ILdapDirectoryService
     Task<LdapDirectoryResult> ResolveDistinguishedNameAsync(
         AuthRealm realm,
         string username,
+        CancellationToken cancellationToken = default);
+
+    Task<LdapDirectoryListResult> ListAccountsAsync(
+        AuthRealm realm,
         CancellationToken cancellationToken = default);
 }

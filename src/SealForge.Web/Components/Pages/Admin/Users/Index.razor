@@ -13,6 +13,7 @@
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
 @inject IUserManagementService UserManagementService
+@inject ILdapUserSyncService LdapUserSyncService
 @inject AdminPasswordResetService PasswordResetService
 @inject IAdminActionAuthorizationService AdminAuth
 @inject NavigationManager Navigation
@@ -495,12 +496,25 @@ else
                 <div class="sf-modal__secondary-actions sf-detail-actions">
                     @if (_userDetailsTabIndex == 0)
                     {
-                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Filled.Edit"
-                                   Disabled="@_userActionBusy"
-                                   OnClick="OpenEditUserDialog">
-                            Edit User
-                        </MudButton>
+                        @if (_selectedHasLocalIdentity)
+                        {
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Edit"
+                                       Disabled="@_userActionBusy"
+                                       OnClick="OpenEditUserDialog">
+                                Edit User
+                            </MudButton>
+                        }
+                        else
+                        {
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Sync"
+                                       Disabled="@_userActionBusy"
+                                       OnClick="SyncSelectedLdapUserAsync"
+                                       Class="sf-user-ldap-sync">
+                                Sync from realm
+                            </MudButton>
+                        }
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                    Color="@(_selectedUser.Enabled ? Color.Error : Color.Success)"
                                    StartIcon="@(_selectedUser.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
@@ -538,7 +552,7 @@ else
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">Edit User</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
-                               Disabled="@(_userActionBusy || _editDirectoryRefreshBusy)"
+                               Disabled="@_userActionBusy"
                                OnClick="CloseEditUserDialog"
                                aria-label="Close edit user dialog" />
             </div>
@@ -551,26 +565,11 @@ else
                 </MudAlert>
             }
 
-            @if (_editDirectoryRefreshBusy)
-            {
-                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">
-                    Reading the current directory entry…
-                </MudAlert>
-            }
-            else if (!string.IsNullOrWhiteSpace(_editDirectoryRefreshMessage))
-            {
-                <MudAlert Severity="@(_editDirectoryRefreshIsError ? Severity.Error : Severity.Info)"
-                          Dense="true"
-                          Class="mb-4">
-                    @_editDirectoryRefreshMessage
-                </MudAlert>
-            }
-
             <MudGrid Spacing="2">
                 <MudItem xs="12">
                     <MudTextField @bind-Value="_editDisplayName" Label="Display Name"
                                   Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                  Disabled="@(_userActionBusy || _editDirectoryRefreshBusy)"
+                                  Disabled="@_userActionBusy"
                                   Required="true" RequiredError="Display name is required."
                                   Error="@(_editDisplayNameError is not null)"
                                   ErrorText="@_editDisplayNameError" />
@@ -587,16 +586,6 @@ else
                                   Error="@(_editUsernameError is not null)"
                                   ErrorText="@_editUsernameError" />
                 </MudItem>
-                @if (!_selectedHasLocalIdentity)
-                {
-                    <MudItem xs="12">
-                        <MudTextField @bind-Value="_editDistinguishedName" Label="Distinguished Name"
-                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      ReadOnly="true"
-                                      Disabled="@(_userActionBusy || _editDirectoryRefreshBusy)"
-                                      HelperText="Refreshed from LDAP when this dialog opened. Saving updates the linked DN." />
-                    </MudItem>
-                }
             </MudGrid>
             @if (IsSelectedUserSelf && _editUsername.Trim() != _selectedUsername)
             {
@@ -609,12 +598,12 @@ else
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Text" Color="Color.Default"
-                           Disabled="@(_userActionBusy || _editDirectoryRefreshBusy)"
+                           Disabled="@_userActionBusy"
                            OnClick="CloseEditUserDialog">
                     Cancel
                 </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                           Disabled="@(_userActionBusy || _editDirectoryRefreshBusy)"
+                           Disabled="@_userActionBusy"
                            OnClick="SaveUserEditsAsync">
                     @if (_userActionBusy)
                     {
@@ -852,13 +841,9 @@ else
     private bool showEditUserDialog;
     private string _editDisplayName = string.Empty;
     private string _editUsername = string.Empty;
-    private string _editDistinguishedName = string.Empty;
     private string? _editUserError;
     private string? _editDisplayNameError;
     private string? _editUsernameError;
-    private string? _editDirectoryRefreshMessage;
-    private bool _editDirectoryRefreshIsError;
-    private bool _editDirectoryRefreshBusy;
     private bool showDeleteUserConfirmationDialog;
     private bool showMfaConfirmationDialog;
     private bool _showMfaReVerification;
@@ -1311,105 +1296,77 @@ else
 
     private bool IsSelectedUserSelf => _selectedUser?.Id == _currentAdminUserId;
 
-    private async Task OpenEditUserDialog()
+    private void OpenEditUserDialog()
     {
-        if (_userActionBusy || _editDirectoryRefreshBusy || _selectedUser is null)
+        if (_userActionBusy || _selectedUser is null || !_selectedHasLocalIdentity)
             return;
 
-        var selectedUserId = _selectedUser.Id;
         _editDisplayName = _selectedUser.DisplayName;
         _editUsername = _selectedUsername ?? string.Empty;
-        _editDistinguishedName = _selectedDistinguishedName ?? string.Empty;
         _editUserError = null;
         _editDisplayNameError = null;
         _editUsernameError = null;
-        _editDirectoryRefreshMessage = null;
-        _editDirectoryRefreshIsError = false;
         showEditUserDialog = true;
-
-        if (_selectedHasLocalIdentity)
-            return;
-
-        _editDirectoryRefreshBusy = true;
-        try
-        {
-            var ldapIdentity = await Db.UserIdentities
-                .AsNoTracking()
-                .Include(identity => identity.AuthRealm)
-                .Where(identity => identity.UserId == selectedUserId &&
-                    identity.DeletedAt == null &&
-                    identity.AuthRealm != null &&
-                    identity.AuthRealm.ProviderType == AuthRealmProviderType.Ldap)
-                .OrderBy(identity => identity.CreatedAt)
-                .FirstOrDefaultAsync();
-
-            if (!showEditUserDialog || _selectedUser?.Id != selectedUserId)
-                return;
-
-            if (ldapIdentity?.AuthRealm is null)
-            {
-                _editDirectoryRefreshMessage =
-                    "No live LDAP identity was found for this user. Directory refresh was skipped.";
-                _editDirectoryRefreshIsError = true;
-                return;
-            }
-
-            var lookup = await LdapDirectoryService.ResolveDistinguishedNameAsync(
-                ldapIdentity.AuthRealm, ldapIdentity.Username);
-
-            if (!showEditUserDialog || _selectedUser?.Id != selectedUserId)
-                return;
-
-            if (!lookup.Succeeded || string.IsNullOrWhiteSpace(lookup.DistinguishedName))
-            {
-                _editDirectoryRefreshMessage =
-                    $"LDAP refresh failed: {lookup.FailureReason ?? "the directory account could not be resolved."}";
-                _editDirectoryRefreshIsError = true;
-                return;
-            }
-
-            _editDistinguishedName = lookup.DistinguishedName;
-            if (!string.IsNullOrWhiteSpace(lookup.DisplayName))
-                _editDisplayName = lookup.DisplayName;
-
-            if (!string.Equals(
-                    ldapIdentity.DistinguishedName,
-                    lookup.DistinguishedName,
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                _editDirectoryRefreshMessage =
-                    "The directory DN changed. Saving this edit will update the linked identity.";
-            }
-        }
-        catch (Exception)
-        {
-            _editDirectoryRefreshMessage =
-                "LDAP refresh failed. The stored identity values are unchanged.";
-            _editDirectoryRefreshIsError = true;
-        }
-        finally
-        {
-            _editDirectoryRefreshBusy = false;
-        }
     }
 
     private void CloseEditUserDialog()
     {
-        if (_userActionBusy || _editDirectoryRefreshBusy)
+        if (_userActionBusy)
             return;
 
         showEditUserDialog = false;
         _editUserError = null;
         _editDisplayNameError = null;
         _editUsernameError = null;
-        _editDistinguishedName = string.Empty;
-        _editDirectoryRefreshMessage = null;
-        _editDirectoryRefreshIsError = false;
+    }
+
+    private async Task SyncSelectedLdapUserAsync()
+    {
+        if (_userActionBusy || _selectedUser is null || _selectedHasLocalIdentity)
+            return;
+
+        var targetUserId = _selectedUser.Id;
+        if (await EnsureFreshMfaAsync(
+                () => SyncSelectedLdapUserCoreAsync(targetUserId),
+                "syncing this LDAP user"))
+        {
+            await SyncSelectedLdapUserCoreAsync(targetUserId);
+        }
+    }
+
+    private async Task SyncSelectedLdapUserCoreAsync(Guid targetUserId)
+    {
+        _userActionBusy = true;
+        try
+        {
+            var result = await LdapUserSyncService.SyncUserAsync(targetUserId);
+            if (!result.Succeeded)
+            {
+                SetStatus(result.Error ?? "LDAP synchronization failed.", true);
+                return;
+            }
+
+            await RefreshUsers();
+            await RefreshSelectedDetailsAsync(targetUserId);
+            var warning = result.Missing > 0 || result.Conflicts > 0;
+            SetStatus(
+                $"LDAP sync: {result.Updated} updated, {result.Unchanged} unchanged, " +
+                $"{result.Missing} missing, {result.Conflicts} conflict(s).",
+                warning);
+        }
+        catch
+        {
+            SetStatus("LDAP synchronization failed.", true);
+        }
+        finally
+        {
+            ReleaseUserActionLock();
+        }
     }
 
     private async Task SaveUserEditsAsync()
     {
-        if (_userActionBusy || _editDirectoryRefreshBusy || _selectedUser is null)
+        if (_userActionBusy || _selectedUser is null)
             return;
 
         _editUserError = null;
@@ -1435,7 +1392,7 @@ else
         var previousUsername = _selectedUsername;
         var usernameChanged = _selectedHasLocalIdentity &&
             !string.Equals(previousUsername, username, StringComparison.Ordinal);
-        var refreshLdapIdentity = !_selectedHasLocalIdentity;
+        var refreshLdapIdentity = false;
 
         _userActionBusy = true;
         try
@@ -1716,10 +1673,6 @@ else
         _editUserError = null;
         _editDisplayNameError = null;
         _editUsernameError = null;
-        _editDistinguishedName = string.Empty;
-        _editDirectoryRefreshMessage = null;
-        _editDirectoryRefreshIsError = false;
-        _editDirectoryRefreshBusy = false;
         showMfaConfirmationDialog = false;
         showDeleteUserConfirmationDialog = false;
         _showMfaReVerification = false;

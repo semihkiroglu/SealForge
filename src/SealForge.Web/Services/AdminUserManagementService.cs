@@ -434,9 +434,6 @@ public sealed class AdminUserManagementService : IUserManagementService
             return authorizationFailure;
 
         var normalizedDisplayName = displayName?.Trim();
-        if (string.IsNullOrWhiteSpace(normalizedDisplayName))
-            return UserManagementResult.Failure("Display name is required.");
-
         var normalizedUsername = username?.Trim();
         if (string.IsNullOrWhiteSpace(normalizedUsername))
             return UserManagementResult.Failure("Username is required.");
@@ -464,7 +461,11 @@ public sealed class AdminUserManagementService : IUserManagementService
             return UserManagementResult.Failure(DuplicateIdentityError(realm.Name));
         }
 
-        var user = new User(normalizedDisplayName, isAdmin);
+        var user = new User(
+            string.IsNullOrWhiteSpace(normalizedDisplayName)
+                ? normalizedUsername
+                : normalizedDisplayName,
+            isAdmin);
         UserIdentity identity;
         string? generatedPassword = null;
 
@@ -496,11 +497,22 @@ public sealed class AdminUserManagementService : IUserManagementService
                     "The supplied LDAP distinguished name does not match the directory lookup.");
             }
 
+            var directoryUsername = string.IsNullOrWhiteSpace(lookup.Username)
+                ? normalizedUsername
+                : lookup.Username.Trim();
+            user.ChangeDisplayName(
+                string.IsNullOrWhiteSpace(lookup.DisplayName)
+                    ? directoryUsername
+                    : lookup.DisplayName.Trim());
             identity = new UserIdentity(
-                normalizedUsername, realm, resolvedDistinguishedName, isLdap: true);
+                directoryUsername, realm, resolvedDistinguishedName, isLdap: true);
+            identity.SetDirectoryObjectId(lookup.DirectoryObjectId);
         }
         else
         {
+            if (string.IsNullOrWhiteSpace(normalizedDisplayName))
+                return UserManagementResult.Failure("Display name is required.");
+
             var password = initialPassword;
             if (string.IsNullOrWhiteSpace(password))
             {

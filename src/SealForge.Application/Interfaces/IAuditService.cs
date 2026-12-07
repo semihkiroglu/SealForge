@@ -114,6 +114,7 @@ public static class AuditEventTypes
     public const string AuthRealmStateChanged = "AuthRealmStateChanged";
     public const string AuthRealmUpdated = "AuthRealmUpdated";
     public const string AuthRealmDeleted = "AuthRealmDeleted";
+    public const string LdapRealmUsersSynchronized = "LdapRealmUsersSynchronized";
     public const string SessionTimeout = "SessionTimeout";
     public const string IdleExpiry = "IdleExpiry";
     public const string RuntimeConfigurationChanged = "RuntimeConfigurationChanged";

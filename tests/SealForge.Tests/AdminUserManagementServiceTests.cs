@@ -821,6 +821,95 @@ public sealed class AdminUserManagementServiceTests
     }
 
     [Fact]
+    public async Task LdapUserSync_BackfillsImmutableIdAndRenamesDirectoryFields()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Old Display");
+        var realm = CreateLdapRealm();
+        var identity = new UserIdentity(
+            "old.user", realm, "CN=Old User,DC=corp,DC=test", isLdap: true);
+        target.AddIdentity(identity);
+        db.Users.AddRange(admin, target);
+        db.AuthRealms.Add(realm);
+        await db.SaveChangesAsync();
+        var stamp = target.SecurityStamp;
+        var directory = new StubLdapDirectoryService
+        {
+            ListResult = new LdapDirectoryListResult(true, null,
+            [
+                new LdapDirectoryAccount(
+                    "new.user",
+                    "CN=New User,DC=corp,DC=test",
+                    "New Display",
+                    "9d8f7c1e-2a3b-4c5d-8e9f-0a1b2c3d4e5f")
+            ])
+        };
+        var audit = new StubAuditService();
+        var sessions = new StubSessionActivityStore();
+        var service = new LdapUserSyncService(
+            db,
+            directory,
+            new StubAdminActionAuthorizationService(FreshAdmin(admin.Id)),
+            audit,
+            sessions);
+
+        var result = await service.SyncRealmAsync(realm.Id);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(1, result.Updated);
+        Assert.Equal("new.user", identity.Username);
+        Assert.Equal("CN=New User,DC=corp,DC=test", identity.DistinguishedName);
+        Assert.Equal("9d8f7c1e-2a3b-4c5d-8e9f-0a1b2c3d4e5f", identity.DirectoryObjectId);
+        Assert.Equal("New Display", target.DisplayName);
+        Assert.NotEqual(stamp, target.SecurityStamp);
+        Assert.Contains(sessions.Revocations, entry => entry.UserId == target.Id);
+        Assert.Contains(audit.Records, record =>
+            record.EventType == AuditEventTypes.LdapRealmUsersSynchronized);
+    }
+
+    [Fact]
+    public async Task LdapUserSync_DoesNotRelinkANewObjectAtTheOldDn()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Directory User");
+        var realm = CreateLdapRealm();
+        var identity = new UserIdentity(
+            "directory.user", realm, "CN=Directory User,DC=corp,DC=test", isLdap: true);
+        identity.SetDirectoryObjectId("11111111-1111-1111-1111-111111111111");
+        target.AddIdentity(identity);
+        db.Users.AddRange(admin, target);
+        db.AuthRealms.Add(realm);
+        await db.SaveChangesAsync();
+        var directory = new StubLdapDirectoryService
+        {
+            ListResult = new LdapDirectoryListResult(true, null,
+            [
+                new LdapDirectoryAccount(
+                    "directory.user",
+                    "CN=Directory User,DC=corp,DC=test",
+                    "Recreated Object",
+                    "22222222-2222-2222-2222-222222222222")
+            ])
+        };
+        var service = new LdapUserSyncService(
+            db,
+            directory,
+            new StubAdminActionAuthorizationService(FreshAdmin(admin.Id)),
+            new StubAuditService(),
+            new StubSessionActivityStore());
+
+        var result = await service.SyncRealmAsync(realm.Id);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(0, result.Updated);
+        Assert.Equal(1, result.Conflicts);
+        Assert.Equal("11111111-1111-1111-1111-111111111111", identity.DirectoryObjectId);
+        Assert.Equal("Directory User", target.DisplayName);
+    }
+
+    [Fact]
     public async Task UpdateUserAsync_RefreshLdapIdentity_UpdatesChangedDistinguishedName()
     {
         await using var db = CreateDbContext();
@@ -1028,6 +1117,9 @@ internal sealed class StubLdapDirectoryService : ILdapDirectoryService
     public LdapDirectoryResult ResolveResult { get; set; } =
         new(false, "The LDAP directory account could not be resolved.", null);
 
+    public LdapDirectoryListResult ListResult { get; set; } =
+        new(false, "Bulk directory listing is not used by this test.", []);
+
     public Task<LdapConnectionTestResult> TestConnectionAsync(
         AuthRealm realm,
         CancellationToken cancellationToken = default)
@@ -1041,4 +1133,9 @@ internal sealed class StubLdapDirectoryService : ILdapDirectoryService
         ResolveCalls++;
         return Task.FromResult(ResolveResult);
     }
+
+    public Task<LdapDirectoryListResult> ListAccountsAsync(
+        AuthRealm realm,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(ListResult);
 }

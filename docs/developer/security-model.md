@@ -288,7 +288,16 @@ exists.
   since review or if the actor/last administrator would lose all usable access.
 - Local identities are verified with the ASP.NET Core password hash. LDAP
   identities are explicit records linked to an existing SealForge user and
-  carry a distinguished name, never a directory password.
+  carry a distinguished name and the directory's immutable object ID, never a
+  directory password. Keeping the immutable ID (`objectGUID`/`entryUUID`) lets
+  a rename update the same identity. Once that ID is stored, sync never falls
+  back to a DN or username, so a recreated directory object cannot silently
+  take over an existing user.
+- Admin-triggered LDAP synchronization is fresh-MFA protected. It updates only
+  username, display name, DN, and immutable ID for existing linked identities;
+  it never provisions users. Missing or conflicting accounts are counted and
+  left unchanged. A synchronized username change rotates the security stamp
+  and revokes existing sessions.
 - LDAP login requires the existing user and identity to be enabled, then
   delegates the bind operation to `ILdapAuthenticator`. The default provider
   fails closed when LDAP is unreachable; no local-password fallback is

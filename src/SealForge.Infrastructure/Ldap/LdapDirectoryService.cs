@@ -2,6 +2,7 @@ using System.DirectoryServices.Protocols;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Authentication;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
@@ -95,6 +96,45 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
         }
     }
 
+    public async Task<LdapDirectoryListResult> ListAccountsAsync(
+        AuthRealm realm,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(realm);
+
+        if (!LdapAuthenticator.HasServiceBind(realm))
+        {
+            return new LdapDirectoryListResult(
+                false,
+                "A bind DN and bind secret are required to list directory users.",
+                []);
+        }
+
+        try
+        {
+            using var timeout = LdapConnectionFactory.CreateTimeoutSource(cancellationToken);
+            return await Task.Run(
+                    () => ListCore(realm),
+                    timeout.Token)
+                .WaitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new LdapDirectoryListResult(
+                false,
+                "The LDAP server did not respond in time.",
+                []);
+        }
+        catch (Exception exception) when (IsExpected(exception))
+        {
+            var reason = LdapError.Describe(exception);
+            _logger.LogWarning(
+                "LDAP directory listing failed for realm {Realm}: {Reason}",
+                realm.Name, reason);
+            return new LdapDirectoryListResult(false, reason, []);
+        }
+    }
+
     private static LdapConnectionTestResult TestConnectionCore(AuthRealm realm)
     {
         using var connection = LdapConnectionFactory.Create(
@@ -123,17 +163,125 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
         connection.Bind();
 
         var entry = LdapAuthenticator.FindSingleEntry(
-            connection, realm, username, ["displayName", "cn"]);
-        return entry is null
-            ? new LdapDirectoryResult(
+            connection, realm, username, AccountAttributes);
+        if (entry is null)
+        {
+            return new LdapDirectoryResult(
                 false,
                 "The LDAP search did not return exactly one matching directory account.",
+                null);
+        }
+
+        var account = ReadAccount(entry, realm);
+        return account is null
+            ? new LdapDirectoryResult(
+                false,
+                "The LDAP account does not expose a usable username.",
                 null)
             : new LdapDirectoryResult(
                 true,
                 null,
-                entry.DistinguishedName,
-                FirstAttribute(entry, "displayName") ?? FirstAttribute(entry, "cn"));
+                account.DistinguishedName,
+                account.DisplayName,
+                account.DirectoryObjectId,
+                account.Username);
+    }
+
+    private static LdapDirectoryListResult ListCore(AuthRealm realm)
+    {
+        using var connection = LdapConnectionFactory.Create(
+            realm, LdapConnectionFactory.CreateServiceCredential(realm));
+        connection.Bind();
+
+        var filter = string.IsNullOrWhiteSpace(realm.LdapFilter)
+            ? AuthRealm.DefaultLdapFilter
+            : realm.LdapFilter;
+        filter = filter.Replace("{0}", "*", StringComparison.Ordinal);
+
+        var request = new SearchRequest(
+            realm.LdapBaseDn,
+            filter,
+            SearchScope.Subtree,
+            AccountAttributes);
+        var pageRequest = new PageResultRequestControl(500);
+        request.Controls.Add(pageRequest);
+
+        var accounts = new List<LdapDirectoryAccount>();
+        while (true)
+        {
+            var response = (SearchResponse)connection.SendRequest(request);
+            foreach (SearchResultEntry entry in response.Entries)
+            {
+                var account = ReadAccount(entry, realm);
+                if (account is not null)
+                    accounts.Add(account);
+            }
+
+            var pageResponse = response.Controls
+                .OfType<PageResultResponseControl>()
+                .FirstOrDefault();
+            if (pageResponse is null || pageResponse.Cookie.Length == 0)
+                break;
+
+            pageRequest.Cookie = pageResponse.Cookie;
+        }
+
+        return new LdapDirectoryListResult(true, null, accounts);
+    }
+
+    private static readonly string[] AccountAttributes =
+    [
+        "displayName", "cn", "uid", "sAMAccountName", "userPrincipalName",
+        "objectGUID", "entryUUID", "ibm-entryUUID"
+    ];
+
+    private static LdapDirectoryAccount? ReadAccount(SearchResultEntry entry, AuthRealm realm)
+    {
+        var usernameAttribute = UsernameAttribute(realm);
+        var username = FirstAttribute(entry, usernameAttribute);
+        if (string.IsNullOrWhiteSpace(username))
+        {
+            foreach (var fallback in new[] { "sAMAccountName", "uid", "userPrincipalName", "cn" })
+            {
+                username = FirstAttribute(entry, fallback);
+                if (!string.IsNullOrWhiteSpace(username))
+                    break;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(username) ||
+            string.IsNullOrWhiteSpace(entry.DistinguishedName))
+        {
+            return null;
+        }
+
+        return new LdapDirectoryAccount(
+            username,
+            entry.DistinguishedName,
+            FirstAttribute(entry, "displayName") ?? FirstAttribute(entry, "cn"),
+            DirectoryObjectId(entry));
+    }
+
+    private static string UsernameAttribute(AuthRealm realm)
+    {
+        var filter = string.IsNullOrWhiteSpace(realm.LdapFilter)
+            ? AuthRealm.DefaultLdapFilter
+            : realm.LdapFilter;
+        var match = Regex.Match(filter, @"\(\s*([^()=]+)\s*=\s*\{0\}\s*\)");
+        return match.Success ? match.Groups[1].Value.Trim() : "uid";
+    }
+
+    private static string? DirectoryObjectId(SearchResultEntry entry)
+    {
+        if (entry.Attributes.Contains("objectGUID") &&
+            entry.Attributes["objectGUID"] is DirectoryAttribute { Count: > 0 } objectGuid &&
+            objectGuid[0] is byte[] bytes && bytes.Length == 16)
+        {
+            return new Guid(bytes).ToString("D");
+        }
+
+        return FirstAttribute(entry, "entryUUID")
+            ?? FirstAttribute(entry, "ibm-entryUUID");
     }
 
     private static string? FirstAttribute(SearchResultEntry entry, string name)

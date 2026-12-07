@@ -166,6 +166,7 @@ public class UserIdentityConfiguration : IEntityTypeConfiguration<UserIdentity>
         builder.Property(e => e.Username).HasMaxLength(255).IsRequired();
         builder.Property(e => e.PasswordHash).HasMaxLength(500);
         builder.Property(e => e.DistinguishedName).HasMaxLength(1000);
+        builder.Property(e => e.DirectoryObjectId).HasMaxLength(255);
         builder.HasIndex(e => e.AuthRealmId);
         builder.Property<string>("NormalizedUsername")
             .HasMaxLength(255)
@@ -173,6 +174,9 @@ public class UserIdentityConfiguration : IEntityTypeConfiguration<UserIdentity>
         builder.HasIndex("AuthRealmId", "NormalizedUsername")
             .IsUnique()
             .HasFilter("\"DeletedAt\" IS NULL");
+        builder.HasIndex("AuthRealmId", "DirectoryObjectId")
+            .IsUnique()
+            .HasFilter("\"DirectoryObjectId\" IS NOT NULL AND \"DeletedAt\" IS NULL");
 
         builder.HasOne(e => e.AuthRealm)
             .WithMany()
