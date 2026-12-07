@@ -60,7 +60,7 @@ copied into every image under /usr/share/doc/sealforge/.
    - Source: https://github.com/dotnet/runtime
    - Copyright: .NET Foundation and contributors
 
-7. Entity Framework Core 10.0.10
+7. Entity Framework Core 10.0.15
    - Purpose: ORM for PostgreSQL data access (worker DB role)
    - License: MIT
    - Source: https://github.com/dotnet/efcore
@@ -72,7 +72,7 @@ copied into every image under /usr/share/doc/sealforge/.
    - Source: https://github.com/npgsql/npgsql
    - Copyright: The Npgsql Development Team
 
-9. Npgsql.EntityFrameworkCore.PostgreSQL 10.0.3
+9. Npgsql.EntityFrameworkCore.PostgreSQL 10.0.4
    - Purpose: EF Core provider for PostgreSQL
    - License: PostgreSQL License
    - Source: https://github.com/npgsql/efcore.pg
@@ -93,18 +93,18 @@ copied into every image under /usr/share/doc/sealforge/.
     - Source: https://github.com/dotnet/aspnetcore
     - Copyright: .NET Foundation and contributors
 
-12. Entity Framework Core 10.0.10
+12. Entity Framework Core 10.0.15
     - Purpose: ORM for PostgreSQL data access
     - License: MIT
     - Source: https://github.com/dotnet/efcore
     - Copyright: .NET Foundation and contributors
 
-13. Npgsql 10.0.x / Npgsql.EntityFrameworkCore.PostgreSQL 10.0.3
+13. Npgsql 10.0.x / Npgsql.EntityFrameworkCore.PostgreSQL 10.0.4
     - Purpose: PostgreSQL access from the web app
     - License: PostgreSQL License
     - Source: https://github.com/npgsql/npgsql, https://github.com/npgsql/efcore.pg
 
-14. MudBlazor 9.7.0
+14. MudBlazor 9.14.0
     - Purpose: Admin UI component library (Blazor)
     - License: MIT
     - Source: https://github.com/MudBlazor/MudBlazor
@@ -115,19 +115,19 @@ copied into every image under /usr/share/doc/sealforge/.
     - Source: https://github.com/kspearrin/Otp.NET
     - Copyright: Kyle Spearrin
 
-16. QRCoder 1.8.0
+16. QRCoder 1.9.0
     - Purpose: TOTP enrollment QR code rendering
     - License: MIT
     - Source: https://github.com/codebude/QRCoder
 
-17. Swashbuckle.AspNetCore 10.2.3
+17. Swashbuckle.AspNetCore 10.3.1
     - Purpose: OpenAPI document + Swagger UI (API docs page)
     - License: MIT
     - Source: https://github.com/domaindrivendev/Swashbuckle.AspNetCore
 
 === Nginx image (sealforge-nginx) — Runtime Dependencies ===
 
-18. nginx (Alpine package, base image nginx:alpine)
+18. nginx (Alpine package, base image nginx:1.30.8-alpine)
     - Purpose: Reverse proxy / HTTPS termination
     - License: BSD-2-Clause
     - Source: https://nginx.org/
@@ -142,7 +142,7 @@ copied into every image under /usr/share/doc/sealforge/.
 
 === Infrastructure (Compose, not built images) ===
 
-20. PostgreSQL 16 (Docker image: postgres:16-alpine)
+20. PostgreSQL 18 (Docker image: postgres:18-alpine)
     - Purpose: Database for job/audit/user/config storage
     - License: PostgreSQL License
     - Source: https://www.postgresql.org/
@@ -152,26 +152,26 @@ copied into every image under /usr/share/doc/sealforge/.
 21. xUnit.net 2.9.3
     - License: Apache 2.0
 
-22. Microsoft.NET.Test.Sdk 18.8.1
+22. Microsoft.NET.Test.Sdk 18.12.0
     - License: MIT
 
-23. coverlet.collector 10.0.1
+23. coverlet.collector 10.1.1
     - License: MIT
 
-24. Microsoft.EntityFrameworkCore.InMemory 10.0.10
+24. Microsoft.EntityFrameworkCore.InMemory 10.0.15
     - License: MIT
 
-25. bUnit 2.0.41-preview
+25. bUnit 2.15.2
     - License: MIT
     - Note: pulls AngleSharp transitively (test-only, ~1.2.0); AngleSharp is
       NOT a direct dependency of any SealForge project and is not distributed
       in any production image.
 
-26. Testcontainers.PostgreSql 4.13.0
+26. Testcontainers.PostgreSql 4.17.0
     - License: MIT
 
 27. Microsoft.AspNetCore.Mvc.Testing / TestHost /
-    Microsoft.AspNetCore.Components.Authorization 10.0.10
+    Microsoft.AspNetCore.Components.Authorization 10.0.15
     - License: MIT (test-only)
 
 === Notes ===
