@@ -19,12 +19,12 @@ public sealed record TokenMigrationSource(
     string ModulePath,
     string TimestampUrl,
     bool PinPersist,
-    bool Attached);
+    bool? Attached);
 
 /// <summary>A token candidate read from the worker discovery scan.</summary>
 public sealed record TokenMigrationTarget(
     ulong SlotId,
-    string Label,
+    string? Label,
     string? Serial,
     string? Manufacturer,
     string SourceLib);
