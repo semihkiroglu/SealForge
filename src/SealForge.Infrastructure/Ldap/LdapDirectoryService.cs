@@ -223,51 +223,62 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
             realm.Name, realm.LdapServer, LdapConnectionFactory.SelectReachableHost(realm),
             realm.LdapPort, realm.LdapUseTls, realm.LdapBaseDn, filter);
 
-        using var connection = LdapConnectionFactory.Create(
-            realm, LdapConnectionFactory.CreateServiceCredential(realm));
-        // A bulk page can take longer than a login bind.
-        connection.Timeout = TimeSpan.FromSeconds(30);
-        connection.Bind();
-        _logger.LogInformation("LDAP listing bind succeeded for realm {Realm}", realm.Name);
-
-        var accounts = new List<LdapDirectoryAccount>();
-        byte[]? cookie = null;
-        var pages = 0;
-        while (true)
+        var stage = "creating the LDAP connection";
+        try
         {
-            var request = new SearchRequest(
-                realm.LdapBaseDn,
-                filter,
-                SearchScope.Subtree,
-                AccountAttributes);
-            var pageRequest = new PageResultRequestControl(pageSize);
-            if (cookie is { Length: > 0 })
-                pageRequest.Cookie = cookie;
-            request.Controls.Add(pageRequest);
+            using var connection = LdapConnectionFactory.Create(
+                realm, LdapConnectionFactory.CreateServiceCredential(realm));
 
-            var response = (SearchResponse)connection.SendRequest(request);
-            _logger.LogInformation(
-                "LDAP listing page {Page} returned {Count} entries for realm {Realm}",
-                pages + 1, response.Entries.Count, realm.Name);
-            foreach (SearchResultEntry entry in response.Entries)
+            // A bulk page can take longer than a login bind.
+            stage = "binding the service account over TLS";
+            connection.Timeout = TimeSpan.FromSeconds(30);
+            connection.Bind();
+            _logger.LogInformation("LDAP listing bind succeeded for realm {Realm}", realm.Name);
+
+            stage = "searching the directory";
+            var accounts = new List<LdapDirectoryAccount>();
+            byte[]? cookie = null;
+            var pages = 0;
+            while (true)
             {
-                var account = ReadAccount(entry, realm);
-                if (account is not null)
-                    accounts.Add(account);
-            }
+                var request = new SearchRequest(
+                    realm.LdapBaseDn,
+                    filter,
+                    SearchScope.Subtree,
+                    AccountAttributes);
+                var pageRequest = new PageResultRequestControl(pageSize);
+                if (cookie is { Length: > 0 })
+                    pageRequest.Cookie = cookie;
+                request.Controls.Add(pageRequest);
 
-            cookie = response.Controls
-                .OfType<PageResultResponseControl>()
-                .FirstOrDefault()?
-                .Cookie;
-            if (cookie is not { Length: > 0 })
-                return accounts;
+                var response = (SearchResponse)connection.SendRequest(request);
+                _logger.LogInformation(
+                    "LDAP listing page {Page} returned {Count} entries for realm {Realm}",
+                    pages + 1, response.Entries.Count, realm.Name);
+                foreach (SearchResultEntry entry in response.Entries)
+                {
+                    var account = ReadAccount(entry, realm);
+                    if (account is not null)
+                        accounts.Add(account);
+                }
 
-            if (++pages >= 1000)
-            {
-                throw new InvalidOperationException(
-                    "The LDAP server did not finish paging the directory listing.");
+                cookie = response.Controls
+                    .OfType<PageResultResponseControl>()
+                    .FirstOrDefault()?
+                    .Cookie;
+                if (cookie is not { Length: > 0 })
+                    return accounts;
+
+                if (++pages >= 1000)
+                {
+                    throw new InvalidOperationException(
+                        "The LDAP server did not finish paging the directory listing.");
+                }
             }
+        }
+        catch (Exception exception) when (exception is not LdapListingException)
+        {
+            throw new LdapListingException(stage, exception);
         }
     }
 
@@ -339,7 +350,7 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
     private static bool IsExpected(Exception exception) =>
         exception is LdapException or SocketException or TimeoutException or IOException
             or DirectoryOperationException or ArgumentException or AuthenticationException
-            or InvalidOperationException;
+            or InvalidOperationException or LdapListingException;
 
     private LdapConnectionTestResult Unreachable(AuthRealm realm, string message)
     {
@@ -354,4 +365,15 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
             "LDAP directory lookup unavailable for realm {Realm}: {Reason}", realm.Name, reason);
         return new LdapDirectoryResult(false, reason, null);
     }
+
+/// <summary>
+/// Carries the LDAP operation stage together with the underlying client or
+/// directory failure so the administrator sees what failed, not only code 81.
+/// </summary>
+internal sealed class LdapListingException(string stage, Exception innerException)
+    : Exception(stage, innerException)
+{
+    public string Stage { get; } = stage;
+}
+
 }

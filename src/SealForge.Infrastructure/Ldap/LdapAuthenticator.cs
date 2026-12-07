@@ -68,7 +68,15 @@ public sealed class LdapAuthenticator : ILdapAuthenticator
                 .WaitAsync(timeout.Token);
 
             if (!result.Succeeded)
+            {
                 LogFailure(realm, identity.Username, result.FailureReason);
+                // Lookup/mismatch reasons are for operators, not for the
+                // unauthenticated caller. Keep the login response generic.
+                return string.Equals(
+                    result.FailureReason, "Invalid username or password", StringComparison.Ordinal)
+                    ? result
+                    : LdapAuthenticationResult.Failure("LDAP authentication failed");
+            }
 
             return result;
         }
@@ -79,12 +87,12 @@ public sealed class LdapAuthenticator : ILdapAuthenticator
         catch (Exception exception) when (IsExpected(exception))
         {
             if (LdapError.IsUnavailable(exception))
-                return Unavailable(realm, identity.Username);
+                return Unavailable(realm, identity.Username, LdapError.Describe(exception));
 
             var reason = LdapError.IsInvalidCredentials(exception)
                 ? "Invalid username or password"
                 : "LDAP authentication failed";
-            LogFailure(realm, identity.Username, reason);
+            LogFailure(realm, identity.Username, reason, LdapError.Describe(exception));
             return LdapAuthenticationResult.Failure(reason);
         }
     }
@@ -176,16 +184,23 @@ public sealed class LdapAuthenticator : ILdapAuthenticator
             or DirectoryOperationException or TlsOperationException or ArgumentException
             or InvalidOperationException;
 
-    private void LogFailure(AuthRealm realm, string username, string? reason) =>
+    private void LogFailure(
+        AuthRealm realm,
+        string username,
+        string? reason,
+        string? detail = null) =>
         _logger.LogWarning(
-            "LDAP authentication failed for {Username} in realm {Realm}: {Reason}",
-            username, realm.Name, reason);
+            "LDAP authentication failed for {Username} in realm {Realm}: {Reason} {Detail}",
+            username, realm.Name, reason, detail);
 
-    private LdapAuthenticationResult Unavailable(AuthRealm realm, string username)
+    private LdapAuthenticationResult Unavailable(
+        AuthRealm realm,
+        string username,
+        string? detail = null)
     {
         _logger.LogWarning(
-            "LDAP authentication unavailable for {Username} in realm {Realm}",
-            username, realm.Name);
+            "LDAP authentication unavailable for {Username} in realm {Realm}: {Detail}",
+            username, realm.Name, detail);
         return LdapAuthenticationResult.Unavailable();
     }
 }

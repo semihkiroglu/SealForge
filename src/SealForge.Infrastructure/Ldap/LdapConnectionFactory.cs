@@ -268,13 +268,18 @@ internal static class LdapError
     /// <summary>
     /// Directory failures that a retry can clear without changing the request.
     /// </summary>
-    public static bool IsTransient(Exception exception) =>
-        exception is SocketException or TimeoutException or IOException ||
-        exception is LdapException { ErrorCode: 51 or 52 or 81 or 85 or 91 } ||
-        exception is DirectoryOperationException
-        {
-            Response.ResultCode: ResultCode.Busy or ResultCode.Unavailable
-        };
+    public static bool IsTransient(Exception exception)
+    {
+        if (exception is LdapListingException { InnerException: { } inner })
+            return IsTransient(inner);
+
+        return exception is SocketException or TimeoutException or IOException ||
+            exception is LdapException { ErrorCode: 51 or 52 or 81 or 85 or 91 } ||
+            exception is DirectoryOperationException
+            {
+                Response.ResultCode: ResultCode.Busy or ResultCode.Unavailable
+            };
+    }
 
     public static bool IsInvalidCredentials(Exception exception) =>
         exception is LdapException { ErrorCode: 49 };
@@ -286,6 +291,8 @@ internal static class LdapError
     /// </summary>
     public static string Describe(Exception exception) => exception switch
     {
+        LdapListingException listing => $"LDAP {listing.Stage} failed: " +
+                                        Describe(listing.InnerException!),
         // StartTLS surfaces certificate and hostname failures here before a bind.
         TlsOperationException tls => "TLS negotiation failed: " +
                                      OneLine(tls.Message) + InnerDetail(tls),
