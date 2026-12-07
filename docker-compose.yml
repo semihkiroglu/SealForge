@@ -64,6 +64,8 @@ services:
       - artifacts:/var/lib/sealforge/artifacts
       - pgdata:/var/lib/sealforge/pgdata:ro
       - app-secrets:/run/sealforge-secrets:ro
+      # LDAP TLS must validate the same operator-approved anchors as the worker.
+      - ca-store:/etc/ssl/certs:ro
       # Persisted so cookie/antiforgery keys survive container recreation.
       - dataprotection-keys:/var/lib/sealforge/dataprotection-keys
     depends_on:
