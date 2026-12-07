@@ -5,10 +5,10 @@ using SealForge.Infrastructure.Persistence;
 namespace SealForge.Web.Services;
 
 /// <summary>
-/// Evaluates critical health warnings in the background and keeps one open
-/// notification per enabled administrator. Resolution does not depend on an
-/// administrator having the UI open; the next tick marks recovered warnings
-/// resolved.
+/// Evaluates notifiable health warnings in the background and keeps one open
+/// notification per enabled administrator. Critical warnings and selected
+/// operational/security warnings are included; recovery resolves the
+/// notification without an administrator having the UI open.
 /// </summary>
 public sealed class HealthAlertMonitor : BackgroundService
 {

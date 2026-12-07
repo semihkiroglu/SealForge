@@ -53,6 +53,31 @@ public sealed class NotificationServiceTests
     }
 
     [Fact]
+    public async Task RefreshAsync_IncludesTokenCommunicationWarningAsWarningKind()
+    {
+        var health = new StubHealthWarningService
+        {
+            Warnings =
+            [
+                new HealthWarning
+                {
+                    Code = "TOKEN_STATUS_UNAVAILABLE",
+                    Message = "Token status endpoint is unreachable.",
+                    Severity = HealthWarningSeverity.Warning
+                }
+            ]
+        };
+        using var fixture = CreateFixture(Guid.NewGuid(), health, isAdmin: true);
+
+        await fixture.Service.RefreshAsync();
+
+        var notification = Assert.Single(fixture.Service.Notifications);
+        Assert.Equal(NotificationSource.Health, notification.Source);
+        Assert.Equal(NotificationKind.Warning, notification.Kind);
+        Assert.Equal("TOKEN_STATUS_UNAVAILABLE", notification.Key);
+    }
+
+    [Fact]
     public async Task RefreshAsync_RemovesResolvedHealthWarnings_AndMarkAllAsReadUpdatesUnreadCount()
     {
         var health = new StubHealthWarningService

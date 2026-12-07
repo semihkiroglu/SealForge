@@ -89,25 +89,31 @@
                             else
                             {
                                 <div class="sf-notification-list">
-                                    @foreach (var notification in NotificationService.Notifications)
+                                    @foreach (var group in NotificationGroups)
                                     {
-                                        <MudMenuItem Disabled="@_notificationActionBusy"
-                                                     OnClick="@(() => OpenNotificationAsync(notification))"
-                                                     Class="sf-notification-menu-item sf-notification-menu-item--unread">
-                                            <div class="sf-notification-item">
-                                                <MudIcon Icon="@GetNotificationIcon(notification.Kind)"
-                                                         Color="@GetNotificationColor(notification.Kind)"
-                                                         Size="Size.Small"
-                                                         Class="sf-notification-item__icon" />
-                                                <div class="sf-notification-item__content">
-                                                    <MudText Typo="Typo.body2">@notification.Message</MudText>
-                                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                                        @GetRelativeTime(notification.Timestamp)
-                                                    </MudText>
+                                        <MudText Typo="Typo.overline" Class="sf-notification-section-title">
+                                            @group.Title
+                                        </MudText>
+                                        @foreach (var notification in group.Items)
+                                        {
+                                            <MudMenuItem Disabled="@_notificationActionBusy"
+                                                         OnClick="@(() => OpenNotificationAsync(notification))"
+                                                         Class="sf-notification-menu-item sf-notification-menu-item--unread">
+                                                <div class="sf-notification-item">
+                                                    <MudIcon Icon="@GetNotificationIcon(notification.Kind)"
+                                                             Color="@GetNotificationColor(notification.Kind)"
+                                                             Size="Size.Small"
+                                                             Class="sf-notification-item__icon" />
+                                                    <div class="sf-notification-item__content">
+                                                        <MudText Typo="Typo.body2">@notification.Message</MudText>
+                                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                                            @GetRelativeTime(notification.Timestamp)
+                                                        </MudText>
+                                                    </div>
+                                                    <span class="sf-notification-unread-dot" aria-label="Unread"></span>
                                                 </div>
-                                                <span class="sf-notification-unread-dot" aria-label="Unread"></span>
-                                            </div>
-                                        </MudMenuItem>
+                                            </MudMenuItem>
+                                        }
                                     }
                                 </div>
                             }
@@ -183,6 +189,24 @@
     private string UnreadBadgeText => NotificationService.UnreadCount > 99
         ? "99+"
         : NotificationService.UnreadCount.ToString();
+
+    private IEnumerable<(string Title, IReadOnlyList<NotificationItem> Items)> NotificationGroups
+    {
+        get
+        {
+            var signing = NotificationService.Notifications
+                .Where(notification => notification.Source == NotificationSource.Signing)
+                .ToArray();
+            var admin = NotificationService.Notifications
+                .Where(notification => notification.Source == NotificationSource.Health)
+                .ToArray();
+
+            if (signing.Length > 0)
+                yield return ("Your notifications", signing);
+            if (admin.Length > 0)
+                yield return ("Admin alerts", admin);
+        }
+    }
 
     protected override void OnInitialized()
     {

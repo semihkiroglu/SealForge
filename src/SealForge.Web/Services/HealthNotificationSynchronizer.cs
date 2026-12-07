@@ -28,7 +28,7 @@ internal static class HealthNotificationSynchronizer
         try
         {
             var activeByCode = warnings
-                .Where(warning => warning.Severity == HealthWarningSeverity.Critical)
+                .Where(HealthNotificationPolicy.IsNotifiable)
                 .ToDictionary(warning => warning.Code, StringComparer.Ordinal);
             var known = await db.Notifications
                 .Where(entry => userIds.Contains(entry.UserId) &&

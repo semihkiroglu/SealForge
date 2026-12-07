@@ -1983,6 +1983,12 @@ html[data-theme-mode="dark"] .sf-brand-logo img.sf-brand-logo__dark {
     max-height: 360px;
     overflow-y: auto;
 }
+.sf-notification-section-title {
+    display: block;
+    padding: .5rem .75rem .25rem;
+    color: var(--mud-palette-text-secondary);
+    letter-spacing: .04em;
+}
 .sf-notification-menu-item {
     min-height: 0;
     padding: 0 !important;

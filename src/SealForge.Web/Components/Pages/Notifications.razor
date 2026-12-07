@@ -102,6 +102,7 @@
             <MudTh Class="sf-table-select-cell">Select</MudTh>
         }
         <MudTh>Notification</MudTh>
+        <MudTh>Audience</MudTh>
         <MudTh>Time</MudTh>
         <MudTh>Status</MudTh>
         <MudTh Class="sf-table-actions-cell">Actions</MudTh>
@@ -127,6 +128,13 @@
                            Class="@(notification.IsRead ? "sf-notification-history__link" : "sf-notification-history__link sf-notification-history__link--unread")"
                            OnClick="@(() => OpenAsync(notification))">@notification.Message</MudButton>
             </div>
+        </MudTd>
+        <MudTd DataLabel="Audience">
+            <MudChip T="string"
+                     Color="@(notification.Source == NotificationSource.Health ? Color.Warning : Color.Default)"
+                     Size="Size.Small">
+                @(notification.Source == NotificationSource.Health ? "Admin" : "You")
+            </MudChip>
         </MudTd>
         <MudTd DataLabel="Time">@DisplayTimeZone.Format(notification.Timestamp)</MudTd>
         <MudTd DataLabel="Status">

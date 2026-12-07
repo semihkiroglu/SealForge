@@ -236,13 +236,15 @@ public sealed class NotificationService(
     private static NotificationItem ToItem(NotificationEntry entry) => new(
         entry.Id,
         entry.JobId.HasValue ? NotificationSource.Signing : NotificationSource.Health,
-        entry.JobStatus switch
-        {
-            SigningJobStatus.ReadyForDownload => NotificationKind.Success,
-            SigningJobStatus.Failed => NotificationKind.Error,
-            SigningJobStatus.Cancelled or SigningJobStatus.Rejected or SigningJobStatus.Expired => NotificationKind.Warning,
-            _ => NotificationKind.Critical
-        },
+        entry.JobId.HasValue
+            ? entry.JobStatus switch
+            {
+                SigningJobStatus.ReadyForDownload => NotificationKind.Success,
+                SigningJobStatus.Failed => NotificationKind.Error,
+                SigningJobStatus.Cancelled or SigningJobStatus.Rejected or SigningJobStatus.Expired => NotificationKind.Warning,
+                _ => NotificationKind.Critical
+            }
+            : HealthNotificationPolicy.KindFor(entry.HealthCode ?? string.Empty),
         entry.HealthCode ?? $"{entry.JobId:N}:{entry.JobStatus}",
         entry.Message,
         entry.Timestamp,
