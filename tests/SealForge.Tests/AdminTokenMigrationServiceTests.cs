@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
@@ -122,6 +123,247 @@ public sealed class AdminTokenMigrationServiceTests
         Assert.Empty(result.Preview.ReactivatableFingerprints);
     }
 
+    [Fact]
+    public async Task CommitCurrentToken_MapsEnabledCertificateAndBumpsRevision()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var token = SigningTestInventory.Token();
+        var oldCertificate = SigningTestInventory.Certificate(token, "Release");
+        token.Certificates.Add(oldCertificate);
+        var user = new User("Alice");
+        var assignment = Assignment("Alice Release", user.Id, oldCertificate, enabled: true);
+        db.AddRange(token, user, assignment);
+        await db.SaveChangesAsync();
+        var oldRevision = assignment.Revision;
+        var renewed = SigningTestInventory.Certificate(
+            SigningTestInventory.Token(), "Release 2027");
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), Slot(token, renewed), audit: audit);
+
+        var preview = await service.PreviewCurrentTokenAsync(token.Id);
+        Assert.True(preview.Succeeded, preview.Error);
+        var result = await service.CommitCurrentTokenAsync(new TokenCurrentCertificateCommitRequest(
+            token.Id,
+            [new TokenCertificateMapping(oldCertificate.Id, renewed.Fingerprint)],
+            ReactivateFingerprints: [],
+            preview.Preview!.Snapshot));
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.True(oldCertificate.IsRetired);
+        var newCertificate = Assert.Single(
+            token.Certificates,
+            certificate => certificate.Fingerprint == renewed.Fingerprint);
+        Assert.Equal(newCertificate.Id, assignment.TokenCertificateId);
+        Assert.NotEqual(oldRevision, assignment.Revision);
+        Assert.True(assignment.Enabled);
+        Assert.Contains(audit.Records, record =>
+            record.EventType == "TokenCertificatesMigrated" &&
+            record.Metadata is not null &&
+            record.Metadata["updated"] is 1);
+    }
+
+    [Fact]
+    public async Task CommitCurrentToken_DisabledOnlyMissingCertificateRetiresWithoutMapping()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var token = SigningTestInventory.Token();
+        var oldCertificate = SigningTestInventory.Certificate(token, "Backup");
+        token.Certificates.Add(oldCertificate);
+        var user = new User("Alice");
+        var assignment = Assignment("Alice Backup", user.Id, oldCertificate, enabled: false);
+        db.AddRange(token, user, assignment);
+        await db.SaveChangesAsync();
+        var renewed = SigningTestInventory.Certificate(
+            SigningTestInventory.Token(), "Release 2027");
+        var service = CreateService(db, FreshAdmin(admin.Id), Slot(token, renewed));
+
+        var preview = await service.PreviewCurrentTokenAsync(token.Id);
+        Assert.True(preview.Succeeded, preview.Error);
+        var result = await service.CommitCurrentTokenAsync(new TokenCurrentCertificateCommitRequest(
+            token.Id,
+            Mappings: [],
+            ReactivateFingerprints: [],
+            preview.Preview!.Snapshot));
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.True(oldCertificate.IsRetired);
+        Assert.False(assignment.Enabled);
+        Assert.Equal(oldCertificate.Id, assignment.TokenCertificateId);
+        var newCertificate = Assert.Single(
+            token.Certificates,
+            certificate => certificate.Fingerprint == renewed.Fingerprint);
+        Assert.DoesNotContain(db.SigningAssignments,
+            candidate => candidate.TokenCertificateId == newCertificate.Id);
+    }
+
+    [Fact]
+    public async Task CommitCurrentToken_MissingEnabledCertificateWithoutMappingFails()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var token = SigningTestInventory.Token();
+        var oldCertificate = SigningTestInventory.Certificate(token, "Release");
+        token.Certificates.Add(oldCertificate);
+        var user = new User("Alice");
+        var assignment = Assignment("Alice Release", user.Id, oldCertificate, enabled: true);
+        db.AddRange(token, user, assignment);
+        await db.SaveChangesAsync();
+        var renewed = SigningTestInventory.Certificate(
+            SigningTestInventory.Token(), "Release 2027");
+        var service = CreateService(db, FreshAdmin(admin.Id), Slot(token, renewed));
+        var preview = await service.PreviewCurrentTokenAsync(token.Id);
+        Assert.True(preview.Succeeded, preview.Error);
+
+        var result = await service.CommitCurrentTokenAsync(new TokenCurrentCertificateCommitRequest(
+            token.Id,
+            Mappings: [],
+            ReactivateFingerprints: [],
+            preview.Preview!.Snapshot));
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("mapping", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.False(oldCertificate.IsRetired);
+        Assert.DoesNotContain(token.Certificates,
+            certificate => certificate.Fingerprint == renewed.Fingerprint);
+    }
+
+    [Fact]
+    public async Task CommitCurrentToken_DuplicatePrincipalTargetFails()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var token = SigningTestInventory.Token();
+        var first = SigningTestInventory.Certificate(token, "Release");
+        var second = SigningTestInventory.Certificate(token, "Backup");
+        token.Certificates.Add(first);
+        token.Certificates.Add(second);
+        var user = new User("Alice");
+        var firstAssignment = Assignment("Alice Release", user.Id, first, enabled: true);
+        var secondAssignment = Assignment("Alice Backup", user.Id, second, enabled: true);
+        db.AddRange(token, user, firstAssignment, secondAssignment);
+        await db.SaveChangesAsync();
+        var renewed = SigningTestInventory.Certificate(
+            SigningTestInventory.Token(), "Combined");
+        var service = CreateService(db, FreshAdmin(admin.Id), Slot(token, renewed));
+        var preview = await service.PreviewCurrentTokenAsync(token.Id);
+        Assert.True(preview.Succeeded, preview.Error);
+
+        var result = await service.CommitCurrentTokenAsync(new TokenCurrentCertificateCommitRequest(
+            token.Id,
+            [
+                new TokenCertificateMapping(first.Id, renewed.Fingerprint),
+                new TokenCertificateMapping(second.Id, renewed.Fingerprint)
+            ],
+            ReactivateFingerprints: [],
+            preview.Preview!.Snapshot));
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("duplicate", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.False(first.IsRetired);
+        Assert.False(second.IsRetired);
+        Assert.DoesNotContain(token.Certificates,
+            certificate => certificate.Fingerprint == renewed.Fingerprint);
+    }
+
+    [Fact]
+    public async Task CommitCurrentToken_SnapshotMismatchFailsBeforeWriting()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var token = SigningTestInventory.Token();
+        var oldCertificate = SigningTestInventory.Certificate(token, "Release");
+        token.Certificates.Add(oldCertificate);
+        var user = new User("Alice");
+        var assignment = Assignment("Alice Release", user.Id, oldCertificate, enabled: true);
+        db.AddRange(token, user, assignment);
+        await db.SaveChangesAsync();
+        var previewService = CreateService(db, FreshAdmin(admin.Id), Slot(token, oldCertificate));
+        var preview = await previewService.PreviewCurrentTokenAsync(token.Id);
+        Assert.True(preview.Succeeded, preview.Error);
+        var changed = SigningTestInventory.Certificate(
+            SigningTestInventory.Token(), "Changed After Preview");
+        var commitService = CreateService(db, FreshAdmin(admin.Id), Slot(token, changed));
+
+        var result = await commitService.CommitCurrentTokenAsync(new TokenCurrentCertificateCommitRequest(
+            token.Id,
+            [new TokenCertificateMapping(oldCertificate.Id, changed.Fingerprint)],
+            ReactivateFingerprints: [],
+            preview.Preview!.Snapshot));
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("changed", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.False(oldCertificate.IsRetired);
+        Assert.DoesNotContain(token.Certificates,
+            certificate => certificate.Fingerprint == changed.Fingerprint);
+    }
+
+    [Fact]
+    public async Task CommitCurrentToken_FailsWhenTargetKeyVerificationFails()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var token = SigningTestInventory.Token();
+        var oldCertificate = SigningTestInventory.Certificate(token, "Release");
+        token.Certificates.Add(oldCertificate);
+        var user = new User("Alice");
+        var assignment = Assignment("Alice Release", user.Id, oldCertificate, enabled: true);
+        db.AddRange(token, user, assignment);
+        await db.SaveChangesAsync();
+        var renewed = SigningTestInventory.Certificate(
+            SigningTestInventory.Token(), "Release 2027");
+        var service = CreateService(
+            db,
+            FreshAdmin(admin.Id),
+            Slot(token, renewed),
+            keyVerifier: new FailingCertificateKeyVerifier());
+        var preview = await service.PreviewCurrentTokenAsync(token.Id);
+        Assert.True(preview.Succeeded, preview.Error);
+
+        var result = await service.CommitCurrentTokenAsync(new TokenCurrentCertificateCommitRequest(
+            token.Id,
+            [new TokenCertificateMapping(oldCertificate.Id, renewed.Fingerprint)],
+            ReactivateFingerprints: [],
+            preview.Preview!.Snapshot));
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("private-key", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.False(oldCertificate.IsRetired);
+        Assert.DoesNotContain(token.Certificates,
+            certificate => certificate.Fingerprint == renewed.Fingerprint);
+    }
+
+    [Fact]
+    public async Task CommitCurrentToken_ReactivatesSelectedRetiredCertificate()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var token = SigningTestInventory.Token();
+        var retired = SigningTestInventory.Certificate(token, "Release");
+        retired.Retire();
+        token.Certificates.Add(retired);
+        var user = new User("Alice");
+        var assignment = Assignment("Alice Release", user.Id, retired, enabled: true);
+        db.AddRange(token, user, assignment);
+        await db.SaveChangesAsync();
+        var service = CreateService(db, FreshAdmin(admin.Id), Slot(token, retired));
+        var preview = await service.PreviewCurrentTokenAsync(token.Id);
+        Assert.True(preview.Succeeded, preview.Error);
+        Assert.Contains(retired.Fingerprint, preview.Preview!.ReactivatableFingerprints);
+
+        var result = await service.CommitCurrentTokenAsync(new TokenCurrentCertificateCommitRequest(
+            token.Id,
+            Mappings: [],
+            ReactivateFingerprints: [retired.Fingerprint],
+            preview.Preview.Snapshot));
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.False(retired.IsRetired);
+        Assert.Equal(retired.Id, assignment.TokenCertificateId);
+        Assert.True(assignment.Enabled);
+    }
+
     private static SealForgeDbContext CreateDbContext()
     {
         var options = new DbContextOptionsBuilder<SealForgeDbContext>()
@@ -172,7 +414,9 @@ public sealed class AdminTokenMigrationServiceTests
         SealForgeDbContext db,
         AdminActionAuthorization authorization,
         TokenSlotInfo? slot = null,
-        bool failure = false)
+        bool failure = false,
+        StubAuditService? audit = null,
+        ICertificateKeyVerifier? keyVerifier = null)
     {
         var inventory = new WorkerTokenSlotsService(new HttpClient(new UiHttpMessageHandler(_ =>
         {
@@ -186,12 +430,36 @@ public sealed class AdminTokenMigrationServiceTests
         {
             BaseAddress = new Uri("http://localhost/")
         });
+        audit ??= new StubAuditService();
 
         return new AdminTokenMigrationService(
             db,
             new StubAdminActionAuthorizationService(authorization),
             new StubSessionAuthorizationGuard(),
-            inventory);
+            inventory,
+            keyVerifier ?? new StubCertificateKeyVerifier(),
+            new TestScopeFactory(db, audit));
+    }
+
+    private sealed class TestScopeFactory(SealForgeDbContext db, IAuditService audit)
+        : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope() => new TestScope(db, audit);
+
+        private sealed class TestScope(SealForgeDbContext db, IAuditService audit)
+            : IServiceScope, IServiceProvider
+        {
+            public IServiceProvider ServiceProvider => this;
+
+            public object? GetService(Type serviceType) =>
+                serviceType == typeof(SealForgeDbContext) ? db
+                : serviceType == typeof(IAuditService) ? audit
+                : null;
+
+            public void Dispose()
+            {
+            }
+        }
     }
 
     private static AdminActionAuthorization FreshAdmin(Guid adminId) => new()

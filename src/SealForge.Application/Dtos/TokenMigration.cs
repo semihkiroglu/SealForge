@@ -101,6 +101,7 @@ public sealed record TokenMigrationPreviewResult(
 public sealed record TokenCurrentCertificateCommitRequest(
     Guid SourceRegistrationId,
     IReadOnlyList<TokenCertificateMapping> Mappings,
+    IReadOnlyList<string> ReactivateFingerprints,
     TokenMigrationSnapshot Snapshot);
 
 public sealed record TokenNewTokenCommitRequest(

@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using SealForge.Application;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Application.Services;
@@ -17,7 +19,9 @@ public sealed class AdminTokenMigrationService(
     SealForgeDbContext db,
     IAdminActionAuthorizationService authorizationService,
     ISessionAuthorizationGuard sessionGuard,
-    WorkerTokenSlotsService workerInventory) : ITokenMigrationService
+    WorkerTokenSlotsService workerInventory,
+    ICertificateKeyVerifier keyVerifier,
+    IServiceScopeFactory scopeFactory) : ITokenMigrationService
 {
     private static readonly TokenMigrationAssignmentSummary EmptySummary =
         new(0, 0, Array.Empty<string>(), Array.Empty<string>());
@@ -26,7 +30,7 @@ public sealed class AdminTokenMigrationService(
         Guid sourceRegistrationId,
         CancellationToken cancellationToken = default)
     {
-        if (!await AuthorizeAsync(cancellationToken))
+        if (await AuthorizeAsync(cancellationToken) is null)
             return TokenMigrationPreviewResult.Failure(
                 "A fresh MFA-authenticated administrator session is required.");
 
@@ -42,56 +46,15 @@ public sealed class AdminTokenMigrationService(
         var assignments = await LoadAssignmentsAsync(registration.Id, cancellationToken);
         var summaries = BuildSummaries(assignments);
 
-        var requested = new TokenSlotInfo(
-            registration.SlotId,
-            registration.Label,
-            registration.Serial,
-            registration.Manufacturer,
-            registration.ModulePath,
-            TokenSlotStatus.Operable);
-        var inventory = await workerInventory.GetEnrollmentInventoryAsync(
-            requested,
-            cancellationToken);
-        if (!inventory.Succeeded || inventory.Token is null)
+        var inventory = await ReadInventoryAsync(registration, cancellationToken);
+        if (!inventory.Succeeded)
             return TokenMigrationPreviewResult.Failure(
                 inventory.Error ?? "The authenticated token inventory failed.");
-        var observed = inventory.Token;
-        if (!IdentityMatches(registration, observed))
-            return TokenMigrationPreviewResult.Failure(
-                "The worker returned a different physical token identity. Migration was not applied.");
-        if (observed.Certificates is not { Count: > 0 })
-            return TokenMigrationPreviewResult.Failure(
-                "The current token has no readable certificate inventory.");
-
-        var now = DateTimeOffset.UtcNow;
-        var newCertificates = new List<TokenMigrationNewCertificate>();
-        var fingerprints = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var item in observed.Certificates)
-        {
-            if (item.Error is not null || item.Der is not { Length: > 0 })
-                return TokenMigrationPreviewResult.Failure(
-                    "A certificate is missing its public DER data. Migration was not applied.");
-
-            var thumbprint = Convert.ToHexString(SHA1.HashData(item.Der));
-            var fingerprint = Convert.ToHexString(SHA256.HashData(item.Der));
-            if (!string.Equals(thumbprint, item.Thumbprint, StringComparison.OrdinalIgnoreCase))
-                return TokenMigrationPreviewResult.Failure(
-                    "Certificate inventory fingerprint validation failed. Migration was not applied.");
-            if (!fingerprints.Add(fingerprint))
-                return TokenMigrationPreviewResult.Failure(
-                    "The token exposes ambiguous duplicate certificate objects. Migration was not applied.");
-
-            var eligibility = string.IsNullOrWhiteSpace(item.KeyId)
-                ? "No private key identity is present."
-                : CodeSigningCertificatePolicy.Validate(item.Der, now);
-            newCertificates.Add(new TokenMigrationNewCertificate(
-                item.Label ?? string.Empty,
-                thumbprint,
-                fingerprint,
-                item.KeyId ?? string.Empty,
-                eligibility is null,
-                eligibility));
-        }
+        var observed = inventory.Token!;
+        var newCertificates = inventory.Certificates;
+        var fingerprints = new HashSet<string>(
+            newCertificates.Select(certificate => certificate.Fingerprint),
+            StringComparer.Ordinal);
 
         var activeOld = registration.Certificates
             .Where(certificate => !certificate.IsRetired)
@@ -142,7 +105,7 @@ public sealed class AdminTokenMigrationService(
             Attached: true);
         var snapshot = new TokenMigrationSnapshot(
             registration.Id,
-            oldCertificates
+            registration.Certificates
                 .Select(certificate => certificate.Fingerprint)
                 .Distinct(StringComparer.Ordinal)
                 .ToArray(),
@@ -180,17 +143,431 @@ public sealed class AdminTokenMigrationService(
         => Task.FromResult(TokenMigrationPreviewResult.Failure(
             "New-token migration preview is not available yet."));
 
-    public Task<TokenConfigurationResult> CommitCurrentTokenAsync(
+    public async Task<TokenConfigurationResult> CommitCurrentTokenAsync(
         TokenCurrentCertificateCommitRequest request,
         CancellationToken cancellationToken = default)
-        => Task.FromResult(TokenConfigurationResult.Failure(
-            "Current-token migration commit is not available yet."));
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var adminId = await AuthorizeAsync(cancellationToken);
+        if (adminId is null)
+            return TokenConfigurationResult.Failure(
+                "A fresh MFA-authenticated administrator session is required.");
+
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var commandDb = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        var commandAudit = scope.ServiceProvider.GetRequiredService<IAuditService>();
+        var registration = await commandDb.RegisteredTokens
+            .Include(token => token.Certificates)
+            .SingleOrDefaultAsync(
+                token => token.Enabled && token.Id == request.SourceRegistrationId,
+                cancellationToken);
+        if (registration is null)
+            return TokenConfigurationResult.Failure(
+                "The current token registration is stale. Reload and retry.");
+
+        var assignments = await commandDb.SigningAssignments
+            .Where(assignment =>
+                assignment.TokenCertificate.RegisteredTokenId == registration.Id)
+            .ToListAsync(cancellationToken);
+        if (!SnapshotMatches(request.Snapshot, registration, assignments))
+            return TokenConfigurationResult.Failure(
+                "The registration, certificate inventory, or permission set changed since preview. Review again.");
+
+        var inventory = await ReadInventoryAsync(registration, cancellationToken);
+        if (!inventory.Succeeded)
+            return TokenConfigurationResult.Failure(inventory.Error!);
+        var observedFingerprints = new HashSet<string>(
+            inventory.Certificates.Select(certificate => certificate.Fingerprint),
+            StringComparer.Ordinal);
+        if (!observedFingerprints.SetEquals(request.Snapshot.TargetCertificateFingerprints))
+            return TokenConfigurationResult.Failure(
+                "The token certificate inventory changed since preview. Review again.");
+
+        var mappings = request.Mappings ?? [];
+        var reactivate = new HashSet<string>(
+            request.ReactivateFingerprints ?? [],
+            StringComparer.Ordinal);
+        var oldById = registration.Certificates.ToDictionary(certificate => certificate.Id);
+        var assignmentsByCertificate = assignments
+            .GroupBy(assignment => assignment.TokenCertificateId)
+            .ToDictionary(group => group.Key, group => group.ToArray());
+        var mappingByOld = new Dictionary<Guid, string>();
+        foreach (var mapping in mappings)
+        {
+            if (!oldById.TryGetValue(mapping.OldCertificateId, out var oldCertificate))
+                return TokenConfigurationResult.Failure(
+                    "A mapping references a certificate outside the source registration.");
+            if (string.IsNullOrWhiteSpace(mapping.NewCertificateFingerprint))
+                return TokenConfigurationResult.Failure(
+                    "A mapping is missing its target certificate.");
+            if (!mappingByOld.TryAdd(oldCertificate.Id, mapping.NewCertificateFingerprint))
+                return TokenConfigurationResult.Failure(
+                    $"Duplicate mapping for certificate '{oldCertificate.Label}'.");
+            if (!observedFingerprints.Contains(mapping.NewCertificateFingerprint))
+                return TokenConfigurationResult.Failure(
+                    $"The target certificate for '{oldCertificate.Label}' is not present on the token.");
+            if (string.Equals(
+                    oldCertificate.Fingerprint,
+                    mapping.NewCertificateFingerprint,
+                    StringComparison.Ordinal))
+                return TokenConfigurationResult.Failure(
+                    $"Certificate '{oldCertificate.Label}' is already on the token; no mapping is needed.");
+            if (!assignmentsByCertificate.TryGetValue(oldCertificate.Id, out var oldAssignments) ||
+                oldAssignments.Length == 0)
+                return TokenConfigurationResult.Failure(
+                    $"Certificate '{oldCertificate.Label}' has no permissions to migrate.");
+            var targetInfo = inventory.Sources[mapping.NewCertificateFingerprint];
+            if (string.IsNullOrWhiteSpace(targetInfo.KeyId))
+                return TokenConfigurationResult.Failure(
+                    $"The target certificate for '{oldCertificate.Label}' has no private key identity.");
+            var eligibility = CodeSigningCertificatePolicy.Validate(
+                targetInfo.Der!,
+                DateTimeOffset.UtcNow);
+            if (eligibility is not null)
+                return TokenConfigurationResult.Failure(
+                    $"The target certificate for '{oldCertificate.Label}' is not eligible: {eligibility}");
+            var targetExisting = registration.Certificates.SingleOrDefault(
+                certificate => certificate.Fingerprint == mapping.NewCertificateFingerprint);
+            if (targetExisting is { IsRetired: true } && !reactivate.Contains(mapping.NewCertificateFingerprint))
+                return TokenConfigurationResult.Failure(
+                    $"The target certificate for '{oldCertificate.Label}' is retired; select reactivation first.");
+            var target = new SigningTarget(
+                registration.Id,
+                targetExisting?.Id ?? Guid.NewGuid(),
+                registration.ModulePath,
+                registration.SlotId,
+                registration.Serial,
+                registration.Manufacturer,
+                targetInfo.Thumbprint!,
+                mapping.NewCertificateFingerprint,
+                targetInfo.Label ?? string.Empty,
+                targetInfo.KeyId!,
+                registration.TimestampUrl);
+            var key = await keyVerifier.VerifyAsync(target, cancellationToken);
+            if (!key.Success ||
+                !string.Equals(key.KeyId, targetInfo.KeyId, StringComparison.Ordinal) ||
+                !string.Equals(
+                    key.CertificateLabel,
+                    targetInfo.Label ?? string.Empty,
+                    StringComparison.Ordinal))
+                return TokenConfigurationResult.Failure(
+                    $"The target certificate '{targetInfo.Label}' did not pass live private-key validation.");
+        }
+
+        foreach (var fingerprint in reactivate)
+        {
+            var oldCertificate = registration.Certificates.SingleOrDefault(
+                certificate => certificate.Fingerprint == fingerprint);
+            if (oldCertificate is null || !oldCertificate.IsRetired)
+                return TokenConfigurationResult.Failure(
+                    "A reactivation target is not a retired certificate of this registration.");
+            if (!observedFingerprints.Contains(fingerprint))
+                return TokenConfigurationResult.Failure(
+                    "A reactivation target is not present on the token.");
+            if (mappingByOld.ContainsKey(oldCertificate.Id))
+                return TokenConfigurationResult.Failure(
+                    "A certificate cannot be reactivated and mapped at the same time.");
+            var target = new SigningTarget(
+                registration.Id,
+                oldCertificate.Id,
+                registration.ModulePath,
+                registration.SlotId,
+                registration.Serial,
+                registration.Manufacturer,
+                oldCertificate.Thumbprint,
+                oldCertificate.Fingerprint,
+                oldCertificate.Label,
+                oldCertificate.KeyId,
+                registration.TimestampUrl);
+            var key = await keyVerifier.VerifyAsync(target, cancellationToken);
+            if (!key.Success ||
+                !string.Equals(key.KeyId, oldCertificate.KeyId, StringComparison.Ordinal) ||
+                !string.Equals(
+                    key.CertificateLabel,
+                    oldCertificate.Label,
+                    StringComparison.Ordinal))
+                return TokenConfigurationResult.Failure(
+                    $"The reactivated certificate '{oldCertificate.Label}' did not pass live private-key validation.");
+        }
+
+        foreach (var oldCertificate in registration.Certificates.Where(
+            certificate => !certificate.IsRetired))
+        {
+            if (observedFingerprints.Contains(oldCertificate.Fingerprint))
+                continue;
+            var certificateAssignments = assignmentsByCertificate.GetValueOrDefault(
+                oldCertificate.Id) ?? [];
+            if (certificateAssignments.Any(assignment => assignment.Enabled) &&
+                !mappingByOld.ContainsKey(oldCertificate.Id))
+                return TokenConfigurationResult.Failure(
+                    $"A missing certificate with enabled permissions requires a mapping: '{oldCertificate.Label}'.");
+        }
+
+        var projectedAssignments = assignments
+            .Select(assignment => new
+            {
+                assignment.UserId,
+                assignment.ApiClientId,
+                Target = mappingByOld.TryGetValue(
+                    assignment.TokenCertificateId,
+                    out var targetFingerprint)
+                    ? TargetIdentity(targetFingerprint, registration)
+                    : $"cert:{assignment.TokenCertificateId}"
+            })
+            .ToArray();
+        if (projectedAssignments
+            .GroupBy(item => new { item.UserId, item.ApiClientId, item.Target })
+            .Any(group => group.Count() > 1))
+            return TokenConfigurationResult.Failure(
+                "The mapping would create duplicate permissions for the same principal and certificate. Choose a different target.");
+
+        var added = 0;
+        var newByFingerprint = new Dictionary<string, TokenCertificate>(StringComparer.Ordinal);
+        foreach (var certificateInfo in inventory.Certificates)
+        {
+            if (registration.Certificates.Any(certificate =>
+                certificate.Fingerprint == certificateInfo.Fingerprint))
+                continue;
+            TokenCertificate certificate;
+            try
+            {
+                var source = inventory.Sources[certificateInfo.Fingerprint];
+                certificate = new TokenCertificate(
+                    registration.Id,
+                    source.Label,
+                    source.Der!,
+                    source.KeyId);
+            }
+            catch (Exception error) when (error is ArgumentException or CryptographicException)
+            {
+                return TokenConfigurationResult.Failure(
+                    "A refreshed certificate is invalid. Migration was not applied.");
+            }
+
+            if (certificate.Fingerprint != certificateInfo.Fingerprint ||
+                certificate.Thumbprint != certificateInfo.Thumbprint)
+                return TokenConfigurationResult.Failure(
+                    "Certificate inventory fingerprint validation failed. Migration was not applied.");
+            registration.Certificates.Add(certificate);
+            commandDb.TokenCertificates.Add(certificate);
+            newByFingerprint[certificateInfo.Fingerprint] = certificate;
+            added++;
+        }
+
+        var retired = 0;
+        foreach (var oldCertificate in registration.Certificates
+            .Where(certificate => !certificate.IsRetired)
+            .ToArray())
+        {
+            if (!observedFingerprints.Contains(oldCertificate.Fingerprint) ||
+                mappingByOld.ContainsKey(oldCertificate.Id))
+            {
+                oldCertificate.Retire();
+                retired++;
+            }
+        }
+
+        var reactivated = 0;
+        foreach (var fingerprint in reactivate)
+        {
+            var certificate = registration.Certificates.Single(
+                candidate => candidate.Fingerprint == fingerprint);
+            if (certificate.IsRetired)
+            {
+                certificate.Reactivate();
+                reactivated++;
+            }
+        }
+
+        var updated = 0;
+        foreach (var assignment in assignments)
+        {
+            if (!mappingByOld.TryGetValue(
+                assignment.TokenCertificateId,
+                out var targetFingerprint))
+                continue;
+            var target = newByFingerprint.GetValueOrDefault(targetFingerprint) ??
+                registration.Certificates.Single(
+                    certificate => certificate.Fingerprint == targetFingerprint);
+            assignment.Configure(
+                assignment.Name,
+                assignment.UserId,
+                assignment.ApiClientId,
+                target.Id,
+                assignment.Enabled,
+                assignment.RequiresAdminApproval);
+            updated++;
+        }
+
+        if (added == 0 && retired == 0 && reactivated == 0 && updated == 0)
+            return TokenConfigurationResult.Failure(
+                "No certificate change was applied.");
+
+        if (await AuthorizeAsync(cancellationToken) != adminId)
+            return TokenConfigurationResult.Failure(
+                "Administrator authorization changed during certificate migration. No changes were saved.");
+
+        await using var transaction = commandDb.Database.IsRelational()
+            ? await commandDb.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        try
+        {
+            await commandDb.SaveChangesAsync(cancellationToken);
+            await commandAudit.RecordAuditAsync(new AuditRecord(
+                "TokenMigration",
+                "TokenCertificatesMigrated",
+                AuditOutcomes.Success,
+                AuditActorTypes.AdminUser,
+                ActorUserId: adminId.Value,
+                Metadata: new Dictionary<string, object?>
+                {
+                    ["registeredTokenId"] = registration.Id,
+                    ["added"] = added,
+                    ["retired"] = retired,
+                    ["reactivated"] = reactivated,
+                    ["updated"] = updated,
+                    ["mappings"] = mappingByOld.ToDictionary(
+                        pair => oldById[pair.Key].Fingerprint,
+                        pair => pair.Value)
+                }), cancellationToken);
+            if (transaction is not null)
+                await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            if (transaction is not null)
+                await transaction.RollbackAsync(CancellationToken.None);
+            return TokenConfigurationResult.Failure(
+                "The certificate migration conflicted with another operation. Migration was not applied.");
+        }
+        catch
+        {
+            if (transaction is not null)
+                await transaction.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+
+        return new TokenConfigurationResult(
+            true,
+            Warning: $"Certificate migration completed: {added} added, {retired} retired, {reactivated} reactivated, {updated} permissions updated.");
+    }
 
     public Task<TokenConfigurationResult> CommitNewTokenAsync(
         TokenNewTokenCommitRequest request,
         CancellationToken cancellationToken = default)
         => Task.FromResult(TokenConfigurationResult.Failure(
             "New-token migration commit is not available yet."));
+
+    private async Task<InventoryReadResult> ReadInventoryAsync(
+        RegisteredToken registration,
+        CancellationToken cancellationToken)
+    {
+        var requested = new TokenSlotInfo(
+            registration.SlotId,
+            registration.Label,
+            registration.Serial,
+            registration.Manufacturer,
+            registration.ModulePath,
+            TokenSlotStatus.Operable);
+        var inventory = await workerInventory.GetEnrollmentInventoryAsync(
+            requested,
+            cancellationToken);
+        if (!inventory.Succeeded || inventory.Token is null)
+            return InventoryReadResult.Failure(
+                inventory.Error ?? "The authenticated token inventory failed.");
+        var observed = inventory.Token;
+        if (!IdentityMatches(registration, observed))
+            return InventoryReadResult.Failure(
+                "The worker returned a different physical token identity. Migration was not applied.");
+        if (observed.Certificates is not { Count: > 0 })
+            return InventoryReadResult.Failure(
+                "The current token has no readable certificate inventory.");
+
+        var now = DateTimeOffset.UtcNow;
+        var certificates = new List<TokenMigrationNewCertificate>(
+            observed.Certificates.Count);
+        var sources = new Dictionary<string, TokenCertificateInfo>(
+            StringComparer.Ordinal);
+        foreach (var item in observed.Certificates)
+        {
+            if (item.Error is not null || item.Der is not { Length: > 0 })
+                return InventoryReadResult.Failure(
+                    "A certificate is missing its public DER data. Migration was not applied.");
+
+            var thumbprint = Convert.ToHexString(SHA1.HashData(item.Der));
+            var fingerprint = Convert.ToHexString(SHA256.HashData(item.Der));
+            if (!string.Equals(
+                    thumbprint,
+                    item.Thumbprint,
+                    StringComparison.OrdinalIgnoreCase))
+                return InventoryReadResult.Failure(
+                    "Certificate inventory fingerprint validation failed. Migration was not applied.");
+            if (sources.ContainsKey(fingerprint))
+                return InventoryReadResult.Failure(
+                    "The token exposes ambiguous duplicate certificate objects. Migration was not applied.");
+
+            var eligibility = string.IsNullOrWhiteSpace(item.KeyId)
+                ? "No private key identity is present."
+                : CodeSigningCertificatePolicy.Validate(item.Der, now);
+            certificates.Add(new TokenMigrationNewCertificate(
+                item.Label ?? string.Empty,
+                thumbprint,
+                fingerprint,
+                item.KeyId ?? string.Empty,
+                eligibility is null,
+                eligibility));
+            sources[fingerprint] = item;
+        }
+
+        return new InventoryReadResult(
+            true,
+            null,
+            observed,
+            certificates,
+            sources);
+    }
+
+    private static bool SnapshotMatches(
+        TokenMigrationSnapshot snapshot,
+        RegisteredToken registration,
+        IReadOnlyList<SigningAssignment> assignments)
+    {
+        if (snapshot is null ||
+            snapshot.SourceRegistrationId != registration.Id)
+            return false;
+
+        var currentCertificates = registration.Certificates
+            .Select(certificate => certificate.Fingerprint)
+            .ToHashSet(StringComparer.Ordinal);
+        var expectedCertificates = (snapshot.SourceCertificateFingerprints ?? [])
+            .ToHashSet(StringComparer.Ordinal);
+        if (!currentCertificates.SetEquals(expectedCertificates))
+            return false;
+
+        var currentAssignments = assignments
+            .Select(assignment => new TokenMigrationAssignmentRevision(
+                assignment.Id,
+                assignment.Revision))
+            .OrderBy(item => item.AssignmentId)
+            .ThenBy(item => item.Revision)
+            .ToArray();
+        var expectedAssignments = (snapshot.Assignments ?? [])
+            .OrderBy(item => item.AssignmentId)
+            .ThenBy(item => item.Revision)
+            .ToArray();
+        return currentAssignments.SequenceEqual(expectedAssignments);
+    }
+
+    private static string TargetIdentity(
+        string fingerprint,
+        RegisteredToken registration)
+    {
+        var existing = registration.Certificates.SingleOrDefault(
+            certificate => certificate.Fingerprint == fingerprint);
+        return existing is null
+            ? $"new:{fingerprint}"
+            : $"cert:{existing.Id}";
+    }
 
     private async Task<List<AssignmentRow>> LoadAssignmentsAsync(
         Guid registrationId,
@@ -259,7 +636,7 @@ public sealed class AdminTokenMigrationService(
                             .ToArray());
                 });
 
-    private async Task<bool> AuthorizeAsync(CancellationToken cancellationToken)
+    private async Task<Guid?> AuthorizeAsync(CancellationToken cancellationToken)
     {
         var guard = await sessionGuard.AuthorizeAsync(
             "TokenMigration",
@@ -267,16 +644,18 @@ public sealed class AdminTokenMigrationService(
             requireMfaFresh: true,
             cancellationToken);
         if (!guard.IsAuthorized)
-            return false;
+            return null;
         var authorization = await authorizationService.GetCurrentAsync();
         if (!authorization.IsAdmin ||
             !authorization.IsMfaAuthenticated ||
             !authorization.IsMfaFresh ||
             !Guid.TryParse(authorization.AdminUserId, out var adminId))
-            return false;
+            return null;
 
         return await db.Users.AsNoTracking()
-            .AnyAsync(user => user.Id == adminId && user.Enabled && user.IsAdmin, cancellationToken);
+            .AnyAsync(user => user.Id == adminId && user.Enabled && user.IsAdmin, cancellationToken)
+            ? adminId
+            : null;
     }
 
     private static bool IdentityMatches(RegisteredToken registration, TokenSlotInfo observed) =>
@@ -293,4 +672,20 @@ public sealed class AdminTokenMigrationService(
         Guid? UserId,
         Guid? ApiClientId,
         string PrincipalName = "");
+
+    private sealed record InventoryReadResult(
+        bool Succeeded,
+        string? Error,
+        TokenSlotInfo? Token,
+        IReadOnlyList<TokenMigrationNewCertificate> Certificates,
+        IReadOnlyDictionary<string, TokenCertificateInfo> Sources)
+    {
+        public static InventoryReadResult Failure(string error) =>
+            new(
+                false,
+                error,
+                null,
+                Array.Empty<TokenMigrationNewCertificate>(),
+                new Dictionary<string, TokenCertificateInfo>(StringComparer.Ordinal));
+    }
 }
