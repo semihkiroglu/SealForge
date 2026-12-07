@@ -398,7 +398,7 @@
                             <MudButton Variant="Variant.Filled"
                                        Color="Color.Primary"
                                        OnClick="ContinueToPinAsync"
-                                       Disabled="@(_busy || _scanning || _selectedTargetSlot is null)"
+                                       Disabled="@(_busy || _selectedTargetSlot is null)"
                                        Class="sf-token-migration-target-next">
                                 Next
                             </MudButton>
@@ -737,14 +737,14 @@
         _scanFailureMessage = false;
     }
 
-    private Task ContinueToPinAsync()
+    private async Task ContinueToPinAsync()
     {
         if (_selectedTargetSlot is null)
-            return Task.CompletedTask;
+            return;
+        await StopPollingAsync();
         _step = Step.Pin;
         _message = null;
         _messageIsError = false;
-        return Task.CompletedTask;
     }
 
     private async Task PreviewNewTokenAsync()
@@ -1014,6 +1014,10 @@
         {
             await StopPollingAsync();
             await ClearPinAsync();
+        }
+        else if (_step == Step.Target)
+        {
+            StartPolling();
         }
     }
 

@@ -80,6 +80,12 @@ public sealed class Pkcs11TokenSlotScanner
     private readonly string _defaultModulePath;
     private readonly IReadOnlyList<string>? _allowedModuleRoots;
     private readonly SemaphoreSlim _scanGate = new(1, 1);
+    // The Admin UI polls this endpoint every few seconds and the health check
+    // can arrive at the same time. Reuse a just-completed scan so bursts do
+    // not queue behind the child-process probe and turn into HTTP timeouts.
+    private static readonly TimeSpan ScanCacheDuration = TimeSpan.FromSeconds(3);
+    private TokenSlotsResponse? _lastScan;
+    private DateTimeOffset _lastScanAt;
 
     public Pkcs11TokenSlotScanner(
         JsignOptions options,
@@ -108,6 +114,12 @@ public sealed class Pkcs11TokenSlotScanner
         await _scanGate.WaitAsync(cancellationToken);
         try
         {
+            if (_lastScan is not null &&
+                DateTimeOffset.UtcNow - _lastScanAt < ScanCacheDuration)
+            {
+                return _lastScan;
+            }
+
             var (modulePaths, rejectedPaths) = await ResolveModulePathsAsync(cancellationToken);
             var inventories = new List<Pkcs11LibraryInventory>(modulePaths.Count + rejectedPaths.Count);
             var discoveredTokens = new List<TokenSlotInfo>();
@@ -132,12 +144,15 @@ public sealed class Pkcs11TokenSlotScanner
             var pcsc = await DeterminePcscReachabilityAsync(
                 modulePaths,
                 cancellationToken);
-            return new TokenSlotsResponse(
+            var response = new TokenSlotsResponse(
                 Tokens: DeduplicateTokens(discoveredTokens),
                 LoadedLibraries: inventories,
                 CheckedAtUtc: DateTimeOffset.UtcNow,
                 PcscDiagnostic: pcsc.Status,
                 PcscReaderCount: pcsc.ReaderCount);
+            _lastScan = response;
+            _lastScanAt = DateTimeOffset.UtcNow;
+            return response;
         }
         finally
         {

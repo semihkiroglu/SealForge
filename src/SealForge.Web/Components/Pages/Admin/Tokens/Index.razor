@@ -446,7 +446,7 @@
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                    OnClick="@(() => GoToWizardStep(1))"
-                                   Disabled="@(_wizardBusy || _wizardScanning || !CanAdvanceFromScan())"
+                                   Disabled="@(_wizardBusy || !CanAdvanceFromScan())"
                                    Class="sf-token-wizard-scan-next">Next</MudButton>
                     }
                     else if (_wizardStep == 1)
@@ -1807,7 +1807,7 @@
         _healthPollingTask = null;
     }
 
-    private void GoToWizardStep(int step)
+    private async Task GoToWizardStep(int step)
     {
         if (_wizardBusy)
             return;
@@ -1815,7 +1815,13 @@
         if (step > _wizardStep && (!CanAdvanceFromScan() || (step >= 2 && _wizardEncryptedPin is null)))
             return;
 
-        _wizardStep = Math.Clamp(step, 0, 2);
+        var nextStep = Math.Clamp(step, 0, 2);
+        if (nextStep == 0)
+            StartWizardPolling();
+        else
+            await StopWizardPollingAsync();
+
+        _wizardStep = nextStep;
         if (_wizardStep < 2)
             _wizardEncryptedPin = null;
         _wizardMessage = null;
