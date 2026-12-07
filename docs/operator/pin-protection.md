@@ -16,10 +16,11 @@ The envelope contains only `keyId`, `version`, `wrappedKey`, `nonce`, and authen
 
 ## Storage and leases
 
-`/var/lib/sealforge/pin` is owner-only `0700`; the encrypted blob uses `0400`, with Worker UID/GID `1654:1654`. A separate `pin-state` volume holds the durable zeroization marker. PIN persistence is selected per token in Admin → Tokens (Add/Edit) and stored on the token record; key material is not moved into the database.
+`/var/lib/sealforge/pin` is owner-only `0700`; the encrypted blob uses `0400`, with Worker UID/GID `1654:1654`. A separate `pin-state` volume holds the durable zeroization marker. PIN lifetime is selected per token in Admin → Tokens (Add/Edit) and stored on the token record; key material is not moved into the database.
 
-- Default `false`: the RSA key is process-local. Worker restart generates a new key; envelopes encrypted with the old key are rejected and PIN re-entry is required.
-- `true`: the RSA key and encrypted blob are stored owner-only in the Worker secret volume. Matching valid key/blob material can be used after restart. Corrupt/missing keys are not silently accepted; re-entry is required.
+- **This worker session** (default): the RSA key is process-local. Worker restart generates a new key; envelopes encrypted with the old key are rejected and PIN re-entry is required.
+- **One signing job**: the PIN is used for the next processed signing job, then the Worker zeroizes the PIN store automatically. The following job requires PIN re-entry.
+- **Across worker restarts**: the RSA key and encrypted blob are stored owner-only in the Worker secret volume. Matching valid key/blob material can be used after restart. Corrupt/missing keys are not silently accepted; re-entry is required.
 
 The Worker holds plaintext in memory only during use and materializes an owner-only lease in tmpfs under `/dev/shm/sealforge-leases`. `Pkcs11KeyAccessProvider` reads the lease during login; `JsignSigningTool` passes `--storepass file:<lease-path>`; `HardwareTokenStatusProbe` reads only sanitized availability metadata. Disposal zeroizes lease bytes and removes the file. The PIN must not appear in DTOs, logs, audit, DB, ENV, API responses, or command arguments.
 

@@ -652,7 +652,7 @@ The following are **Blazor Server pages** (HTML UI, not JSON APIs):
 
 | Page | Route | Purpose |
 |------|-------|---------|
-| Admin Tokens | `/admin/tokens` | Token inventory + Add Token wizard: Scan & Select → PIN → Verify & Save (tokens appear automatically while the wizard is open; no manual Detect step); browser-encrypted PIN entry, token-owned RFC 3161 timestamp URL and PIN-persistence settings, MFA-protected key re-enable after soft-lock, and a complete certificate inventory (no default certificate is selected) |
+| Admin Tokens | `/admin/tokens` | Token inventory + Add Token wizard: Scan & Select → PIN → Verify & Save; Migrate wizard for current-token certificate changes and new-token replacement (tokens appear automatically while the wizard is open; no manual Detect step); browser-encrypted PIN entry, token-owned RFC 3161 timestamp URL and PIN-lifetime settings (one job/session/restart), MFA-protected key re-enable after soft-lock, and a complete certificate inventory (no default certificate is selected) |
 | Admin Settings | `/admin/settings` | PostgreSQL-backed runtime configuration: retention/session thresholds with recommended defaults, PKCS#11 modules (`pkcs11.modules`) selected from the bundled OpenSC and `/usr/lib/pkcs11` candidates, and the bundled OpenSC toggle (`pkcs11.include_opensc`) |
 | Signing Permissions | `/admin/signing-permissions` | Grant an enrolled certificate to a user or API client (selected from a dropdown; fresh-MFA admin) |
 | Health | `/admin/health` | Health snapshot + security warnings (25s background refresh) |

@@ -129,7 +129,7 @@ cp .env.example .env
 automatically** — the one-shot `sealforge-secret-init` service writes it (and
 the SecretProtector key) to the `app-secrets` volume on first startup; no
 `.env` entry is needed. Token module/slot/certificate selections and the
-token-owned timestamp URL and PIN persistence live in PostgreSQL token records;
+token-owned timestamp URL and PIN lifetime live in PostgreSQL token records;
 module discovery (`pkcs11.modules`) is runtime configuration. All are managed
 from the Admin UI; the UI and PostgreSQL are the only sources for these settings.
 
@@ -321,7 +321,7 @@ dotnet watch run
 
 This section lists infrastructure/bootstrap/deployment values. **Runtime
 settings managed through the UI (module discovery, token/slot/certificate
-selection, timestamp URL, PIN persistence) have no ENV equivalent**; the single source
+selection, timestamp URL, PIN lifetime) have no ENV equivalent**; the single source
 is the UI + PostgreSQL. The remaining values use `.env`, and `.env` is in
 `gitignore` — your settings stay local.
 
@@ -363,7 +363,7 @@ equivalents or override paths.
 | Timestamp authority | Empty per token (no default) | Admin → Tokens → Details | Mandatory per active token; an empty or unreachable value blocks signing (no bypass) and is reported as a warning in Token health |
 | Token/slot/certificate inventory | No records | Admin → Tokens | Full inventory, no default certificate |
 | Certificate use permission | No permissions | Admin → Signing Permissions | Certificate permission per principal; the request selects an explicit `assignmentId` |
-| PIN persistence | Off per token | Admin → Tokens (Add/Edit) | Persistence of the encrypted PIN envelope / worker RSA key across restarts for the active token |
+| PIN lifetime | This worker session (per token) | Admin → Tokens (Add/Edit) | One signing job, this worker session, or across worker restarts; the encrypted envelope/key is never moved into the database |
 
 | Variable | Required | Compose default | Description |
 |---|---|---|---|

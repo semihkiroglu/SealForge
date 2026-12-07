@@ -416,7 +416,7 @@ The archive contains:
 
 It does not contain Docker images, the Docker/OS installation, hardware tokens
 or their keys, USB passthrough, the PC/SC socket, the derived worker trust store,
-or RAM-only PIN material. A default, non-persisted PIN must be entered again
+or RAM-only PIN material. A session or single-job PIN must be entered again
 when the Worker restarts. Preserve the matching installer and access to any
 required images. Stand-alone `.dump` or SQL files are not system backups.
 

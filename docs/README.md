@@ -25,7 +25,8 @@ reference for operators, integrators, and developers.
 - [CA trust store](operator/trust-store.md) — Providing and importing CA
   certificates.
 - [PIN protection and lifecycle](operator/pin-protection.md) — Browser-side
-  encryption, encrypted storage, and short-lived RAM lease.
+  encryption, one-job/session/restart PIN lifetime, encrypted storage, and
+  short-lived RAM lease.
 
 ## Developer guides
 

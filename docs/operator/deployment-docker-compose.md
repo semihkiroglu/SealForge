@@ -137,7 +137,7 @@ POSTGRES_PASSWORD=change-me
 # paths in the Admin → Settings → PKCS#11 Modules (pkcs11.modules) setting. The
 # module, slot, certificate, PIN and timestamp URL are NOT environment
 # variables; they are PostgreSQL records managed from the Admin UI. Timestamp
-# URL and PIN persistence belong to the token record (PKCS11_DIR only selects
+# URL and PIN lifetime belong to the token record (PKCS11_DIR only selects
 # the read-only mount path).
 # PKCS11_DIR=./pkcs11
 # TRUST_DIR=./trust

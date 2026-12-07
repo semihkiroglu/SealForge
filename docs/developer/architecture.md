@@ -54,7 +54,7 @@ V1 has concurrency 1 and a job lease duration of five minutes. The Worker renews
 
 PIN provisioning is only the path browser WebCrypto → Worker public key → encrypted envelope → short-lived RAM lease. There is no plaintext PIN ENV, file, or DB flow. A native access failure zeroizes the PIN and requires explicit administrator recovery with fresh MFA; polling does not perform automatic PIN attempts.
 
-Module/slot, certificate permissions, PIN persistence, timestamp, and other UI-managed runtime settings have no ENV equivalents. Mounting vendor `.so` files read-only is a deployment requirement; which module will be used is determined in the UI. DB connection, internal auth, and secret path bootstrap values are infrastructure settings outside this.
+Module/slot, certificate permissions, PIN lifetime, timestamp, and other UI-managed runtime settings have no ENV equivalents. Mounting vendor `.so` files read-only is a deployment requirement; which module will be used is determined in the UI. DB connection, internal auth, and secret path bootstrap values are infrastructure settings outside this.
 
 The Worker's DB role reads only the required metadata; it cannot modify job owner/target columns and cannot read API key hashes. Updating lifecycle/lease/storage columns and inserting audit records are permitted.
 

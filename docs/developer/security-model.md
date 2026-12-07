@@ -97,8 +97,10 @@ exists.
 - **PIN storage:** The PIN is held as a browser-side encrypted AES-GCM
   envelope (`/var/lib/sealforge/pin/encrypted-pin.blob`). Encryption is done
   with the RSA-2048 key generated inside `EncryptedPinStore`; the private key
-  is process-local and never leaves the worker. Persistence is managed by the
-  token-owned PIN persistence setting.
+  stays in worker memory for session/one-job modes and is stored owner-only in
+  the worker secret volume only in across-restart mode. The token-owned PIN
+  lifetime policy is worker-session, one-job, or across-restart; one-job
+  zeroizes the PIN store after the next processed signing job.
 - **PIN materialization:** The plaintext PIN is decrypted on demand into a
   short-lived, owner-only (0400) lease file under `/dev/shm`. The lease
   directory lives on tmpfs (`size=16m`). `SecretFileMaterializer`
@@ -426,7 +428,7 @@ exists.
   redirect the load. Startup also refuses an enabled registered token row that
   points outside those trusted directories.
   token/slot/certificate inventory, the RFC 3161 timestamp URL and PIN
-  persistence in Admin → Tokens; certificate-use permissions in Admin →
+  lifetime in Admin → Tokens; certificate-use permissions in Admin →
   Signing Permissions. Token/slot/certificate selection is not an environment
   variable.
 - Token re-enable requires an MFA-verified admin with the exact confirmation

@@ -23,7 +23,9 @@ new physical token.
   added without permissions; missing certificates are retired; permissions move
   only when the operator maps an old certificate to a new one.
 - **New token:** attach the new token. The current registration stays visible as
-  the source. Enter the new token PIN and settings, then map every old
+  the source card, and the target list refreshes while the modal is open. Choose
+  the new token PIN lifetime (one job, this worker session, or across worker
+  restarts), enter the PIN and timestamp settings, then map every old
   certificate that has permissions. A certificate with enabled permissions
   requires a target; disabled permissions are visible and can be moved now.
 
@@ -44,13 +46,13 @@ re-enter the PIN. No permission authority moves without an explicit mapping.
 
 1. Verify PostgreSQL is reachable and migrations are current.
 2. `sealforge-secret-init` provisions the internal authentication secret. The Worker exposes no public port; every path except exact `/health` requires the shared secret.
-3. Provide the vendor `.so` through a read-only mount; manage `pkcs11.modules` and `pkcs11.include_opensc` in Admin → Settings → PKCS#11 Modules. Configure the timestamp URL and PIN persistence per token in Admin → Tokens. The bundled OpenSC module is enabled by default and can be disabled; it is never a signing target by itself.
+3. Provide the vendor `.so` through a read-only mount; manage `pkcs11.modules` and `pkcs11.include_opensc` in Admin → Settings → PKCS#11 Modules. Configure the timestamp URL and PIN lifetime per token in Admin → Tokens. The bundled OpenSC module is enabled by default and can be disabled; it is never a signing target by itself.
 4. Select the physical identity in Admin → Tokens → Add Token. A token that requires a PIN or exposes no public certificates remains selectable. Provision the browser-encrypted PIN first; Verify & Save then records the complete authenticated inventory.
 5. Select the user/API Client and an enrolled certificate from the dropdown in Admin → Signing Permissions. Activation requires fresh MFA and live private-key proof. Web/API signing requests must explicitly select a permission.
 6. Verify PIN availability, Jsign, the final verifier, and timestamp connectivity. An empty timestamp URL blocks signing. Queued revocation/disablement, principal disablement/expiry, and token retirement are re-evaluated.
 7. For USB deployments, check the pcscd sidecar and `/run/pcscd/pcscd.comm`. PIN-free smoke tests cover discovery/hardening only.
 
-PostgreSQL is the sole source for UI-managed runtime settings; token/module/slot/certificate/PIN persistence has no ENV override. Bootstrap values such as DB/auth/secret paths remain. There is no plaintext PIN file or development fallback.
+PostgreSQL is the sole source for UI-managed runtime settings; token/module/slot/certificate/PIN lifetime has no ENV override. Bootstrap values such as DB/auth/secret paths remain. There is no plaintext PIN file or development fallback.
 
 ### CA importer failure
 
