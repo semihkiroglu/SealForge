@@ -47,6 +47,8 @@ public class Worker : BackgroundService
         _logger.LogInformation(
             "SealForge Worker starting. WorkerId: {WorkerId}", _workerId);
 
+        await RecoverBlockedJobsAsync(stoppingToken);
+
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -67,6 +69,30 @@ public class Worker : BackgroundService
 
         _logger.LogInformation(
             "SealForge Worker stopping. WorkerId: {WorkerId}", _workerId);
+    }
+
+    private async Task RecoverBlockedJobsAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            using var scope = _serviceProvider.CreateScope();
+            var queueService = scope.ServiceProvider.GetRequiredService<SigningJobQueueService>();
+            var requeued = await queueService.RequeueBlockedJobsWithUnlockedKeyAsync(stoppingToken);
+            if (requeued > 0)
+            {
+                _logger.LogInformation(
+                    "Requeued {Count} token-blocked job(s) after startup key-state recovery.",
+                    requeued);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Startup token-blocked job recovery failed.");
+        }
     }
 
     /// <summary>

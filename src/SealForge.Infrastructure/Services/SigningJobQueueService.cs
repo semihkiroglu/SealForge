@@ -91,6 +91,39 @@ public class SigningJobQueueService
     }
 
     /// <summary>
+    /// Re-queues jobs that were blocked by a token soft-lock once that token's
+    /// key access state is unlocked. Startup recovery covers blocked jobs left
+    /// behind by an older worker or a re-enable that completed while the worker
+    /// was offline.
+    /// </summary>
+    public async Task<int> RequeueBlockedJobsWithUnlockedKeyAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var activeToken = await _context.RegisteredTokens.AsNoTracking()
+            .SingleOrDefaultAsync(token => token.Enabled, cancellationToken);
+        if (activeToken is null)
+            return 0;
+
+        var keyInstanceId = $"token:{activeToken.Id:N}";
+        var keyState = await _context.KeyAccessStates.AsNoTracking()
+            .SingleOrDefaultAsync(state => state.KeyInstanceId == keyInstanceId, cancellationToken);
+        if (keyState is { IsLocked: true })
+            return 0;
+
+        var jobs = await _context.SigningJobs
+            .Where(job => job.Status == SigningJobStatus.BlockedByTokenState &&
+                job.RegisteredTokenId == activeToken.Id)
+            .ToListAsync(cancellationToken);
+        foreach (var job in jobs)
+            job.RequeueAfterTokenReEnable();
+
+        if (jobs.Count > 0)
+            await _context.SaveChangesAsync(cancellationToken);
+
+        return jobs.Count;
+    }
+
+    /// <summary>
     /// Renew/extend a lease. Only the worker that holds the lease can renew.
     /// </summary>
     public async Task<bool> TryRenewLeaseAsync(
