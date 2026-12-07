@@ -42,7 +42,7 @@ re-enter the PIN. No permission authority moves without an explicit mapping.
 
 ## Startup
 
-1. Verify PostgreSQL and migrations. If a migration fails on an old signing schema, do not delete data; follow the [upgrade procedure](../contracts/signing-permissions-upgrade.md).
+1. Verify PostgreSQL and migrations. If a migration fails on an old signing schema, do not delete data; follow the [upgrade procedure](signing-permissions-upgrade.md).
 2. `sealforge-secret-init` provisions the internal authentication secret. The Worker exposes no public port; every path except exact `/health` requires the shared secret.
 3. Provide the vendor `.so` through a read-only mount; manage `pkcs11.modules` and `pkcs11.include_opensc` in Admin → Settings → PKCS#11 Modules. Configure the timestamp URL and PIN persistence per token in Admin → Tokens. The bundled OpenSC module is enabled by default and can be disabled; it is never a signing target by itself.
 4. Select the physical identity in Admin → Tokens → Add Token. A token that requires a PIN or exposes no public certificates remains selectable. Provision the browser-encrypted PIN first; Verify & Save then records the complete authenticated inventory.
@@ -192,4 +192,4 @@ Data volumes are kept by default. See the [TUI guide](tui-installer.md#uninstall
 | Foreign job returns 404 | Owner boundary; a UUID is not authorization |
 | Download denied | The client's own job, download scope, ReadyForDownload, and retention |
 
-Also verify [physical E2E](physical-token-smoke-test.md), the [security model](../developer/security-model.md), and [upgrade requirements](../contracts/signing-permissions-upgrade.md).
+Also verify [physical E2E](physical-token-smoke-test.md), the [security model](../developer/security-model.md), and [upgrade requirements](signing-permissions-upgrade.md).

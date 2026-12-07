@@ -51,4 +51,4 @@ docker compose restart --no-deps sealforge-pcscd
 
 Plain `docker compose restart sealforge-pcscd` can cascade to the Worker through dependency restart configuration, interrupt active work, and lose the ephemeral key. Use the deployment's same Compose file list.
 
-The [deployment](deployment-docker-compose.md), [security model](../developer/security-model.md), [Tokens contract](../contracts/tokens-ui.md), and [upgrade](../contracts/signing-permissions-upgrade.md) guides also apply.
+The [deployment](deployment-docker-compose.md), [security model](../developer/security-model.md), and [upgrade](signing-permissions-upgrade.md) guides also apply.
