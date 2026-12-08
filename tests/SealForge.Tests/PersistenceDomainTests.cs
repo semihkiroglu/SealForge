@@ -160,6 +160,23 @@ public class SigningJobStatusTests
     }
 
     [Fact]
+    public void SigningJob_NupkgLimitOverride_RequiresApprovalAndSurvivesApproval()
+    {
+        var job = new SigningJob("package.nupkg", ArtifactType.Nupkg);
+
+        job.AuthorizeNupkgInnerLimitOverride(requireAdminApproval: true);
+        job.Enqueue();
+
+        Assert.True(job.NupkgInnerLimitOverride);
+        Assert.Equal(SigningJobStatus.PendingApproval, job.Status);
+
+        job.Approve();
+
+        Assert.True(job.NupkgInnerLimitOverride);
+        Assert.Equal(SigningJobStatus.Queued, job.Status);
+    }
+
+    [Fact]
     public void SigningJob_Expire_SetsExpired()
     {
         var job = new SigningJob("test-file.exe", ArtifactType.Exe);

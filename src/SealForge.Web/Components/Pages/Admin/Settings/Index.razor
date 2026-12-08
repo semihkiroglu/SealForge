@@ -283,6 +283,52 @@ else
                                          HelperText="Select an available IANA time zone." />
                     </div>
                     break;
+
+                case 4:
+                    <div class="sf-settings-panel__content">
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                            Limits are checked before any package-internal .exe or .dll is signed. They bound ZIP parsing, disk use and token-signing time.
+                        </MudText>
+                        <MudGrid>
+                            <MudItem xs="12" md="6">
+                                <SettingField OnReset="@ResetNupkgInnerMaxEntries" ResetLabel="Reset NUPKG entry limit to recommended">
+                                    <MudNumericField T="int" @bind-Value="_nupkgInnerMaxEntries" Label="NUPKG inner entry limit"
+                                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                                     Min="@RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMinimum"
+                                                     Max="@RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMaximum" />
+                                </SettingField>
+                                <SettingHint Recommended="50000" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMaximum" />
+                            </MudItem>
+                            <MudItem xs="12" md="6">
+                                <SettingField OnReset="@ResetNupkgInnerMaxTargets" ResetLabel="Reset NUPKG file limit to recommended">
+                                    <MudNumericField T="int" @bind-Value="_nupkgInnerMaxTargets" Label="NUPKG inner file limit"
+                                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                                     Min="@RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMinimum"
+                                                     Max="@RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMaximum" />
+                                </SettingField>
+                                <SettingHint Recommended="64" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMaximum" />
+                            </MudItem>
+                            <MudItem xs="12" md="6">
+                                <SettingField OnReset="@ResetNupkgInnerMaxEntryMiB" ResetLabel="Reset NUPKG per-file limit to recommended">
+                                    <MudNumericField T="int" @bind-Value="_nupkgInnerMaxEntryMiB" Label="NUPKG inner per-file limit (MiB)"
+                                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                                     Min="@RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMinimum"
+                                                     Max="@RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMaximum" />
+                                </SettingField>
+                                <SettingHint Recommended="512" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMaximum" />
+                            </MudItem>
+                            <MudItem xs="12" md="6">
+                                <SettingField OnReset="@ResetNupkgInnerMaxTotalMiB" ResetLabel="Reset NUPKG total limit to recommended">
+                                    <MudNumericField T="int" @bind-Value="_nupkgInnerMaxTotalMiB" Label="NUPKG inner total limit (MiB)"
+                                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                                     Min="@RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMinimum"
+                                                     Max="@RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMaximum" />
+                                </SettingField>
+                                <SettingHint Recommended="1024" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMaximum" />
+                            </MudItem>
+                        </MudGrid>
+                    </div>
+                    break;
             }
 
             <div class="sf-settings-actions d-flex justify-end align-center gap-3">
@@ -324,7 +370,8 @@ else
         ("Artifact Retention", Icons.Material.Filled.DeleteSweep),
         ("PKCS#11 Modules", Icons.Material.Filled.Extension),
         ("Authentication & MFA", Icons.Material.Filled.Security),
-        ("Display", Icons.Material.Filled.Schedule)
+        ("Display", Icons.Material.Filled.Schedule),
+        ("NUPKG Inner Signing", Icons.Material.Filled.Inventory2)
     };
 
     private bool _debugRetention;
@@ -339,6 +386,10 @@ else
     private string _pkcs11Modules = "";
     private bool _includeOpenSc = RuntimeConfigurationDefaults.IncludeOpenScDefault;
     private string _displayTimeZone = RuntimeConfigurationDefaults.DisplayTimeZoneDefault;
+    private int _nupkgInnerMaxEntries = RuntimeConfigurationDefaults.NupkgInnerMaxEntriesDefault;
+    private int _nupkgInnerMaxTargets = RuntimeConfigurationDefaults.NupkgInnerMaxTargetsDefault;
+    private int _nupkgInnerMaxEntryMiB = RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBDefault;
+    private int _nupkgInnerMaxTotalMiB = RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBDefault;
     private string _moduleFilter = "";
     private bool _showRawModuleEditor;
     private IReadOnlyList<string> _moduleCandidates = [];
@@ -359,7 +410,11 @@ else
         || _mfaFreshnessWindow != (int)_loadedSnapshot.MfaFreshnessWindow.TotalMinutes
         || _pkcs11Modules != _loadedSnapshot.Pkcs11Modules
         || _includeOpenSc != _loadedSnapshot.IncludeOpenSc
-        || _displayTimeZone != _loadedSnapshot.DisplayTimeZone;
+        || _displayTimeZone != _loadedSnapshot.DisplayTimeZone
+        || _nupkgInnerMaxEntries != _loadedSnapshot.NupkgInnerMaxEntries
+        || _nupkgInnerMaxTargets != _loadedSnapshot.NupkgInnerMaxTargets
+        || _nupkgInnerMaxEntryMiB != _loadedSnapshot.NupkgInnerMaxEntryMiB
+        || _nupkgInnerMaxTotalMiB != _loadedSnapshot.NupkgInnerMaxTotalMiB;
 
     private bool _isValid =>
         InRange(_neverDownloadedTtl, RuntimeConfigurationDefaults.NeverDownloadedTtlMinimumMinutes, RuntimeConfigurationDefaults.NeverDownloadedTtlMaximumMinutes)
@@ -370,6 +425,10 @@ else
         && InRange(_sessionIdleTimeout, RuntimeConfigurationDefaults.SessionIdleTimeoutMinimumMinutes, RuntimeConfigurationDefaults.SessionIdleTimeoutMaximumMinutes)
         && InRange(_sessionAbsoluteLifetime, RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMinimumMinutes, RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMaximumMinutes)
         && InRange(_mfaFreshnessWindow, RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes, RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes)
+        && InRange(_nupkgInnerMaxEntries, RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMinimum, RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMaximum)
+        && InRange(_nupkgInnerMaxTargets, RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMinimum, RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMaximum)
+        && InRange(_nupkgInnerMaxEntryMiB, RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMinimum, RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMaximum)
+        && InRange(_nupkgInnerMaxTotalMiB, RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMinimum, RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMaximum)
         && TimeZoneConversion.TryFind(_displayTimeZone, out _);
 
     protected override async Task OnInitializedAsync()
@@ -412,6 +471,10 @@ else
         _pkcs11Modules = _loadedSnapshot.Pkcs11Modules;
         _includeOpenSc = _loadedSnapshot.IncludeOpenSc;
         _displayTimeZone = _loadedSnapshot.DisplayTimeZone;
+        _nupkgInnerMaxEntries = _loadedSnapshot.NupkgInnerMaxEntries;
+        _nupkgInnerMaxTargets = _loadedSnapshot.NupkgInnerMaxTargets;
+        _nupkgInnerMaxEntryMiB = _loadedSnapshot.NupkgInnerMaxEntryMiB;
+        _nupkgInnerMaxTotalMiB = _loadedSnapshot.NupkgInnerMaxTotalMiB;
         _loading = false;
         _accessDenied = false;
         _awaitingInitialMfa = false;
@@ -543,7 +606,11 @@ else
                 (RuntimeConfigurationDefaults.MfaFreshnessWindowKey, _mfaFreshnessWindow.ToString(CultureInfo.InvariantCulture)),
                 (RuntimeConfigurationDefaults.Pkcs11ModulesKey, _pkcs11Modules),
                 (RuntimeConfigurationDefaults.IncludeOpenScKey, _includeOpenSc ? "true" : "false"),
-                (RuntimeConfigurationDefaults.DisplayTimeZoneKey, _displayTimeZone)
+                (RuntimeConfigurationDefaults.DisplayTimeZoneKey, _displayTimeZone),
+                (RuntimeConfigurationDefaults.NupkgInnerMaxEntriesKey, _nupkgInnerMaxEntries.ToString(CultureInfo.InvariantCulture)),
+                (RuntimeConfigurationDefaults.NupkgInnerMaxTargetsKey, _nupkgInnerMaxTargets.ToString(CultureInfo.InvariantCulture)),
+                (RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBKey, _nupkgInnerMaxEntryMiB.ToString(CultureInfo.InvariantCulture)),
+                (RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBKey, _nupkgInnerMaxTotalMiB.ToString(CultureInfo.InvariantCulture))
             };
 
             var authorization = await AdminAuthorization.GetCurrentAsync();
@@ -663,6 +730,12 @@ else
             case 3:
                 _displayTimeZone = RuntimeConfigurationDefaults.DisplayTimeZoneDefault;
                 break;
+            case 4:
+                ResetNupkgInnerMaxEntries();
+                ResetNupkgInnerMaxTargets();
+                ResetNupkgInnerMaxEntryMiB();
+                ResetNupkgInnerMaxTotalMiB();
+                break;
         }
     }
 
@@ -675,6 +748,10 @@ else
     private void ResetSessionIdleTimeout() => _sessionIdleTimeout = RuntimeConfigurationDefaults.SessionIdleTimeoutDefaultMinutes;
     private void ResetSessionAbsoluteLifetime() => _sessionAbsoluteLifetime = RuntimeConfigurationDefaults.SessionAbsoluteLifetimeDefaultMinutes;
     private void ResetMfaFreshnessWindow() => _mfaFreshnessWindow = RuntimeConfigurationDefaults.MfaFreshnessWindowDefaultMinutes;
+    private void ResetNupkgInnerMaxEntries() => _nupkgInnerMaxEntries = RuntimeConfigurationDefaults.NupkgInnerMaxEntriesDefault;
+    private void ResetNupkgInnerMaxTargets() => _nupkgInnerMaxTargets = RuntimeConfigurationDefaults.NupkgInnerMaxTargetsDefault;
+    private void ResetNupkgInnerMaxEntryMiB() => _nupkgInnerMaxEntryMiB = RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBDefault;
+    private void ResetNupkgInnerMaxTotalMiB() => _nupkgInnerMaxTotalMiB = RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBDefault;
 
     private static bool InRange(int value, int minimum, int maximum)
         => value >= minimum && value <= maximum;

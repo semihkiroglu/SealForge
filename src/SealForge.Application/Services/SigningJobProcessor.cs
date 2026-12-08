@@ -1,5 +1,6 @@
 using System.IO;
 using System.Security.Cryptography;
+using SealForge.Application;
 using SealForge.Application.Interfaces;
 using SealForge.Application.Dtos;
 using SealForge.Domain.Entities;
@@ -31,6 +32,7 @@ public class SigningJobProcessor
     private readonly NupkgInnerSigningLimits _nupkgLimits;
     private readonly string _nupkgWorkspaceRoot;
     private readonly Func<string, long> _availableFreeSpace;
+    private readonly IRuntimeConfigurationService? _runtimeConfiguration;
 
     /// <summary>Audit stage label for the package-internal signing step.</summary>
     private const string NupkgInnerStage = "NupkgInnerSign";
@@ -79,7 +81,8 @@ public class SigningJobProcessor
         NupkgInnerSigningPreflight? nupkgPreflight = null,
         NupkgInnerSigningLimits? nupkgLimits = null,
         string? nupkgWorkspaceRoot = null,
-        Func<string, long>? availableFreeSpace = null)
+        Func<string, long>? availableFreeSpace = null,
+        IRuntimeConfigurationService? runtimeConfiguration = null)
     {
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
         _keyAccessProvider = keyAccessProvider ?? throw new ArgumentNullException(nameof(keyAccessProvider));
@@ -95,6 +98,7 @@ public class SigningJobProcessor
             ? Path.Combine(Path.GetTempPath(), "sealforge-nupkg")
             : nupkgWorkspaceRoot;
         _availableFreeSpace = availableFreeSpace ?? DefaultAvailableFreeSpace;
+        _runtimeConfiguration = runtimeConfiguration;
     }
 
     /// <summary>
@@ -515,8 +519,9 @@ public class SigningJobProcessor
         NupkgInnerPackageWorkspace? workspace = null;
         try
         {
+            var limits = await ResolveNupkgLimitsAsync(job, cancellationToken);
             var preflight = await _nupkgPreflight.InspectAsync(
-                packagePath, job.NupkgInnerArtifactTypes, _nupkgLimits, ct);
+                packagePath, job.NupkgInnerArtifactTypes, limits, ct);
             if (!preflight.Success)
                 return new NupkgInnerOutcome(null, await FailInnerAsync(
                     job,
@@ -528,7 +533,7 @@ public class SigningJobProcessor
                 packagePath,
                 preflight.SelectedEntries,
                 _nupkgWorkspaceRoot,
-                _nupkgLimits,
+                limits,
                 _availableFreeSpace,
                 ct);
 
@@ -630,6 +635,25 @@ public class SigningJobProcessor
             NupkgInnerStage, message, cancellationToken);
         await CleanupFailedArtifacts(job, cancellationToken);
         return job.Status;
+    }
+
+    private async Task<NupkgInnerSigningLimits> ResolveNupkgLimitsAsync(
+        SigningJob job,
+        CancellationToken cancellationToken)
+    {
+        if (_runtimeConfiguration is null)
+        {
+            return job.NupkgInnerLimitOverride
+                ? RuntimeConfigurationDefaults.CreateNupkgInnerLimits(
+                    RuntimeConfigurationDefaults.DefaultSnapshot,
+                    useHardMaximums: true)
+                : _nupkgLimits;
+        }
+
+        var configuration = await _runtimeConfiguration.RefreshAsync(cancellationToken);
+        return RuntimeConfigurationDefaults.CreateNupkgInnerLimits(
+            configuration,
+            useHardMaximums: job.NupkgInnerLimitOverride);
     }
 
     private static TimeSpan ComputeNupkgInnerBudget(SigningJob job)

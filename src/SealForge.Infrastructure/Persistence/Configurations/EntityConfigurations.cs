@@ -18,6 +18,7 @@ public class SigningJobConfiguration : IEntityTypeConfiguration<SigningJob>
         builder.Property(e => e.FailureReason).HasMaxLength(2000);
         builder.Property(e => e.ErrorCode).HasMaxLength(100);
         builder.Property(e => e.NupkgInnerArtifactTypes).HasConversion<int>().HasDefaultValue((ArtifactType)0);
+        builder.Property(e => e.NupkgInnerLimitOverride).HasDefaultValue(false);
         builder.Property(e => e.FailureDetail).HasMaxLength(4000);
         builder.Property(e => e.InputArtifactReference).HasMaxLength(2048);
         builder.Property(e => e.OutputArtifactReference).HasMaxLength(2048);
@@ -218,6 +219,7 @@ public class SigningAssignmentConfiguration : IEntityTypeConfiguration<SigningAs
         builder.Property(e => e.Name).HasMaxLength(255).IsRequired();
         builder.Property(e => e.Revision).IsConcurrencyToken();
         builder.Property(e => e.RequiresAdminApproval).HasDefaultValue(false);
+        builder.Property(e => e.NupkgInnerLimitPolicy).HasConversion<int>().HasDefaultValue(NupkgInnerLimitPolicy.Reject);
         builder.HasOne(e => e.TokenCertificate).WithMany().HasForeignKey(e => e.TokenCertificateId)
             .OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);

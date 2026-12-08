@@ -5,6 +5,7 @@
 @using Microsoft.Extensions.DependencyInjection
 @using SealForge.Application.Dtos
 @using SealForge.Application.Interfaces
+@using SealForge.Application.Services
 @using SealForge.Domain.Entities
 @using SealForge.Domain.Enums
 @using SealForge.Infrastructure.Persistence
@@ -30,6 +31,7 @@
 @inject IJSRuntime JS
 @inject IPagePollingTimerFactory PagePollingTimerFactory
 @inject SigningJobActions JobActions
+@inject NupkgInnerLimitPolicyEvaluator NupkgLimitPolicy
 @inject NavigationManager Navigation
 
 <PageTitle>Jobs — SealForge</PageTitle>
@@ -959,6 +961,35 @@ else
             var innerSelection = detection.DetectedType == ArtifactType.Nupkg ? InnerSelection : 0;
             if (innerSelection != 0)
                 job.SelectNupkgInnerArtifacts(innerSelection);
+
+            if (job.NupkgInnerArtifactTypes != 0)
+            {
+                var packagePath = await ArtifactStorage.PrepareForProcessingAsync(
+                    inputArtifactReference,
+                    cancellationToken);
+                var limitDecision = await NupkgLimitPolicy.EvaluateAsync(
+                    packagePath,
+                    job.NupkgInnerArtifactTypes,
+                    currentPermission.Assignment!.NupkgInnerLimitPolicy,
+                    cancellationToken);
+                if (limitDecision.Error is not null)
+                {
+                    await DeleteInputSafeAsync(inputArtifactReference);
+                    inputArtifactReference = null;
+                    FailUpload(upload, limitDecision.Error);
+                    await RecordAccessSafeAsync(
+                        AuditOutcomes.Failure,
+                        StatusCodes.Status400BadRequest,
+                        userId,
+                        reason: "NUPKG inner-signing limit exceeded",
+                        fileName: fileName);
+                    return false;
+                }
+
+                if (limitDecision.AllowHardMaximums)
+                    job.AuthorizeNupkgInnerLimitOverride(limitDecision.RequireAdminApproval);
+            }
+
             job.Enqueue();
 
             pendingJob = job;

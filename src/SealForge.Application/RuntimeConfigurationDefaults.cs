@@ -1,4 +1,5 @@
 using System.Globalization;
+using SealForge.Application.Services;
 
 namespace SealForge.Application;
 
@@ -23,6 +24,10 @@ public static class RuntimeConfigurationDefaults
     public const string Pkcs11ModuleDirectory = "/usr/lib/pkcs11";
     public const string IncludeOpenScKey = "pkcs11.include_opensc";
     public const string DisplayTimeZoneKey = "display.time_zone";
+    public const string NupkgInnerMaxEntriesKey = "nupkg.inner.max_entries";
+    public const string NupkgInnerMaxTargetsKey = "nupkg.inner.max_targets";
+    public const string NupkgInnerMaxEntryMiBKey = "nupkg.inner.max_entry_mib";
+    public const string NupkgInnerMaxTotalMiBKey = "nupkg.inner.max_total_mib";
 
     public const int MinutesPerHour = 60;
     public const int MinutesPerDay = 24 * MinutesPerHour;
@@ -70,6 +75,22 @@ public static class RuntimeConfigurationDefaults
     public const bool IncludeOpenScDefault = true;
     public const string DisplayTimeZoneDefault = "UTC";
 
+    public const int NupkgInnerMaxEntriesDefault = 50_000;
+    public const int NupkgInnerMaxEntriesMinimum = 100;
+    public const int NupkgInnerMaxEntriesMaximum = 200_000;
+
+    public const int NupkgInnerMaxTargetsDefault = 64;
+    public const int NupkgInnerMaxTargetsMinimum = 1;
+    public const int NupkgInnerMaxTargetsMaximum = 256;
+
+    public const int NupkgInnerMaxEntryMiBDefault = 512;
+    public const int NupkgInnerMaxEntryMiBMinimum = 1;
+    public const int NupkgInnerMaxEntryMiBMaximum = 2048;
+
+    public const int NupkgInnerMaxTotalMiBDefault = 1024;
+    public const int NupkgInnerMaxTotalMiBMinimum = 1;
+    public const int NupkgInnerMaxTotalMiBMaximum = 4096;
+
     public static readonly RuntimeConfigurationSnapshot DefaultSnapshot = new(
         DebugRetention: false,
         NeverDownloadedTtl: TimeSpan.FromMinutes(NeverDownloadedTtlDefaultMinutes),
@@ -82,7 +103,24 @@ public static class RuntimeConfigurationDefaults
         MfaFreshnessWindow: TimeSpan.FromMinutes(MfaFreshnessWindowDefaultMinutes),
         Pkcs11Modules: Pkcs11ModulesDefault,
         IncludeOpenSc: IncludeOpenScDefault,
-        DisplayTimeZone: DisplayTimeZoneDefault);
+        DisplayTimeZone: DisplayTimeZoneDefault,
+        NupkgInnerMaxEntries: NupkgInnerMaxEntriesDefault,
+        NupkgInnerMaxTargets: NupkgInnerMaxTargetsDefault,
+        NupkgInnerMaxEntryMiB: NupkgInnerMaxEntryMiBDefault,
+        NupkgInnerMaxTotalMiB: NupkgInnerMaxTotalMiBDefault);
+
+    /// <summary>
+    /// Maps the runtime values to the preflight limits. The maximum variant is
+    /// used only for an explicit permission override and still keeps the hard
+    /// safety ceilings.
+    /// </summary>
+    public static NupkgInnerSigningLimits CreateNupkgInnerLimits(
+        RuntimeConfigurationSnapshot snapshot,
+        bool useHardMaximums = false) => new(
+        useHardMaximums ? NupkgInnerMaxEntriesMaximum : snapshot.NupkgInnerMaxEntries,
+        useHardMaximums ? NupkgInnerMaxTargetsMaximum : snapshot.NupkgInnerMaxTargets,
+        (useHardMaximums ? NupkgInnerMaxEntryMiBMaximum : snapshot.NupkgInnerMaxEntryMiB) * 1024L * 1024L,
+        (useHardMaximums ? NupkgInnerMaxTotalMiBMaximum : snapshot.NupkgInnerMaxTotalMiB) * 1024L * 1024L);
 
     public static IReadOnlyList<RuntimeConfigurationDefinition> Definitions { get; } =
     [
@@ -187,7 +225,39 @@ public static class RuntimeConfigurationDefaults
             null,
             null,
             IsText: true,
-            MaximumLength: 128)
+            MaximumLength: 128),
+        new(
+            NupkgInnerMaxEntriesKey,
+            "NUPKG inner entry limit",
+            "Maximum ZIP entries inspected before inner signing is refused.",
+            "Entries",
+            NupkgInnerMaxEntriesDefault.ToString(CultureInfo.InvariantCulture),
+            NupkgInnerMaxEntriesMinimum,
+            NupkgInnerMaxEntriesMaximum),
+        new(
+            NupkgInnerMaxTargetsKey,
+            "NUPKG inner file limit",
+            "Maximum number of .exe/.dll files signed inside one NuGet package.",
+            "Files",
+            NupkgInnerMaxTargetsDefault.ToString(CultureInfo.InvariantCulture),
+            NupkgInnerMaxTargetsMinimum,
+            NupkgInnerMaxTargetsMaximum),
+        new(
+            NupkgInnerMaxEntryMiBKey,
+            "NUPKG inner per-file limit",
+            "Maximum size of one inner file signed inside a NuGet package.",
+            "MiB",
+            NupkgInnerMaxEntryMiBDefault.ToString(CultureInfo.InvariantCulture),
+            NupkgInnerMaxEntryMiBMinimum,
+            NupkgInnerMaxEntryMiBMaximum),
+        new(
+            NupkgInnerMaxTotalMiBKey,
+            "NUPKG inner total limit",
+            "Maximum total size of the inner files signed inside a NuGet package.",
+            "MiB",
+            NupkgInnerMaxTotalMiBDefault.ToString(CultureInfo.InvariantCulture),
+            NupkgInnerMaxTotalMiBMinimum,
+            NupkgInnerMaxTotalMiBMaximum)
     ];
 
     public static RuntimeConfigurationDefinition GetDefinition(string key)
@@ -219,7 +289,11 @@ public sealed record RuntimeConfigurationSnapshot(
     TimeSpan MfaFreshnessWindow,
     string Pkcs11Modules = RuntimeConfigurationDefaults.Pkcs11ModulesDefault,
     bool IncludeOpenSc = RuntimeConfigurationDefaults.IncludeOpenScDefault,
-    string DisplayTimeZone = RuntimeConfigurationDefaults.DisplayTimeZoneDefault)
+    string DisplayTimeZone = RuntimeConfigurationDefaults.DisplayTimeZoneDefault,
+    int NupkgInnerMaxEntries = RuntimeConfigurationDefaults.NupkgInnerMaxEntriesDefault,
+    int NupkgInnerMaxTargets = RuntimeConfigurationDefaults.NupkgInnerMaxTargetsDefault,
+    int NupkgInnerMaxEntryMiB = RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBDefault,
+    int NupkgInnerMaxTotalMiB = RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBDefault)
 {
     public static RuntimeConfigurationSnapshot Defaults => RuntimeConfigurationDefaults.DefaultSnapshot;
 }

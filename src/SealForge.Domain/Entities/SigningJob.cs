@@ -53,6 +53,12 @@ public class SigningJob
     /// Authenticode signature. Zero means package-only signing.
     /// </summary>
     public ArtifactType NupkgInnerArtifactTypes { get; private set; }
+    /// <summary>
+    /// True when this job may use the hard NUPKG inner-signing ceilings instead
+    /// of the configured limits. Set only for an allowing permission or after
+    /// an administrator approved a limit-exceedance job.
+    /// </summary>
+    public bool NupkgInnerLimitOverride { get; private set; }
     public string? CertificateThumbprint { get; private set; }
     public string? CertificateFingerprint { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
@@ -148,6 +154,23 @@ public class SigningJob
             throw new ArgumentException("Only .exe and .dll files can be signed inside a NuGet package.", nameof(innerTypes));
 
         NupkgInnerArtifactTypes = innerTypes;
+    }
+
+    /// <summary>
+    /// Allows this job to use the hard inner-signing ceilings. When
+    /// <paramref name="requireAdminApproval"/> is true the job is held in
+    /// PendingApproval until an administrator approves it.
+    /// </summary>
+    public void AuthorizeNupkgInnerLimitOverride(bool requireAdminApproval)
+    {
+        if (Status != SigningJobStatus.Created)
+            throw new InvalidOperationException("The NUPKG limit override cannot change after enqueue.");
+        if (ArtifactType != ArtifactType.Nupkg)
+            throw new InvalidOperationException("A NUPKG limit override requires a NuGet package.");
+
+        NupkgInnerLimitOverride = true;
+        if (requireAdminApproval)
+            RequiresAdminApproval = true;
     }
 
     /// <summary>

@@ -31,7 +31,7 @@ The worker uses the .NET 10 SDK, Java 17, and pinned Jsign 7.5. NUPKG verificati
 
 - `registered_tokens`: module, serial, and manufacturer identity of the physical record, plus the last-seen slot. A single enabled token in V1.
 - `token_certificates`: the full public X.509 inventory on the token; real DER, SHA-1 thumbprint, SHA-256 fingerprint, and CKA_ID. There is no default certificate.
-- `signing_permissions`: permission for exactly one user or API Client to use a single inventory certificate. Different principals can be authorized for the same certificate.
+- `signing_permissions`: permission for exactly one user or API Client to use a single inventory certificate. Different principals can be authorized for the same certificate. Each permission carries a NUPKG inner-limit policy: reject, require administrator approval, or allow up to the hard safety ceilings.
 - `signing_jobs`: immutable permission revision/token/certificate snapshot with owner. An API job carries `ApiClientId`; a Web job carries `UserId`.
 - `key_access_states`: PIN/key failure soft-lock state per registered physical token.
 - `runtime_configuration`: UI-managed settings; the Worker reads them from PostgreSQL.

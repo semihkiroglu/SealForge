@@ -13,7 +13,7 @@ public sealed class RuntimeConfigurationTests
     [Fact]
     public void Catalog_contains_bounded_runtime_settings_with_required_defaults()
     {
-        Assert.Equal(12, RuntimeConfigurationDefaults.Definitions.Count);
+        Assert.Equal(16, RuntimeConfigurationDefaults.Definitions.Count);
         Assert.Equal(15, RuntimeConfigurationDefaults.SessionIdleTimeoutDefaultMinutes);
         Assert.Equal(60, RuntimeConfigurationDefaults.SessionAbsoluteLifetimeDefaultMinutes);
         Assert.Equal(5, RuntimeConfigurationDefaults.MfaFreshnessWindowDefaultMinutes);
@@ -39,6 +39,10 @@ public sealed class RuntimeConfigurationTests
         Assert.Equal("", RuntimeConfigurationDefaults.DefaultSnapshot.Pkcs11Modules);
         Assert.True(RuntimeConfigurationDefaults.DefaultSnapshot.IncludeOpenSc);
         Assert.Equal("UTC", RuntimeConfigurationDefaults.DefaultSnapshot.DisplayTimeZone);
+        Assert.Equal(50_000, RuntimeConfigurationDefaults.DefaultSnapshot.NupkgInnerMaxEntries);
+        Assert.Equal(64, RuntimeConfigurationDefaults.DefaultSnapshot.NupkgInnerMaxTargets);
+        Assert.Equal(512, RuntimeConfigurationDefaults.DefaultSnapshot.NupkgInnerMaxEntryMiB);
+        Assert.Equal(1024, RuntimeConfigurationDefaults.DefaultSnapshot.NupkgInnerMaxTotalMiB);
 
         // Legacy V1 preview alias keys are gone from the catalog; they are not readable or writable.
         Assert.DoesNotContain(

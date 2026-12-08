@@ -4,6 +4,7 @@
 @using SealForge.Application.Interfaces
 @using SealForge.Application.Services
 @using SealForge.Domain.Entities
+@using SealForge.Domain.Enums
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
@@ -153,6 +154,14 @@
                     <MudCheckBox T="bool" @bind-Value="formRequiresAdminApproval" Disabled="@_saving"
                                  Label="Require administrator approval before signing" />
                 </MudItem>
+                <MudItem xs="12">
+                    <MudSelect T="NupkgInnerLimitPolicy" @bind-Value="formNupkgInnerLimitPolicy" Disabled="@_saving"
+                               Label="When NUPKG inner-signing limits are exceeded" Variant="Variant.Outlined" FullWidth="true">
+                        <MudSelectItem T="NupkgInnerLimitPolicy" Value="@NupkgInnerLimitPolicy.Reject">Reject the upload</MudSelectItem>
+                        <MudSelectItem T="NupkgInnerLimitPolicy" Value="@NupkgInnerLimitPolicy.RequireAdminApproval">Require administrator approval</MudSelectItem>
+                        <MudSelectItem T="NupkgInnerLimitPolicy" Value="@NupkgInnerLimitPolicy.Allow">Allow up to hard safety ceilings</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
                 @if (!HasUsableTokenAndCertificate)
                 {
                     <MudItem xs="12">
@@ -262,6 +271,7 @@ else
                     </MudTd>
                     <MudTd DataLabel="Enabled">@(assignment.Enabled ? "Yes" : "No")</MudTd>
                     <MudTd DataLabel="Approval">@(assignment.RequiresAdminApproval ? "Required" : "Not required")</MudTd>
+                    <MudTd DataLabel="NUPKG limit">@NupkgLimitPolicyLabel(assignment.NupkgInnerLimitPolicy)</MudTd>
                     <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
@@ -305,6 +315,7 @@ else
     private List<TokenCertificate> availableCertificates = new();
     private bool formEnabled = true;
     private bool formRequiresAdminApproval;
+    private NupkgInnerLimitPolicy formNupkgInnerLimitPolicy = NupkgInnerLimitPolicy.Reject;
     private Guid? editingAssignmentId;
     private bool _showMfaReVerification;
     private string _mfaActionDescription = "this action";
@@ -562,6 +573,13 @@ else
             ? client.Name
             : $"{client.Name} (owner: {UserLabel(client.OwnerUser)})";
 
+    private static string NupkgLimitPolicyLabel(NupkgInnerLimitPolicy policy) => policy switch
+    {
+        NupkgInnerLimitPolicy.Allow => "Allow",
+        NupkgInnerLimitPolicy.RequireAdminApproval => "Approval",
+        _ => "Reject"
+    };
+
     private string PrincipalDisplayName(SigningAssignment assignment)
     {
         if (assignment.ApiClient is not null)
@@ -629,6 +647,7 @@ else
         formCertificateId = assignment.TokenCertificateId;
         formEnabled = assignment.Enabled;
         formRequiresAdminApproval = assignment.RequiresAdminApproval;
+        formNupkgInnerLimitPolicy = assignment.NupkgInnerLimitPolicy;
         _showDeleteConfirmation = false;
         _showDisableConfirmation = false;
         _showPermissionDialog = true;
@@ -656,6 +675,7 @@ else
         formCertificateId = null;
         formEnabled = true;
         formRequiresAdminApproval = false;
+        formNupkgInnerLimitPolicy = NupkgInnerLimitPolicy.Reject;
         _showDeleteConfirmation = false;
         _showDisableConfirmation = false;
     }
@@ -713,7 +733,8 @@ else
                 apiClientId,
                 selectedCertificate.Id,
                 formEnabled,
-                formRequiresAdminApproval);
+                formRequiresAdminApproval,
+                formNupkgInnerLimitPolicy);
 
             if (editingAssignmentId.HasValue)
             {

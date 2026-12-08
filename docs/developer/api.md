@@ -234,7 +234,7 @@ The failure is asynchronous, so poll the job status for:
 | `NUPKG_INNER_NONE_FOUND` | No file matched the selected extensions |
 | `NUPKG_INNER_UNSAFE_ENTRY` | The package contains an unsafe entry path |
 | `NUPKG_INNER_DUPLICATE_ENTRY` | The package contains a duplicated entry path |
-| `NUPKG_INNER_LIMIT_EXCEEDED` | The package exceeds the inner-signing limits (50000 entries, 64 files, 512 MiB per file, 1 GiB total). The failure message names the exceeded limit and the observed value. |
+| `NUPKG_INNER_LIMIT_EXCEEDED` | The package exceeds the inner-signing limits (defaults: 50000 entries, 64 files, 512 MiB per file, 1 GiB total; configurable in Admin Settings). The failure message names the exceeded limit and the observed value. The signing permission policy may reject, require administrator approval, or allow the hard safety ceilings. |
 | `NUPKG_INNER_MISSING_ENTRY` | A selected entry disappeared from the package |
 | `NUPKG_INNER_INVALID_PE` | A selected file is not a valid Windows executable |
 | `NUPKG_INNER_INVALID_ARCHIVE` | The package is not a readable NuGet ZIP archive |
@@ -655,7 +655,7 @@ The following are **Blazor Server pages** (HTML UI, not JSON APIs):
 | Page | Route | Purpose |
 |------|-------|---------|
 | Admin Tokens | `/admin/tokens` | Token inventory + Add Token wizard: Scan & Select → PIN → Verify & Save; Migrate wizard for current-token certificate changes and new-token replacement (tokens appear automatically while the wizard is open; no manual Detect step); browser-encrypted PIN entry, token-owned RFC 3161 timestamp URL and PIN-lifetime settings (one job/session/restart), MFA-protected key re-enable after soft-lock, and a complete certificate inventory (no default certificate is selected) |
-| Admin Settings | `/admin/settings` | PostgreSQL-backed runtime configuration: retention/session thresholds with recommended defaults, PKCS#11 modules (`pkcs11.modules`) selected from the bundled OpenSC and `/usr/lib/pkcs11` candidates, and the bundled OpenSC toggle (`pkcs11.include_opensc`) |
+| Admin Settings | `/admin/settings` | PostgreSQL-backed runtime configuration: retention/session thresholds with recommended defaults, PKCS#11 modules (`pkcs11.modules`) selected from the bundled OpenSC and `/usr/lib/pkcs11` candidates, the bundled OpenSC toggle (`pkcs11.include_opensc`), and bounded NUPKG inner-signing limits (`nupkg.inner.*`) |
 | Signing Permissions | `/admin/signing-permissions` | Grant an enrolled certificate to a user or API client (selected from a dropdown; fresh-MFA admin) |
 | Health | `/admin/health` | Health snapshot + security warnings (25s background refresh) |
 | Users / Clients / Jobs / Audit / Realms / Backup / Rate Limits | `/admin/*` | Standard administration pages. Realms (`/admin/realms`) manages the built-in Local realm and provider-backed external realms, with an Add menu, editable LDAP connection settings and explicit LDAPS/StartTLS/Insecure transport selection, enable/disable, guarded deletion, and a fresh-MFA **Sync users** action; the external directory itself is never modified. LDAP user details replace Edit with **Sync from realm**; username, display name, DN and immutable directory ID are directory-owned. Clients (`/admin/clients`) shows each machine credential's accountable owner, scopes, expiry, IP allowlist, signing permissions and soft-delete lifecycle; User Details has a Clients & Permissions tab for owned clients and direct permissions. |

@@ -199,6 +199,11 @@ exists.
   `TIMESTAMP_UNTRUSTED`. The signing command requests Jsign
   `--tsmode RFC3161` for NUPKG so the timestamp is emitted as that standard
   unsigned attribute instead of a legacy Authenticode counter-signature.
+- NUPKG inner-signing limits are enforced before a job is queued. A signing
+  permission chooses whether an exceedance is rejected, held for administrator
+  approval, or allowed up to hard safety ceilings. An approved override is
+  stored on that one job; the worker still enforces the hard ceilings and
+  re-authorizes every inner-file signing step.
 - The NuGet verifier always uses the SDK `timestampctl.pem` for timestamp
   trust. An operator-specific timestamp CA cannot be injected for NUPKG
   verification; this is a documented limit of the SDK verifier.

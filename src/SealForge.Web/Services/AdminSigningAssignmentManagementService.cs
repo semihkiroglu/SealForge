@@ -85,7 +85,8 @@ public sealed class AdminSigningAssignmentManagementService(
                 assignment.ApiClientId,
                 assignment.TokenCertificateId,
                 enabledOverride.Value,
-                assignment.RequiresAdminApproval);
+                assignment.RequiresAdminApproval,
+                assignment.NupkgInnerLimitPolicy);
         }
         if (change is null)
             return SigningAssignmentManagementResult.Failure("Permission update is invalid.");
@@ -130,7 +131,8 @@ public sealed class AdminSigningAssignmentManagementService(
             return SigningAssignmentManagementResult.Failure("This principal already has a permission for this certificate. Edit the existing permission.");
         if (assignment is not null && assignment.Name == change.Name.Trim() && assignment.UserId == change.UserId &&
             assignment.ApiClientId == change.ApiClientId && assignment.TokenCertificateId == certificate.Id &&
-            assignment.Enabled == change.Enabled && assignment.RequiresAdminApproval == change.RequiresAdminApproval)
+            assignment.Enabled == change.Enabled && assignment.RequiresAdminApproval == change.RequiresAdminApproval &&
+            assignment.NupkgInnerLimitPolicy == change.NupkgInnerLimitPolicy)
             return SigningAssignmentManagementResult.Success(assignment.Id, false);
         var currentGuard = await sessionGuard.AuthorizeAsync("SigningPermission", requireAdmin: true, requireMfaFresh: true, ct);
         var currentAuth = await authorizationService.GetCurrentAsync();
@@ -138,7 +140,14 @@ public sealed class AdminSigningAssignmentManagementService(
             currentAuth.AdminUserId != auth.AdminUserId || !await db.Users.AsNoTracking().AnyAsync(u => u.Id == adminId && u.Enabled && u.IsAdmin, ct))
             return SigningAssignmentManagementResult.Failure("Administrator authorization changed during certificate validation.");
         assignment ??= new SigningAssignment(change.Name);
-        assignment.Configure(change.Name, change.UserId, change.ApiClientId, certificate.Id, change.Enabled, change.RequiresAdminApproval);
+        assignment.Configure(
+            change.Name,
+            change.UserId,
+            change.ApiClientId,
+            certificate.Id,
+            change.Enabled,
+            change.RequiresAdminApproval,
+            change.NupkgInnerLimitPolicy);
         if (!id.HasValue) db.SigningAssignments.Add(assignment);
         try
         {
@@ -149,7 +158,8 @@ public sealed class AdminSigningAssignmentManagementService(
                 AuditOutcomes.Success, AuditActorTypes.AdminUser, ActorUserId: adminId,
                 Metadata: new Dictionary<string, object?> { ["assignmentId"] = assignment.Id, ["certificateId"] = certificate.Id,
                     ["userId"] = change.UserId, ["apiClientId"] = change.ApiClientId, ["enabled"] = change.Enabled,
-                    ["requiresAdminApproval"] = change.RequiresAdminApproval }), ct);
+                    ["requiresAdminApproval"] = change.RequiresAdminApproval,
+                    ["nupkgInnerLimitPolicy"] = change.NupkgInnerLimitPolicy.ToString() }), ct);
             if (transaction is not null)
                 await transaction.CommitAsync(ct);
         }

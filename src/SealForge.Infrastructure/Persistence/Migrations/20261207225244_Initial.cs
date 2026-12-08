@@ -254,6 +254,7 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     RegisteredTokenId = table.Column<Guid>(type: "uuid", nullable: true),
                     TokenCertificateId = table.Column<Guid>(type: "uuid", nullable: true),
                     NupkgInnerArtifactTypes = table.Column<int>(type: "integer", nullable: false, defaultValue: 0),
+                    NupkgInnerLimitOverride = table.Column<bool>(type: "boolean", nullable: false, defaultValue: false),
                     CertificateThumbprint = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: true),
                     CertificateFingerprint = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
                     CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
@@ -433,6 +434,7 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     Revision = table.Column<Guid>(type: "uuid", nullable: false),
                     Enabled = table.Column<bool>(type: "boolean", nullable: false),
                     RequiresAdminApproval = table.Column<bool>(type: "boolean", nullable: false, defaultValue: false),
+                    NupkgInnerLimitPolicy = table.Column<int>(type: "integer", nullable: false, defaultValue: 0),
                     CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
                 },
                 constraints: table =>

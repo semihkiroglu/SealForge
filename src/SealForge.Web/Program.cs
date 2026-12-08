@@ -114,6 +114,8 @@ builder.Services.AddScoped<DownloadGate>();
 builder.Services.AddScoped<ISigningPermissionAuthorizationService, SigningPermissionAuthorizationService>();
 builder.Services.AddScoped<SigningJobQueueService>();
 builder.Services.AddScoped<SigningJobActions>();
+builder.Services.AddSingleton<NupkgInnerSigningPreflight>();
+builder.Services.AddSingleton<NupkgInnerLimitPolicyEvaluator>();
 builder.Services.AddScoped<IHealthWarningService, HealthWarningService>();
 builder.Services.AddScoped<IHealthWarningDataProvider, HealthWarningDataProvider>();
 builder.Services.AddScoped<ITokenHealthProvider, TokenHealthProvider>();
@@ -951,6 +953,7 @@ v1Api.MapPost("/jobs", async (
     IArtifactStorage storage,
     IArtifactTypeDetector detector,
     ISigningPermissionAuthorizationService permissions,
+    NupkgInnerLimitPolicyEvaluator nupkgLimitPolicy,
     CancellationToken ct) =>
 {
     if (!request.HasFormContentType)
@@ -1115,6 +1118,36 @@ v1Api.MapPost("/jobs", async (
     job.SetInputArtifactReference(inputArtifactReference);
     if (innerExtensions.Types != 0)
         job.SelectNupkgInnerArtifacts(innerExtensions.Types);
+
+    if (job.NupkgInnerArtifactTypes != 0)
+    {
+        var packagePath = await storage.PrepareForProcessingAsync(inputArtifactReference, ct);
+        var limitDecision = await nupkgLimitPolicy.EvaluateAsync(
+            packagePath,
+            job.NupkgInnerArtifactTypes,
+            currentPermission.Assignment!.NupkgInnerLimitPolicy,
+            ct);
+        if (limitDecision.Error is not null)
+        {
+            await storage.DeleteAsync(inputArtifactReference, CancellationToken.None);
+            await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Failure, 400,
+                clientCorrelationId: clientCorrelationId,
+                metadata: new Dictionary<string, object?>
+                {
+                    ["reason"] = "NUPKG inner-signing limit exceeded",
+                    ["policy"] = currentPermission.Assignment.NupkgInnerLimitPolicy.ToString()
+                }, cancellationToken: ct);
+            return Results.BadRequest(new
+            {
+                error = limitDecision.Error,
+                errorCode = "NUPKG_INNER_LIMIT_EXCEEDED"
+            });
+        }
+
+        if (limitDecision.AllowHardMaximums)
+            job.AuthorizeNupkgInnerLimitOverride(limitDecision.RequireAdminApproval);
+    }
+
     job.Enqueue();
 
     db.SigningJobs.Add(job);

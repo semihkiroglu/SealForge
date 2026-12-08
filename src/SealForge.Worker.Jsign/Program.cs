@@ -94,7 +94,8 @@ builder.Services.AddTransient(serviceProvider => new SigningJobProcessor(
     serviceProvider.GetService<ISecretFileLeaseProvider>(),
     new NupkgInnerSigningPreflight(),
     NupkgInnerSigningLimits.Default,
-    nupkgWorkspacePath));
+    nupkgWorkspacePath,
+    runtimeConfiguration: serviceProvider.GetService<IRuntimeConfigurationService>()));
 
 // ── Scanners ─────────────────────────────────────────────────
 builder.Services.AddSingleton<IArtifactScanner, NoOpScanner>();

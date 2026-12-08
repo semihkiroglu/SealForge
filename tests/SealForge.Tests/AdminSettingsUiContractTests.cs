@@ -68,7 +68,7 @@ public sealed class AdminSettingsUiContractTests
         // Settings sections remain internal categories, each with its icon.
         var categories = cut.FindAll(".sf-settings-nav__item");
         Assert.Equal(
-            new[] { "Artifact Retention", "PKCS#11 Modules", "Authentication & MFA", "Display" },
+            new[] { "Artifact Retention", "PKCS#11 Modules", "Authentication & MFA", "Display", "NUPKG Inner Signing" },
             categories.Select(item => item.TextContent.Trim()));
         Assert.All(categories, item => Assert.NotNull(item.QuerySelector(".mud-icon-root")));
         Assert.Empty(cut.FindAll(".mud-tab"));

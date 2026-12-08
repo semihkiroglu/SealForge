@@ -1,3 +1,5 @@
+using SealForge.Domain.Enums;
+
 namespace SealForge.Domain.Entities;
 
 /// <summary>
@@ -14,6 +16,7 @@ public class SigningAssignment
     public Guid Revision { get; private set; } = Guid.NewGuid();
     public bool Enabled { get; private set; } = true;
     public bool RequiresAdminApproval { get; private set; }
+    public NupkgInnerLimitPolicy NupkgInnerLimitPolicy { get; private set; } = NupkgInnerLimitPolicy.Reject;
     public DateTimeOffset CreatedAt { get; private set; }
 
     public ApiClient? ApiClient { get; private set; }
@@ -33,7 +36,8 @@ public class SigningAssignment
         Guid? apiClientId,
         Guid tokenCertificateId,
         bool enabled,
-        bool requiresAdminApproval = false)
+        bool requiresAdminApproval = false,
+        NupkgInnerLimitPolicy? nupkgInnerLimitPolicy = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new ArgumentException("Assignment name is required.", nameof(name));
@@ -51,6 +55,7 @@ public class SigningAssignment
         TokenCertificateId = tokenCertificateId;
         Enabled = enabled;
         RequiresAdminApproval = requiresAdminApproval;
+        NupkgInnerLimitPolicy = nupkgInnerLimitPolicy ?? NupkgInnerLimitPolicy;
         Revision = Guid.NewGuid();
     }
 }

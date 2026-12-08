@@ -163,7 +163,27 @@ public sealed class RuntimeConfigurationService : IRuntimeConfigurationService
                 Read(RuntimeConfigurationDefaults.DisplayTimeZoneKey),
                 out var displayTimeZone)
                     ? displayTimeZone.Id
-                    : defaults.DisplayTimeZone);
+                    : defaults.DisplayTimeZone,
+            NupkgInnerMaxEntries: ParseInt(
+                Read(RuntimeConfigurationDefaults.NupkgInnerMaxEntriesKey),
+                defaults.NupkgInnerMaxEntries,
+                RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMinimum,
+                RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMaximum),
+            NupkgInnerMaxTargets: ParseInt(
+                Read(RuntimeConfigurationDefaults.NupkgInnerMaxTargetsKey),
+                defaults.NupkgInnerMaxTargets,
+                RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMinimum,
+                RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMaximum),
+            NupkgInnerMaxEntryMiB: ParseInt(
+                Read(RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBKey),
+                defaults.NupkgInnerMaxEntryMiB,
+                RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMinimum,
+                RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMaximum),
+            NupkgInnerMaxTotalMiB: ParseInt(
+                Read(RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBKey),
+                defaults.NupkgInnerMaxTotalMiB,
+                RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMinimum,
+                RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMaximum));
     }
 
     private static string NormalizeValue(RuntimeConfigurationDefinition definition, string value)
@@ -192,7 +212,7 @@ public sealed class RuntimeConfigurationService : IRuntimeConfigurationService
             throw new ArgumentOutOfRangeException(
                 nameof(value),
                 value,
-                $"'{definition.Key}' must be between {definition.Minimum} and {definition.Maximum} minutes.");
+                $"'{definition.Key}' must be between {definition.Minimum} and {definition.Maximum} ({definition.Unit}).");
         }
 
         return minutes.ToString(CultureInfo.InvariantCulture);
@@ -267,5 +287,12 @@ public sealed class RuntimeConfigurationService : IRuntimeConfigurationService
            minutes >= minimumMinutes &&
            minutes <= maximumMinutes
             ? TimeSpan.FromMinutes(minutes)
+            : fallback;
+
+    private static int ParseInt(string? value, int fallback, int minimum, int maximum)
+        => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) &&
+           parsed >= minimum &&
+           parsed <= maximum
+            ? parsed
             : fallback;
 }

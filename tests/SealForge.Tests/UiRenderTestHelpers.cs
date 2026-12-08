@@ -9,6 +9,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging.Abstractions;
 using MudBlazor.Services;
 using SealForge.Application.Interfaces;
+using SealForge.Application.Services;
 using SealForge.Web.Auth;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Services;
@@ -28,6 +29,9 @@ internal static class UiRenderTestHelpers
         context.Services.AddSingleton(pollingTimers);
         context.Services.AddSingleton<ILdapDirectoryService>(new UiLdapDirectoryService());
         context.Services.AddScoped<SigningJobActions>();
+        context.Services.AddSingleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService());
+        context.Services.AddSingleton<NupkgInnerSigningPreflight>();
+        context.Services.AddSingleton<NupkgInnerLimitPolicyEvaluator>();
         context.Services.AddSingleton<ISessionAuthorizationGuard, StubSessionAuthorizationGuard>();
         context.Services.AddSingleton<IAdminActionAuthorizationService, UiAdminAuthorizationService>();
         context.Services.AddSingleton<IPasswordResetRateLimiter>(new UiPasswordResetRateLimiter());

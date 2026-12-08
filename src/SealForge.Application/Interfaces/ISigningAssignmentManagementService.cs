@@ -1,3 +1,5 @@
+using SealForge.Domain.Enums;
+
 namespace SealForge.Application.Interfaces;
 
 public sealed record SigningAssignmentChange(
@@ -6,7 +8,8 @@ public sealed record SigningAssignmentChange(
     Guid? ApiClientId,
     Guid TokenCertificateId,
     bool Enabled,
-    bool RequiresAdminApproval = false);
+    bool RequiresAdminApproval = false,
+    NupkgInnerLimitPolicy NupkgInnerLimitPolicy = NupkgInnerLimitPolicy.Reject);
 
 public sealed record SigningAssignmentManagementResult(
     bool Succeeded,
