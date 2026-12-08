@@ -390,6 +390,8 @@ public class ApiIntegrationTests : IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
         var job = db.SigningJobs.Single();
         Assert.Equal(ArtifactType.Exe | ArtifactType.Dll, job.NupkgInnerArtifactTypes);
+        var status = await response.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
+        Assert.Equal(new[] { ".exe", ".dll" }, status!.InnerExtensions);
     }
 
     [Fact]

@@ -100,6 +100,31 @@ public sealed class AdminJobsDetailsUiContractTests
         Assert.Contains("\"stage\": \"sign\"", provider.Markup);
     }
 
+    [Fact]
+    public async Task JobDetailsDialog_ShowsNupkgInnerFileSelection()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        var job = new SigningJob("package.nupkg", ArtifactType.Nupkg);
+        job.SelectNupkgInnerArtifacts(ArtifactType.Exe | ArtifactType.Dll);
+        job.Enqueue();
+
+        var provider = context.Render<MudDialogProvider>();
+        var parameters = new DialogParameters<SigningJobDetailsDialog>
+        {
+            { component => component.Job, job },
+            { component => component.JobEvents, job.Events },
+            { component => component.AuditEvents, Array.Empty<AuditEvent>() },
+            { component => component.ErrorCode, null }
+        };
+
+        await context.Services.GetRequiredService<IDialogService>()
+            .ShowAsync<SigningJobDetailsDialog>("Signing Job Details", parameters);
+
+        provider.WaitForAssertion(() => Assert.Contains("Signing Job Details", provider.Markup));
+        Assert.Contains("Inner files", provider.Markup);
+        Assert.Contains(".exe, .dll", provider.Markup);
+    }
+
     private static SigningJob CreateFailureJob()
     {
         var job = new SigningJob("failed.exe", ArtifactType.Exe);

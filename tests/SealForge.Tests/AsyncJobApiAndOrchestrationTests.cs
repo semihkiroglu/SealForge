@@ -49,6 +49,18 @@ public class SigningJobStatusResponseTests
         Assert.Contains("CompletedAt", props);
         Assert.Contains("FailureReason", props);
         Assert.Contains("ErrorCode", props);
+        Assert.Contains("InnerExtensions", props);
+    }
+
+    [Fact]
+    public void StatusResponse_ProjectsNupkgInnerExtensions()
+    {
+        var job = new SigningJob("package.nupkg", ArtifactType.Nupkg);
+        job.SelectNupkgInnerArtifacts(ArtifactType.Exe | ArtifactType.Dll);
+
+        var response = SigningJobStatusResponse.FromJob(job);
+
+        Assert.Equal(new[] { ".exe", ".dll" }, response.InnerExtensions);
     }
 
     [Fact]

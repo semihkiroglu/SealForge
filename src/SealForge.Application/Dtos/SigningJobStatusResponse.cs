@@ -1,4 +1,5 @@
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 
 namespace SealForge.Application.Dtos;
 
@@ -17,9 +18,21 @@ public record SigningJobStatusResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset? CompletedAt,
     string? FailureReason,
-    string? ErrorCode)
+    string? ErrorCode,
+    IReadOnlyList<string>? InnerExtensions = null)
 {
     public static SigningJobStatusResponse FromJob(SigningJob job) => new(
         job.Id, job.Status.ToString(), job.FileName, job.ArtifactType.ToString(),
-        job.ClientCorrelationId, job.CreatedAt, job.CompletedAt, job.FailureReason, job.ErrorCode);
+        job.ClientCorrelationId, job.CreatedAt, job.CompletedAt, job.FailureReason, job.ErrorCode,
+        ToInnerExtensions(job.NupkgInnerArtifactTypes));
+
+    private static IReadOnlyList<string> ToInnerExtensions(ArtifactType types)
+    {
+        var values = new List<string>(2);
+        if ((types & SealForge.Domain.Enums.ArtifactType.Exe) != 0)
+            values.Add(".exe");
+        if ((types & SealForge.Domain.Enums.ArtifactType.Dll) != 0)
+            values.Add(".dll");
+        return values;
+    }
 }

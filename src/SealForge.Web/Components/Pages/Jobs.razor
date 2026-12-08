@@ -314,6 +314,7 @@ else
                     <DetailField Label="Owner" Value="@_jobOwnerName" />
                     <DetailField Label="Owner type" Value="@_jobOwnerType" />
                     <DetailField Label="Artifact type" Value="@(_jobStatus.ArtifactType ?? "—")" />
+                    <DetailField Label="Inner files" Value="@FormatInnerExtensions(_jobStatus.InnerExtensions)" />
                     <DetailField Label="Status"
                                  Value="@SigningJobStatusText.Of(_jobStatus.Status)"
                                  ValueClass="@GetStatusValueClass(_jobStatus.Status)" />
@@ -1264,6 +1265,9 @@ else
         nameof(SigningJobStatus.Expired) or nameof(SigningJobStatus.AwaitingPin) or nameof(SigningJobStatus.PendingApproval) => "sf-health-detail-value--warning",
         _ => string.Empty
     };
+
+    private static string FormatInnerExtensions(IReadOnlyList<string>? extensions)
+        => extensions is { Count: > 0 } ? string.Join(", ", extensions) : "Package only";
 
     private static string NormalizeFileName(string fileName)
     {

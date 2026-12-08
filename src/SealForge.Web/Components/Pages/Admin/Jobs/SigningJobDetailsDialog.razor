@@ -28,6 +28,7 @@
                     <DetailField Label="File" Value="@Job.FileName" Full="true" />
                     <DetailField Label="Owner" Value="@Owner" />
                     <DetailField Label="Artifact type" Value="@Job.ArtifactType.ToString()" />
+                    <DetailField Label="Inner files" Value="@FormatInnerExtensions(Job.NupkgInnerArtifactTypes)" />
                     <DetailField Label="Signing permission ID" Value="@(Job.SigningAssignmentId?.ToString() ?? "—")" Code="true" />
                     <DetailField Label="Certificate thumbprint" Value="@(Job.CertificateThumbprint ?? "—")" Code="true" />
                     <DetailField Label="Status" Value="@SigningJobStatusText.Of(Job.Status)" ValueClass="@GetStatusValueClass()" />
@@ -201,6 +202,14 @@
         SigningJobStatus.Expired or SigningJobStatus.AwaitingPin or SigningJobStatus.PendingApproval => "sf-health-detail-value--warning",
         _ => string.Empty
     };
+
+    private static string FormatInnerExtensions(ArtifactType types)
+    {
+        var values = new List<string>(2);
+        if ((types & ArtifactType.Exe) != 0) values.Add(".exe");
+        if ((types & ArtifactType.Dll) != 0) values.Add(".dll");
+        return values.Count == 0 ? "Package only" : string.Join(", ", values);
+    }
 
     private string GetFailureReasonValueClass()
     {

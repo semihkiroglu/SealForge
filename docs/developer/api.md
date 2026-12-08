@@ -185,7 +185,8 @@ reject a job; an administrator makes that decision in Admin → Jobs.
   "createdAt": "2026-06-15T10:30:00Z",
   "completedAt": null,
   "failureReason": null,
-  "errorCode": null
+  "errorCode": null,
+  "innerExtensions": []
 }
 ```
 
@@ -210,6 +211,9 @@ Rules:
   type returns `400 Bad Request`.
 - An unknown value returns `400 Bad Request`. Allowed values are `.exe` and `.dll`.
 - Omitting the field keeps package-only signing.
+- The job status response echoes the selection in `innerExtensions`
+  (`[]` for package-only); it is visible to the submitting user and to
+  administrators in the job details view.
 - The worker signs and verifies each selected file, rebuilds the package, and
   only then signs the package itself. Nothing is downloadable until both
   layers pass.
