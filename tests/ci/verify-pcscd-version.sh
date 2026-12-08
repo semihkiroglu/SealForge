@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# Verify the worker image contains the distribution pcsc-lite runtime.
+# Verify the worker image contains the pinned pcsc-lite version.
 # Requires Docker. Fails when Docker is unavailable — version
 # verification is mandatory; silently skipping defeats its purpose.
 
@@ -9,8 +9,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
 WORKER_IMAGE="${SEALFORGE_WORKER_IMAGE:-sealforge-worker-hotplug:test}"
-MINIMUM_VERSION="2.0.3"
-PINNED_VERSION="${SEALFORGE_PCSCD_PINNED_VERSION:-2.0.3}"
+MINIMUM_VERSION="2.5.5"
+PINNED_VERSION="${SEALFORGE_PCSCD_PINNED_VERSION:-2.5.5}"
 readonly DOCKER_TIMEOUT=30
 
 # ── Docker availability ──
@@ -45,11 +45,11 @@ trap cleanup EXIT
 # ── Run pcscd --version inside the image ──
 
 # The image ENTRYPOINT is the .NET worker, so pcscd must be invoked
-# explicitly via --entrypoint. pcscd comes from the Ubuntu package.
+# explicitly via --entrypoint. pcscd lives at /usr/local/sbin (source build).
 version_output=""
 if version_output="$(timeout "$DOCKER_TIMEOUT" \
     docker run --rm \
-        --entrypoint /usr/sbin/pcscd \
+        --entrypoint /usr/local/sbin/pcscd \
         "$WORKER_IMAGE" \
         --version 2>&1)"; then
     : # captured in version_output

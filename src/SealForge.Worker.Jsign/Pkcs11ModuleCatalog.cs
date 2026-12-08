@@ -1,20 +1,24 @@
+using System.Runtime.InteropServices;
+
 namespace SealForge.Worker.Jsign;
 
 /// <summary>
-/// Enumerates the read-only vendor module mount for Admin module selection.
-/// Candidate discovery never loads a library; only explicitly selected paths
-/// are passed to the isolated scanner.
+/// Enumerates the bundled OpenSC layouts and the read-only vendor module mount
+/// for Admin module selection. Candidate discovery never loads a library; only
+/// explicitly selected paths are passed to the isolated scanner.
 /// </summary>
 public static class Pkcs11ModuleCatalog
 {
     // Fixed in-container target of the read-only PKCS11_DIR mount.
     public const string VendorModuleDirectory = "/usr/lib/pkcs11";
 
+    /// <summary>Bundled OpenSC module layouts supported by the worker image.</summary>
     private static readonly List<string> ExtraTrustedRoots = new();
 
     /// <summary>
     /// Test-only seam for synthetic temporary module trees. Production never
-    /// calls this; the default allowlist remains the fixed vendor mount.
+    /// calls this; the default allowlist remains the fixed vendor mount plus
+    /// the bundled OpenSC layouts.
     /// </summary>
     internal static void AddTrustedRootForTests(string root)
     {
@@ -25,10 +29,36 @@ public static class Pkcs11ModuleCatalog
     internal static IReadOnlyList<string> EffectiveTrustedRoots =>
         [VendorModuleDirectory, .. ExtraTrustedRoots.Distinct(StringComparer.Ordinal)];
 
+    public static readonly IReadOnlyList<string> BundledModuleCandidates =
+    [
+        "/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so",
+        "/usr/lib/aarch64-linux-gnu/opensc-pkcs11.so",
+        "/usr/lib/opensc-pkcs11.so",
+        "/usr/local/lib/opensc-pkcs11.so",
+        "/usr/lib64/opensc-pkcs11.so"
+    ];
+
+    /// <summary>
+    /// Host-architecture OpenSC path used when no bundled module exists. The
+    /// release images target linux/amd64 and linux/arm64 only.
+    /// </summary>
+    public static string DefaultModulePath => RuntimeInformation.ProcessArchitecture switch
+    {
+        Architecture.Arm64 => "/usr/lib/aarch64-linux-gnu/opensc-pkcs11.so",
+        _ => "/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so"
+    };
+
+    public static IReadOnlyList<string> DiscoverBundledCandidates(IEnumerable<string>? candidates = null)
+        => (candidates ?? BundledModuleCandidates)
+            .Where(File.Exists)
+            .Select(Path.GetFullPath)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
     /// <summary>
     /// A configured module may only be loaded from the fixed read-only vendor
-    /// mount. This prevents a config or DB value from turning the worker into
-    /// an arbitrary native-library loader.
+    /// mount or one of the bundled OpenSC layouts. This prevents a config or DB
+    /// value from turning the worker into an arbitrary native-library loader.
     /// </summary>
     public static bool IsTrustedModulePath(
         string path,
@@ -56,7 +86,10 @@ public static class Pkcs11ModuleCatalog
         if (File.Exists(fullPath) || Directory.Exists(fullPath))
             return false;
 
-        return IsUnderTrustedRoot(fullPath, allowedRoots);
+        return IsUnderTrustedRoot(fullPath, allowedRoots) ||
+            BundledModuleCandidates
+                .Select(Path.GetFullPath)
+                .Contains(fullPath, StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -92,6 +125,17 @@ public static class Pkcs11ModuleCatalog
         {
             resolvedPath = physicalPath;
             return true;
+        }
+
+        foreach (var candidate in BundledModuleCandidates)
+        {
+            if (!TryResolvePhysicalPath(Path.GetFullPath(candidate), out var candidatePath))
+                continue;
+            if (physicalPath.Equals(candidatePath, StringComparison.Ordinal))
+            {
+                resolvedPath = physicalPath;
+                return true;
+            }
         }
 
         return false;

@@ -39,17 +39,17 @@ ENV APP_UID=${SEALFORGE_APP_UID}
 # Install runtime dependencies for Jsign, Authenticode verification, and
 # PKCS#11 token diagnostics. pcscd only recommends libccid; because this image
 # uses --no-install-recommends, install libccid explicitly for compatible CCID
-# reader support in the dedicated pcscd sidecar. The vendor PKCS#11 module is
-# supplied by the deployment; no bundled card driver is included.
+# reader support in the dedicated pcscd sidecar.
 ARG OSSLSIGNCODE_VERSION=2.8-2
 RUN apt-get update && apt-get install -y --no-install-recommends \
     openjdk-17-jre-headless \
     curl \
     ca-certificates \
     osslsigncode="${OSSLSIGNCODE_VERSION}" \
+    opensc \
+    opensc-pkcs11 \
     libccid \
     pcscd \
-    && pcscd --version 2>&1 | grep -F "pcsc-lite version" \
     && rm -rf /var/lib/apt/lists/*
 
 # Pin the SDK's built-in code-signing and timestamp root stores to a stable
@@ -63,6 +63,59 @@ RUN set -eux; \
     install -d -m 0755 /usr/local/share/sealforge/trust /etc/pki/ca-trust/extracted/pem; \
     install -m 0644 "${sdk_dir}trustedroots/codesignctl.pem" /usr/local/share/sealforge/trust/codesignctl.pem; \
     install -m 0644 "${sdk_dir}trustedroots/timestampctl.pem" /usr/local/share/sealforge/trust/timestampctl.pem
+
+# pcsc-lite 2.5.5 is the pinned PC/SC runtime used by the hotplug sidecar.
+# The helper restarts the sidecar directly so pcscd re-enumerates USB readers
+# during startup; this does not depend on signal-based reader handling. The
+# source archive is pinned by SHA-256 and installed before OpenSC so OpenSC
+# links its PC/SC backend to this version rather than the distribution library.
+ARG PCSC_LITE_VERSION=2.5.5
+ARG PCSC_LITE_SHA256=c204c6e15ec4fbf2b65068cc854956d2a40d6f0ee1fda45ed2576d3020304945
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    flex \
+    libtool \
+    libudev-dev \
+    meson \
+    ninja-build \
+    pkg-config \
+    && curl -fsSL -o /tmp/pcsc-lite.tar.gz \
+        "https://github.com/LudovicRousseau/PCSC/archive/refs/tags/${PCSC_LITE_VERSION}.tar.gz" \
+    && echo "${PCSC_LITE_SHA256}  /tmp/pcsc-lite.tar.gz" | sha256sum -c - \
+    && tar xzf /tmp/pcsc-lite.tar.gz -C /tmp \
+    && meson setup /tmp/pcsc-lite-build /tmp/PCSC-${PCSC_LITE_VERSION} \
+        --prefix=/usr/local \
+        --libdir=lib \
+        --sbindir=sbin \
+        -Ddefault_library=shared \
+        -Dlibsystemd=false \
+        -Dlibudev=true \
+        -Dlibusb=false \
+        -Dpolkit=false \
+        -Dserial=false \
+        -Dsystemdunit=system \
+        -Dusb=true \
+    && meson compile -C /tmp/pcsc-lite-build \
+    && meson install -C /tmp/pcsc-lite-build \
+    && ldconfig \
+    && ln -sf /usr/local/sbin/pcscd /usr/sbin/pcscd \
+    && rm -rf /tmp/pcsc-lite.tar.gz /tmp/PCSC-${PCSC_LITE_VERSION} /tmp/pcsc-lite-build \
+    && apt-get purge -y build-essential flex libtool libudev-dev meson ninja-build pkg-config \
+    && apt-get autoremove -y \
+    && rm -rf /var/lib/apt/lists/*
+
+# The PATH and loader order prevent apt pcscd/libpcsclite artifacts from
+# silently becoming the runtime implementation after a base-image change.
+ENV PATH="/usr/local/sbin:/usr/local/bin:${PATH}"
+ENV LD_LIBRARY_PATH=/usr/local/lib
+RUN printf '%s\n' /usr/local/lib > /etc/ld.so.conf.d/00-sealforge-pcsc.conf \
+    && ldconfig \
+    && pcscd --version 2>&1 | grep -F "pcsc-lite version ${PCSC_LITE_VERSION}"
+
+# OpenSC is the vendor-neutral PKCS#11 module and comes from the Ubuntu
+# package, including its security updates. Tokens that OpenSC does not
+# recognize need the vendor PKCS#11 module mounted read-only and selected in
+# the Admin UI.
 
 # Jsign version pinning — see https://github.com/ebourg/jsign/releases
 ARG JSIGN_VERSION=7.5

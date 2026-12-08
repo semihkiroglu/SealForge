@@ -192,9 +192,9 @@ cp /path/to/vendor-module.so ./pkcs11/
 ```
 
 Module discovery only lists files; it never loads a library. The scanner
-loads only the modules in the `pkcs11.modules` list and the enrolled token's
-module path. Unchecking every module in Admin → Settings → PKCS#11 Modules
-loads no PKCS#11 module.
+loads the bundled OpenSC module when `pkcs11.include_opensc` is enabled
+(default `true`) together with the modules in the `pkcs11.modules` list.
+Unchecking every module in Admin → Settings → PKCS#11 Modules loads no PKCS#11 module.
 The scanner deduplicates tokens by serial/label and keeps the source library
 in the Admin → Tokens inventory. Saving either setting applies to the next
 scan without restarting the worker.
@@ -246,8 +246,8 @@ you see module load failures, check first: whether the module file is in the
 host directory and mounted read-only at `/usr/lib/pkcs11` via
 `${PKCS11_DIR}`; whether the in-container absolute `.so` path is listed in
 the `pkcs11.modules` record under Admin → Settings → PKCS#11 Modules; or whether the
-vendor library has missing dependencies (`ldd`). No PKCS#11 module is bundled;
-the vendor `.so` must be mounted.
+vendor library has missing dependencies (`ldd`). OpenSC ships with the image,
+so it needs no extra configuration.
 
 ### 4. Debug the web application
 
@@ -361,7 +361,8 @@ equivalents or override paths.
 
 | Setting | Default | UI | Behavior |
 |---|---|---|---|
-| `pkcs11.modules` | Empty | Admin → Settings → PKCS#11 Modules | Absolute Linux `.so` paths to scan, selected from the vendor module list |
+| `pkcs11.modules` | Empty | Admin → Settings → PKCS#11 Modules | Absolute Linux `.so` paths to scan, selected from the bundled and vendor module list |
+| `pkcs11.include_opensc` | On | Admin → Settings → PKCS#11 Modules | Scan the bundled OpenSC module; turn off together with an empty module list to load no module |
 | Timestamp authority | Empty per token (no default) | Admin → Tokens → Details | Mandatory per active token; an empty or unreachable value blocks signing (no bypass) and is reported as a warning in Token health |
 | Token/slot/certificate inventory | No records | Admin → Tokens | Full inventory, no default certificate |
 | Certificate use permission | No permissions | Admin → Signing Permissions | Certificate permission per principal; the request selects an explicit `assignmentId` |
@@ -680,6 +681,8 @@ order:
    and mounted read-only into the worker as `/usr/lib/pkcs11`?
 2. Is the module path listed in the `pkcs11.modules` record under
    Admin → Settings → PKCS#11 Modules as an in-container absolute `.so` path?
+3. OpenSC comes as the default in the worker image; no extra configuration
+   is needed for the in-image module.
 4. Does the library architecture match the Docker Engine architecture and do
    its native dependencies resolve (`file`, `ldd`)?
 

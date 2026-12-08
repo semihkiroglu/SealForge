@@ -84,7 +84,7 @@ client_output="$(docker run --rm \
     --env PCSCLITE_CSOCK_NAME=/run/pcscd/pcscd.comm \
     --entrypoint /bin/sh \
     "$IMAGE" \
-    -eu -c 'test "$(id -u)" = 1654; test -S /run/pcscd/pcscd.comm; /app/SealForge.Worker.Jsign --pcsc-reachability-child /run/pcscd/pcscd.comm' \
+    -eu -c 'test "$(id -u)" = 1654; test -S /run/pcscd/pcscd.comm; opensc-tool --list-readers' \
     2>&1)" || {
         printf '%s\n' "$client_output" >&2
         printf '%s\n' "ERROR: non-root worker client could not query pcscd." >&2

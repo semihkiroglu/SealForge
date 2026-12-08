@@ -36,6 +36,15 @@ copied into every image under /usr/share/doc/sealforge/.
    - Source: https://github.com/mtrojnar/osslsigncode
    - Debian copyright: /usr/share/doc/osslsigncode/copyright
 
+4. OpenSC + opensc-pkcs11 (Debian packages)
+   - Purpose: PKCS#11 middleware for smart cards / USB tokens (opensc-pkcs11
+     provides the default module the worker scans; additional vendor modules
+     are listed in the Admin UI setting "pkcs11.modules")
+   - License: LGPL-2.1+
+   - Source: https://github.com/OpenSC/OpenSC
+   - Debian copyright: /usr/share/doc/opensc/copyright,
+     /usr/share/doc/opensc-pkcs11/copyright
+
 5. libccid + pcscd (Debian packages)
    - Purpose: CCID smart-card reader driver and PC/SC daemon for the physical
      USB-token path (pcscd sidecar)
@@ -167,8 +176,8 @@ copied into every image under /usr/share/doc/sealforge/.
 
 === Notes ===
 
-- No PKCS#11 middleware is bundled, named, or endorsed. Deployers provide the
-  vendor module.
+- No vendor PKCS#11 middleware is bundled, named, or endorsed. Deployers
+  provide it; OpenSC is installed as a convenience module option.
 - Microsoft SignTool is NOT included (Linux-only worker).
 - Bootstrap is NOT present anywhere in the repository (removed); no SBOM
   entry applies.

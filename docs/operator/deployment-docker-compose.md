@@ -578,8 +578,8 @@ timeout 5s docker restart sealforge-pcscd-1
 
 A direct restart is the supported USB recovery mechanism because pcsc-lite's
 signal-based reader path only covers serial readers; it does not rescan USB
-buses in this container deployment. The distribution pcsc-lite runtime is used;
-the direct restart remains the supported recovery path.
+buses in this container deployment. The pcsc-lite `2.5.5` source build remains
+pinned for the worker runtime, but it does not change that signal behavior.
 
 > **Do NOT use `docker compose restart sealforge-pcscd`.** The worker declares
 > `depends_on.sealforge-pcscd.restart: true`, so a plain Compose restart
@@ -636,9 +636,11 @@ sudo deploy/scripts/sealforge-hotplug-install.sh uninstall
 
 This removes all four artifacts and reloads udev and systemd.
 
-**pcsc-lite runtime:** SealForge uses the Ubuntu `pcscd` package in the worker
-image. The direct restart re-enumerates USB readers when pcscd starts,
-independently of signal-based reader handling. Verify the runtime version:
+**Minimum pcsc-lite version:** SealForge keeps pcsc-lite 2.5.5 or newer pinned
+in the worker image. The source build provides the supported PC/SC runtime for
+the sidecar; the direct restart re-enumerates USB readers when pcscd starts,
+independently of signal-based reader handling. The Dockerfile pins both the
+release tag and a SHA256 hash. Verify the runtime version:
 
 ```bash
 tests/ci/verify-pcscd-version.sh

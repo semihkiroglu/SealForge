@@ -61,9 +61,12 @@ public sealed class HardwareTokenStatusProbe
             // Keep the current options; status still reports module/PIN state.
         }
 
-        var resolvedModulePath = string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath)
-            ? null
-            : _options.Pkcs11ModulePath;
+        var openScEnabled = await IsBundledOpenScEnabledAsync(cancellationToken);
+        var resolvedModulePath = !string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath)
+            ? _options.Pkcs11ModulePath
+            : openScEnabled
+                ? Pkcs11TokenSlotScanner.ResolveConfiguredModulePath(null)
+                : null;
         var pinStatus = await _secretFileLeaseProvider.GetStatusAsync(
             "token_pin",
             cancellationToken);
@@ -90,7 +93,9 @@ public sealed class HardwareTokenStatusProbe
 
         if (resolvedModulePath is null)
         {
-            var reason = "PKCS#11 module is not configured. Select a vendor module in Settings → PKCS#11 Modules.";
+            var reason = openScEnabled
+                ? "PKCS#11 module is unavailable. No OpenSC library was found in the worker image."
+                : "PKCS#11 module is unavailable. Enable the bundled OpenSC module or select a vendor module in Settings → PKCS#11 Modules.";
             return CreateStatus(
                 new Pkcs11ModuleStatus(
                     Pkcs11ModuleState.NotConfigured,
@@ -300,6 +305,25 @@ public sealed class HardwareTokenStatusProbe
 
     private readonly record struct TimestampProbeResult(bool Reachable, string? Error);
 
+    private async Task<bool> IsBundledOpenScEnabledAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            var value = await db.RuntimeConfigurations.AsNoTracking()
+                .Where(c => c.Key == RuntimeConfigurationDefaults.IncludeOpenScKey)
+                .Select(c => c.Value).SingleOrDefaultAsync(cancellationToken);
+            return bool.TryParse(value, out var parsed)
+                ? parsed
+                : RuntimeConfigurationDefaults.IncludeOpenScDefault;
+        }
+        catch
+        {
+            return RuntimeConfigurationDefaults.IncludeOpenScDefault;
+        }
+    }
+
     private async Task<IReadOnlyList<LockedInstanceEntry>> GetLockedInstancesAsync(
         CancellationToken cancellationToken)
     {
@@ -438,7 +462,7 @@ public sealed class HardwareTokenStatusProbe
         {
             return Blocked(
                 "TOKEN_NOT_CONFIGURED",
-                pkcs11Module.Reason ?? "PKCS#11 module is not configured. Select a vendor module in Settings → PKCS#11 Modules.");
+                pkcs11Module.Reason ?? "PKCS#11 module is unavailable. No OpenSC library was found in the worker image.");
         }
 
         if (pkcs11Module.State is Pkcs11ModuleState.Missing or Pkcs11ModuleState.PresentButNotLoadable)

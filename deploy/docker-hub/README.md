@@ -6,7 +6,7 @@ repository when the release images are published.
 | Repository | Short description |
 |------------|-------------------|
 | [`sealforge/web`](web.md) | SealForge web application and REST API for PKCS#11 code signing |
-| [`sealforge/worker-jsign`](worker-jsign.md) | SealForge signing worker: Jsign and PKCS#11 token access |
+| [`sealforge/worker-jsign`](worker-jsign.md) | SealForge signing worker: Jsign, OpenSC and PKCS#11 token access |
 
 The two SealForge images are published together for one release tag and are not
 interchangeable. Deployment always pins the release tag and the SHA-256 index

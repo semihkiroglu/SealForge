@@ -158,6 +158,7 @@ public sealed class RuntimeConfigurationService : IRuntimeConfigurationService
                 RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes,
                 RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes),
             Pkcs11Modules: Read(RuntimeConfigurationDefaults.Pkcs11ModulesKey) ?? defaults.Pkcs11Modules,
+            IncludeOpenSc: ParseBoolean(Read(RuntimeConfigurationDefaults.IncludeOpenScKey), defaults.IncludeOpenSc),
             DisplayTimeZone: TimeZoneConversion.TryFind(
                 Read(RuntimeConfigurationDefaults.DisplayTimeZoneKey),
                 out var displayTimeZone)

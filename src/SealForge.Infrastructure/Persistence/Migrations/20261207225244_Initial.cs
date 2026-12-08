@@ -754,6 +754,7 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     (gen_random_uuid(), 'auth.session_absolute_lifetime', '60', 'Hard maximum lifetime of an interactive session; activity cannot extend it.', TRUE, now(), now()),
                     (gen_random_uuid(), 'auth.mfa_freshness_window', '5', 'How long a successful MFA verification authorizes high-risk actions.', TRUE, now(), now()),
                     (gen_random_uuid(), 'pkcs11.modules', '', 'Additional PKCS#11 module paths, one per line.', TRUE, now(), now()),
+                    (gen_random_uuid(), 'pkcs11.include_opensc', 'true', 'Scan the OpenSC PKCS#11 module bundled in the worker image in addition to the selected modules.', TRUE, now(), now()),
                     (gen_random_uuid(), 'display.time_zone', 'UTC', 'Time zone used for user-visible timestamps and zone-less time input.', TRUE, now(), now())
                 ON CONFLICT ("Key") DO NOTHING;
                 """);

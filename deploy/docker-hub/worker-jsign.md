@@ -1,6 +1,6 @@
 # SealForge Worker (Jsign)
 
-SealForge signing worker: Jsign and PKCS#11 token access.
+SealForge signing worker: Jsign, OpenSC and PKCS#11 token access.
 
 ## Overview
 
@@ -21,9 +21,9 @@ a short-lived RAM lease; no plaintext PIN file is used.
   is reachable only on the private Compose network.
 - Never receives a USB device mapping. Physical tokens are reached through the
   network-isolated pcscd sidecar over a read-only shared Unix socket.
-- Bundles Jsign with a pinned version, the distribution PC/SC runtime, and
-  `libccid`. No PKCS#11 module or vendor card driver is bundled; the operator
-  mounts the vendor module read-only at `/usr/lib/pkcs11`.
+- Bundles Jsign with a pinned version, OpenSC as the vendor-neutral PKCS#11
+  module, pcsc-lite, and `libccid`. No vendor PKCS#11 middleware is bundled;
+  the operator mounts it read-only at `/usr/lib/pkcs11`.
 - Is reused unchanged for the one-shot CA import, secret bootstrap, and pcscd
   sidecar services. Those services use the same tag and digest as the worker.
 

@@ -20,18 +20,36 @@ public interface IPkcs11TokenSlotChildProcess
 }
 
 /// <summary>
-/// Scans the selected vendor modules and de-duplicates their tokens.
+/// Scans the configured modules plus the bundled OpenSC module when enabled,
+/// then applies the V2 priority rule (extra modules before OpenSC) while
+/// de-duplicating tokens.
 /// </summary>
 public sealed class Pkcs11TokenSlotScanner
 {
     public const string DefaultPcscSocketPath = "/run/pcscd/pcscd.comm";
 
+    private static readonly string[] DefaultOpenScCandidates =
+        Pkcs11ModuleCatalog.BundledModuleCandidates.ToArray();
+
     /// <summary>
-    /// Resolves the explicitly configured PKCS#11 module path. There is no
-    /// bundled fallback; the deployment must supply the vendor module.
+    /// Resolves the PKCS#11 module path to use: the explicitly configured path
+    /// when set, otherwise the OpenSC module bundled in the worker image
+    /// (searched across supported library layouts). Returns null only when no
+    /// candidate exists on the host.
     /// </summary>
     public static string? ResolveConfiguredModulePath(string? configuredPath)
-        => string.IsNullOrWhiteSpace(configuredPath) ? null : configuredPath.Trim();
+    {
+        if (!string.IsNullOrWhiteSpace(configuredPath))
+            return configuredPath.Trim();
+
+        foreach (var candidate in DefaultOpenScCandidates)
+        {
+            if (File.Exists(candidate))
+                return candidate;
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// Resolves the PC/SC client socket using the explicit worker option, the
@@ -58,7 +76,7 @@ public sealed class Pkcs11TokenSlotScanner
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IPkcs11TokenSlotChildProcess _childProcess;
     private readonly IPcscReachabilityProbe _pcscReachabilityProbe;
-    private readonly string? _defaultModulePath;
+    private readonly string _defaultModulePath;
     private readonly IReadOnlyList<string>? _allowedModuleRoots;
     private readonly SemaphoreSlim _scanGate = new(1, 1);
     // The Admin UI polls this endpoint every few seconds and the health check
@@ -81,7 +99,7 @@ public sealed class Pkcs11TokenSlotScanner
         _childProcess = childProcess ?? throw new ArgumentNullException(nameof(childProcess));
         _pcscReachabilityProbe = pcscReachabilityProbe ?? new LibPcscReachabilityProbe();
         _defaultModulePath = string.IsNullOrWhiteSpace(defaultModulePath)
-            ? null
+            ? ResolveConfiguredModulePath(null) ?? Pkcs11ModuleCatalog.DefaultModulePath
             : defaultModulePath;
         _allowedModuleRoots = allowedModuleRoots is { Count: > 0 } ? allowedModuleRoots : null;
     }
@@ -183,12 +201,19 @@ public sealed class Pkcs11TokenSlotScanner
         var additional = await db.RuntimeConfigurations.AsNoTracking()
             .Where(c => c.Key == SealForge.Application.RuntimeConfigurationDefaults.Pkcs11ModulesKey)
             .Select(c => c.Value).SingleOrDefaultAsync(cancellationToken) ?? string.Empty;
+        var includeOpenSc = bool.TryParse(
+            await db.RuntimeConfigurations.AsNoTracking()
+                .Where(c => c.Key == SealForge.Application.RuntimeConfigurationDefaults.IncludeOpenScKey)
+                .Select(c => c.Value).SingleOrDefaultAsync(cancellationToken),
+            out var parsedIncludeOpenSc)
+            ? parsedIncludeOpenSc
+            : SealForge.Application.RuntimeConfigurationDefaults.IncludeOpenScDefault;
         var registered = await db.RegisteredTokens.AsNoTracking().Where(t => t.Enabled)
             .Select(t => t.ModulePath).ToListAsync(cancellationToken);
         var modules = additional.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Concat(registered)
             .ToList();
-        if (_defaultModulePath is not null)
+        if (includeOpenSc)
             modules.Add(_defaultModulePath);
         var normalized = modules
             .Select(NormalizeModulePath)
@@ -209,8 +234,8 @@ public sealed class Pkcs11TokenSlotScanner
             else if (!File.Exists(path) &&
                      Pkcs11ModuleCatalog.IsTrustedModulePath(path, _allowedModuleRoots))
             {
-                // Keep a missing explicit path visible as Missing, not as an
-                // untrusted module. It cannot be loaded.
+                // Keep a missing bundled/default path visible as Missing, not
+                // as an untrusted module. It cannot be loaded.
                 allowed.Add(path);
             }
             else
