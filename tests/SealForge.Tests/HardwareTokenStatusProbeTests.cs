@@ -20,14 +20,13 @@ public sealed class HardwareTokenStatusProbeTests
         JsignOptions options,
         ISecretFileLeaseProvider? leaseProvider = null,
         IPkcs11StatusChildProcess? statusChildProcess = null,
-        RegisteredToken? registeredToken = null,
-        bool? includeOpenSc = null)
+        RegisteredToken? registeredToken = null)
     {
         var verificationOptions = new AuthenticodeVerificationOptions();
         var databaseName = $"token-status-{Guid.NewGuid():N}";
         var services = new ServiceCollection();
         services.AddHttpClient("TimestampProbe");
-        if (registeredToken is not null || includeOpenSc is not null)
+        if (registeredToken is not null)
         {
             // PostgreSQL registration is the only source for the token module path; the
             // database name must be stable because the options lambda runs per scope.
@@ -36,20 +35,13 @@ public sealed class HardwareTokenStatusProbeTests
         }
 
         var sp = services.BuildServiceProvider();
-        if (registeredToken is not null || includeOpenSc is not null)
+        if (registeredToken is not null)
         {
             using var seedScope = sp.CreateScope();
             var db = seedScope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
             if (registeredToken is not null)
             {
                 db.RegisteredTokens.Add(registeredToken);
-            }
-
-            if (includeOpenSc is not null)
-            {
-                db.RuntimeConfigurations.Add(new RuntimeConfiguration(
-                    RuntimeConfigurationDefaults.IncludeOpenScKey,
-                    includeOpenSc.Value ? "true" : "false"));
             }
 
             db.SaveChanges();
@@ -77,17 +69,15 @@ public sealed class HardwareTokenStatusProbeTests
     }
 
     [Fact]
-    public async Task BundledOpenScDisabled_ReportsModuleNotConfigured()
+    public async Task NoModuleConfigured_ReportsModuleNotConfigured()
     {
-        var probe = CreateProbe(
-            new JsignOptions { Pkcs11ModulePath = null },
-            includeOpenSc: false);
+        var probe = CreateProbe(new JsignOptions { Pkcs11ModulePath = null });
 
         var status = await probe.GetStatusAsync();
 
         Assert.False(status.ModuleConfigured);
         Assert.Equal(HardwareTokenStatus.NotConfigured, status.Status);
-        Assert.Contains("Enable the bundled OpenSC module", status.Message);
+        Assert.Contains("Select a vendor module", status.Message);
     }
 
     [Fact]
@@ -100,15 +90,7 @@ public sealed class HardwareTokenStatusProbeTests
 
         var status = await probe.GetStatusAsync();
 
-        // No configured path: the probe falls back to the OpenSC module bundled
-        // in the worker image. The strict "not configured" contract fixture
-        // applies only when NO OpenSC library exists on the host at all;
-        // otherwise the module is resolved and the remaining assertions below
-        // still guard the no-secret-leak contract.
-        if (!status.ModuleConfigured)
-        {
-            AssertMatchesNotConfiguredContractFixture(status);
-        }
+        AssertMatchesNotConfiguredContractFixture(status);
 
         Assert.Equal(status.ModuleConfigured, status.ConfigurationComplete);
         Assert.False(status.TokenDetected);
@@ -144,17 +126,6 @@ public sealed class HardwareTokenStatusProbeTests
         Assert.Equal(
             "/custom/vendor/module.so",
             Pkcs11TokenSlotScanner.ResolveConfiguredModulePath("  /custom/vendor/module.so  "));
-    }
-
-    [Fact]
-    public void ResolveConfiguredModulePath_FallsBackToBundledOpenScWhenUnset()
-    {
-        // OpenSC is bundled in the worker image; on this host the resolved
-        // path must either be a real file or null (no OpenSC installed).
-        var resolved = Pkcs11TokenSlotScanner.ResolveConfiguredModulePath(null);
-        Assert.True(
-            resolved is null || File.Exists(resolved),
-            $"Resolved default module path must exist when non-null (got: {resolved})");
     }
 
     [Fact]
@@ -533,7 +504,7 @@ public sealed class HardwareTokenStatusProbeTests
     }
 
     [Fact]
-    public void NotConfiguredFixture_MatchesCurrentWorkerContractEvenWhenOpenScIsInstalled()
+    public void NotConfiguredFixture_MatchesCurrentWorkerContract()
     {
         var fixture = File.ReadAllText(FindRepoFile(
             "tests", "SealForge.Tests", "Fixtures", "hardware-token-status-not-configured.json"));

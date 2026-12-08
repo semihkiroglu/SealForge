@@ -402,7 +402,6 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
                     RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes,
                     defaults.MfaFreshnessWindow),
                 Read(RuntimeConfigurationDefaults.Pkcs11ModulesKey) ?? defaults.Pkcs11Modules,
-                ParseBoolean(Read(RuntimeConfigurationDefaults.IncludeOpenScKey), defaults.IncludeOpenSc),
                 TimeZoneConversion.TryFind(
                     Read(RuntimeConfigurationDefaults.DisplayTimeZoneKey),
                     out var displayTimeZone)

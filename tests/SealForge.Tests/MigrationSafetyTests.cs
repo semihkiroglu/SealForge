@@ -291,7 +291,6 @@ public sealed class MigrationSafetyTests
         Assert.Contains("sealforge_audit_append_only", migrationText);
         Assert.Contains("'auth.session_idle_timeout'", migrationText);
         Assert.Contains("'auth.mfa_freshness_window'", migrationText);
-        Assert.Contains("'pkcs11.include_opensc'", migrationText);
         Assert.Contains("'display.time_zone'", migrationText);
     }
 

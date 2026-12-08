@@ -135,11 +135,11 @@ exists.
   operations through the middleware provided by the deployment.
 - Compose mounts the host directory read-only under `/usr/lib/pkcs11/` using
   only `PKCS11_DIR`; module selection is not an environment variable. The
-  worker scans the OpenSC default together with the modules in the
-  `pkcs11.modules` runtime registry (the registry is managed from
-  Admin → Settings → PKCS#11 Modules). The Settings page may list `.so` candidates
-  from the mount, but discovery never loads a library; only selected paths
-  are scanned.
+  worker scans only the modules in the `pkcs11.modules` runtime registry and
+  the enrolled token's module path (managed from
+  Admin → Settings → PKCS#11 Modules). The Settings page lists `.so`
+  candidates from the mount, but discovery never loads a library; only
+  selected paths are scanned. No PKCS#11 module is bundled.
 - The SunPKCS11 configuration is passed to Jsign as `--keystore` (the worker
   generates it as a short-lived file), and the certificate's PKCS#11
   `CKA_LABEL` is passed as `--alias`. Module and token identity come from the
@@ -456,8 +456,8 @@ exists.
 - Runtime settings are managed from the Admin UI: the PKCS#11 module list
   (`pkcs11.modules`) in Admin → Settings → PKCS#11 Modules. Every path
   component, including parent directories, must resolve under `/usr/lib/pkcs11`;
-  the worker also rejects any module path outside that fixed mount or the
-  bundled OpenSC layouts before loading it. Status, inventory, startup and
+  the worker also rejects any module path outside that fixed mount before
+  loading it. Status, inventory, startup and
   signing use the resolved physical path, so a swapped parent symlink cannot
   redirect the load. Startup also refuses an enabled registered token row that
   points outside those trusted directories.

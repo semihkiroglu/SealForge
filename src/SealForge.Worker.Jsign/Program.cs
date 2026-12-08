@@ -233,16 +233,14 @@ app.MapGet(
         scanner.ScanAsync(cancellationToken))
     .WithName("WorkerTokenSlots");
 
-// Admin-only module discovery for the bundled OpenSC layouts and the
-// read-only vendor mount. The response lists candidate .so files but never
-// loads them or grants signing authority; only paths explicitly selected in
-// the runtime configuration are scanned.
+// Admin-only module discovery for the read-only vendor mount. The response
+// lists candidate .so files but never loads them or grants signing authority;
+// only paths explicitly selected in the runtime configuration are scanned.
 app.MapGet(
     "/api/v1/pkcs11-module-candidates",
     () => new Pkcs11ModuleCandidatesResponse(
         Pkcs11ModuleCatalog.DiscoverCandidates(),
-        DateTimeOffset.UtcNow,
-        Pkcs11ModuleCatalog.DiscoverBundledCandidates()))
+        DateTimeOffset.UtcNow))
     .WithName("WorkerPkcs11ModuleCandidates");
 
 // Registration-time authenticated inventory. The selected identity (module,

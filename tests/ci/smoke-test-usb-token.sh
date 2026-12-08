@@ -23,10 +23,6 @@ EOF
 }
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-resolver="$ROOT/deploy/scripts/resolve-opensc-module.sh"
-[[ -r "$resolver" && ! -L "$resolver" ]] || { printf '%s\n' "FAIL: shared OpenSC resolver is missing" >&2; exit 1; }
-# shellcheck source=/dev/null
-source "$resolver"
 production=false
 project_name=""
 
@@ -166,21 +162,20 @@ libccid_version="$("${compose[@]}" exec -T sealforge-pcscd dpkg-query -W -f='${V
 pass "libccid is installed ($libccid_version)"
 
 readers_rc=0
-readers_output="$("${compose[@]}" exec -T sealforge-worker-jsign opensc-tool --list-readers 2>&1)" || readers_rc=$?
+readers_output="$("${compose[@]}" exec -T sealforge-worker-jsign /app/SealForge.Worker.Jsign --pcsc-reachability-child /run/pcscd/pcscd.comm 2>&1)" || readers_rc=$?
 printf '%s\n' "PC/SC readers:" "$readers_output"
 readers_lower="${readers_output,,}"
 case "$readers_lower" in
-    *"no smart card readers found"*|*"no readers found"*|*"0 readers"*)
+    *"readers=0"*)
         advisory "pcscd has no CCID reader; no physical token is attached"
         ;;
 esac
-(( readers_rc == 0 )) || { printf '%s\n' "$readers_output" >&2; fail "opensc-tool could not query pcscd"; }
+(( readers_rc == 0 )) || { printf '%s\n' "$readers_output" >&2; fail "worker could not query pcscd"; }
 pass "worker sees at least one PC/SC reader through the sidecar"
 
-# Resolve the module path the same way the worker does: the Admin UI
-# "pkcs11.modules" runtime setting and the enrolled token's source library
-# (PostgreSQL), then the in-image default OpenSC module. Token/timestamp env
-# overrides were removed — an unset path is NOT "not configured".
+# Resolve the module path the same way the worker does: the enrolled token's
+# source library (PostgreSQL) or the Admin UI "pkcs11.modules" runtime setting.
+# There is no bundled module fallback; an unset path is not configured.
 runtime_setting() { # runtime_setting <key> — read a runtime_configuration value
     "${compose[@]}" exec -T postgres psql -U "${POSTGRES_USER:-postgres}" -d sealforge -tAc \
         "SELECT \"Value\" FROM runtime_configuration WHERE \"Key\" = '$1' LIMIT 1" 2>/dev/null \
@@ -189,12 +184,7 @@ runtime_setting() { # runtime_setting <key> — read a runtime_configuration val
 module_path="$("${compose[@]}" exec -T postgres psql -U "${POSTGRES_USER:-postgres}" -d sealforge -tAc \
     'SELECT "ModulePath" FROM registered_tokens WHERE "Enabled" = true' 2>/dev/null | tr -d '\r' || true)"
 [ -n "$module_path" ] || module_path="$(runtime_setting "pkcs11.modules" | head -n 1)"
-if [ -z "$module_path" ]; then
-    container_arch="$("${compose[@]}" exec -T sealforge-worker-jsign uname -m 2>/dev/null || true)"
-    module_path="$(SEALFORGE_TEST_ARCH="$container_arch" \
-        SEALFORGE_ALLOW_MISSING_OPENSC_MODULE=true resolve_opensc_module)" \
-        || fail "unsupported worker architecture for OpenSC module resolution"
-fi
+[ -n "$module_path" ] || fail "no vendor PKCS#11 module is configured for the worker"
 "${compose[@]}" exec -T sealforge-worker-jsign test -r "$module_path" \
     || fail "PKCS#11 module is not readable at $module_path"
 
@@ -208,20 +198,16 @@ case "$ldd_output" in
 esac
 pass "PKCS#11 module is readable and all shared libraries resolve"
 
+worker_secret="$("${compose[@]}" exec -T sealforge-worker-jsign sh -c 'cat /run/sealforge-secrets/Worker__InternalApiSecret')"
+[ -n "$worker_secret" ] || fail "worker internal API secret is unavailable"
 slots_rc=0
-slots_output="$("${compose[@]}" exec -T sealforge-worker-jsign pkcs11-tool --module "$module_path" --list-slots 2>&1)" || slots_rc=$?
-printf '%s\n' "PKCS#11 slots:" "$slots_output"
-slots_lower="${slots_output,,}"
-case "$slots_lower" in
-    *"no slots"*|*"no slot"*|*"token not present"*|*"no token"*)
-        advisory "PKCS#11 module is reachable but no token is present"
-        ;;
-esac
-(( slots_rc == 0 )) || { printf '%s\n' "$slots_output" >&2; fail "PKCS#11 slot enumeration failed"; }
-case "$slots_lower" in
-    *"token label"*|*"token present"*|*"token info"*) ;;
-    *) fail "PKCS#11 output did not contain evidence of a present token" ;;
-esac
-
-pass "physical token is visible through the configured PKCS#11 module (no PIN used)"
+slots_output="$(printf '%s\n' "$worker_secret" | "${compose[@]}" exec -T sealforge-worker-jsign sh -c 'IFS= read -r s; curl -fsS -H "X-Sealforge-Internal: $s" http://127.0.0.1:8081/api/v1/token-slots' 2>&1)" || slots_rc=$?
+printf '%s\n' "Worker token inventory received."
+(( slots_rc == 0 )) || fail "PKCS#11 token inventory request failed"
+token_count="$(printf '%s' "$slots_output" | python3 -c 'import json,sys; print(len(json.load(sys.stdin).get("tokens") or []))' 2>/dev/null)" || fail "PKCS#11 token inventory was not valid JSON"
+if [ "$token_count" -eq 0 ]; then
+    advisory "PKCS#11 module is reachable but no token is present"
+else
+    pass "physical token is visible through the configured PKCS#11 module (no PIN used)"
+fi
 printf '%s\n' "USB token smoke test passed."

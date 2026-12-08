@@ -97,75 +97,6 @@ public sealed class TokenSlotScannerTests
     }
 
     [Fact]
-    public async Task IncludeOpenScFalse_ScansOnlyExplicitModules()
-    {
-        var root = Path.Combine(Path.GetTempPath(), $"sealforge-token-slots-no-opensc-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(root);
-        var vendorModule = Path.Combine(root, "vendor.so");
-        var defaultModule = Path.Combine(root, "opensc-default.so");
-        await File.WriteAllTextAsync(vendorModule, "fixture");
-        await File.WriteAllTextAsync(defaultModule, "fixture");
-
-        try
-        {
-            var fakeChild = new FakeChildProcess(new Dictionary<string, Pkcs11ChildScanResponse>(
-                StringComparer.OrdinalIgnoreCase)
-            {
-                [Path.GetFullPath(vendorModule)] = Loaded(
-                    new TokenSlotInfo(1, "Token", "SERIAL", "Vendor", vendorModule, TokenSlotStatus.Operable))
-            });
-
-            var scanner = CreateScanner(
-                new JsignOptions(),
-                fakeChild,
-                defaultModule,
-                includeOpenSc: false,
-                configuredModules: [vendorModule]);
-
-            var response = await scanner.ScanAsync();
-
-            var inventory = Assert.Single(response.LoadedLibraries);
-            Assert.Equal(Path.GetFullPath(vendorModule), inventory.SourceLib);
-            Assert.Single(fakeChild.Calls);
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Fact]
-    public async Task IncludeOpenScFalseWithoutExplicitModules_LoadsNoModule()
-    {
-        var root = Path.Combine(Path.GetTempPath(), $"sealforge-token-slots-none-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(root);
-        var defaultModule = Path.Combine(root, "opensc-default.so");
-        await File.WriteAllTextAsync(defaultModule, "fixture");
-
-        try
-        {
-            var fakeChild = new FakeChildProcess(new Dictionary<string, Pkcs11ChildScanResponse>(
-                StringComparer.OrdinalIgnoreCase));
-
-            var scanner = CreateScanner(
-                new JsignOptions(),
-                fakeChild,
-                defaultModule,
-                includeOpenSc: false);
-
-            var response = await scanner.ScanAsync();
-
-            Assert.Empty(response.LoadedLibraries);
-            Assert.Empty(response.Tokens);
-            Assert.Empty(fakeChild.Calls);
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Fact]
     public async Task IsolatedChildProcessReturnsStructuredMissingModuleResult()
     {
         var modulePath = Path.Combine(
@@ -694,7 +625,6 @@ public sealed class TokenSlotScannerTests
         IPkcs11TokenSlotChildProcess childProcess,
         string? defaultModulePath = null,
         IPcscReachabilityProbe? pcscReachabilityProbe = null,
-        bool includeOpenSc = true,
         params string[] configuredModules)
     {
         // The canonical module list lives in the runtime configuration, so the
@@ -704,24 +634,13 @@ public sealed class TokenSlotScannerTests
         services.AddDbContext<SealForgeDbContext>(builder =>
             builder.UseInMemoryDatabase(databaseName));
         var provider = services.BuildServiceProvider();
-        if (configuredModules.Length > 0 || !includeOpenSc)
+        if (configuredModules.Length > 0)
         {
             using var scope = provider.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-            if (configuredModules.Length > 0)
-            {
-                db.RuntimeConfigurations.Add(new RuntimeConfiguration(
-                    RuntimeConfigurationDefaults.Pkcs11ModulesKey,
-                    string.Join('\n', configuredModules)));
-            }
-
-            if (!includeOpenSc)
-            {
-                db.RuntimeConfigurations.Add(new RuntimeConfiguration(
-                    RuntimeConfigurationDefaults.IncludeOpenScKey,
-                    "false"));
-            }
-
+            db.RuntimeConfigurations.Add(new RuntimeConfiguration(
+                RuntimeConfigurationDefaults.Pkcs11ModulesKey,
+                string.Join('\n', configuredModules)));
             db.SaveChanges();
         }
 

@@ -26,8 +26,7 @@ if [[ "${1:-}" == compose ]]; then
         *" ps -q sealforge-worker-jsign "*) printf 'worker-id\n'; exit 0 ;;
     esac
     if [[ "$args" == *" exec "*" postgres "* ]]; then
-        # Runtime settings live in PostgreSQL; the fixture has no configured
-        # PKCS#11 module, so the smoke test falls back to the bundled OpenSC.
+        # Runtime settings and the vendor module path live in PostgreSQL.
         exit 0
     fi
     if [[ "$args" == *" exec "*" sealforge-worker-jsign "* ]]; then
@@ -35,22 +34,26 @@ if [[ "${1:-}" == compose ]]; then
             *" id -u "*) printf '1654\n'; exit 0 ;;
             *" uname -m "*) printf '%s\n' "${FAKE_USB_ARCH:-x86_64}"; exit 0 ;;
             *" test -S "*) exit 0 ;;
-            *" opensc-tool --list-readers "*)
+            *" --pcsc-reachability-child "*)
                 if [[ "$mode" == no-reader ]]; then
-                    printf 'No smart card readers found\n'
+                    printf 'Reachable readers=0\n'
                     exit 1
                 fi
-                printf 'Reader 0: fixture-reader\n'
+                printf 'Reachable readers=1\n'
+                exit 0
+                ;;
+            *" cat /run/sealforge-secrets/Worker__InternalApiSecret "*)
+                printf 'fixture-worker-secret\n'
                 exit 0
                 ;;
             *" test -r "*) exit 0 ;;
             *" ldd "*) printf 'libc.so.6 => /lib/libc.so.6 (0x0000)\n'; exit 0 ;;
-            *" pkcs11-tool "*)
+            *" token-slots "*)
                 if [[ "$mode" == no-token ]]; then
-                    printf 'No token present\n'
-                    exit 1
+                    printf '{"tokens":[]}\n'
+                else
+                    printf '{"tokens":[{"slotId":1,"label":"fixture-token","serial":"fixture-serial"}]}\n'
                 fi
-                printf 'Token label: fixture-token\n'
                 exit 0
                 ;;
         esac
@@ -136,15 +139,5 @@ done
 run_expect_rc 1 env FAKE_USB_MODE=hardening SEALFORGE_USB_DEVICE_ROOT="$usb_root" \
     bash "$ROOT/tests/ci/smoke-test-usb-token.sh"
 printf 'PASS: smoke hardening violation returns rc=1\n'
-
-x86_module="$(SEALFORGE_TEST_ARCH=x86_64 SEALFORGE_ALLOW_MISSING_OPENSC_MODULE=true \
-    bash "$ROOT/deploy/scripts/resolve-opensc-module.sh")"
-arm_module="$(SEALFORGE_TEST_ARCH=aarch64 SEALFORGE_ALLOW_MISSING_OPENSC_MODULE=true \
-    bash "$ROOT/deploy/scripts/resolve-opensc-module.sh")"
-[[ "$x86_module" == /usr/lib/x86_64-linux-gnu/opensc-pkcs11.so ]] \
-    || { printf 'wrong amd64 resolver path: %s\n' "$x86_module" >&2; exit 1; }
-[[ "$arm_module" == /usr/lib/aarch64-linux-gnu/opensc-pkcs11.so ]] \
-    || { printf 'wrong arm64 resolver path: %s\n' "$arm_module" >&2; exit 1; }
-printf 'PASS: amd64/arm64 resolver paths are architecture-aware\n'
 
 printf 'USB contract harness passed.\n'

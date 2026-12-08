@@ -22,7 +22,6 @@ public static class RuntimeConfigurationDefaults
 
     /// <summary>Fixed in-container mount for vendor PKCS#11 modules.</summary>
     public const string Pkcs11ModuleDirectory = "/usr/lib/pkcs11";
-    public const string IncludeOpenScKey = "pkcs11.include_opensc";
     public const string DisplayTimeZoneKey = "display.time_zone";
     public const string NupkgInnerMaxEntriesKey = "nupkg.inner.max_entries";
     public const string NupkgInnerMaxTargetsKey = "nupkg.inner.max_targets";
@@ -72,7 +71,6 @@ public static class RuntimeConfigurationDefaults
     // Bound by the runtime_configuration.Value column length (4000).
     public const int Pkcs11ModulesMaximumLength = 4000;
 
-    public const bool IncludeOpenScDefault = true;
     public const string DisplayTimeZoneDefault = "UTC";
 
     public const int NupkgInnerMaxEntriesDefault = 50_000;
@@ -102,7 +100,6 @@ public static class RuntimeConfigurationDefaults
         SessionAbsoluteLifetime: TimeSpan.FromMinutes(SessionAbsoluteLifetimeDefaultMinutes),
         MfaFreshnessWindow: TimeSpan.FromMinutes(MfaFreshnessWindowDefaultMinutes),
         Pkcs11Modules: Pkcs11ModulesDefault,
-        IncludeOpenSc: IncludeOpenScDefault,
         DisplayTimeZone: DisplayTimeZoneDefault,
         NupkgInnerMaxEntries: NupkgInnerMaxEntriesDefault,
         NupkgInnerMaxTargets: NupkgInnerMaxTargetsDefault,
@@ -200,22 +197,13 @@ public static class RuntimeConfigurationDefaults
         new(
             Pkcs11ModulesKey,
             "PKCS#11 modules",
-            "Absolute Linux .so module paths under /usr/lib/pkcs11, one per line. The bundled OpenSC module is controlled separately.",
+            "Absolute Linux .so module paths under /usr/lib/pkcs11, one per line.",
             "Text",
             Pkcs11ModulesDefault,
             null,
             null,
             IsText: true,
             MaximumLength: Pkcs11ModulesMaximumLength),
-        new(
-            IncludeOpenScKey,
-            "Bundled OpenSC module",
-            "Scan the OpenSC PKCS#11 module bundled in the worker image in addition to the selected modules.",
-            "Boolean",
-            "true",
-            null,
-            null,
-            IsBoolean: true),
         new(
             DisplayTimeZoneKey,
             "Application display time zone",
@@ -288,7 +276,6 @@ public sealed record RuntimeConfigurationSnapshot(
     TimeSpan SessionAbsoluteLifetime,
     TimeSpan MfaFreshnessWindow,
     string Pkcs11Modules = RuntimeConfigurationDefaults.Pkcs11ModulesDefault,
-    bool IncludeOpenSc = RuntimeConfigurationDefaults.IncludeOpenScDefault,
     string DisplayTimeZone = RuntimeConfigurationDefaults.DisplayTimeZoneDefault,
     int NupkgInnerMaxEntries = RuntimeConfigurationDefaults.NupkgInnerMaxEntriesDefault,
     int NupkgInnerMaxTargets = RuntimeConfigurationDefaults.NupkgInnerMaxTargetsDefault,

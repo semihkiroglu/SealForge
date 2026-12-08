@@ -145,7 +145,7 @@ else
                                         <div>
                                             <MudText Typo="Typo.subtitle2">PKCS#11 modules</MudText>
                                             <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
-                                                Bundled OpenSC and modules under /usr/lib/pkcs11. Uncheck all to load no module.
+                                                Vendor modules under /usr/lib/pkcs11. Uncheck all to load no module.
                                             </MudText>
                                         </div>
                                         <MudButton Variant="Variant.Text" Size="Size.Small"
@@ -168,21 +168,21 @@ else
                                                 @_moduleCandidatesError Use the raw list below to enter a path.
                                             </MudText>
                                         }
-                                        else if (_bundledModulePaths.Count == 0 && _moduleCandidates.Count == 0 && ParseModulePaths().Count == 0)
+                                        else if (_moduleCandidates.Count == 0 && ParseModulePaths().Count == 0)
                                         {
                                             <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
                                                 No .so files found. Add the vendor module to the PKCS11_DIR mount or use the raw list below.
                                             </MudText>
                                         }
 
-                                        @if (_bundledModulePaths.Count > 0 || _moduleCandidates.Count > 0 || ParseModulePaths().Count > 0)
+                                        @if (_moduleCandidates.Count > 0 || ParseModulePaths().Count > 0)
                                         {
                                             <MudTextField T="string" @bind-Value="_moduleFilter" Label="Filter modules"
                                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                                           Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
                                                           Class="mt-3" />
 
-                                            @if (VisibleBundledModulePaths().Count == 0 && VisibleModulePaths().Count == 0)
+                                            @if (VisibleModulePaths().Count == 0)
                                             {
                                                 <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
                                                     No modules match the filter.
@@ -191,14 +191,6 @@ else
                                             else
                                             {
                                                 <div class="d-flex flex-column mt-2">
-                                                    @foreach (var module in VisibleBundledModulePaths())
-                                                    {
-                                                        <div class="sf-module-candidate sf-module-candidate--bundled">
-                                                            <MudCheckBox T="bool" Value="@_includeOpenSc"
-                                                                         ValueChanged="@(value => _includeOpenSc = value)"
-                                                                         Label="@BundledModuleLabel(module)" />
-                                                        </div>
-                                                    }
                                                     @foreach (var module in VisibleModulePaths())
                                                     {
                                                         <div class="sf-module-candidate">
@@ -384,7 +376,6 @@ else
     private int _sessionAbsoluteLifetime;
     private int _mfaFreshnessWindow;
     private string _pkcs11Modules = "";
-    private bool _includeOpenSc = RuntimeConfigurationDefaults.IncludeOpenScDefault;
     private string _displayTimeZone = RuntimeConfigurationDefaults.DisplayTimeZoneDefault;
     private int _nupkgInnerMaxEntries = RuntimeConfigurationDefaults.NupkgInnerMaxEntriesDefault;
     private int _nupkgInnerMaxTargets = RuntimeConfigurationDefaults.NupkgInnerMaxTargetsDefault;
@@ -393,7 +384,6 @@ else
     private string _moduleFilter = "";
     private bool _showRawModuleEditor;
     private IReadOnlyList<string> _moduleCandidates = [];
-    private IReadOnlyList<string> _bundledModulePaths = [];
     private string? _moduleCandidatesError;
     private bool _loadingModuleCandidates;
     private bool _moduleCandidatesLoaded;
@@ -409,7 +399,6 @@ else
         || _sessionAbsoluteLifetime != (int)_loadedSnapshot.SessionAbsoluteLifetime.TotalMinutes
         || _mfaFreshnessWindow != (int)_loadedSnapshot.MfaFreshnessWindow.TotalMinutes
         || _pkcs11Modules != _loadedSnapshot.Pkcs11Modules
-        || _includeOpenSc != _loadedSnapshot.IncludeOpenSc
         || _displayTimeZone != _loadedSnapshot.DisplayTimeZone
         || _nupkgInnerMaxEntries != _loadedSnapshot.NupkgInnerMaxEntries
         || _nupkgInnerMaxTargets != _loadedSnapshot.NupkgInnerMaxTargets
@@ -469,7 +458,6 @@ else
         _sessionAbsoluteLifetime = (int)_loadedSnapshot.SessionAbsoluteLifetime.TotalMinutes;
         _mfaFreshnessWindow = (int)_loadedSnapshot.MfaFreshnessWindow.TotalMinutes;
         _pkcs11Modules = _loadedSnapshot.Pkcs11Modules;
-        _includeOpenSc = _loadedSnapshot.IncludeOpenSc;
         _displayTimeZone = _loadedSnapshot.DisplayTimeZone;
         _nupkgInnerMaxEntries = _loadedSnapshot.NupkgInnerMaxEntries;
         _nupkgInnerMaxTargets = _loadedSnapshot.NupkgInnerMaxTargets;
@@ -495,7 +483,6 @@ else
         {
             var result = await WorkerTokenSlots.GetModuleCandidatesAsync();
             _moduleCandidates = result.Paths;
-            _bundledModulePaths = result.BundledPaths ?? [];
             _moduleCandidatesError = result.Succeeded ? null : result.Error;
             _moduleCandidatesLoaded = true;
         }
@@ -524,21 +511,13 @@ else
         _pkcs11Modules = string.Join('\n', modules);
     }
 
-    private List<string> VisibleBundledModulePaths()
-        => _bundledModulePaths.Where(MatchesModuleFilter).ToList();
-
     private List<string> VisibleModulePaths()
     {
-        var paths = _moduleCandidates
-            .Where(path => !_bundledModulePaths.Contains(path, StringComparer.Ordinal))
-            .ToList();
+        var paths = _moduleCandidates.ToList();
         foreach (var path in ParseModulePaths())
         {
-            if (!_bundledModulePaths.Contains(path, StringComparer.Ordinal) &&
-                !paths.Contains(path, StringComparer.Ordinal))
-            {
+            if (!paths.Contains(path, StringComparer.Ordinal))
                 paths.Add(path);
-            }
         }
 
         return paths.Where(MatchesModuleFilter).ToList();
@@ -562,9 +541,6 @@ else
             .Take(string.IsNullOrWhiteSpace(search) ? 50 : 100);
         return Task.FromResult(matches);
     }
-
-    private static string BundledModuleLabel(string path)
-        => $"{Path.GetFileName(path)} (bundled)";
 
     private string ModuleLabel(string path)
         => _moduleCandidates.Contains(path, StringComparer.Ordinal)
@@ -605,7 +581,6 @@ else
                 (RuntimeConfigurationDefaults.SessionAbsoluteLifetimeKey, _sessionAbsoluteLifetime.ToString(CultureInfo.InvariantCulture)),
                 (RuntimeConfigurationDefaults.MfaFreshnessWindowKey, _mfaFreshnessWindow.ToString(CultureInfo.InvariantCulture)),
                 (RuntimeConfigurationDefaults.Pkcs11ModulesKey, _pkcs11Modules),
-                (RuntimeConfigurationDefaults.IncludeOpenScKey, _includeOpenSc ? "true" : "false"),
                 (RuntimeConfigurationDefaults.DisplayTimeZoneKey, _displayTimeZone),
                 (RuntimeConfigurationDefaults.NupkgInnerMaxEntriesKey, _nupkgInnerMaxEntries.ToString(CultureInfo.InvariantCulture)),
                 (RuntimeConfigurationDefaults.NupkgInnerMaxTargetsKey, _nupkgInnerMaxTargets.ToString(CultureInfo.InvariantCulture)),
@@ -720,7 +695,6 @@ else
                 break;
             case 1:
                 _pkcs11Modules = RuntimeConfigurationDefaults.Pkcs11ModulesDefault;
-                _includeOpenSc = RuntimeConfigurationDefaults.IncludeOpenScDefault;
                 break;
             case 2:
                 ResetSessionIdleTimeout();

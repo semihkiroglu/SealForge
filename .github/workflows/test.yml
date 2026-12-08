@@ -244,14 +244,13 @@ jobs:
         run: |
           set -euo pipefail
           bash -n scripts/bootstrap.sh
-          bash -n deploy/scripts/resolve-opensc-module.sh
           bash -n tests/ci/verify-nginx-runtime.sh
           bash -n tests/ci/verify-tls-store.sh
           bash -n tests/ci/smoke-test-usb-token.sh
           bash -n tests/ci/verify-usb-contracts.sh
           bash -n tests/ci/build-release.sh
           bash -n tests/ci/verify-production-image-preflight.sh
-          echo "Bootstrap, resolver, TLS helper, smoke, release builder, and harness syntax: PASS"
+          echo "Bootstrap, TLS helper, smoke, release builder, and harness syntax: PASS"
 
       - name: Managed TLS certificate store behaviour
         run: bash tests/ci/verify-tls-store.sh
@@ -267,15 +266,6 @@ jobs:
 
       - name: Production image preflight regression matrix
         run: bash tests/ci/verify-production-image-preflight.sh
-
-      - name: Shared resolver architecture matrix
-        run: |
-          set -euo pipefail
-          x86="$(SEALFORGE_TEST_ARCH=x86_64 SEALFORGE_ALLOW_MISSING_OPENSC_MODULE=true bash deploy/scripts/resolve-opensc-module.sh)"
-          arm="$(SEALFORGE_TEST_ARCH=aarch64 SEALFORGE_ALLOW_MISSING_OPENSC_MODULE=true bash deploy/scripts/resolve-opensc-module.sh)"
-          test "$x86" = /usr/lib/x86_64-linux-gnu/opensc-pkcs11.so
-          test "$arm" = /usr/lib/aarch64-linux-gnu/opensc-pkcs11.so
-          echo "OpenSC resolver matrix: PASS"
 
       - name: USB smoke rc matrix (advisory vs hardening)
         run: bash tests/ci/verify-usb-contracts.sh
