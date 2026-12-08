@@ -99,7 +99,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && meson install -C /tmp/pcsc-lite-build \
     && ldconfig \
     && ln -sf /usr/local/sbin/pcscd /usr/sbin/pcscd \
-    && rm -rf /tmp/pcsc-lite.tar.gz /tmp/PCSC-${PCSC_LITE_VERSION} /tmp/pcsc-lite-build
+    && rm -rf /tmp/pcsc-lite.tar.gz /tmp/PCSC-${PCSC_LITE_VERSION} /tmp/pcsc-lite-build \
+    && apt-get purge -y build-essential flex libtool libudev-dev meson ninja-build pkg-config \
+    && apt-get autoremove -y \
+    && rm -rf /var/lib/apt/lists/*
 
 # The PATH and loader order prevent apt pcscd/libpcsclite artifacts from
 # silently becoming the runtime implementation after a base-image change.
@@ -109,10 +112,10 @@ RUN printf '%s\n' /usr/local/lib > /etc/ld.so.conf.d/00-sealforge-pcsc.conf \
     && ldconfig \
     && pcscd --version 2>&1 | grep -F "pcsc-lite version ${PCSC_LITE_VERSION}"
 
-# OpenSC comes from the Ubuntu noble package, including its security updates.
-# The previous 0.27.1 source build existed only to recognize some SafeNet
-# eToken 5110 SC/JC ATRs; those tokens still need the vendor PKCS#11 module,
-# which deployers mount read-only and select in the Admin UI.
+# OpenSC is the vendor-neutral PKCS#11 module and comes from the Ubuntu
+# package, including its security updates. Tokens that OpenSC does not
+# recognize need the vendor PKCS#11 module mounted read-only and selected in
+# the Admin UI.
 
 # Jsign version pinning — see https://github.com/ebourg/jsign/releases
 ARG JSIGN_VERSION=7.5

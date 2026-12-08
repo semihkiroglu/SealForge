@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace SealForge.Worker.Jsign;
 
 /// <summary>
@@ -35,6 +37,16 @@ public static class Pkcs11ModuleCatalog
         "/usr/local/lib/opensc-pkcs11.so",
         "/usr/lib64/opensc-pkcs11.so"
     ];
+
+    /// <summary>
+    /// Host-architecture OpenSC path used when no bundled module exists. The
+    /// release images target linux/amd64 and linux/arm64 only.
+    /// </summary>
+    public static string DefaultModulePath => RuntimeInformation.ProcessArchitecture switch
+    {
+        Architecture.Arm64 => "/usr/lib/aarch64-linux-gnu/opensc-pkcs11.so",
+        _ => "/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so"
+    };
 
     public static IReadOnlyList<string> DiscoverBundledCandidates(IEnumerable<string>? candidates = null)
         => (candidates ?? BundledModuleCandidates)

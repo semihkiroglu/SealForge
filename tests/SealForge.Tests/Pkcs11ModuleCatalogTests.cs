@@ -1,9 +1,20 @@
+using System.Runtime.InteropServices;
 using SealForge.Worker.Jsign;
 
 namespace SealForge.Tests;
 
 public sealed class Pkcs11ModuleCatalogTests
 {
+    [Fact]
+    public void DefaultModulePath_MatchesHostArchitecture()
+    {
+        var expected = RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+            ? "/usr/lib/aarch64-linux-gnu/opensc-pkcs11.so"
+            : "/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so";
+
+        Assert.Equal(expected, Pkcs11ModuleCatalog.DefaultModulePath);
+    }
+
     [Fact]
     public void DiscoverCandidates_ListsOnlyTopLevelSoFiles_AndSortsThem()
     {

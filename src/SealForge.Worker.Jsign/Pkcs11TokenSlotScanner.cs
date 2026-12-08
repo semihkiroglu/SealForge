@@ -26,7 +26,6 @@ public interface IPkcs11TokenSlotChildProcess
 /// </summary>
 public sealed class Pkcs11TokenSlotScanner
 {
-    public const string DefaultOpenScModulePath = "/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so";
     public const string DefaultPcscSocketPath = "/run/pcscd/pcscd.comm";
 
     private static readonly string[] DefaultOpenScCandidates =
@@ -100,7 +99,7 @@ public sealed class Pkcs11TokenSlotScanner
         _childProcess = childProcess ?? throw new ArgumentNullException(nameof(childProcess));
         _pcscReachabilityProbe = pcscReachabilityProbe ?? new LibPcscReachabilityProbe();
         _defaultModulePath = string.IsNullOrWhiteSpace(defaultModulePath)
-            ? ResolveConfiguredModulePath(null) ?? DefaultOpenScModulePath
+            ? ResolveConfiguredModulePath(null) ?? Pkcs11ModuleCatalog.DefaultModulePath
             : defaultModulePath;
         _allowedModuleRoots = allowedModuleRoots is { Count: > 0 } ? allowedModuleRoots : null;
     }
