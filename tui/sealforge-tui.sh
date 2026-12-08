@@ -661,7 +661,7 @@ validate_setting() {
             if [[ -n "$SCRIPT_DIR" && -f "$SCRIPT_DIR/deploy/scripts/version-grammar.sh" ]]; then
                 # shellcheck disable=SC1091
                 . "$SCRIPT_DIR/deploy/scripts/version-grammar.sh"
-                is_strict_semver "$value" || { err "Use a strict SemVer tag such as v1.2.3 or v1.2.3-beta.1."; return 1; }
+                is_strict_semver "$value" || { err "Use a strict SemVer tag such as v1.2.3."; return 1; }
             else
                 err "deploy/scripts/version-grammar.sh not found at $SCRIPT_DIR/deploy/scripts/version-grammar.sh"
                 return 1
