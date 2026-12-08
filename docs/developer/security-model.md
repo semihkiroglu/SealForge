@@ -141,11 +141,11 @@ exists.
   from the mount, but discovery never loads a library; only selected paths
   are scanned.
 - The SunPKCS11 configuration is passed to Jsign as `--keystore` (the worker
-  generates it as a short-lived file from the authorized module/slot
-  settings), and the certificate's PKCS#11 `CKA_LABEL` is passed as
-  `--alias`. Module/slot/certificate selection comes from the Admin UI and
-  PostgreSQL; the target certificate comes from per-job authorization and
-  cannot be silently replaced with another certificate.
+  generates it as a short-lived file), and the certificate's PKCS#11
+  `CKA_LABEL` is passed as `--alias`. Module and token identity come from the
+  Admin UI and PostgreSQL; the slot is resolved from the token serial and
+  manufacturer at signing time. The target certificate comes from per-job
+  authorization and cannot be silently replaced with another certificate.
 - Before signing, `Pkcs11KeyAccessProvider` loads the authorized module,
   opens an authenticated PKCS#11 session, and closes the session. Because
   the worker runs a single job and some modules reject OS-locking

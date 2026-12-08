@@ -11,10 +11,12 @@ namespace SealForge.Worker.Jsign;
 
 /// <summary>
 /// Validates one DB-authorized signing target against the live token before any
-/// private key may be used. Every check is fail-closed and exact: slot id, token
-/// serial, token manufacturer, certificate SHA-256 over the actual DER, SHA-1
+/// private key may be used. Every check is fail-closed and exact: token serial,
+/// token manufacturer, certificate SHA-256 over the actual DER, SHA-1
 /// thumbprint, CKA_ID, a unique Jsign alias, a matching private key object and a
-/// fresh challenge signature proving the key belongs to the certificate.
+/// fresh challenge signature proving the key belongs to the certificate. The
+/// live slot is resolved from the serial and manufacturer; the slot stored on
+/// the target is only a last-seen hint.
 ///
 /// There is no selector, subject, environment or "first certificate" path: the
 /// target is the only input, and the PIN comes only from the short-lived
@@ -234,10 +236,13 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
             modulePath,
             AppType.SingleThreaded);
 
-        var slot = library.GetSlotList(SlotsType.WithTokenPresent)
-            .FirstOrDefault(candidate => candidate.SlotId == selected.SlotId);
+        var slot = FindTokenSlot(
+            library,
+            selected.Serial!.Trim(),
+            selected.Manufacturer!.Trim(),
+            out var slotError);
         if (slot is null)
-            return EnrollmentFailure(selected, "The selected PKCS#11 slot is not present.");
+            return EnrollmentFailure(selected, slotError!);
 
         var tokenInfo = slot.GetTokenInfo();
         var serial = NullIfEmpty(tokenInfo.SerialNumber);
@@ -411,7 +416,8 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
                 true,
                 expectedKeyId,
                 "PKCS#11 key validated against the authorized signing certificate.",
-                validation.Alias);
+                validation.Alias,
+                validation.SlotId);
         }
         catch (OperationCanceledException)
         {
@@ -468,10 +474,13 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
             modulePath,
             AppType.SingleThreaded);
 
-        var slot = library.GetSlotList(SlotsType.WithTokenPresent)
-            .FirstOrDefault(candidate => candidate.SlotId == target.SlotId);
+        var slot = FindTokenSlot(
+            library,
+            target.TokenSerial.Trim(),
+            target.TokenManufacturer.Trim(),
+            out var slotError);
         if (slot is null)
-            return TokenValidationResult.Failed("The PKCS#11 slot from the signing permission is not present.");
+            return TokenValidationResult.Failed(slotError!);
 
         var tokenInfo = slot.GetTokenInfo();
         if (!string.Equals(
@@ -576,7 +585,7 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
 
             var proof = ProveKeyMatchesCertificate(session, factories, keyHandles[0], match.Der!);
             return proof is null
-                ? TokenValidationResult.Succeeded(alias)
+                ? TokenValidationResult.Succeeded(alias, slot.SlotId)
                 : TokenValidationResult.Failed(proof);
         }
         finally
@@ -751,9 +760,53 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
 
     private sealed record CertificateObject(byte[] Der, string? Label, string? KeyId);
 
-    private sealed record TokenValidationResult(bool Success, string? Alias, string? Message)
+    private static ISlot? FindTokenSlot(
+        IPkcs11Library library,
+        string serial,
+        string manufacturer,
+        out string? error)
     {
-        public static TokenValidationResult Succeeded(string alias) => new(true, alias, null);
+        ISlot? match = null;
+        foreach (var candidate in library.GetSlotList(SlotsType.WithTokenPresent))
+        {
+            ITokenInfo tokenInfo;
+            try
+            {
+                tokenInfo = candidate.GetTokenInfo();
+            }
+            catch (Pkcs11Exception)
+            {
+                continue;
+            }
+
+            if (!string.Equals(
+                    NullIfEmpty(tokenInfo.SerialNumber),
+                    serial,
+                    StringComparison.Ordinal) ||
+                !string.Equals(
+                    NullIfEmpty(tokenInfo.ManufacturerId),
+                    manufacturer,
+                    StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (match is not null)
+            {
+                error = "Multiple PKCS#11 tokens match the registered serial and manufacturer.";
+                return null;
+            }
+
+            match = candidate;
+        }
+
+        error = match is null
+            ? "The registered PKCS#11 token is not present in the configured module."
+            : null;
+        return match;
+    }
+
+    private sealed record TokenValidationResult(bool Success, string? Alias, string? Message, ulong SlotId = 0)
+    {
+        public static TokenValidationResult Succeeded(string alias, ulong slotId) => new(true, alias, null, slotId);
 
         public static TokenValidationResult Failed(string message) => new(false, null, message);
     }

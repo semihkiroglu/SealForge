@@ -279,7 +279,7 @@ public class JsignSigningToolExecutionTests
     {
         public Task<KeyAccessResult> SelectKeyAsync(
             SigningTarget target, CancellationToken cancellationToken = default)
-            => Task.FromResult(new KeyAccessResult(true, target.KeyId, "validated", ValidatedAlias));
+            => Task.FromResult(new KeyAccessResult(true, target.KeyId, "validated", ValidatedAlias, target.SlotId));
     }
 
     private sealed class RejectingKeyAccessProvider : IKeyAccessProvider
@@ -288,6 +288,14 @@ public class JsignSigningToolExecutionTests
             SigningTarget target, CancellationToken cancellationToken = default)
             => Task.FromResult(new KeyAccessResult(
                 false, null, "The private key for the authorized certificate is not present on the PKCS#11 token."));
+    }
+
+    private sealed class ResolvedSlotKeyAccessProvider(ulong resolvedSlotId) : IKeyAccessProvider
+    {
+        public Task<KeyAccessResult> SelectKeyAsync(
+            SigningTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult(new KeyAccessResult(
+                true, target.KeyId, "validated", ValidatedAlias, resolvedSlotId));
     }
 
     [Fact]
@@ -359,6 +367,53 @@ public class JsignSigningToolExecutionTests
             Assert.Equal("SIGNING_CREDENTIAL_UNAVAILABLE", result.ErrorCode?.ToString());
             Assert.Contains("not present", result.Detail, StringComparison.OrdinalIgnoreCase);
             Assert.False(File.Exists(markerPath), "Jsign must not run when target validation fails.");
+        }
+        finally
+        {
+            Directory.Delete(directory.FullName, recursive: true);
+        }
+    }
+
+    [UnixFact]
+    public async Task SignAsync_UsesLiveResolvedSlotNotStoredTargetSlot()
+    {
+        var directory = Directory.CreateTempSubdirectory("sealforge-jsign-slot-");
+        var executablePath = Path.Combine(directory.FullName, "jsign-success.sh");
+        var configCapturePath = Path.Combine(directory.FullName, "generated.cfg");
+
+        try
+        {
+            await File.WriteAllTextAsync(
+                executablePath,
+                $"#!/bin/sh\n"
+                + "previous=''\n"
+                + "for arg in \"$@\"; do\n"
+                + "  if [ \"$previous\" = \"--keystore\" ]; then\n"
+                + $"    cp \"$arg\" '{configCapturePath}'\n"
+                + "  fi\n"
+                + "  previous=\"$arg\"\n"
+                + "done\n"
+                + "exit 0\n");
+            File.SetUnixFileMode(
+                executablePath,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+            var options = new JsignOptions
+            {
+                ExecutablePath = executablePath,
+                Pkcs11ModulePath = TestModulePaths.Existing,
+                Pkcs11Slot = "7",
+                TimestampUrl = "http://timestamp.example.test"
+            };
+
+            var tool = await CreateToolAsync(
+                options,
+                new ResolvedSlotKeyAccessProvider(resolvedSlotId: 42));
+            var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, Target());
+
+            Assert.True(result.Success, result.Message);
+            var generatedConfig = await File.ReadAllTextAsync(configCapturePath);
+            Assert.Contains($"slot = 42{Environment.NewLine}", generatedConfig);
         }
         finally
         {

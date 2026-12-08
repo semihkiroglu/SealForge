@@ -10,7 +10,6 @@ namespace SealForge.Tests;
 public sealed class Pkcs11StatusTokenSelectorTests
 {
     private static readonly Pkcs11ExpectedTokenIdentity Registered = new(
-        SlotId: 7,
         Serial: "SERIAL-7",
         Manufacturer: "Vendor A");
 
@@ -28,6 +27,7 @@ public sealed class Pkcs11StatusTokenSelectorTests
 
         Assert.Equal(Pkcs11TokenSelectionKind.Matched, selection.Kind);
         Assert.Equal(1, selection.MatchedIndex);
+        Assert.Equal(7UL, selection.FoundSlotId);
     }
 
     [Fact]
@@ -53,15 +53,30 @@ public sealed class Pkcs11StatusTokenSelectorTests
     }
 
     [Fact]
-    public void SameSerialDifferentSlot_ReportsSlotChange()
+    public void SameSerialDifferentSlot_IsStillTheRegisteredToken()
     {
         var selection = Pkcs11StatusTokenSelector.Select(
             new[] { new Pkcs11PresentToken(9, true, "SERIAL-7", "Vendor A") },
             presentSlotCount: 1,
             Registered);
 
-        Assert.Equal(Pkcs11TokenSelectionKind.SameSerialDifferentSlot, selection.Kind);
+        Assert.Equal(Pkcs11TokenSelectionKind.Matched, selection.Kind);
         Assert.Equal(9UL, selection.FoundSlotId);
+    }
+
+    [Fact]
+    public void DuplicateSerialAndManufacturer_IsAmbiguous()
+    {
+        var selection = Pkcs11StatusTokenSelector.Select(
+            new[]
+            {
+                new Pkcs11PresentToken(3, true, "SERIAL-7", "Vendor A"),
+                new Pkcs11PresentToken(9, true, "SERIAL-7", "Vendor A")
+            },
+            presentSlotCount: 2,
+            Registered);
+
+        Assert.Equal(Pkcs11TokenSelectionKind.AmbiguousTokenPresent, selection.Kind);
     }
 
     [Fact]

@@ -29,7 +29,7 @@ The worker uses the .NET 10 SDK, Java 17, and pinned Jsign 7.5. NUPKG verificati
 
 ## Persistence model
 
-- `registered_tokens`: module, slot, serial, and manufacturer identity of the physical record. A single enabled token in V1.
+- `registered_tokens`: module, serial, and manufacturer identity of the physical record, plus the last-seen slot. A single enabled token in V1.
 - `token_certificates`: the full public X.509 inventory on the token; real DER, SHA-1 thumbprint, SHA-256 fingerprint, and CKA_ID. There is no default certificate.
 - `signing_permissions`: permission for exactly one user or API Client to use a single inventory certificate. Different principals can be authorized for the same certificate.
 - `signing_jobs`: immutable permission revision/token/certificate snapshot with owner. An API job carries `ApiClientId`; a Web job carries `UserId`.
@@ -43,7 +43,7 @@ Certificate validity, code-signing EKU/key usage, and the native private-key mat
 1. The Web user or API Client explicitly selects the permission granted to it. The API multipart request includes `assignmentId`; scope or the Admin role alone does not grant certificate-use permission.
 2. Web validates the upload content, re-authorizes the permission, binds the snapshot and owner to the job, and enqueues it.
 3. The Worker takes a job lease. The permission, principal, token, and certificate identity are re-verified before private-key access. A revoke/disable/revision change or a DB access failure is fail-closed.
-4. The native slot/serial/manufacturer/DER hash/CKA_ID/alias/private-key proof must match the exact target. There is no global thumbprint, first-certificate, or default-slot fallback.
+4. The native serial/manufacturer/DER hash/CKA_ID/alias/private-key proof must match the exact target; the live PKCS#11 slot is resolved from the serial and manufacturer at use time. There is no global thumbprint, first-certificate, or default-slot fallback.
 5. Jsign signs with the exact target. Timestamping is mandatory. Final verification also binds the real signer's SHA-256 fingerprint to the permission target; a process exit of 0 alone is not sufficient.
 6. The job becomes `ReadyForDownload` only if sign + timestamp + verification all succeed. Failed/blocked jobs are not downloadable.
 7. Status and download preserve principal ownership. Knowing the UUID does not grant access; revoking a signing permission does not change the ownership of an artifact completed in the past.

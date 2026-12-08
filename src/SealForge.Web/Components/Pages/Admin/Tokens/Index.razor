@@ -116,7 +116,7 @@
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">@context.SecondaryLabel</MudText>
                         </div>
                     </MudTd>
-                    <MudTd DataLabel="Slot">
+                    <MudTd DataLabel="Last seen slot">
                         @context.SlotId.ToString(CultureInfo.InvariantCulture)
                     </MudTd>
                     <MudTd DataLabel="Source library">
@@ -541,7 +541,7 @@
                         </MudAlert>
 
                         <div class="sf-detail-grid">
-                            <DetailField Label="Slot" Value="@_selectedTokenRow.SlotId.ToString(CultureInfo.InvariantCulture)" />
+                            <DetailField Label="Last seen slot" Value="@_selectedTokenRow.SlotId.ToString(CultureInfo.InvariantCulture)" />
                             <DetailField Label="Token label" Value="@DisplayValue(_selectedTokenRow.TokenLabel)" />
                             <DetailField Label="Serial number" Value="@DisplayValue(_selectedTokenRow.TokenSerial)" Code="true" />
                             <DetailField Label="Manufacturer" Value="@DisplayValue(_selectedTokenRow.TokenManufacturer)" />
@@ -1706,9 +1706,9 @@
 
     private bool TokenMatchesSelection(TokenSlotInfo token) =>
         _wizardSelectedToken is not null &&
-        _wizardSelectedToken.SlotId == token.SlotId &&
         string.Equals(_wizardSelectedToken.SourceLib, token.SourceLib, StringComparison.OrdinalIgnoreCase) &&
-        string.Equals(_wizardSelectedToken.Serial, token.Serial, StringComparison.OrdinalIgnoreCase);
+        string.Equals(_wizardSelectedToken.Serial, token.Serial, StringComparison.Ordinal) &&
+        string.Equals(_wizardSelectedToken.Manufacturer, token.Manufacturer, StringComparison.OrdinalIgnoreCase);
 
     private void BeginRemoveToken()
     {
@@ -1923,9 +1923,9 @@
 
     private bool IsWizardSelected(TokenSlotInfo token)
         => _wizardSelectedToken is not null
-            && _wizardSelectedToken.SlotId == token.SlotId
             && string.Equals(_wizardSelectedToken.SourceLib, token.SourceLib, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(_wizardSelectedToken.Serial, token.Serial, StringComparison.OrdinalIgnoreCase);
+            && string.Equals(_wizardSelectedToken.Serial, token.Serial, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(_wizardSelectedToken.Manufacturer, token.Manufacturer, StringComparison.OrdinalIgnoreCase);
 
     private async Task PrepareWizardPinAsync()
     {

@@ -198,8 +198,9 @@ Unchecking every module in Admin → Settings → PKCS#11 Modules loads no PKCS#
 The scanner deduplicates tokens by serial/label and keeps the source library
 in the Admin → Tokens inventory. Saving either setting applies to the next
 scan without restarting the worker.
-The selected token's module/slot/serial/manufacturer identity is stored in
-`registered_tokens`; all readable certificates are in the
+The selected token's module/serial/manufacturer identity is stored in
+`registered_tokens`; the slot is only the last-seen runtime location and is
+refreshed by status scans. All readable certificates are in the
 `token_certificates` inventory (no default certificate is selected). The
 single source is the DB/UI.
 

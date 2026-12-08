@@ -1138,9 +1138,9 @@
         string.Equals(token.Manufacturer, registration.TokenManufacturer, StringComparison.OrdinalIgnoreCase);
 
     private static bool SameTarget(TokenSlotInfo token, TokenSlotInfo selected) =>
-        token.SlotId == selected.SlotId &&
         string.Equals(token.SourceLib, selected.SourceLib, StringComparison.OrdinalIgnoreCase) &&
-        string.Equals(token.Serial, selected.Serial, StringComparison.Ordinal);
+        string.Equals(token.Serial, selected.Serial, StringComparison.Ordinal) &&
+        string.Equals(token.Manufacturer, selected.Manufacturer, StringComparison.OrdinalIgnoreCase);
 
     private static string ModuleName(string? sourceLib) =>
         string.IsNullOrWhiteSpace(sourceLib) ? "—" : Path.GetFileName(sourceLib);

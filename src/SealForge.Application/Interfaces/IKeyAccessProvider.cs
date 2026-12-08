@@ -17,4 +17,5 @@ public record KeyAccessResult(
     bool Success,
     string? KeyId = null,
     string? Message = null,
-    string? CertificateLabel = null);
+    string? CertificateLabel = null,
+    ulong? SlotId = null);

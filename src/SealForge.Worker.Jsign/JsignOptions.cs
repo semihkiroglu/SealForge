@@ -49,8 +49,9 @@ public class JsignOptions
     public string? PcscSocketPath { get; set; }
 
     /// <summary>
-    /// PKCS#11 slot ID refreshed from the registered token for status reporting.
-    /// Signing never reads this: the slot comes from the authorized SigningTarget.
+    /// Last-seen PKCS#11 slot refreshed from the registered token for status
+    /// reporting. Signing resolves the live slot from the token serial and
+    /// never reads this value.
     /// </summary>
     public string? Pkcs11Slot { get; set; }
 

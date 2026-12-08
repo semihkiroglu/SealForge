@@ -261,7 +261,6 @@ app.MapPost(
 
     var activeCandidates = await db.RegisteredTokens.AsNoTracking()
         .Where(token => token.Enabled &&
-            token.SlotId == requested.SlotId &&
             token.Serial == requested.Serial)
         .Select(token => new { token.Id, token.Manufacturer, token.ModulePath })
         .ToListAsync(cancellationToken);
@@ -326,7 +325,7 @@ app.MapPost(
     }
 
     var discovery = await scanner.ScanAsync(cancellationToken);
-    var matches = discovery.Tokens.Count(token => token.SlotId == requested.SlotId &&
+    var matches = discovery.Tokens.Count(token =>
         RegisteredTokenIdentityMatcher.SameModulePath(token.SourceLib, requested.SourceLib) &&
         string.Equals(token.Serial, requested.Serial, StringComparison.Ordinal) &&
         string.Equals(token.Manufacturer, requested.Manufacturer, StringComparison.OrdinalIgnoreCase));
@@ -389,7 +388,7 @@ app.MapPost(
             "The token enrollment preview request is invalid."));
 
     var discovery = await scanner.ScanAsync(cancellationToken);
-    var matches = discovery.Tokens.Count(token => token.SlotId == requested.SlotId &&
+    var matches = discovery.Tokens.Count(token =>
         RegisteredTokenIdentityMatcher.SameModulePath(token.SourceLib, requested.SourceLib) &&
         string.Equals(token.Serial, requested.Serial, StringComparison.Ordinal) &&
         string.Equals(token.Manufacturer, requested.Manufacturer, StringComparison.OrdinalIgnoreCase));

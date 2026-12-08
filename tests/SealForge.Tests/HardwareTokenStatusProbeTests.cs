@@ -439,7 +439,6 @@ public sealed class HardwareTokenStatusProbeTests
 
             var identity = Assert.IsType<Pkcs11ExpectedTokenIdentity>(
                 fakeChild.LastExpectedIdentity);
-            Assert.Equal(7UL, identity.SlotId);
             Assert.Equal("SERIAL-7", identity.Serial);
             Assert.Equal("Vendor A", identity.Manufacturer);
         }

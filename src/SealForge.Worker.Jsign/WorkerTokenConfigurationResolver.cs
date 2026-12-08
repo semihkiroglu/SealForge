@@ -71,6 +71,34 @@ public sealed class WorkerTokenConfigurationResolver(JsignOptions options, IServ
         finally { _refreshGate.Release(); }
     }
 
+    /// <summary>
+    /// Records the slot where the registered token currently appears. The slot
+    /// is diagnostic metadata only; signing resolves it live from the serial
+    /// and manufacturer and never trusts this value.
+    /// </summary>
+    public async Task UpdateLastSeenSlotAsync(
+        Guid tokenId,
+        ulong slotId,
+        CancellationToken cancellationToken = default)
+    {
+        await _refreshGate.WaitAsync(cancellationToken);
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            var token = await db.RegisteredTokens
+                .SingleOrDefaultAsync(
+                    candidate => candidate.Enabled && candidate.Id == tokenId,
+                    cancellationToken);
+            if (token is null || token.SlotId == slotId)
+                return;
+
+            token.UpdateLastSeenSlot(slotId);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        finally { _refreshGate.Release(); }
+    }
+
     private async Task<ActiveRegistration?> ReadActiveRegistrationAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();

@@ -158,8 +158,17 @@ public class JsignSigningTool : ISigningTool
                     "The PIN secret provider did not materialize a usable lease.");
             }
 
+            if (validation.SlotId is not { } resolvedSlotId)
+            {
+                return Failure(
+                    filePath,
+                    SigningErrorCode.SIGNING_CREDENTIAL_UNAVAILABLE,
+                    "Signing key validation failed.",
+                    "The live PKCS#11 slot could not be resolved.");
+            }
+
             temporaryConfigPath = Pkcs11JsignConfigurationResolver
-                .CreateTemporaryConfigurationFile(target);
+                .CreateTemporaryConfigurationFile(target, resolvedSlotId);
             var commandOptions = _options
                 .WithPkcs11ConfigPath(temporaryConfigPath)
                 .WithPinSecretFilePath(pinLease.FilePath);

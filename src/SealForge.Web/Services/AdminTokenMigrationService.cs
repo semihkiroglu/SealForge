@@ -996,7 +996,6 @@ public sealed class AdminTokenMigrationService(
     private static bool TargetMatches(
         TokenMigrationTarget target,
         TokenSlotInfo observed) =>
-        observed.SlotId == target.SlotId &&
         string.Equals(observed.Serial, target.Serial, StringComparison.Ordinal) &&
         string.Equals(
             observed.Manufacturer,
@@ -1175,7 +1174,6 @@ public sealed class AdminTokenMigrationService(
     }
 
     private static bool IdentityMatches(RegisteredToken registration, TokenSlotInfo observed) =>
-        observed.SlotId == registration.SlotId &&
         string.Equals(observed.SourceLib, registration.ModulePath, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(observed.Serial, registration.Serial, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(observed.Manufacturer, registration.Manufacturer, StringComparison.OrdinalIgnoreCase);

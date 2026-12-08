@@ -179,7 +179,7 @@ public class JsignSigningToolTests
             SealForge.Application.Dtos.SigningTarget target,
             CancellationToken cancellationToken = default)
             => Task.FromResult(new SealForge.Application.Interfaces.KeyAccessResult(
-                true, target.KeyId, "validated for test", target.CertificateLabel));
+                true, target.KeyId, "validated for test", target.CertificateLabel, target.SlotId));
     }
 }
 

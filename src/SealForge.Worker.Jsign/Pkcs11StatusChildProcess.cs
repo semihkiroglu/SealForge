@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -21,15 +20,15 @@ public sealed record Pkcs11StatusChildResponse(
     string? TokenReason,
     string? Label,
     string? Serial,
-    IReadOnlyList<string> CertificateThumbprints);
+    IReadOnlyList<string> CertificateThumbprints,
+    ulong SlotId = 0);
 
 /// <summary>
-/// Physical identity stored in the enabled token registration. The status
-/// child reports a token only when every part matches; an absent registration
-/// keeps the discovery behavior (first initialized token).
+/// Physical identity stored in the enabled token registration. Only the
+/// serial and manufacturer identify the token; a PKCS#11 slot id is a runtime
+/// location and may change when readers or tokens are re-enumerated.
 /// </summary>
 public sealed record Pkcs11ExpectedTokenIdentity(
-    ulong SlotId,
     string Serial,
     string Manufacturer);
 
@@ -53,7 +52,6 @@ public interface IPkcs11StatusChildProcess
 public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
 {
     public const string ChildArgument = "--pkcs11-status-child";
-    public const string ExpectedSlotArgument = "--expected-slot";
     public const string ExpectedSerialArgument = "--expected-serial";
     public const string ExpectedManufacturerArgument = "--expected-manufacturer";
     private const string TrustedRootsEnvironmentVariable = "SEALFORGE_PKCS11_TRUSTED_ROOTS";
@@ -161,8 +159,6 @@ public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
         startInfo.ArgumentList.Add(modulePath);
         if (expectedIdentity is not null)
         {
-            startInfo.ArgumentList.Add(ExpectedSlotArgument);
-            startInfo.ArgumentList.Add(expectedIdentity.SlotId.ToString(CultureInfo.InvariantCulture));
             startInfo.ArgumentList.Add(ExpectedSerialArgument);
             startInfo.ArgumentList.Add(expectedIdentity.Serial);
             startInfo.ArgumentList.Add(ExpectedManufacturerArgument);
@@ -209,7 +205,7 @@ public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
 internal enum Pkcs11TokenSelectionKind
 {
     Matched,
-    SameSerialDifferentSlot,
+    AmbiguousTokenPresent,
     DifferentTokenPresent,
     NoInitializedToken,
     TokenQueryFailed,
@@ -231,10 +227,11 @@ internal readonly record struct Pkcs11TokenSelection(
     ulong FoundSlotId = 0);
 
 /// <summary>
-/// Selects the registered token from the present tokens. Matching is strict:
-/// slot id, serial (ordinal), manufacturer (case-insensitive) and the
-/// initialized flag must all match. A mismatch never falls back to another
-/// token, so an unregistered token cannot be reported as the registered one.
+/// Selects the registered token from the present tokens. The serial (ordinal)
+/// and manufacturer (case-insensitive) identify the physical token; the slot
+/// id is only its current runtime location and is deliberately not compared.
+/// A mismatch never falls back to another token, and duplicate serials are
+/// reported as ambiguous instead of being resolved by slot order.
 /// </summary>
 internal static class Pkcs11StatusTokenSelector
 {
@@ -243,39 +240,37 @@ internal static class Pkcs11StatusTokenSelector
         int presentSlotCount,
         Pkcs11ExpectedTokenIdentity expected)
     {
+        var matchedIndex = -1;
+        ulong matchedSlotId = 0;
+
         for (var index = 0; index < presentTokens.Count; index++)
         {
             var token = presentTokens[index];
-            if (token.SlotId == expected.SlotId &&
-                token.Initialized &&
-                string.Equals(token.Serial, expected.Serial, StringComparison.Ordinal) &&
-                string.Equals(
+            if (!token.Initialized ||
+                !string.Equals(token.Serial, expected.Serial, StringComparison.Ordinal) ||
+                !string.Equals(
                     token.Manufacturer,
                     expected.Manufacturer,
                     StringComparison.OrdinalIgnoreCase))
-            {
-                return new Pkcs11TokenSelection(
-                    Pkcs11TokenSelectionKind.Matched,
-                    MatchedIndex: index);
-            }
-        }
+                continue;
 
-        // The same physical token is visible under another slot id. This is a
-        // slot-registration mismatch, not an absent token and not a different
-        // token, so the operator gets an actionable rescan message.
-        foreach (var token in presentTokens)
-        {
-            if (token.SlotId != expected.SlotId &&
-                string.Equals(token.Serial, expected.Serial, StringComparison.Ordinal) &&
-                string.Equals(
-                    token.Manufacturer,
-                    expected.Manufacturer,
-                    StringComparison.OrdinalIgnoreCase))
+            if (matchedIndex >= 0)
             {
                 return new Pkcs11TokenSelection(
-                    Pkcs11TokenSelectionKind.SameSerialDifferentSlot,
+                    Pkcs11TokenSelectionKind.AmbiguousTokenPresent,
                     FoundSlotId: token.SlotId);
             }
+
+            matchedIndex = index;
+            matchedSlotId = token.SlotId;
+        }
+
+        if (matchedIndex >= 0)
+        {
+            return new Pkcs11TokenSelection(
+                Pkcs11TokenSelectionKind.Matched,
+                MatchedIndex: matchedIndex,
+                FoundSlotId: matchedSlotId);
         }
 
         if (presentTokens.Any(token => token.Initialized))
@@ -351,7 +346,6 @@ internal static class Pkcs11StatusChildRunner
         expectedIdentity = null;
         identityError = "PKCS#11 token identity arguments are invalid.";
 
-        string? slot = null;
         string? serial = null;
         string? manufacturer = null;
         for (var index = 1; index < arguments.Count; index += 2)
@@ -361,13 +355,8 @@ internal static class Pkcs11StatusChildRunner
 
             var value = arguments[index + 1];
             var key = arguments[index];
-            if (string.Equals(key, IsolatedPkcs11StatusChildProcess.ExpectedSlotArgument, StringComparison.Ordinal) &&
-                slot is null)
-            {
-                slot = value;
-            }
-            else if (string.Equals(key, IsolatedPkcs11StatusChildProcess.ExpectedSerialArgument, StringComparison.Ordinal) &&
-                     serial is null)
+            if (string.Equals(key, IsolatedPkcs11StatusChildProcess.ExpectedSerialArgument, StringComparison.Ordinal) &&
+                serial is null)
             {
                 serial = value;
             }
@@ -382,18 +371,16 @@ internal static class Pkcs11StatusChildRunner
             }
         }
 
-        if (slot is null && serial is null && manufacturer is null)
+        if (serial is null && manufacturer is null)
             return true;
 
-        if (!ulong.TryParse(slot, NumberStyles.None, CultureInfo.InvariantCulture, out var slotId) ||
-            string.IsNullOrWhiteSpace(serial) ||
+        if (string.IsNullOrWhiteSpace(serial) ||
             string.IsNullOrWhiteSpace(manufacturer))
         {
             return false;
         }
 
         expectedIdentity = new Pkcs11ExpectedTokenIdentity(
-            slotId,
             serial.Trim(),
             manufacturer.Trim());
         return true;
@@ -570,13 +557,14 @@ internal static class Pkcs11StatusChildRunner
                 TokenReason: null,
                 Label: NullIfEmpty(matchedTokenInfo.Label),
                 Serial: NullIfEmpty(matchedTokenInfo.SerialNumber),
-                ReadCertificateThumbprints(matchedSlot, factories));
+                ReadCertificateThumbprints(matchedSlot, factories),
+                matchedSlot.SlotId);
         }
 
         return selection.Kind switch
         {
-            Pkcs11TokenSelectionKind.SameSerialDifferentSlot => NoTokenPresent(
-                $"The registered token is present in PKCS#11 slot {selection.FoundSlotId} but the registration expects slot {expectedIdentity.SlotId}; rescan and re-register the token."),
+            Pkcs11TokenSelectionKind.AmbiguousTokenPresent => NoTokenPresent(
+                "Multiple PKCS#11 tokens report the registered serial and manufacturer. Remove the duplicate token."),
             Pkcs11TokenSelectionKind.DifferentTokenPresent => NoTokenPresent(
                 "A different PKCS#11 token is attached and the registered token is not present. Attach only the registered token."),
             Pkcs11TokenSelectionKind.NoInitializedToken => NoTokenPresent(

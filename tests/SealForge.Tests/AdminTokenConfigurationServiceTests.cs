@@ -130,7 +130,7 @@ public sealed class AdminTokenConfigurationServiceTests
         var result = await service.RegisterAsync(requested, Settings(), Pin());
 
         Assert.False(result.Succeeded);
-        Assert.Contains("unexpected response", result.Error);
+        Assert.Contains("HTTP 409", result.Error);
         Assert.Empty(await db.RegisteredTokens.ToListAsync());
         Assert.Empty(audit.Records);
     }
@@ -147,7 +147,7 @@ public sealed class AdminTokenConfigurationServiceTests
         var result = await service.RegisterAsync(token, Settings(), Pin());
 
         Assert.False(result.Succeeded);
-        Assert.Contains("unexpected response", result.Error);
+        Assert.Contains("HTTP 409", result.Error);
         Assert.Empty(await db.RegisteredTokens.ToListAsync());
         Assert.Empty(audit.Records);
     }
@@ -415,7 +415,7 @@ public sealed class AdminTokenConfigurationServiceTests
                 new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
             events?.Add("enroll");
             var matches = (workerResponse ?? SlotResponse()).Tokens.Where(item =>
-                item.SlotId == selected.SlotId && item.SourceLib == selected.SourceLib &&
+                item.SourceLib == selected.SourceLib &&
                 item.Serial == selected.Serial && item.Manufacturer == selected.Manufacturer).ToArray();
             return matches.Length == 1
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(matches[0]) }
@@ -497,7 +497,7 @@ public sealed class AdminTokenConfigurationServiceTests
 internal sealed class StubCertificateKeyVerifier : ICertificateKeyVerifier
 {
     public Task<KeyAccessResult> VerifyAsync(SigningTarget target, CancellationToken cancellationToken = default)
-        => Task.FromResult(new KeyAccessResult(true, target.KeyId, CertificateLabel: target.CertificateLabel));
+        => Task.FromResult(new KeyAccessResult(true, target.KeyId, CertificateLabel: target.CertificateLabel, SlotId: target.SlotId));
 }
 
 

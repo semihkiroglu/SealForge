@@ -10,8 +10,8 @@ namespace SealForge.Worker.Jsign;
 /// Jsign 7.x does not accept a raw PKCS#11 module path as a PKCS11 keystore; it
 /// needs a SunPKCS11 configuration. The module path is validated (absolute, no
 /// control characters) because a path with embedded newlines could inject extra
-/// SunPKCS11 attributes, and the slot is always the target's slot — there is no
-/// first-slot or deployer-supplied configuration fallback.
+/// SunPKCS11 attributes. The slot is the live slot resolved from the token
+/// serial and manufacturer; there is no first-slot fallback.
 /// </summary>
 internal static class Pkcs11JsignConfigurationResolver
 {
@@ -21,9 +21,10 @@ internal static class Pkcs11JsignConfigurationResolver
     /// Writes the per-invocation configuration file. The file contains no PIN
     /// and no private-key material, and is deleted after Jsign exits.
     /// </summary>
-    public static string CreateTemporaryConfigurationFile(SigningTarget target)
+    public static string CreateTemporaryConfigurationFile(SigningTarget target, ulong? resolvedSlotId = null)
     {
         ArgumentNullException.ThrowIfNull(target);
+        var slotId = resolvedSlotId ?? target.SlotId;
 
         var modulePath = ValidateResolvedModulePath(
             Pkcs11ModuleCatalog.ResolveExistingTrustedModulePath(
@@ -38,7 +39,7 @@ internal static class Pkcs11JsignConfigurationResolver
                 path,
                 $"name = {ProviderName}{Environment.NewLine}" +
                 $"library = {modulePath}{Environment.NewLine}" +
-                $"slot = {target.SlotId}{Environment.NewLine}",
+                $"slot = {slotId}{Environment.NewLine}",
                 new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
 
             if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())

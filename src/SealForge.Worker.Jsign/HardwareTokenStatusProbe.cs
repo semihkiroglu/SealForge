@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -157,16 +156,10 @@ public sealed class HardwareTokenStatusProbe
         // behavior when no registration exists.
         Pkcs11ExpectedTokenIdentity? expectedIdentity = null;
         if (_options.RegisteredTokenId is not null &&
-            ulong.TryParse(
-                _options.Pkcs11Slot,
-                NumberStyles.None,
-                CultureInfo.InvariantCulture,
-                out var expectedSlot) &&
             !string.IsNullOrWhiteSpace(_options.RegisteredTokenSerial) &&
             !string.IsNullOrWhiteSpace(_options.RegisteredTokenManufacturer))
         {
             expectedIdentity = new Pkcs11ExpectedTokenIdentity(
-                expectedSlot,
                 _options.RegisteredTokenSerial.Trim(),
                 _options.RegisteredTokenManufacturer.Trim());
         }
@@ -199,6 +192,28 @@ public sealed class HardwareTokenStatusProbe
         finally
         {
             _probeGate.Release();
+        }
+
+        if (childResponse.TokenState == HardwareTokenState.TokenPresent &&
+            childResponse.SlotId != 0 &&
+            _options.RegisteredTokenId is { } registeredTokenId)
+        {
+            try
+            {
+                await _configurationResolver.UpdateLastSeenSlotAsync(
+                    registeredTokenId,
+                    childResponse.SlotId,
+                    cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                // Last-seen metadata is diagnostic; it must never change the
+                // token-presence result of this status poll.
+            }
         }
 
         var certificateThumbprints = childResponse.CertificateThumbprints is null

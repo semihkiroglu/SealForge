@@ -286,7 +286,7 @@ public sealed class AdminSigningAssignmentManagementServiceTests
     private sealed class StubCertificateKeyVerifier : ICertificateKeyVerifier
     {
         public Task<KeyAccessResult> VerifyAsync(SigningTarget target, CancellationToken cancellationToken = default)
-            => Task.FromResult(new KeyAccessResult(true, target.KeyId, null, target.CertificateLabel));
+            => Task.FromResult(new KeyAccessResult(true, target.KeyId, null, target.CertificateLabel, target.SlotId));
     }
 
     private static AdminActionAuthorization FreshAdmin(Guid adminId) => new()

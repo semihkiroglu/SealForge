@@ -49,4 +49,10 @@ public sealed class RegisteredToken
     }
 
     public void Retire() => Enabled = false;
+
+    /// <summary>
+    /// Records the token's current PKCS#11 slot. This is diagnostic metadata;
+    /// signing and status resolve the slot live from serial and manufacturer.
+    /// </summary>
+    public void UpdateLastSeenSlot(ulong slotId) => SlotId = slotId;
 }
