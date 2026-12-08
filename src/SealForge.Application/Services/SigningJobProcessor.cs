@@ -36,7 +36,7 @@ public class SigningJobProcessor
     private const string NupkgInnerStage = "NupkgInnerSign";
 
     /// <summary>Upper bound for the whole inner stage of one job.</summary>
-    private static readonly TimeSpan NupkgInnerBudgetCap = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan NupkgInnerBudgetCap = TimeSpan.FromMinutes(4);
 
     /// <summary>Lease time kept free so failure recording and cleanup can finish.</summary>
     private static readonly TimeSpan NupkgLeaseReserve = TimeSpan.FromSeconds(20);

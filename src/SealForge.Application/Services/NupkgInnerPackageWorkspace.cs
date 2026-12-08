@@ -111,7 +111,7 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
         if (selectedEntries.Count > limits.MaxTargets)
             throw new NupkgWorkspaceException(
                 NupkgInnerSigningError.LimitExceeded,
-                "The package exceeds the inner-signing target limit.");
+                $"The selection contains {selectedEntries.Count} files; the inner-signing limit is {limits.MaxTargets}.");
 
         using var archive = ZipFile.OpenRead(_sourcePath);
         var files = new List<NupkgInnerWorkspaceFile>(selectedEntries.Count);
@@ -127,7 +127,7 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
             if (entry.Length > limits.MaxEntryBytes)
                 throw new NupkgWorkspaceException(
                     NupkgInnerSigningError.LimitExceeded,
-                    "A selected file exceeds the inner-signing size limit.");
+                    $"The selected file is {entry.Length} bytes; the per-file inner-signing limit is {limits.MaxEntryBytes} bytes.");
 
             var localPath = Path.Combine(
                 RootDirectory,
@@ -147,7 +147,7 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
             {
                 throw new NupkgWorkspaceException(
                     NupkgInnerSigningError.LimitExceeded,
-                    "The package exceeds the inner-signing size limit.");
+                    $"The selected files exceed the total inner-signing limit of {limits.MaxTotalBytes} bytes.");
             }
 
             files.Add(new NupkgInnerWorkspaceFile(entryName, localPath));
@@ -229,7 +229,7 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
                     if (remaining <= 0)
                         throw new NupkgWorkspaceException(
                             NupkgInnerSigningError.LimitExceeded,
-                            "The package exceeds the inner-signing size limit.");
+                            $"The package exceeds the total inner-signing limit of {budget.MaxTotalBytes} bytes.");
 
                     try
                     {
@@ -241,7 +241,7 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
                     {
                         throw new NupkgWorkspaceException(
                             NupkgInnerSigningError.LimitExceeded,
-                            "The package exceeds the inner-signing size limit.");
+                            $"The package exceeds the total inner-signing limit of {budget.MaxTotalBytes} bytes.");
                     }
                 }
             }

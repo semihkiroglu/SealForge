@@ -36,10 +36,10 @@ public sealed record NupkgInnerSigningLimits(
     long MaxTotalBytes)
 {
     public static NupkgInnerSigningLimits Default { get; } = new(
-        MaxEntries: 20_000,
-        MaxTargets: 16,
-        MaxEntryBytes: 128L * 1024 * 1024,
-        MaxTotalBytes: 256L * 1024 * 1024);
+        MaxEntries: 50_000,
+        MaxTargets: 64,
+        MaxEntryBytes: 512L * 1024 * 1024,
+        MaxTotalBytes: 1024L * 1024 * 1024);
 }
 
 /// <summary>
@@ -134,7 +134,9 @@ public sealed class NupkgInnerSigningPreflight
                     continue;
 
                 if (files.Count == limits.MaxEntries)
-                    return LimitExceeded(entry.FullName);
+                    return LimitExceeded(
+                        entry.FullName,
+                        $"The package contains more than {limits.MaxEntries} ZIP entries.");
 
                 if (IsUnsafeEntryPath(entry.FullName))
                     return NupkgInnerSigningPreflightResult.Fail(
@@ -171,7 +173,10 @@ public sealed class NupkgInnerSigningPreflight
                     "No .exe or .dll files matched the inner selection. " +
                     "Select package-only signing or upload a package that contains them.");
             if (targets.Count > limits.MaxTargets)
-                return LimitExceeded(targets[limits.MaxTargets].FullName);
+                return LimitExceeded(
+                    targets[limits.MaxTargets].FullName,
+                    $"The package contains {targets.Count} signable .exe/.dll files; " +
+                    $"the inner-signing limit is {limits.MaxTargets}.");
 
             var selected = new List<string>(targets.Count);
             long totalBytes = 0;
@@ -179,7 +184,10 @@ public sealed class NupkgInnerSigningPreflight
             foreach (var target in targets)
             {
                 if (target.Length > limits.MaxEntryBytes)
-                    return LimitExceeded(target.FullName);
+                    return LimitExceeded(
+                        target.FullName,
+                        $"Selected file '{Describe(target.FullName)}' is {target.Length} bytes; " +
+                        $"the per-file inner-signing limit is {limits.MaxEntryBytes} bytes.");
 
                 byte[] content;
                 try
@@ -190,7 +198,9 @@ public sealed class NupkgInnerSigningPreflight
                 }
                 catch (NupkgEntryLimitException)
                 {
-                    return LimitExceeded(target.FullName);
+                    return LimitExceeded(
+                        target.FullName,
+                        $"The selected files exceed the total inner-signing limit of {limits.MaxTotalBytes} bytes.");
                 }
 
                 totalBytes += content.LongLength;
@@ -222,12 +232,11 @@ public sealed class NupkgInnerSigningPreflight
         }
     }
 
-    private static NupkgInnerSigningPreflightResult LimitExceeded(string? entry) =>
+    private static NupkgInnerSigningPreflightResult LimitExceeded(string? entry, string message) =>
         NupkgInnerSigningPreflightResult.Fail(
             NupkgInnerSigningError.LimitExceeded,
             entry,
-            "The package exceeds the inner-signing limits " +
-            "(20000 entries, 16 files, 128 MiB per file, 256 MiB total).");
+            message);
 
     private static bool IsDirectory(ZipArchiveEntry entry) =>
         entry.FullName.EndsWith('/');

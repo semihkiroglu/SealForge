@@ -210,6 +210,20 @@ public sealed class NupkgPreflightTests : IDisposable
     }
 
     [Fact]
+    public async Task DefaultTargetLimit_AllowsMoreThanSixteenSignableFiles()
+    {
+        var entries = Enumerable.Range(0, 17)
+            .Select(i => ($"lib/F{i}.dll", NupkgFixture.PortableExecutable(withSignature: false)))
+            .ToArray();
+        var path = NupkgFixture.WritePackage(_root, entries);
+
+        var result = await InspectAsync(path, ArtifactType.Dll);
+
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(17, result.SelectedEntries.Count);
+    }
+
+    [Fact]
     public async Task TargetCountLimit_IsRejected()
     {
         var entries = Enumerable.Range(0, 3)
@@ -222,6 +236,8 @@ public sealed class NupkgPreflightTests : IDisposable
         var result = await InspectAsync(path, ArtifactType.Dll, limits);
 
         Assert.Equal(NupkgInnerSigningError.LimitExceeded, result.Error);
+        Assert.Contains("3 signable", result.Message);
+        Assert.Contains("limit is 2", result.Message);
     }
 
     [Fact]
