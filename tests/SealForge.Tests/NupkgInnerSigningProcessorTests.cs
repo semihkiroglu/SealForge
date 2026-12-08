@@ -82,7 +82,9 @@ public sealed class NupkgInnerSigningProcessorTests : IDisposable
         Assert.Equal(
             [ArtifactType.Dll, ArtifactType.Exe, ArtifactType.Nupkg],
             verificationTool.VerifyCalls.Select(call => call.Type).ToArray());
-        Assert.Equal(3, keyAccess.CallCount);
+        // Key validation belongs to the ISigningTool contract; the processor
+        // now re-authorizes permission only and does not open the token twice.
+        Assert.Equal(0, keyAccess.CallCount);
         Assert.NotNull(storage.StoredCopyPath);
         Assert.NotEqual(package, storage.StoredCopyPath);
         Assert.NotNull(storage.LastProcessingPath);
@@ -267,7 +269,7 @@ public sealed class NupkgInnerSigningProcessorTests : IDisposable
         Assert.NotNull(storage.LastProcessingPath);
         Assert.Equal(storage.LastProcessingPath, call.Path);
         Assert.NotEqual(package, call.Path);
-        Assert.Equal(1, keyAccess.CallCount);
+        Assert.Equal(0, keyAccess.CallCount);
     }
 
     private static byte[] ReadEntry(ZipArchive archive, string name)

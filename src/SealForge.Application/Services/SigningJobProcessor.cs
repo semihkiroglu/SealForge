@@ -230,11 +230,14 @@ public class SigningJobProcessor
                 processingPath = inner.OutputPath!;
             }
 
-            // 3. Check key access
-            var outerAccess = await AcquireKeyAccessAsync(job, keyAccessState, cancellationToken);
-            if (outerAccess.TerminalStatus is { } outerTerminal)
-                return outerTerminal;
-            target = outerAccess.Target!;
+            // 3. Re-authorize the immutable target immediately before signing.
+            // JsignSigningTool performs the single PKCS#11/PIN validation for
+            // this private-key use; a failure soft-locks through the shared
+            // signing-failure path instead of opening the token twice.
+            var outerPermission = await ReadPermissionAsync(job, cancellationToken);
+            if (!outerPermission.IsAuthorized || outerPermission.Target is null)
+                return await DenyPermissionAsync(job, cancellationToken);
+            target = outerPermission.Target;
 
             // 4. Sign using only the immutable, reauthorized job target.
             var signResult = await _signingTool.SignAsync(processingPath, job.ArtifactType, target, cancellationToken);
@@ -383,50 +386,10 @@ public class SigningJobProcessor
         }
     }
 
-    private sealed record KeyAccessOutcome(SigningTarget? Target, SigningJobStatus? TerminalStatus);
-
     private sealed record NupkgInnerOutcome(
         string? OutputPath,
         SigningJobStatus? TerminalStatus,
         NupkgInnerPackageWorkspace? Workspace = null);
-
-    /// <summary>
-    /// Re-authorizes the job and opens the token session. Every private-key use,
-    /// including each inner package file, goes through this gate.
-    /// </summary>
-    private async Task<KeyAccessOutcome> AcquireKeyAccessAsync(
-        SigningJob job, KeyAccessState keyAccessState, CancellationToken cancellationToken)
-    {
-        var permission = await ReadPermissionAsync(job, cancellationToken);
-        if (!permission.IsAuthorized)
-            return new KeyAccessOutcome(null, await DenyPermissionAsync(job, cancellationToken));
-
-        var target = permission.Target!;
-        var keyResult = await _keyAccessProvider.SelectKeyAsync(target, cancellationToken);
-        if (!keyResult.Success)
-        {
-            // Soft-lock the key access state — no automatic retry. The job is
-            // terminal because recovery requires an admin re-enable, not only
-            // a PIN re-entry.
-            var message = keyResult.Message ?? "Key access error";
-            keyAccessState.SoftLock(message);
-            await ZeroizePinAfterTokenFailureAsync(job);
-            job.BlockByTokenState();
-            await RecordTokenAuditAsync(
-                job, keyAccessState, AuditEventTypes.TokenSoftLock, AuditOutcomes.Failure,
-                "KeyAccess", message, cancellationToken);
-            await RecordTokenAuditAsync(
-                job, keyAccessState, AuditEventTypes.JobBlockedByTokenState, AuditOutcomes.Blocked,
-                "KeyAccessSoftLock", keyAccessState.SanitizedSummary, cancellationToken);
-            return new KeyAccessOutcome(null, job.Status);
-        }
-
-        permission = await ReadPermissionAsync(job, cancellationToken);
-        if (!permission.IsAuthorized)
-            return new KeyAccessOutcome(null, await DenyPermissionAsync(job, cancellationToken));
-
-        return new KeyAccessOutcome(permission.Target!, null);
-    }
 
     /// <summary>
     /// Classifies a signing-tool failure. A Jsign failure can itself prove that
@@ -494,7 +457,7 @@ public class SigningJobProcessor
     /// package; the caller signs it as the outer artifact.
     ///
     /// Nothing is signed if inspection finds an already-signed package or file.
-    /// The whole stage is bounded by the smaller of three minutes and the
+    /// The whole stage is bounded by the smaller of four minutes and the
     /// remaining job lease, minus a reserve for failure recording and cleanup.
     /// </summary>
     private async Task<NupkgInnerOutcome> SignNupkgInnerAsync(
@@ -543,11 +506,14 @@ public class SigningJobProcessor
                     ? ArtifactType.Exe
                     : ArtifactType.Dll;
 
-                var access = await AcquireKeyAccessAsync(job, keyAccessState, ct);
-                if (access.TerminalStatus is { } accessTerminal)
-                    return new NupkgInnerOutcome(null, accessTerminal, workspace);
+                var permission = await ReadPermissionAsync(job, ct);
+                if (!permission.IsAuthorized || permission.Target is null)
+                    return new NupkgInnerOutcome(
+                        null,
+                        await DenyPermissionAsync(job, cancellationToken),
+                        workspace);
 
-                var target = access.Target!;
+                var target = permission.Target;
                 var signResult = await _signingTool.SignAsync(file.LocalPath, artifactType, target, ct);
                 if (!signResult.Success)
                     return new NupkgInnerOutcome(null, await HandleSignFailureAsync(
