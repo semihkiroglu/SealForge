@@ -1,5 +1,9 @@
 #pragma warning disable CA1416 // The test is guarded by UnixFact.
 
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Security.Cryptography.Pkcs;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Domain.Enums;
 using SealForge.Worker.Jsign;
@@ -212,7 +216,7 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
     [UnixFact]
     public async Task VerifyAsync_NuGetPackageUsesDotnetNugetVerifyAll()
     {
-        var packagePath = await WriteFileAsync("signed.nupkg", "fixture");
+        var packagePath = await WriteNupkgAsync("signed.nupkg", timestamped: true);
         var trustStorePath = await WriteFileAsync("trusted-ca.pem", "fixture-ca");
         var argumentsPath = Path.Combine(_tempDirectory, "dotnet-arguments.txt");
         var dotnetPath = await WriteExecutableAsync(
@@ -239,6 +243,85 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
         var fingerprintFlag = Array.IndexOf(arguments, "--certificate-fingerprint");
         Assert.True(fingerprintFlag >= 0, "dotnet nuget verify must be invoked with --certificate-fingerprint.");
         Assert.Equal(ExpectedLeafFingerprint, arguments[fingerprintFlag + 1]);
+    }
+
+    [UnixFact]
+    public async Task VerifyAsync_NuGetPackageWithoutRfc3161Timestamp_IsRejected()
+    {
+        var packagePath = await WriteNupkgAsync("unsigned-timestamp.nupkg", timestamped: false);
+        var trustStorePath = await WriteFileAsync("trusted-ca.pem", "fixture-ca");
+        var dotnetPath = await WriteExecutableAsync("dotnet-success.sh", "#!/bin/sh\nexit 0\n");
+        var tool = new AuthenticodeVerificationTool(new AuthenticodeVerificationOptions
+        {
+            OsslsigncodeExecutablePath = "/unused/osslsigncode",
+            DotnetExecutablePath = dotnetPath,
+            TrustedCertificateBundlePath = trustStorePath
+        }, NullLogger<AuthenticodeVerificationTool>.Instance);
+
+        var result = await tool.VerifyAsync(packagePath, ArtifactType.Nupkg, ExpectedLeafFingerprint, CancellationToken.None);
+
+        Assert.False(result.IsSigned);
+        Assert.Equal("TIMESTAMP_UNTRUSTED", ReadContractValue(result, "ErrorCode"));
+    }
+
+    [UnixFact]
+    public async Task VerifyAsync_NuGetPackageWithOversizedSignatureEntry_IsRejected()
+    {
+        var packagePath = Path.Combine(_tempDirectory, "oversized-signature.nupkg");
+        await using (var stream = File.Create(packagePath))
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
+        {
+            var entry = archive.CreateEntry(".signature.p7s");
+            await using var entryStream = entry.Open();
+            await entryStream.WriteAsync(new byte[2 * 1024 * 1024]);
+        }
+        var trustStorePath = await WriteFileAsync("trusted-ca.pem", "fixture-ca");
+        var dotnetPath = await WriteExecutableAsync("dotnet-success.sh", "#!/bin/sh\nexit 0\n");
+        var tool = new AuthenticodeVerificationTool(new AuthenticodeVerificationOptions
+        {
+            OsslsigncodeExecutablePath = "/unused/osslsigncode",
+            DotnetExecutablePath = dotnetPath,
+            TrustedCertificateBundlePath = trustStorePath
+        }, NullLogger<AuthenticodeVerificationTool>.Instance);
+
+        var result = await tool.VerifyAsync(packagePath, ArtifactType.Nupkg, ExpectedLeafFingerprint, CancellationToken.None);
+
+        Assert.False(result.IsSigned);
+        Assert.Equal("TIMESTAMP_UNTRUSTED", ReadContractValue(result, "ErrorCode"));
+    }
+
+    [UnixFact]
+    public async Task VerifyAsync_AuthenticodeUsesSeparateTimestampTrustBundle()
+    {
+        var artifactPath = await WriteFileAsync("signed.exe", "fixture");
+        var signerBundlePath = await WriteFileAsync("signer-ca.pem", "signer-ca");
+        var timestampBundlePath = await WriteFileAsync("timestamp-ca.pem", "timestamp-ca");
+        var argumentsPath = Path.Combine(_tempDirectory, "osslsigncode-arguments.txt");
+        var verifierPath = await WriteExecutableAsync(
+            "osslsigncode-timestamp-bundle.sh",
+            $"""
+            #!/bin/sh
+            printf '%s\n' "$@" > "{argumentsPath}"
+            printf '%s\n' 'Signature verification: ok'
+            printf '%s\n' 'Timestamp Server Signature verification: ok'
+            """);
+        var tool = new AuthenticodeVerificationTool(new AuthenticodeVerificationOptions
+        {
+            OsslsigncodeExecutablePath = verifierPath,
+            DotnetExecutablePath = "/unused/dotnet",
+            TrustedCertificateBundlePath = signerBundlePath,
+            TimestampCertificateBundlePath = timestampBundlePath
+        }, NullLogger<AuthenticodeVerificationTool>.Instance);
+
+        var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, ExpectedLeafFingerprint, CancellationToken.None);
+        var arguments = await File.ReadAllLinesAsync(argumentsPath);
+
+        Assert.True(result.IsSigned);
+        Assert.Equal(signerBundlePath, arguments[Array.IndexOf(arguments, "-CAfile") + 1]);
+        Assert.Equal(timestampBundlePath, arguments[Array.IndexOf(arguments, "-TSA-CAfile") + 1]);
+        Assert.NotEqual(
+            arguments[Array.IndexOf(arguments, "-CAfile") + 1],
+            arguments[Array.IndexOf(arguments, "-TSA-CAfile") + 1]);
     }
 
 
@@ -303,6 +386,40 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
         Assert.False(result.IsSigned);
         Assert.NotNull(result.ErrorCode);
         Assert.Contains("certificate", ReadRequiredContractValue(result, "Detail"), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task<string> WriteNupkgAsync(string fileName, bool timestamped)
+    {
+        var path = Path.Combine(_tempDirectory, fileName);
+        var signature = CreatePackageSignature(timestamped);
+        await using (var stream = File.Create(path))
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
+        {
+            var entry = archive.CreateEntry(".signature.p7s");
+            await using var entryStream = entry.Open();
+            await entryStream.WriteAsync(signature);
+        }
+        return path;
+    }
+
+    private static byte[] CreatePackageSignature(bool timestamped)
+    {
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest(
+            "CN=SealForge Test Signer", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var certificate = request.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(5));
+
+        var cms = new SignedCms(new ContentInfo(Array.Empty<byte>()));
+        var signer = new CmsSigner(certificate);
+        if (timestamped)
+        {
+            signer.UnsignedAttributes.Add(new AsnEncodedData(
+                new Oid("1.2.840.113549.1.9.16.2.14", "RFC 3161 timestamp"),
+                new byte[] { 0x05, 0x00 }));
+        }
+        cms.ComputeSignature(signer);
+        return cms.Encode();
     }
 
     private async Task<string> WriteFileAsync(string fileName, string content)

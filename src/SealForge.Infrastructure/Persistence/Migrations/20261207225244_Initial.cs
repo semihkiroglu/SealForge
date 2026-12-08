@@ -693,6 +693,8 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         RAISE EXCEPTION 'audit_events is append-only: DELETE is not permitted';
                     ELSIF TG_OP = 'UPDATE' THEN
                         RAISE EXCEPTION 'audit_events is append-only: UPDATE is not permitted';
+                    ELSIF TG_OP = 'TRUNCATE' THEN
+                        RAISE EXCEPTION 'audit_events is append-only: TRUNCATE is not permitted';
                     END IF;
                     RETURN NEW;
                 END;
@@ -703,6 +705,11 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     BEFORE UPDATE OR DELETE ON audit_events
                     FOR EACH ROW EXECUTE FUNCTION sealforge_audit_append_only();
 
+                DROP TRIGGER IF EXISTS trg_audit_events_no_truncate ON audit_events;
+                CREATE TRIGGER trg_audit_events_no_truncate
+                    BEFORE TRUNCATE ON audit_events
+                    FOR EACH STATEMENT EXECUTE FUNCTION sealforge_audit_append_only();
+
                 CREATE OR REPLACE FUNCTION sealforge_access_append_only()
                 RETURNS TRIGGER AS $$
                 BEGIN
@@ -710,6 +717,8 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         RAISE EXCEPTION 'access_events is append-only: DELETE is not permitted';
                     ELSIF TG_OP = 'UPDATE' THEN
                         RAISE EXCEPTION 'access_events is append-only: UPDATE is not permitted';
+                    ELSIF TG_OP = 'TRUNCATE' THEN
+                        RAISE EXCEPTION 'access_events is append-only: TRUNCATE is not permitted';
                     END IF;
                     RETURN NEW;
                 END;
@@ -719,6 +728,11 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                 CREATE TRIGGER trg_access_events_append_only
                     BEFORE UPDATE OR DELETE ON access_events
                     FOR EACH ROW EXECUTE FUNCTION sealforge_access_append_only();
+
+                DROP TRIGGER IF EXISTS trg_access_events_no_truncate ON access_events;
+                CREATE TRIGGER trg_access_events_no_truncate
+                    BEFORE TRUNCATE ON access_events
+                    FOR EACH STATEMENT EXECUTE FUNCTION sealforge_access_append_only();
                 """);
 
             // Operator-visible defaults. Values live in code as the fallback,

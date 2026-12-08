@@ -53,10 +53,13 @@ exists.
   plaintext PIN material; however, a compromised PC/SC process can observe
   APDU data. The networkless, secretless, read-only, zero-capability
   boundary reduces this risk but does not eliminate it.
-- Every CA certificate successfully imported from the CA-init trust mount is
-  considered trusted by the worker. Base and production Compose select the
-  host source with `${TRUST_DIR:-./trust}`; those who write to this directory
-  are therefore security administrators.
+- Every CA certificate successfully imported from `trust/tls/` is trusted by
+  Web, LDAP clients and the worker's Java TLS paths. Certificates imported from
+  `trust/code-signing/` are trusted only by artifact-signature verification.
+  Base and production Compose select the host source with
+  `${TRUST_DIR:-./trust}`; those who write to either directory are therefore
+  security administrators. The two stores are never merged automatically, and
+  the importer ignores `trust/*.crt`.
 - V1 is a single-host, single-worker deployment. Active interactive-login and
   password-reset rate-limit blocks are persisted in PostgreSQL and restored
   after a Web restart; successful login or reset-code consumption clears its
@@ -180,15 +183,30 @@ exists.
 ## Artifact signature verification
 
 - EXE, DLL, and MSI artifacts are verified with `osslsigncode verify`. The
-  worker passes the rebuilt system CA bundle both as `-CAfile` (signer
-  chain) and as `-TSA-CAfile` (timestamp signer chain).
+  worker passes the isolated `objsign-ca-bundle.pem` as `-CAfile` (signer
+  chain) and `timestamp-ca-bundle.pem` as `-TSA-CAfile` (timestamp signer
+  chain). The bundles contain the built-in .NET SDK roots plus operator anchors
+  from `trust/code-signing/`; neither contains `trust/tls/` anchors.
 - Success requires a zero process exit status together with explicit
   successful signer-chain and timestamp verification output. Missing,
   failed, or skipped timestamp verification results in fail-closed; the
   worker never passes `-ignore-timestamp`.
-- NUPKG artifacts are verified with `dotnet nuget verify --all <artifact.nupkg>`;
-  this applies NuGet signature and trust verification using the worker
-  system trust store.
+- NUPKG artifacts are verified with `dotnet nuget verify --all <artifact.nupkg>`
+  using the isolated code-signing store at the NuGet system bundle path.
+  NuGet's CLI accepts a package without a timestamp, so the worker additionally
+  parses `.signature.p7s` and requires the RFC 3161 timestamp unsigned
+  attribute (`1.2.840.113549.1.9.16.2.14`); its absence fails with
+  `TIMESTAMP_UNTRUSTED`. The signing command requests Jsign
+  `--tsmode RFC3161` for NUPKG so the timestamp is emitted as that standard
+  unsigned attribute instead of a legacy Authenticode counter-signature.
+- The NuGet verifier always uses the SDK `timestampctl.pem` for timestamp
+  trust. An operator-specific timestamp CA cannot be injected for NUPKG
+  verification; this is a documented limit of the SDK verifier.
+- Revocation checking is weak. `dotnet nuget verify` uses its default
+  `allowUnknownRevocation` policy, so a revoked certificate can pass when no
+  CRL/OCSP response is available; `osslsigncode` is not configured for
+  revocation checking. Treat revocation as an external control or accept this
+  residual risk explicitly.
 - Verifier process output is not copied into audit records. Errors are
   sanitized before being stored, and the job does not become downloadable
   until signing, timestamping, and verification have all succeeded.
@@ -552,8 +570,11 @@ access:
 | Worker processing copy | `processing` (named volume) | worker only | `/var/lib/sealforge/processing/` | `rw`; also holds the independent PIN-zeroization marker |
 | PIN lease tmpfs | tmpfs (in-memory) | worker only | `/dev/shm/sealforge-leases` | owner-only 0400 |
 | PKCS#11 middleware | `${PKCS11_DIR:-./pkcs11}` | worker only | `/usr/lib/pkcs11/` | `ro` |
-| Trust input | `${TRUST_DIR:-./trust}` | CA init only | `/etc/ssl/certs/sealforge/` | `ro` |
+| Trust input (TLS/LDAP/Java) | `${TRUST_DIR:-./trust}/tls` | CA init only | `/etc/ssl/certs/sealforge/tls/` | `ro` |
+| Trust input (artifact verification) | `${TRUST_DIR:-./trust}/code-signing` | CA init only | `/etc/ssl/certs/sealforge/code-signing/` | `ro` |
 | Generated trust | `ca-store` | CA init / worker | `/etc/ssl/certs/` | init `rw`; worker `ro` |
+| Generated code-signing trust | `code-signing-store` | CA init / worker | `/var/lib/sealforge/code-signing/` and `/etc/pki/ca-trust/extracted/pem/` | init `rw`; worker `ro` |
+| Jsign cache | `jsign-cache` | worker only | `/var/cache/jsign/` | `rw`, worker-owned |
 | USB bus | `/dev/bus/usb` | pcscd only | `/dev/bus/usb` | device `rwm`, major 189 |
 | PC/SC socket | `pcscd-socket` | pcscd / worker | `/run/pcscd` | pcscd `rw`; worker `ro` |
 

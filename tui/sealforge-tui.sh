@@ -608,7 +608,7 @@ setting_help() {
         APP_UID) printf 'Worker container UID for volume permissions. Default 1654; changing it after first start may need volume permission repair.' ;;
         WORKER_MEM_LIMIT) printf 'Signing service memory limit. Default 2g for a 1 GiB upload limit; increase with the upload limit. No swap.' ;;
         PKCS11_DIR) printf 'Host directory mounted read-only at /usr/lib/pkcs11.' ;;
-        TRUST_DIR) printf 'Host CA directory imported into the worker trust store.' ;;
+        TRUST_DIR) printf 'Host trust root. TLS/LDAP/Java anchors go in trust/tls/; artifact-verification anchors go in trust/code-signing/.' ;;
         SEALFORGE_PUBLIC_URL) printf 'HTTPS URL used for SAN validation and generated links.' ;;
         SEALFORGE_MAX_UPLOAD_SIZE) printf 'Upload limit in MiB (1-4096).' ;;
         SEALFORGE_IMAGE_VERSION) printf 'Signed release tag from the protected register.' ;;
@@ -728,7 +728,11 @@ settings_menu() {
     while :; do
         choices=()
         for key in "${ENV_KEYS[@]}"; do
-            [[ "$key" == "WORKER_MEM_LIMIT" ]] && continue
+            case "$key" in
+                WORKER_MEM_LIMIT|SEALFORGE_IMAGE_VERSION|SEALFORGE_WEB_IMAGE_DIGEST|SEALFORGE_WORKER_IMAGE_DIGEST)
+                    # Release identity is derived from signed release metadata.
+                    continue ;;
+            esac
             choices+=("$key" "$(setting_label "$key"): $(display_value "$key")")
         done
         choices+=("worker_memory" "Signing service memory limit (auto): ${VALUES[WORKER_MEM_LIMIT]}")
@@ -857,31 +861,20 @@ PY
 }
 
 prompt_hub_inputs() {
-    if [[ -n "$RELEASE_TAG" ]]; then
-        load_release_metadata "$RELEASE_TAG" || return 1
-        tui_msg "Docker Hub release metadata" "The signed release metadata for ${VALUES[SEALFORGE_IMAGE_VERSION]} was verified.
+    if [[ -z "$RELEASE_TAG" ]]; then
+        err "Docker Hub mode requires the signed release metadata from the release bootstrap."
+        tui_msg "Release metadata required" "Docker Hub mode only accepts the tag and image digests from
+signed release-metadata.json.
 
-Image digests were applied automatically; no manual digest entry is required."
-        return 0
+Run the signed release bootstrap (bootstrap.sh) instead of a source checkout,
+then retry. Manual tag or digest entry is not supported."
+        return 1
     fi
 
-    # Direct checkout fallback: a release bootstrap normally supplies
-    # SEALFORGE_RELEASE_TAG. Keep the manual path only for developer runs.
-    local version digest key
-    while :; do
-        version=$(tui_input "Docker Hub release" "Release tag from the protected register (for example v1.2.3)." "${VALUES[SEALFORGE_IMAGE_VERSION]}") || return 1
-        validate_setting SEALFORGE_IMAGE_VERSION "$version" && break
-    done
-    VALUES[SEALFORGE_IMAGE_VERSION]="$version"
-    for key in SEALFORGE_WEB_IMAGE_DIGEST SEALFORGE_WORKER_IMAGE_DIGEST; do
-        while :; do
-            digest=$(tui_input "$(setting_label "$key")" "$(setting_help "$key")
+    load_release_metadata "$RELEASE_TAG" || return 1
+    tui_msg "Docker Hub release metadata" "The signed release metadata for ${VALUES[SEALFORGE_IMAGE_VERSION]} was verified.
 
-Copy this value from the protected release register, not from a download session." "${VALUES[$key]}") || return 1
-            validate_setting "$key" "$digest" && break
-        done
-        VALUES["$key"]="$digest"
-    done
+Image tag and digests were applied automatically from the signed metadata."
 }
 
 choose_source() {
@@ -983,7 +976,8 @@ fix_deploy_ownership() {
     chown -R root:root "$DEPLOY_DIR"
     chmod -R go-w "$DEPLOY_DIR"
     chmod 0750 "$DEPLOY_DIR"
-    chmod 0755 "$DEPLOY_DIR/certs" "$DEPLOY_DIR/pkcs11" "$DEPLOY_DIR/trust" 2>/dev/null || true
+    chmod 0755 "$DEPLOY_DIR/certs" "$DEPLOY_DIR/pkcs11" \
+        "$DEPLOY_DIR/trust" "$DEPLOY_DIR/trust/tls" "$DEPLOY_DIR/trust/code-signing" 2>/dev/null || true
     if [[ -f "$ENV_FILE" ]]; then chmod 600 "$ENV_FILE"; fi
 }
 
@@ -1104,7 +1098,8 @@ Choose an empty directory with --dir or clean it manually: $DEPLOY_DIR"
         copy_tree "$SCRIPT_DIR" "$DEPLOY_DIR"
         ok "Deployment files copied."
     fi
-    mkdir -p "$DEPLOY_DIR/certs" "$DEPLOY_DIR/pkcs11" "$DEPLOY_DIR/trust"
+    mkdir -p "$DEPLOY_DIR/certs" "$DEPLOY_DIR/pkcs11" \
+        "$DEPLOY_DIR/trust/tls" "$DEPLOY_DIR/trust/code-signing"
     # A new copy is verified against its trusted source package before this
     # point; an existing deployment was verified above before ownership repair.
     fix_deploy_ownership
@@ -1135,6 +1130,7 @@ are overwritten; removed files are not deleted." || return 0
         return 0
     fi
     copy_tree "$SCRIPT_DIR" "$DEPLOY_DIR"
+    mkdir -p "$DEPLOY_DIR/trust/tls" "$DEPLOY_DIR/trust/code-signing"
     fix_deploy_ownership
     ok "Deployment files synchronized."
 }
@@ -1423,9 +1419,10 @@ deploy_stack() {
         for hub_key in SEALFORGE_IMAGE_VERSION SEALFORGE_WEB_IMAGE_DIGEST \
             SEALFORGE_WORKER_IMAGE_DIGEST; do
             validate_setting "$hub_key" "${VALUES[$hub_key]:-}" || {
-                tui_msg "Docker Hub inputs" "Docker Hub mode requires the release tag and the two 64-character image digests from the protected register.
+                tui_msg "Docker Hub inputs" "Docker Hub mode requires a verified, signed release metadata set.
 
-Edit them under Update environment settings, or switch to the local build source."
+Run the signed release bootstrap (bootstrap.sh) to supply the release tag and
+image digests; they cannot be entered manually."
                 return 1
             }
         done

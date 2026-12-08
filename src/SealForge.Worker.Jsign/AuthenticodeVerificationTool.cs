@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Security.Cryptography.Pkcs;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Application.Interfaces;
@@ -11,11 +14,19 @@ namespace SealForge.Worker.Jsign;
 /// Fail-closed verification for the artifact formats supported by the signing
 /// pipeline. EXE, DLL, and MSI use osslsigncode to validate the Authenticode
 /// signature, signer chain, and timestamp-authority chain. NUPKG uses
-/// <c>dotnet nuget verify --all</c> to validate the package signature and its
-/// certificate chain using the operating-system trust store.
+/// <c>dotnet nuget verify --all</c> for the package signature and certificate
+/// chain, then requires an RFC 3161 timestamp unsigned attribute in
+/// <c>.signature.p7s</c>. NuGet's CLI accepts untimestamped packages by
+/// default, so the explicit check is mandatory for fail-closed behavior.
 /// </summary>
 public sealed class AuthenticodeVerificationTool : IVerificationTool
 {
+    private const string Rfc3161TimestampAttributeOid = "1.2.840.113549.1.9.16.2.14";
+
+    // A package signature is a few KB. Cap the entry read so a crafted or
+    // corrupted package cannot exhaust worker memory before verification.
+    private const int MaxSignatureEntryBytes = 1024 * 1024;
+
     private static readonly ArtifactType SupportedArtifactTypes =
         ArtifactType.Exe | ArtifactType.Dll | ArtifactType.Msi | ArtifactType.Nupkg;
 
@@ -129,6 +140,18 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
                 "The configured osslsigncode executable is unavailable.");
         }
 
+        var timestampBundlePath = string.IsNullOrWhiteSpace(_options.TimestampCertificateBundlePath)
+            ? _options.TrustedCertificateBundlePath!
+            : _options.TimestampCertificateBundlePath;
+        if (!File.Exists(timestampBundlePath))
+        {
+            return Failure(
+                filePath,
+                SigningErrorCode.TRUST_BUNDLE_UNAVAILABLE,
+                "Timestamp verification trust bundle is unavailable.",
+                "The configured timestamp trust bundle is unavailable.");
+        }
+
         var startInfo = CreateProcessStartInfo(_options.OsslsigncodeExecutablePath);
         startInfo.ArgumentList.Add("verify");
         startInfo.ArgumentList.Add("-require-leaf-hash");
@@ -138,7 +161,7 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
         startInfo.ArgumentList.Add("-CAfile");
         startInfo.ArgumentList.Add(_options.TrustedCertificateBundlePath!);
         startInfo.ArgumentList.Add("-TSA-CAfile");
-        startInfo.ArgumentList.Add(_options.TrustedCertificateBundlePath!);
+        startInfo.ArgumentList.Add(timestampBundlePath);
 
         var result = await BoundedProcessRunner.RunAsync(startInfo, _options.ProcessTimeout, cancellationToken);
         if (!result.Success)
@@ -248,10 +271,40 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
         var result = await BoundedProcessRunner.RunAsync(startInfo, _options.ProcessTimeout, cancellationToken);
         if (result.Success)
         {
+            bool hasTimestamp;
+            try
+            {
+                hasTimestamp = HasRfc3161Timestamp(filePath);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    "NuGet package signature timestamp could not be inspected for {FilePath}: {Detail}",
+                    filePath,
+                    ex.Message);
+                return Failure(
+                    filePath,
+                    SigningErrorCode.TIMESTAMP_UNTRUSTED,
+                    "NuGet package signature timestamp could not be verified.",
+                    ex.Message);
+            }
+
+            if (!hasTimestamp)
+            {
+                _logger.LogWarning(
+                    "NuGet package signature has no RFC 3161 timestamp for {FilePath}.",
+                    filePath);
+                return Failure(
+                    filePath,
+                    SigningErrorCode.TIMESTAMP_UNTRUSTED,
+                    "NuGet package signature has no trusted RFC 3161 timestamp.",
+                    "The package signature does not contain an RFC 3161 timestamp unsigned attribute.");
+            }
+
             return new VerificationResult(
                 filePath,
                 true,
-                "NuGet package signature and certificate-chain verification succeeded.");
+                "NuGet package signature, certificate-chain, and RFC 3161 timestamp verification succeeded.");
         }
 
         var errorCode = ClassifyNuGetFailure(result.CombinedOutput);
@@ -265,6 +318,42 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
             "NuGet package signature verification failed.",
             result.CombinedOutput,
             cancellationToken);
+    }
+
+    private static bool HasRfc3161Timestamp(string packagePath)
+    {
+        using var archive = ZipFile.OpenRead(packagePath);
+        var signatureEntry = archive.GetEntry(".signature.p7s");
+        if (signatureEntry is null)
+            return false;
+
+        using var entryStream = signatureEntry.Open();
+        using var signatureStream = new MemoryStream();
+        var buffer = new byte[81920];
+        int read;
+        while ((read = entryStream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            if (signatureStream.Length + read > MaxSignatureEntryBytes)
+                return false;
+            signatureStream.Write(buffer, 0, read);
+        }
+
+        var signedCms = new SignedCms();
+        signedCms.Decode(signatureStream.ToArray());
+        if (signedCms.SignerInfos.Count == 0)
+            return false;
+
+        var unsignedAttributes = signedCms.SignerInfos[0].UnsignedAttributes;
+        if (unsignedAttributes is null)
+            return false;
+
+        foreach (CryptographicAttributeObject attribute in unsignedAttributes)
+        {
+            if (attribute.Oid.Value == Rfc3161TimestampAttributeOid)
+                return true;
+        }
+
+        return false;
     }
 
     private static ProcessStartInfo CreateProcessStartInfo(string executablePath) => new()

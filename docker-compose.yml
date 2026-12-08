@@ -108,13 +108,14 @@ services:
       # the one-shot sealforge-secret-init service into the app-secrets volume
       # (file Worker__InternalApiSecret) and read via AddKeyPerFile; the
       # middleware fails closed (401) when missing or mismatched.
-      - Worker__VerificationTrustStorePath=/etc/ssl/certs/ca-certificates.crt
+      - Worker__VerificationTrustStorePath=/var/lib/sealforge/code-signing/objsign-ca-bundle.pem
+      - Worker__TimestampTrustStorePath=/var/lib/sealforge/code-signing/timestamp-ca-bundle.pem
       - Worker__ArtifactStoragePath=/var/lib/sealforge/artifacts
       - Worker__SecretsDirectory=/run/sealforge-secrets
       - Worker__StatusApiPort=8081
       # Jsign downloads missing issuer certificates and caches them. The
-      # worker rootfs is read-only, so point its cache at the writable tmpfs.
-      - XDG_CACHE_HOME=/tmp
+      # worker rootfs is read-only, so point its cache at the writable volume.
+      - XDG_CACHE_HOME=/var/cache/jsign
     volumes:
       # Worker-only mounts — PKCS#11, shared CA store (imported by the init
       # container), artifact storage. The PIN is never a mounted plaintext
@@ -136,6 +137,13 @@ services:
       # Docker has no portable per-mount noexec flag for named volumes, so the
       # importer also constrains generated certificates to non-executable modes.
       - ca-store:/etc/ssl/certs:ro
+      # Isolated artifact-verification trust roots. Deliberately separate from
+      # the TLS/LDAP/Java store so a code-signing root never becomes a TLS or
+      # LDAP trust anchor. Also exposed at the NuGet system code-signing path.
+      - code-signing-store:/var/lib/sealforge/code-signing:ro
+      - code-signing-store:/etc/pki/ca-trust/extracted/pem:ro
+      # Jsign issuer-download cache (worker-owned, not host-visible).
+      - jsign-cache:/var/cache/jsign
       - artifacts:/var/lib/sealforge/artifacts
     # SEC-REVIEW P1-1: no kernel capabilities; root (never started by this
     # image) would only need SETUID/SETGID for the privilege drop, which the
@@ -166,8 +174,8 @@ services:
 
   # SEC-REVIEW P2-1: one-shot trust-CA import. Runs as root ONLY here (compose
   # user override); the worker image itself has no root path. Writes the
-  # system CA store into the shared ca-store volume, which the worker mounts
-  # at /etc/ssl/certs so its trust store stays in sync.
+  # system CA store plus the isolated code-signing bundles into their named
+  # volumes. The worker mounts both stores read-only.
   sealforge-worker-ca-init:
     build:
       context: .
@@ -178,8 +186,13 @@ services:
     entrypoint: ["/usr/local/bin/sealforge-import-trust.sh"]
     restart: "no"
     volumes:
-      - ${TRUST_DIR:-./trust}:/etc/ssl/certs/sealforge:ro
+      # Certificates are split by purpose on the host. A CA needed by both
+      # sides must be copied into both directories; the importer never reads
+      # the trust root itself, so a stray trust/*.crt is ignored.
+      - ${TRUST_DIR:-./trust}/tls:/etc/ssl/certs/sealforge/tls:ro
+      - ${TRUST_DIR:-./trust}/code-signing:/etc/ssl/certs/sealforge/code-signing:ro
       - ca-store:/etc/ssl/certs
+      - code-signing-store:/var/lib/sealforge/code-signing
     network_mode: none
     cap_drop:
       - ALL
@@ -274,6 +287,8 @@ volumes:
   pgdata:
   artifacts:
   ca-store:
+  code-signing-store:
+  jsign-cache:
   pcscd-socket:
   app-secrets:
   pin-store:

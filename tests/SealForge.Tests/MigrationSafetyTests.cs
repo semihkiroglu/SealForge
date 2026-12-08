@@ -283,6 +283,10 @@ public sealed class MigrationSafetyTests
 
         Assert.Contains("trg_access_events_append_only", migrationText);
         Assert.Contains("trg_audit_events_append_only", migrationText);
+        Assert.Contains("trg_access_events_no_truncate", migrationText);
+        Assert.Contains("trg_audit_events_no_truncate", migrationText);
+        Assert.Contains("BEFORE TRUNCATE ON audit_events", migrationText);
+        Assert.Contains("BEFORE TRUNCATE ON access_events", migrationText);
         Assert.Contains("sealforge_access_append_only", migrationText);
         Assert.Contains("sealforge_audit_append_only", migrationText);
         Assert.Contains("'auth.session_idle_timeout'", migrationText);

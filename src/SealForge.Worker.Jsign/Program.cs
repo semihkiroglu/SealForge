@@ -169,6 +169,9 @@ var verificationOptions = new AuthenticodeVerificationOptions
     DotnetExecutablePath = builder.Configuration["Worker:DotnetExecutablePath"]
         ?? "/usr/bin/dotnet",
     TrustedCertificateBundlePath = builder.Configuration["Worker:VerificationTrustStorePath"]
+        ?? "/etc/ssl/certs/ca-certificates.crt",
+    TimestampCertificateBundlePath = builder.Configuration["Worker:TimestampTrustStorePath"]
+        ?? builder.Configuration["Worker:VerificationTrustStorePath"]
         ?? "/etc/ssl/certs/ca-certificates.crt"
 };
 builder.Services.AddSingleton(verificationOptions);

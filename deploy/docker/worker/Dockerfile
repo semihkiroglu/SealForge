@@ -52,6 +52,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     pcscd \
     && rm -rf /var/lib/apt/lists/*
 
+# Pin the SDK's built-in code-signing and timestamp root stores to a stable
+# path. The SDK directory name changes with every patch release, and the CA
+# init container must not guess it at runtime. The SDK signer and timestamp
+# root sets stay separate; operator anchors are added to both by the importer.
+RUN set -eux; \
+    sdk_dir="$(ls -d /usr/share/dotnet/sdk/*/ | sort -V | tail -n 1)"; \
+    test -s "${sdk_dir}trustedroots/codesignctl.pem"; \
+    test -s "${sdk_dir}trustedroots/timestampctl.pem"; \
+    install -d -m 0755 /usr/local/share/sealforge/trust /etc/pki/ca-trust/extracted/pem; \
+    install -m 0644 "${sdk_dir}trustedroots/codesignctl.pem" /usr/local/share/sealforge/trust/codesignctl.pem; \
+    install -m 0644 "${sdk_dir}trustedroots/timestampctl.pem" /usr/local/share/sealforge/trust/timestampctl.pem
+
 # pcsc-lite 2.5.5 is the pinned PC/SC runtime used by the hotplug sidecar.
 # The helper restarts the sidecar directly so pcscd re-enumerates USB readers
 # during startup; this does not depend on signal-based reader handling. The
@@ -97,36 +109,10 @@ RUN printf '%s\n' /usr/local/lib > /etc/ld.so.conf.d/00-sealforge-pcsc.conf \
     && ldconfig \
     && pcscd --version 2>&1 | grep -F "pcsc-lite version ${PCSC_LITE_VERSION}"
 
-# OpenSC 0.27.1 (upstream source build) — default vendor-neutral PKCS#11 module.
-# Build against the worker image's own OpenSSL and PC/SC libraries instead of
-# installing a .deb built for a different Ubuntu release. Some older SafeNet
-# eToken 5110 SC/JC variants remain unrecognized by OpenSC 0.27.1; deployers
-# can mount the vendor PKCS#11 module read-only and select it in the Admin UI.
-# Install into the multiarch libdir so the default OpenSC module path stays valid.
-ARG OPENSC_VERSION=0.27.1
-ARG OPENSC_SHA256=976f4a23eaf3397a1a2c3a7aac80bf971a8c3d829c9a79f06145bfaeeae5eca7
-ARG TARGETARCH=amd64
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libssl-dev \
-    && case "${TARGETARCH}" in \
-         arm64) OPENSC_TRIPLET=aarch64-linux-gnu ;; \
-         *) OPENSC_TRIPLET=x86_64-linux-gnu ;; \
-       esac \
-    && export PKG_CONFIG_PATH="/usr/local/lib/pkgconfig:/usr/local/share/pkgconfig:${PKG_CONFIG_PATH:-}" \
-    && curl -fsSL -o /tmp/opensc.tar.gz \
-        "https://github.com/OpenSC/OpenSC/releases/download/${OPENSC_VERSION}/opensc-${OPENSC_VERSION}.tar.gz" \
-    && echo "${OPENSC_SHA256}  /tmp/opensc.tar.gz" | sha256sum -c - \
-    && tar xzf /tmp/opensc.tar.gz -C /tmp \
-    && cd /tmp/opensc-* \
-    && ./configure --prefix=/usr --libdir="/usr/lib/${OPENSC_TRIPLET}" \
-        --enable-pkcs11 --disable-zlib --disable-readline \
-        --disable-doc --disable-man \
-    && make -j"$(nproc)" \
-    && make install \
-    && cd / && rm -rf /tmp/opensc-* \
-    && apt-get purge -y build-essential flex libtool libudev-dev meson ninja-build pkg-config libssl-dev \
-    && apt-get autoremove -y \
-    && rm -rf /var/lib/apt/lists/*
+# OpenSC comes from the Ubuntu noble package, including its security updates.
+# The previous 0.27.1 source build existed only to recognize some SafeNet
+# eToken 5110 SC/JC ATRs; those tokens still need the vendor PKCS#11 module,
+# which deployers mount read-only and select in the Admin UI.
 
 # Jsign version pinning — see https://github.com/ebourg/jsign/releases
 ARG JSIGN_VERSION=7.5
@@ -164,8 +150,8 @@ RUN chmod +x /usr/local/bin/sealforge-bootstrap-secrets.sh
 # Create worker-owned writable directories for artifacts, the encrypted PIN
 # blob, the zeroization-marker volume, and the worker-private processing copy. The compose named volumes
 # inherit this UID/GID on first mount.
-RUN mkdir -p /var/lib/sealforge/artifacts /var/lib/sealforge/pin /var/lib/sealforge/pin-state /var/lib/sealforge/processing \
-    && chown $APP_UID:$APP_UID /var/lib/sealforge/artifacts /var/lib/sealforge/pin /var/lib/sealforge/pin-state /var/lib/sealforge/processing
+RUN mkdir -p /var/lib/sealforge/artifacts /var/lib/sealforge/pin /var/lib/sealforge/pin-state /var/lib/sealforge/processing /var/cache/jsign \
+    && chown $APP_UID:$APP_UID /var/lib/sealforge/artifacts /var/lib/sealforge/pin /var/lib/sealforge/pin-state /var/lib/sealforge/processing /var/cache/jsign
 
 WORKDIR /app
 COPY --from=build /app/publish .

@@ -108,8 +108,10 @@ sealforge-deployment/
 ├── pkcs11/
 │   └── your-module.so       (your PKCS#11 middleware — optional)
 ├── trust/
-│   ├── ca-bundle.crt
-│   └── ...                  (additional CA certificates — optional; empty = system CAs only)
+│   ├── tls/
+│   │   └── ...              (TLS/LDAP/Java CA certificates — optional)
+│   └── code-signing/
+│       └── ...              (artifact-verification CAs — optional)
 ├── tests/ci/
 │   └── smoke-test-usb-token.sh
 └── artifacts/                (shared volume)
@@ -202,8 +204,9 @@ Checklist before every production deploy:
 5. **Back up the `app-secrets` volume** after first start — it holds
    `INTERNAL_API_SECRET` and the SecretProtector key (see
    [SecretProtector Key](#secretprotector-key)).
-6. **Place the PKCS#11 module and trust certificates** — `pkcs11/` and `trust/`
-   per [Sensitive Mount Boundaries](#sensitive-mount-boundaries).
+6. **Place the PKCS#11 module and trust certificates** — `pkcs11/`,
+   `trust/tls/` and `trust/code-signing/` per
+   [Sensitive Mount Boundaries](#sensitive-mount-boundaries).
 7. **Initialize and prepare the host TLS store before the first `up`** — run
    `init` once, then `prepare`, as described in
    [TLS/HTTPS Configuration](#tlshttps-configuration). Nginx refuses to start
@@ -273,9 +276,15 @@ nano .env   # configure passwords and settings (INTERNAL_API_SECRET + protector 
 # 4. Place PKCS#11 middleware
 cp /path/to/your-module.so pkcs11/   # your PKCS#11 module
 
-# 5. Place trust certificates (public CA material; readable by capless CA init)
-cp /path/to/ca-bundle.crt trust/
-chmod 0755 trust && chmod 0644 trust/*.crt
+# 5. Place trust certificates (public CA material; readable by capless CA init).
+#    TLS/LDAP/Java anchors go under trust/tls/; artifact-verification anchors go
+#    under trust/code-signing/. A CA needed by both sides must be copied to both.
+#    Files directly under trust/ are ignored.
+mkdir -p trust/tls trust/code-signing
+cp /path/to/tls-ca.crt trust/tls/
+cp /path/to/code-signing-ca.crt trust/code-signing/
+chmod 0755 trust trust/tls trust/code-signing
+chmod 0644 trust/tls/*.crt trust/code-signing/*.crt
 
 # 6. TLS: HTTPS is always enabled. Initialize the host-managed store once
 #    before the first start. With no --cert/--key it generates one self-signed
@@ -398,17 +407,24 @@ importer, the long-lived non-root worker, and the dedicated pcscd sidecar:
 | `pin-state` (PIN zeroization marker) | `sealforge-worker-jsign` only | `/var/lib/sealforge/pin-state` | `rw` |
 | `processing` (worker-private signing copy) | `sealforge-worker-jsign` only | `/var/lib/sealforge/processing` | `rw` |
 | `${PKCS11_DIR:-./pkcs11}` | `sealforge-worker-jsign` only | `/usr/lib/pkcs11` | `ro` |
-| `${TRUST_DIR:-./trust}` | `sealforge-worker-ca-init` only | `/etc/ssl/certs/sealforge` | `ro` |
+| `${TRUST_DIR:-./trust}/tls` | `sealforge-worker-ca-init` only | `/etc/ssl/certs/sealforge/tls` | `ro` |
+| `${TRUST_DIR:-./trust}/code-signing` | `sealforge-worker-ca-init` only | `/etc/ssl/certs/sealforge/code-signing` | `ro` |
 | `ca-store` | CA init / worker | `/etc/ssl/certs` | init `rw`; worker `ro` |
+| `code-signing-store` | CA init / worker | `/var/lib/sealforge/code-signing` | init `rw`; worker `ro` |
+| `code-signing-store` | worker | `/etc/pki/ca-trust/extracted/pem` | `ro` (NuGet) |
+| `jsign-cache` | worker | `/var/cache/jsign` | `rw` |
 | `/dev/bus/usb` | `sealforge-pcscd` only | `/dev/bus/usb` | device `rwm` |
 | `pcscd-socket` | pcscd / worker | `/run/pcscd` | pcscd `rw`; worker `ro` |
 
 The root-only `sealforge-worker-ca-init` service has no network, drops every
 Linux capability, runs `/usr/local/bin/sealforge-import-trust.sh` as its actual
-entrypoint, rebuilds the shared CA store, and exits. Accepted certificates are
-stored in the shared volume with mode `0644`. The worker then mounts that store
-read-only and starts directly as UID/GID `1654:1654`; it does not import trust
-and never runs as root.
+entrypoint, rebuilds both generated stores, and exits. Accepted certificates are
+stored with mode `0644`. The worker mounts both stores read-only and starts
+directly as UID/GID `1654:1654`; it does not import trust and never runs as
+root. The image already carries the .NET SDK code-signing and timestamp roots;
+`trust/code-signing/` is only for additional operator anchors. The TLS store and
+the code-signing store are never merged, so a code-signing root cannot become a
+TLS/LDAP trust anchor.
 
 Docker does not expose a portable per-container `noexec` flag for named-volume
 mounts (`ro,noexec` is rejected by Docker). SealForge therefore combines a

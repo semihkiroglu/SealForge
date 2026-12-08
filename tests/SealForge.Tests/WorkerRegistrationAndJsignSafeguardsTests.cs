@@ -112,6 +112,24 @@ public class JsignCommandBuilderTests
     }
 
     [Fact]
+    public void BuildSignArgs_NupkgUsesRfc3161TimestampMode()
+    {
+        var args = BuildArgs("package.nupkg", ArtifactType.Nupkg);
+
+        var modeIndex = args.ToList().IndexOf("--tsmode");
+        Assert.True(modeIndex >= 0, "NuGet packages must request an RFC 3161 timestamp.");
+        Assert.Equal("RFC3161", args[modeIndex + 1]);
+    }
+
+    [Fact]
+    public void BuildSignArgs_AuthenticodeKeepsDefaultTimestampMode()
+    {
+        var args = BuildArgs("app.exe", ArtifactType.Exe);
+
+        Assert.DoesNotContain("--tsmode", args);
+    }
+
+    [Fact]
     public void BuildSignArgs_IncludesStorePassAsFileReference()
     {
         var args = BuildArgs();

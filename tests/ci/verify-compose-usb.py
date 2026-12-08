@@ -112,6 +112,48 @@ def check_base(config: dict[str, Any]) -> None:
     expect(ca_store.get("type") == "volume", "worker CA store must be a named volume")
     expect(ca_store.get("read_only") is True, "worker CA store must be read-only")
 
+    code_signing_store = volume(worker, "/var/lib/sealforge/code-signing")
+    expect(
+        code_signing_store.get("source") == "code-signing-store",
+        "worker code-signing roots must come from the isolated code-signing-store volume",
+    )
+    expect(code_signing_store.get("read_only") is True, "worker code-signing store must be read-only")
+
+    nuget_signing_store = volume(worker, "/etc/pki/ca-trust/extracted/pem")
+    expect(
+        nuget_signing_store.get("source") == "code-signing-store",
+        "NuGet code-signing bundle must be the isolated code-signing-store volume",
+    )
+    expect(
+        nuget_signing_store.get("read_only") is True,
+        "NuGet code-signing bundle must be read-only",
+    )
+
+    jsign_cache = volume(worker, "/var/cache/jsign")
+    expect(jsign_cache.get("source") == "jsign-cache", "worker must mount a dedicated Jsign cache volume")
+    expect(jsign_cache.get("read_only") is not True, "Jsign cache volume must be writable")
+
+    ca_init_tls = volume(ca_init, "/etc/ssl/certs/sealforge/tls")
+    expect(
+        str(ca_init_tls.get("source", "")).endswith("/trust/tls"),
+        "CA init must read only trust/tls for the TLS/LDAP/Java store",
+    )
+    expect(ca_init_tls.get("read_only") is True, "CA init TLS input must be read-only")
+
+    ca_init_code_signing = volume(ca_init, "/etc/ssl/certs/sealforge/code-signing")
+    expect(
+        str(ca_init_code_signing.get("source", "")).endswith("/trust/code-signing"),
+        "CA init must read only trust/code-signing for artifact verification",
+    )
+    expect(ca_init_code_signing.get("read_only") is True, "CA init code-signing input must be read-only")
+
+    ca_init_output = volume(ca_init, "/var/lib/sealforge/code-signing")
+    expect(
+        ca_init_output.get("source") == "code-signing-store",
+        "CA init must write only the isolated code-signing-store volume",
+    )
+    expect(ca_init_output.get("read_only") is not True, "CA init code-signing output must be writable")
+
     expect(
         ca_init.get("entrypoint") == ["/usr/local/bin/sealforge-import-trust.sh"],
         "CA init must override the image ENTRYPOINT with the one-shot import script",
@@ -150,15 +192,15 @@ def check_base(config: dict[str, Any]) -> None:
     forbidden_env = sorted(
         key
         for key in worker.get("environment", {})
-        if key.startswith(("PKCS11_", "WORKER_CERT_", "Worker__Pkcs11", "Worker__Certificate", "Worker__Timestamp"))
+        if key.startswith(("PKCS11_", "WORKER_CERT_", "Worker__Pkcs11", "Worker__Certificate", "Worker__TimestampUrl"))
     )
     expect(
         not forbidden_env,
         f"worker must not receive token/timestamp environment overrides: {forbidden_env}",
     )
     expect(
-        worker.get("environment", {}).get("XDG_CACHE_HOME") == "/tmp",
-        "worker must expose a writable Jsign certificate cache under /tmp",
+        worker.get("environment", {}).get("XDG_CACHE_HOME") == "/var/cache/jsign",
+        "worker must expose the dedicated Jsign certificate cache under /var/cache/jsign",
     )
 
 

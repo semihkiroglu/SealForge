@@ -80,6 +80,15 @@ public class JsignCommandBuilder
         {
             arguments.Add("--tsaurl");
             arguments.Add(options.TimestampUrl);
+
+            // NuGet package signatures are verified by requiring the RFC 3161
+            // timestamp unsigned attribute. Jsign's default Authenticode mode
+            // embeds a counterSignature instead, which the NuGet check rejects.
+            if (artifactType == ArtifactType.Nupkg)
+            {
+                arguments.Add("--tsmode");
+                arguments.Add("RFC3161");
+            }
         }
 
         // file: syntax keeps the PIN out of process arguments and logs.

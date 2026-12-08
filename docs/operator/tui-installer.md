@@ -308,7 +308,8 @@ directory. It works on `x86_64` and `arm64`.
 
 **Docker Hub** pulls digest-pinned images. It reads a strict SemVer tag and the
 two SealForge image index digests (Web and Worker) from the release's
-minisign-signed `release-metadata.json`; no manual digest entry is required.
+minisign-signed `release-metadata.json`; manual tag or digest entry is not
+supported.
 The manifest must publish the host architecture: `linux/amd64` is the primary
 target and `linux/arm64` is the alternative. The TUI runs
 `deploy/scripts/verify-production-images.sh` before pulling; a tag without both

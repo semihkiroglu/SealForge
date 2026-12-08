@@ -186,10 +186,12 @@ signing key. Upload `release-metadata.json` and
 
 The TUI downloads those two assets for the selected tag, verifies the signature
 with its embedded public key, and rejects missing, unsigned, wrong-tag,
-wrong-repository, incomplete-platform or malformed metadata. It does not fall
-back to manual digest entry when a release bootstrap supplied the tag. The
-protected release register remains the source for manual Compose deployments
-and release operation; it is no longer a copy/paste input for TUI upgrades.
+wrong-repository, incomplete-platform or malformed metadata. Manual tag or
+digest entry is not supported anywhere in the TUI: Docker Hub mode requires
+`SEALFORGE_RELEASE_TAG` from the signed bootstrap and fails closed without it.
+The protected release register remains the source for manual Compose
+deployments and release operation; it is no longer a copy/paste input for TUI
+upgrades.
 
 ## Local/offline release publication
 

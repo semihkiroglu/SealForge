@@ -21,10 +21,20 @@ public sealed class AuthenticodeVerificationOptions
     public string? DotnetExecutablePath { get; set; }
 
     /// <summary>
-    /// PEM bundle of trusted certificate authorities. The worker entrypoint
-    /// rebuilds this bundle after importing reviewed mounted certificates.
+    /// PEM bundle of trusted certificate authorities for Authenticode signer
+    /// chains and NuGet code-signing verification. Rebuilt by the
+    /// sealforge-worker-ca-init container from built-in .NET SDK roots plus
+    /// operator anchors from trust/code-signing. Never contains TLS/LDAP
+    /// anchors.
     /// </summary>
     public string? TrustedCertificateBundlePath { get; set; }
+
+    /// <summary>
+    /// PEM bundle of trusted timestamp-authority roots. Defaults to
+    /// <see cref="TrustedCertificateBundlePath"/> when unset so existing
+    /// deployments stay valid.
+    /// </summary>
+    public string? TimestampCertificateBundlePath { get; set; }
 
     /// <summary>
     /// Hard upper bound for one osslsigncode/dotnet verification process.
