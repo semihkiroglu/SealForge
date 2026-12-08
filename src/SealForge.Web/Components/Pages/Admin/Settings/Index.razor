@@ -72,12 +72,12 @@ else
                         <MudGrid>
                             <MudItem xs="12" md="6">
                                 <SettingField OnReset="@ResetNeverDownloadedTtl" ResetLabel="Reset never-downloaded artifact TTL to recommended">
-                                    <MudNumericField T="int" @bind-Value="_neverDownloadedTtl" Label="Never-downloaded artifact TTL (minutes)"
+                                    <MudNumericField T="int" @bind-Value="_neverDownloadedTtlHours" Label="Never-downloaded artifact TTL (hours)"
                                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                                     Min="@RuntimeConfigurationDefaults.NeverDownloadedTtlMinimumMinutes"
-                                                     Max="@RuntimeConfigurationDefaults.NeverDownloadedTtlMaximumMinutes" />
+                                                     Min="1"
+                                                     Max="720" />
                                 </SettingField>
-                                <SettingHint Recommended="1440 (24 hours)" Min="@RuntimeConfigurationDefaults.NeverDownloadedTtlMinimumMinutes" Max="@RuntimeConfigurationDefaults.NeverDownloadedTtlMaximumMinutes" />
+                                <SettingHint Recommended="24" Min="1" Max="720" Unit="hours" />
                             </MudItem>
 
                             <MudItem xs="12" md="6">
@@ -87,17 +87,17 @@ else
                                                      Min="@RuntimeConfigurationDefaults.PostDownloadTtlMinimumMinutes"
                                                      Max="@RuntimeConfigurationDefaults.PostDownloadTtlMaximumMinutes" />
                                 </SettingField>
-                                <SettingHint Recommended="60 (1 hour)" Min="@RuntimeConfigurationDefaults.PostDownloadTtlMinimumMinutes" Max="@RuntimeConfigurationDefaults.PostDownloadTtlMaximumMinutes" />
+                                <SettingHint Recommended="60" Min="@RuntimeConfigurationDefaults.PostDownloadTtlMinimumMinutes" Max="@RuntimeConfigurationDefaults.PostDownloadTtlMaximumMinutes" Unit="minutes" />
                             </MudItem>
 
                             <MudItem xs="12" md="6">
                                 <SettingField OnReset="@ResetFailedInputTtl" ResetLabel="Reset failed-input artifact TTL to recommended">
-                                    <MudNumericField T="int" @bind-Value="_failedInputTtl" Label="Failed-input artifact TTL (minutes)"
+                                    <MudNumericField T="int" @bind-Value="_failedInputTtlHours" Label="Failed-input artifact TTL (hours)"
                                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                                     Min="@RuntimeConfigurationDefaults.FailedInputTtlMinimumMinutes"
-                                                     Max="@RuntimeConfigurationDefaults.FailedInputTtlMaximumMinutes" />
+                                                     Min="1"
+                                                     Max="720" />
                                 </SettingField>
-                                <SettingHint Recommended="1440 (24 hours)" Min="@RuntimeConfigurationDefaults.FailedInputTtlMinimumMinutes" Max="@RuntimeConfigurationDefaults.FailedInputTtlMaximumMinutes" />
+                                <SettingHint Recommended="24" Min="1" Max="720" Unit="hours" />
                             </MudItem>
 
                             <MudItem xs="12" md="6">
@@ -107,7 +107,7 @@ else
                                                      Min="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMinimumMinutes"
                                                      Max="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMaximumMinutes" />
                                 </SettingField>
-                                <SettingHint Recommended="30" Min="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMinimumMinutes" Max="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMaximumMinutes" />
+                                <SettingHint Recommended="30" Min="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMinimumMinutes" Max="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMaximumMinutes" Unit="minutes" />
                             </MudItem>
 
                             <MudItem xs="12" md="6">
@@ -117,7 +117,7 @@ else
                                                      Min="@RuntimeConfigurationDefaults.SweepIntervalMinimumMinutes"
                                                      Max="@RuntimeConfigurationDefaults.SweepIntervalMaximumMinutes" />
                                 </SettingField>
-                                <SettingHint Recommended="15" Min="@RuntimeConfigurationDefaults.SweepIntervalMinimumMinutes" Max="@RuntimeConfigurationDefaults.SweepIntervalMaximumMinutes" />
+                                <SettingHint Recommended="15" Min="@RuntimeConfigurationDefaults.SweepIntervalMinimumMinutes" Max="@RuntimeConfigurationDefaults.SweepIntervalMaximumMinutes" Unit="minutes" />
                             </MudItem>
 
                             <MudItem xs="12" md="6">
@@ -243,7 +243,7 @@ else
                                                      Min="@RuntimeConfigurationDefaults.SessionIdleTimeoutMinimumMinutes"
                                                      Max="@RuntimeConfigurationDefaults.SessionIdleTimeoutMaximumMinutes" />
                                 </SettingField>
-                                <SettingHint Recommended="15" Min="@RuntimeConfigurationDefaults.SessionIdleTimeoutMinimumMinutes" Max="@RuntimeConfigurationDefaults.SessionIdleTimeoutMaximumMinutes" />
+                                <SettingHint Recommended="15" Min="@RuntimeConfigurationDefaults.SessionIdleTimeoutMinimumMinutes" Max="@RuntimeConfigurationDefaults.SessionIdleTimeoutMaximumMinutes" Unit="minutes" />
                             </MudItem>
 
                             <MudItem xs="12" md="6">
@@ -253,7 +253,7 @@ else
                                                      Min="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMinimumMinutes"
                                                      Max="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMaximumMinutes" />
                                 </SettingField>
-                                <SettingHint Recommended="60 (1 hour)" Min="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMinimumMinutes" Max="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMaximumMinutes" />
+                                <SettingHint Recommended="60" Min="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMinimumMinutes" Max="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMaximumMinutes" Unit="minutes" />
                             </MudItem>
 
                             <MudItem xs="12" md="6">
@@ -263,7 +263,7 @@ else
                                                      Min="@RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes"
                                                      Max="@RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes" />
                                 </SettingField>
-                                <SettingHint Recommended="5" Min="@RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes" Max="@RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes" />
+                                <SettingHint Recommended="5" Min="@RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes" Max="@RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes" Unit="minutes" />
                             </MudItem>
                         </MudGrid>
                     </div>
@@ -292,21 +292,21 @@ else
                         <MudGrid>
                             <MudItem xs="12" md="6">
                                 <SettingField OnReset="@ResetNupkgInnerMaxEntries" ResetLabel="Reset NUPKG entry limit to recommended">
-                                    <MudNumericField T="int" @bind-Value="_nupkgInnerMaxEntries" Label="NUPKG inner entry limit"
+                                    <MudNumericField T="int" @bind-Value="_nupkgInnerMaxEntries" Label="NUPKG inner entry limit (entries)"
                                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                                      Min="@RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMinimum"
                                                      Max="@RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMaximum" />
                                 </SettingField>
-                                <SettingHint Recommended="50000" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMaximum" />
+                                <SettingHint Recommended="50000" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMaximum" Unit="entries" />
                             </MudItem>
                             <MudItem xs="12" md="6">
                                 <SettingField OnReset="@ResetNupkgInnerMaxTargets" ResetLabel="Reset NUPKG file limit to recommended">
-                                    <MudNumericField T="int" @bind-Value="_nupkgInnerMaxTargets" Label="NUPKG inner file limit"
+                                    <MudNumericField T="int" @bind-Value="_nupkgInnerMaxTargets" Label="NUPKG inner file limit (files)"
                                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                                      Min="@RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMinimum"
                                                      Max="@RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMaximum" />
                                 </SettingField>
-                                <SettingHint Recommended="64" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMaximum" />
+                                <SettingHint Recommended="64" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMaximum" Unit="files" />
                             </MudItem>
                             <MudItem xs="12" md="6">
                                 <SettingField OnReset="@ResetNupkgInnerMaxEntryMiB" ResetLabel="Reset NUPKG per-file limit to recommended">
@@ -315,7 +315,7 @@ else
                                                      Min="@RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMinimum"
                                                      Max="@RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMaximum" />
                                 </SettingField>
-                                <SettingHint Recommended="512" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMaximum" />
+                                <SettingHint Recommended="512" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMaximum" Unit="MiB" />
                             </MudItem>
                             <MudItem xs="12" md="6">
                                 <SettingField OnReset="@ResetNupkgInnerMaxTotalMiB" ResetLabel="Reset NUPKG total limit to recommended">
@@ -324,7 +324,7 @@ else
                                                      Min="@RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMinimum"
                                                      Max="@RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMaximum" />
                                 </SettingField>
-                                <SettingHint Recommended="1024" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMaximum" />
+                                <SettingHint Recommended="1024" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMaximum" Unit="MiB" />
                             </MudItem>
                         </MudGrid>
                     </div>
@@ -375,9 +375,9 @@ else
     };
 
     private bool _debugRetention;
-    private int _neverDownloadedTtl;
+    private int _neverDownloadedTtlHours;
     private int _postDownloadTtl;
-    private int _failedInputTtl;
+    private int _failedInputTtlHours;
     private int _perJobPostDownloadExpiry;
     private int _sweepInterval;
     private int _sessionIdleTimeout;
@@ -400,9 +400,9 @@ else
 
     private bool _isDirty =>
         _debugRetention != _loadedSnapshot.DebugRetention
-        || _neverDownloadedTtl != (int)_loadedSnapshot.NeverDownloadedTtl.TotalMinutes
+        || _neverDownloadedTtlHours != (int)(_loadedSnapshot.NeverDownloadedTtl.TotalMinutes / 60)
         || _postDownloadTtl != (int)_loadedSnapshot.PostDownloadTtl.TotalMinutes
-        || _failedInputTtl != (int)_loadedSnapshot.FailedInputTtl.TotalMinutes
+        || _failedInputTtlHours != (int)(_loadedSnapshot.FailedInputTtl.TotalMinutes / 60)
         || _perJobPostDownloadExpiry != (int)_loadedSnapshot.PerJobPostDownloadExpiry.TotalMinutes
         || _sweepInterval != (int)_loadedSnapshot.SweepInterval.TotalMinutes
         || _sessionIdleTimeout != (int)_loadedSnapshot.SessionIdleTimeout.TotalMinutes
@@ -417,9 +417,9 @@ else
         || _nupkgInnerMaxTotalMiB != _loadedSnapshot.NupkgInnerMaxTotalMiB;
 
     private bool _isValid =>
-        InRange(_neverDownloadedTtl, RuntimeConfigurationDefaults.NeverDownloadedTtlMinimumMinutes, RuntimeConfigurationDefaults.NeverDownloadedTtlMaximumMinutes)
+        InRange(_neverDownloadedTtlHours, 1, 720)
         && InRange(_postDownloadTtl, RuntimeConfigurationDefaults.PostDownloadTtlMinimumMinutes, RuntimeConfigurationDefaults.PostDownloadTtlMaximumMinutes)
-        && InRange(_failedInputTtl, RuntimeConfigurationDefaults.FailedInputTtlMinimumMinutes, RuntimeConfigurationDefaults.FailedInputTtlMaximumMinutes)
+        && InRange(_failedInputTtlHours, 1, 720)
         && InRange(_perJobPostDownloadExpiry, RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMinimumMinutes, RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMaximumMinutes)
         && InRange(_sweepInterval, RuntimeConfigurationDefaults.SweepIntervalMinimumMinutes, RuntimeConfigurationDefaults.SweepIntervalMaximumMinutes)
         && InRange(_sessionIdleTimeout, RuntimeConfigurationDefaults.SessionIdleTimeoutMinimumMinutes, RuntimeConfigurationDefaults.SessionIdleTimeoutMaximumMinutes)
@@ -460,9 +460,9 @@ else
     {
         _loadedSnapshot = await RuntimeConfiguration.RefreshAsync();
         _debugRetention = _loadedSnapshot.DebugRetention;
-        _neverDownloadedTtl = (int)_loadedSnapshot.NeverDownloadedTtl.TotalMinutes;
+        _neverDownloadedTtlHours = (int)(_loadedSnapshot.NeverDownloadedTtl.TotalMinutes / 60);
         _postDownloadTtl = (int)_loadedSnapshot.PostDownloadTtl.TotalMinutes;
-        _failedInputTtl = (int)_loadedSnapshot.FailedInputTtl.TotalMinutes;
+        _failedInputTtlHours = (int)(_loadedSnapshot.FailedInputTtl.TotalMinutes / 60);
         _perJobPostDownloadExpiry = (int)_loadedSnapshot.PerJobPostDownloadExpiry.TotalMinutes;
         _sweepInterval = (int)_loadedSnapshot.SweepInterval.TotalMinutes;
         _sessionIdleTimeout = (int)_loadedSnapshot.SessionIdleTimeout.TotalMinutes;
@@ -596,9 +596,9 @@ else
             var changes = new List<(string Key, string Value)>
             {
                 (RuntimeConfigurationDefaults.DebugRetentionKey, _debugRetention ? "true" : "false"),
-                (RuntimeConfigurationDefaults.NeverDownloadedTtlKey, _neverDownloadedTtl.ToString(CultureInfo.InvariantCulture)),
+                (RuntimeConfigurationDefaults.NeverDownloadedTtlKey, (_neverDownloadedTtlHours * 60).ToString(CultureInfo.InvariantCulture)),
                 (RuntimeConfigurationDefaults.PostDownloadTtlKey, _postDownloadTtl.ToString(CultureInfo.InvariantCulture)),
-                (RuntimeConfigurationDefaults.FailedInputTtlKey, _failedInputTtl.ToString(CultureInfo.InvariantCulture)),
+                (RuntimeConfigurationDefaults.FailedInputTtlKey, (_failedInputTtlHours * 60).ToString(CultureInfo.InvariantCulture)),
                 (RuntimeConfigurationDefaults.PerJobPostDownloadExpiryKey, _perJobPostDownloadExpiry.ToString(CultureInfo.InvariantCulture)),
                 (RuntimeConfigurationDefaults.SweepIntervalKey, _sweepInterval.ToString(CultureInfo.InvariantCulture)),
                 (RuntimeConfigurationDefaults.SessionIdleTimeoutKey, _sessionIdleTimeout.ToString(CultureInfo.InvariantCulture)),
@@ -740,9 +740,9 @@ else
     }
 
     private void ResetDebugRetention() => _debugRetention = false;
-    private void ResetNeverDownloadedTtl() => _neverDownloadedTtl = RuntimeConfigurationDefaults.NeverDownloadedTtlDefaultMinutes;
+    private void ResetNeverDownloadedTtl() => _neverDownloadedTtlHours = RuntimeConfigurationDefaults.NeverDownloadedTtlDefaultMinutes / 60;
     private void ResetPostDownloadTtl() => _postDownloadTtl = RuntimeConfigurationDefaults.PostDownloadTtlDefaultMinutes;
-    private void ResetFailedInputTtl() => _failedInputTtl = RuntimeConfigurationDefaults.FailedInputTtlDefaultMinutes;
+    private void ResetFailedInputTtl() => _failedInputTtlHours = RuntimeConfigurationDefaults.FailedInputTtlDefaultMinutes / 60;
     private void ResetPerJobPostDownloadExpiry() => _perJobPostDownloadExpiry = RuntimeConfigurationDefaults.PerJobPostDownloadExpiryDefaultMinutes;
     private void ResetSweepInterval() => _sweepInterval = RuntimeConfigurationDefaults.SweepIntervalDefaultMinutes;
     private void ResetSessionIdleTimeout() => _sessionIdleTimeout = RuntimeConfigurationDefaults.SessionIdleTimeoutDefaultMinutes;

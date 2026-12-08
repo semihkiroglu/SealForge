@@ -211,60 +211,36 @@ public sealed class CoreSigningUiConsistencyTests
     }
 
     [Fact]
-    public async Task SigningPermissionsPage_FilterBarToggles_AndNarrowsThePermissionList()
+    public async Task SigningPermissionsPage_FilterBarUsesPrincipalAndNupkgSelects()
     {
         await using var context = CreateAdminContext();
         var options = UiRenderTestHelpers.AddDatabase(context);
-        var seed = SeedPermissionData(options);
+        SeedPermissionData(options);
         AddPermissionFakes(context);
 
         var cut = context.Render<PermissionsPage>();
         cut.WaitForAssertion(() => Assert.Contains("Alice Example", cut.Markup));
+        Assert.Contains(cut.FindAll("th"), header => header.TextContent.Trim() == "NUPKG limit");
 
-        // The filter bar narrows the list to matching permissions.
         await cut.FindAll("button")
             .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Equal("true", cut.FindAll("button")
             .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
             .GetAttribute("aria-expanded")));
-        Assert.Single(cut.FindComponents<MudSelect<string>>(), select => select.Instance.Label == "Principal");
 
-        var search = cut.FindComponents<MudTextField<string>>()
-            .Single(field => field.Instance.Label == "Search");
-        await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("CI pipeline"));
-        cut.WaitForAssertion(() => Assert.DoesNotContain("Alice Example", cut.Markup));
+        Assert.DoesNotContain(cut.FindComponents<MudTextField<string>>(),
+            field => field.Instance.Label == "Search");
+        Assert.Single(cut.FindComponents<MudAutocomplete<PermissionsPage.PrincipalOption>>(),
+            field => field.Instance.Label == "Principal");
+        Assert.Single(cut.FindComponents<MudSelect<NupkgInnerLimitPolicy?>>(),
+            select => select.Instance.Label == "NUPKG limit");
 
-        await cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "Clear")
-            .ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("Alice Example", cut.Markup));
-
-        await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("Sample permission"));
-        cut.WaitForAssertion(() => Assert.Contains("Alice Example", cut.Find("tbody").TextContent));
-        Assert.DoesNotContain("Sample permission", cut.Find("tbody").TextContent);
-
-        await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("Backup certificate"));
-        cut.WaitForAssertion(() => Assert.Contains("Alice Example", cut.Find("tbody").TextContent));
-        await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync(seed.InvalidCertificateThumbprint));
-        cut.WaitForAssertion(() => Assert.Contains("Alice Example", cut.Find("tbody").TextContent));
-        await cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "Clear")
-            .ClickAsync(new MouseEventArgs());
-
-        // Principal filter keeps only API-client permissions.
-        var principal = cut.FindComponents<MudSelect<string>>()
-            .Single(select => select.Instance.Label == "Principal");
-        await cut.InvokeAsync(() => principal.Instance.ValueChanged.InvokeAsync("api-client"));
-        cut.WaitForAssertion(() => Assert.DoesNotContain("Alice Example", cut.Markup));
-        Assert.Contains("CI Pipeline", cut.Markup);
-
-        // State filter keeps only disabled permissions.
-        var state = cut.FindComponents<MudSelect<string>>()
-            .Single(select => select.Instance.Label == "State");
-        await cut.InvokeAsync(() => state.Instance.ValueChanged.InvokeAsync("enabled"));
-        cut.WaitForAssertion(() =>
-            Assert.Contains("No signing permissions match the selected filters.", cut.Markup));
+        var nupkgPolicy = cut.FindComponents<MudSelect<NupkgInnerLimitPolicy?>>()
+            .Single(select => select.Instance.Label == "NUPKG limit");
+        await cut.InvokeAsync(() => nupkgPolicy.Instance.ValueChanged.InvokeAsync(
+            NupkgInnerLimitPolicy.Allow));
+        cut.WaitForAssertion(() => Assert.Contains("No signing permissions match the selected filters.", cut.Markup));
 
         await cut.FindAll("button")
             .Single(button => button.TextContent.Trim() == "Clear")

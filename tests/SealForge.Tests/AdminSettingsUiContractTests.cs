@@ -72,7 +72,7 @@ public sealed class AdminSettingsUiContractTests
             categories.Select(item => item.TextContent.Trim()));
         Assert.All(categories, item => Assert.NotNull(item.QuerySelector(".mud-icon-root")));
         Assert.Empty(cut.FindAll(".mud-tab"));
-        Assert.Single(NumericFields(cut, "Never-downloaded artifact TTL (minutes)"));
+        Assert.Single(NumericFields(cut, "Never-downloaded artifact TTL (hours)"));
 
         await cut.FindAll(".sf-settings-nav__item")
             .Single(item => item.TextContent.Trim() == "PKCS#11 Modules")
@@ -233,7 +233,7 @@ public sealed class AdminSettingsUiContractTests
         var cut = context.Render<SettingsPage>();
         cut.WaitForAssertion(() => Assert.Contains("Runtime Settings", cut.Markup));
 
-        InputNumeric(cut, "Never-downloaded artifact TTL (minutes)", "2880");
+        InputNumeric(cut, "Never-downloaded artifact TTL (hours)", "48");
         await cut.FindAll(".sf-settings-nav__item")
             .Single(item => item.TextContent.Trim() == "Authentication & MFA")
             .ClickAsync(new MouseEventArgs());
@@ -243,14 +243,14 @@ public sealed class AdminSettingsUiContractTests
         await cut.FindAll(".sf-settings-nav__item")
             .Single(item => item.TextContent.Trim() == "Artifact Retention")
             .ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(NumericFields(cut, "Never-downloaded artifact TTL (minutes)")));
+        cut.WaitForAssertion(() => Assert.Single(NumericFields(cut, "Never-downloaded artifact TTL (hours)")));
         await ResetButton(cut).ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() =>
         {
             Assert.Equal(
-                RuntimeConfigurationDefaults.NeverDownloadedTtlDefaultMinutes,
-                NumericFields(cut, "Never-downloaded artifact TTL (minutes)").Single().Instance.GetState(x => x.Value));
+                RuntimeConfigurationDefaults.NeverDownloadedTtlDefaultMinutes / 60,
+                NumericFields(cut, "Never-downloaded artifact TTL (hours)").Single().Instance.GetState(x => x.Value));
         });
 
         await cut.FindAll(".sf-settings-nav__item")

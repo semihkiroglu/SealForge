@@ -36,15 +36,11 @@
 {
     <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">
-            <MudTextField @bind-Value="searchText" Immediate="true" Label="Search"
-                          Placeholder="Name, principal, certificate, or thumbprint" Variant="Variant.Outlined"
-                          Clearable="true" Class="sf-filter-field"
-                          UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "signing-permission-search" }' />
-            <MudSelect T="string" @bind-Value="principalFilter" Label="Principal" Variant="Variant.Outlined" Class="sf-filter-field--sm">
-                <MudSelectItem T="string" Value="@PrincipalFilterAll">All principals</MudSelectItem>
-                <MudSelectItem T="string" Value="@PrincipalFilterUser">User</MudSelectItem>
-                <MudSelectItem T="string" Value="@PrincipalFilterApiClient">Client</MudSelectItem>
-            </MudSelect>
+            <MudAutocomplete T="PrincipalOption" @bind-Value="_principalFilter"
+                             Label="Principal" Variant="Variant.Outlined" Class="sf-filter-field"
+                             SearchFunc="SearchPrincipals"
+                             ToStringFunc="@(principal => principal?.Label ?? string.Empty)"
+                             Clearable="true" CoerceValue="false" ResetValueOnEmptyText="true" />
             <MudSelect T="string" @bind-Value="stateFilter" Label="State" Variant="Variant.Outlined" Class="sf-filter-field--sm">
                 <MudSelectItem T="string" Value="@StateFilterAll">All states</MudSelectItem>
                 <MudSelectItem T="string" Value="@StateFilterEnabled">Enabled only</MudSelectItem>
@@ -54,6 +50,12 @@
                 <MudSelectItem T="string" Value="@ApprovalFilterAll">All approvals</MudSelectItem>
                 <MudSelectItem T="string" Value="@ApprovalFilterRequired">Required</MudSelectItem>
                 <MudSelectItem T="string" Value="@ApprovalFilterNotRequired">Not required</MudSelectItem>
+            </MudSelect>
+            <MudSelect T="NupkgInnerLimitPolicy?" @bind-Value="_nupkgPolicyFilter" Label="NUPKG limit" Variant="Variant.Outlined" Class="sf-filter-field--sm">
+                <MudSelectItem T="NupkgInnerLimitPolicy?" Value="@((NupkgInnerLimitPolicy?)null)">All policies</MudSelectItem>
+                <MudSelectItem T="NupkgInnerLimitPolicy?" Value="@((NupkgInnerLimitPolicy?)NupkgInnerLimitPolicy.Reject)">Reject</MudSelectItem>
+                <MudSelectItem T="NupkgInnerLimitPolicy?" Value="@((NupkgInnerLimitPolicy?)NupkgInnerLimitPolicy.RequireAdminApproval)">Approval</MudSelectItem>
+                <MudSelectItem T="NupkgInnerLimitPolicy?" Value="@((NupkgInnerLimitPolicy?)NupkgInnerLimitPolicy.Allow)">Allow</MudSelectItem>
             </MudSelect>
             <MudSelect T="Guid?" @bind-Value="certificateFilter" Label="Certificate" Variant="Variant.Outlined" Class="sf-filter-field">
                 <MudSelectItem T="Guid?" Value="@((Guid?)null)">All certificates</MudSelectItem>
@@ -151,8 +153,11 @@
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="12">
-                    <MudCheckBox T="bool" @bind-Value="formRequiresAdminApproval" Disabled="@_saving"
-                                 Label="Require administrator approval before signing" />
+                    <MudSelect T="bool" @bind-Value="formRequiresAdminApproval" Disabled="@_saving"
+                               Label="Administrator approval" Variant="Variant.Outlined" FullWidth="true">
+                        <MudSelectItem T="bool" Value="false">Not required</MudSelectItem>
+                        <MudSelectItem T="bool" Value="true">Required before signing</MudSelectItem>
+                    </MudSelect>
                 </MudItem>
                 <MudItem xs="12">
                     <MudSelect T="NupkgInnerLimitPolicy" @bind-Value="formNupkgInnerLimitPolicy" Disabled="@_saving"
@@ -254,6 +259,7 @@ else
                     <MudTh>Certificate / thumbprint</MudTh>
                     <MudTh>Enabled</MudTh>
                     <MudTh>Approval</MudTh>
+                    <MudTh>NUPKG limit</MudTh>
                     <MudTh Class="sf-table-actions-cell">Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="assignment">
@@ -327,15 +333,11 @@ else
 
     // Filter state
     private bool _showFilters;
-    private string searchText = string.Empty;
-    private string principalFilter = PrincipalFilterAll;
+    private PrincipalOption? _principalFilter;
     private string stateFilter = StateFilterAll;
     private string approvalFilter = ApprovalFilterAll;
+    private NupkgInnerLimitPolicy? _nupkgPolicyFilter;
     private Guid? certificateFilter;
-
-    private const string PrincipalFilterAll = "all";
-    private const string PrincipalFilterUser = "user";
-    private const string PrincipalFilterApiClient = "api-client";
     private const string StateFilterAll = "all";
     private const string StateFilterEnabled = "enabled";
     private const string StateFilterDisabled = "disabled";
@@ -508,10 +510,10 @@ else
     }
 
     private int ActiveFilterCount =>
-        (string.IsNullOrWhiteSpace(searchText) ? 0 : 1) +
-        (string.Equals(principalFilter, PrincipalFilterAll, StringComparison.Ordinal) ? 0 : 1) +
+        (_principalFilter is null ? 0 : 1) +
         (string.Equals(stateFilter, StateFilterAll, StringComparison.Ordinal) ? 0 : 1) +
         (string.Equals(approvalFilter, ApprovalFilterAll, StringComparison.Ordinal) ? 0 : 1) +
+        (_nupkgPolicyFilter.HasValue ? 1 : 0) +
         (certificateFilter.HasValue ? 1 : 0);
 
     private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
@@ -524,20 +526,12 @@ else
                 return Enumerable.Empty<SigningAssignment>();
 
             IEnumerable<SigningAssignment> filtered = assignments;
-            if (!string.IsNullOrWhiteSpace(searchText))
+            if (_principalFilter is { } principal)
             {
-                var search = searchText.Trim();
-                filtered = filtered.Where(assignment =>
-                    assignment.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                    PrincipalSearchText(assignment).Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                    assignment.TokenCertificate.Label.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                    assignment.TokenCertificate.Thumbprint.Contains(search, StringComparison.OrdinalIgnoreCase));
+                filtered = principal.IsApiClient
+                    ? filtered.Where(assignment => assignment.ApiClientId == principal.Id)
+                    : filtered.Where(assignment => assignment.UserId == principal.Id);
             }
-
-            if (string.Equals(principalFilter, PrincipalFilterUser, StringComparison.Ordinal))
-                filtered = filtered.Where(assignment => assignment.UserId.HasValue);
-            else if (string.Equals(principalFilter, PrincipalFilterApiClient, StringComparison.Ordinal))
-                filtered = filtered.Where(assignment => assignment.ApiClientId.HasValue);
 
             if (string.Equals(stateFilter, StateFilterEnabled, StringComparison.Ordinal))
                 filtered = filtered.Where(assignment => assignment.Enabled);
@@ -549,19 +543,25 @@ else
             else if (string.Equals(approvalFilter, ApprovalFilterNotRequired, StringComparison.Ordinal))
                 filtered = filtered.Where(assignment => !assignment.RequiresAdminApproval);
 
+            if (_nupkgPolicyFilter.HasValue)
+                filtered = filtered.Where(assignment => assignment.NupkgInnerLimitPolicy == _nupkgPolicyFilter.Value);
+
             if (certificateFilter.HasValue)
                 filtered = filtered.Where(assignment => assignment.TokenCertificateId == certificateFilter.Value);
 
-            return filtered;
+            return filtered
+                .OrderBy(assignment => PrincipalDisplayName(assignment), StringComparer.OrdinalIgnoreCase)
+                .ThenBy(assignment => assignment.TokenCertificate.Label, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(assignment => assignment.Name, StringComparer.OrdinalIgnoreCase);
         }
     }
 
     private void ClearFilters()
     {
-        searchText = string.Empty;
-        principalFilter = PrincipalFilterAll;
+        _principalFilter = null;
         stateFilter = StateFilterAll;
         approvalFilter = ApprovalFilterAll;
+        _nupkgPolicyFilter = null;
         certificateFilter = null;
     }
 

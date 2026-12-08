@@ -36,6 +36,7 @@
                 <a href="@SectionHref("overview")">Overview</a>
                 <a href="@SectionHref("authentication")">Authentication</a>
                 <a href="@SectionHref("submit-signing-job")">Submit a signing job</a>
+                <a href="@SectionHref("nupkg-inner-files")">NuGet inner files</a>
                 <a href="@SectionHref("get-signing-job")">Get job status</a>
                 <a href="@SectionHref("cancel-signing-job")">Cancel job</a>
                 <a href="@SectionHref("download-signed-artifact")">Download artifact</a>
@@ -148,6 +149,7 @@
                                     <tr><td><code>artifact</code></td><td>file</td><td><span class="sf-required">Yes</span></td><td>Executable, DLL, MSI, or NuGet package to sign.</td></tr>
                                     <tr><td><code>assignmentId</code></td><td>UUID</td><td><span class="sf-required">Yes</span></td><td>An active permission ID from <code>GET /api/v1/signing-permissions</code>.</td></tr>
                                     <tr><td><code>clientCorrelationId</code></td><td>string</td><td><span class="sf-optional">No</span></td><td>Caller-supplied identifier for CI/CD tracking.</td></tr>
+                                    <tr><td><code>innerExtensions</code></td><td>repeated string</td><td><span class="sf-optional">No</span></td><td>For <code>.nupkg</code> only: <code>.exe</code> and/or <code>.dll</code> files inside the package that must also be signed.</td></tr>
                                 </tbody>
                             </table>
                             <div class="sf-code-caption"><span>cURL</span><span>multipart/form-data</span></div>
@@ -168,7 +170,8 @@
   "clientCorrelationId": "build-123",
   "createdAt": "2026-06-15T10:30:00Z",
   "completedAt": null,
-  "failureReason": null
+  "failureReason": null,
+  "innerExtensions": []
 }</code></pre>
                         </div>
                     </div>
@@ -183,6 +186,38 @@
                 </article>
             </section>
 
+
+            <section id="nupkg-inner-files" class="sf-api-section">
+                <article class="sf-endpoint-card">
+                    <header class="sf-endpoint-header">
+                        <div class="sf-endpoint-title-group">
+                            <span class="sf-method sf-method-post">POST</span>
+                            <div>
+                                <MudText Typo="Typo.h6">Sign files inside a NuGet package</MudText>
+                                <code class="sf-endpoint-path">/api/v1/jobs</code>
+                            </div>
+                        </div>
+                        <span class="sf-status sf-status-success">201 Created</span>
+                    </header>
+                    <MudText Typo="Typo.body2" Class="sf-endpoint-description">
+                        A package is always signed. To sign selected files inside it as well, repeat the
+                        <code>innerExtensions</code> field with <code>.exe</code> and/or <code>.dll</code>.
+                        Any other artifact type rejects this field. Omitting it keeps package-only signing.
+                    </MudText>
+                    <div class="sf-code-caption"><span>cURL</span><span>NuGet inner files</span></div>
+                    <pre class="sf-code-block"><code>curl --request POST \
+  --url https://your-sealforge-host:your-sealforge-port/api/v1/jobs \
+  --header "Authorization: Bearer YOUR_API_KEY" \
+  --form "artifact=&#64;my-package.nupkg" \
+  --form "assignmentId=YOUR_ASSIGNMENT_ID" \
+  --form "innerExtensions=.exe" \
+  --form "innerExtensions=.dll"</code></pre>
+                    <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3">
+                        The job status response echoes the selection as <code>"innerExtensions": [".exe", ".dll"]</code>;
+                        package-only jobs return <code>[]</code>. The same values appear in Job Details for the owner and administrators.
+                    </MudAlert>
+                </article>
+            </section>
             <section id="get-signing-job" class="sf-api-section">
                 <article class="sf-endpoint-card">
                     <header class="sf-endpoint-header">
@@ -226,7 +261,8 @@
   "clientCorrelationId": "build-123",
   "createdAt": "2026-06-15T10:30:00Z",
   "completedAt": "2026-06-15T10:30:45Z",
-  "failureReason": null
+  "failureReason": null,
+  "innerExtensions": []
 }</code></pre>
                         </div>
                     </div>
