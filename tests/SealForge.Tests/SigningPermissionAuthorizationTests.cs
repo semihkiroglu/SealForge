@@ -78,6 +78,28 @@ public sealed class SigningPermissionAuthorizationTests
     }
 
     [Fact]
+    public async Task NupkgLimitApproval_DoesNotRequireThePermissionWideApprovalFlag()
+    {
+        await using var db = Db();
+        var user = new User("Owner");
+        var token = SigningTestInventory.Token();
+        var cert = SigningTestInventory.Certificate(token);
+        var permission = SigningTestInventory.Permission(cert, user.Id);
+        var job = new SigningJob("package.nupkg", ArtifactType.Nupkg);
+        job.BindPermission(permission, cert, token);
+        job.SelectNupkgInnerArtifacts(ArtifactType.Dll);
+        job.AuthorizeNupkgInnerLimitOverride(requireAdminApproval: true);
+        job.Enqueue();
+        job.Approve();
+        db.AddRange(user, token, cert, permission, job);
+        await db.SaveChangesAsync();
+
+        var decision = await new SigningPermissionAuthorizationService(db).AuthorizeJobAsync(job);
+
+        Assert.True(decision.IsAuthorized);
+    }
+
+    [Fact]
     public async Task Authorization_DeniesIneligibleCertificateAndExpiredApiClient()
     {
         await using var db = Db();

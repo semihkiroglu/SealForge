@@ -10,7 +10,8 @@ public sealed record SigningPermissionDecision(SigningAssignment? Assignment, To
     public bool MatchesJob(SigningJob job) =>
         IsAuthorized && Assignment!.Id == job.SigningAssignmentId &&
         Assignment.Revision == job.PermissionRevision &&
-        Assignment.RequiresAdminApproval == job.RequiresAdminApproval &&
+        (Assignment.RequiresAdminApproval == job.RequiresAdminApproval ||
+         (job.NupkgInnerLimitOverride && job.RequiresAdminApproval)) &&
         Certificate!.Id == job.TokenCertificateId &&
         Certificate.RegisteredTokenId == job.RegisteredTokenId &&
         Certificate.Fingerprint == job.CertificateFingerprint &&
