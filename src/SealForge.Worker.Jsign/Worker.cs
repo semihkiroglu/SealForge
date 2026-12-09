@@ -465,14 +465,20 @@ public class Worker : BackgroundService
         try
         {
             var storage = _serviceProvider.GetRequiredService<IArtifactStorage>();
-            if (finalStatus == SigningJobStatus.ReadyForDownload)
+            // A terminal status never resumes this attempt. Requeued jobs start
+            // from the retained upload, which avoids reusing a copy that may
+            // already contain signed inner files. AwaitingPin and Processing
+            // keep the copy for the same attempt.
+            if (finalStatus != SigningJobStatus.AwaitingPin)
             {
                 await storage.DeleteProcessingCopyForJobAsync(
                     job.InputArtifactReference,
                     job.Id.ToString("N"),
                     CancellationToken.None);
             }
-            else if (job.OutputArtifactReference is { } attemptOutput)
+
+            if (finalStatus != SigningJobStatus.ReadyForDownload &&
+                job.OutputArtifactReference is { } attemptOutput)
             {
                 // Remove only this attempt's private output. Another worker may
                 // have requeued the job and published its own bytes.

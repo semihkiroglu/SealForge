@@ -132,12 +132,34 @@ public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            timeout.Cancel();
             TryKill(process);
+            CloseProbeReader(process.StandardOutput);
+            CloseProbeReader(process.StandardError);
+            try
+            {
+                await Task.WhenAll(stdoutTask, stderrTask);
+            }
+            catch
+            {
+                // Cancellation is the expected outcome.
+            }
             throw;
         }
         catch (OperationCanceledException)
         {
+            timeout.Cancel();
             TryKill(process);
+            CloseProbeReader(process.StandardOutput);
+            CloseProbeReader(process.StandardError);
+            try
+            {
+                await Task.WhenAll(stdoutTask, stderrTask);
+            }
+            catch
+            {
+                // Timeout is the expected outcome.
+            }
             return Failed(
                 Pkcs11ModuleFailureCode.UnknownLoadFailure,
                 "PKCS#11 module status probe timed out.");

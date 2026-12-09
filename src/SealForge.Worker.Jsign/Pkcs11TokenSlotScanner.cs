@@ -504,12 +504,34 @@ public sealed class IsolatedPkcs11TokenSlotChildProcess : IPkcs11TokenSlotChildP
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            timeout.Cancel();
             TryKill(process);
+            CloseProbeReader(process.StandardOutput);
+            CloseProbeReader(process.StandardError);
+            try
+            {
+                await Task.WhenAll(stdoutTask, stderrTask);
+            }
+            catch
+            {
+                // Cancellation is the expected outcome.
+            }
             throw;
         }
         catch (OperationCanceledException)
         {
+            timeout.Cancel();
             TryKill(process);
+            CloseProbeReader(process.StandardOutput);
+            CloseProbeReader(process.StandardError);
+            try
+            {
+                await Task.WhenAll(stdoutTask, stderrTask);
+            }
+            catch
+            {
+                // Timeout is the expected outcome.
+            }
             return Failed(Pkcs11ModuleFailureCode.UnknownLoadFailure, "PKCS#11 module probe timed out.");
         }
         catch
