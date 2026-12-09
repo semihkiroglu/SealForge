@@ -32,20 +32,29 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
 {
     private const long DiskOverheadBytes = 16L * 1024 * 1024;
 
+    // Input limits are enforced on the original bytes during preflight. An
+    // Authenticode signature plus its timestamp token grows a file afterwards,
+    // so the rebuild gets a bounded allowance on top instead of re-applying the
+    // input ceiling to signed output.
+    private const long SignatureOverheadBytes = 1024 * 1024;
+
     private readonly string _sourcePath;
     private readonly IReadOnlyList<NupkgInnerWorkspaceFile> _files;
     private readonly NupkgInnerSigningLimits _limits;
+    private readonly bool _deleteParentWhenEmpty;
 
     private NupkgInnerPackageWorkspace(
         string rootDirectory,
         string sourcePath,
         IReadOnlyList<NupkgInnerWorkspaceFile> files,
-        NupkgInnerSigningLimits limits)
+        NupkgInnerSigningLimits limits,
+        bool deleteParentWhenEmpty)
     {
         RootDirectory = rootDirectory;
         _sourcePath = sourcePath;
         _files = files;
         _limits = limits;
+        _deleteParentWhenEmpty = deleteParentWhenEmpty;
     }
 
     public string RootDirectory { get; }
@@ -79,6 +88,9 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
                     $"The selection contains '{name}' more than once.");
         }
 
+        // A per-job parent directory created here is removed with the
+        // workspace; a pre-existing shared root is never deleted.
+        var parentExisted = Directory.Exists(rootParentDirectory);
         Directory.CreateDirectory(rootParentDirectory);
         var rootDirectory = Path.Combine(rootParentDirectory, Guid.NewGuid().ToString("N"));
 
@@ -86,7 +98,8 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
         // the rebuilt package. Budget against the declared uncompressed total
         // so a small, highly compressed package cannot exhaust the volume.
         var requiredBytes =
-            (new FileInfo(sourcePackagePath).Length * 2) + declaredTotalBytes + DiskOverheadBytes;
+            (new FileInfo(sourcePackagePath).Length * 2) + declaredTotalBytes +
+            (SignatureOverheadBytes * selectedEntries.Count) + DiskOverheadBytes;
         if (availableFreeSpace(rootParentDirectory) < requiredBytes)
             throw new NupkgWorkspaceException(
                 NupkgInnerSigningError.InsufficientDisk,
@@ -94,11 +107,13 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
 
         Directory.CreateDirectory(rootDirectory);
 
-        var workspace = new NupkgInnerPackageWorkspace(rootDirectory, sourcePackagePath, [], limits);
+        var workspace = new NupkgInnerPackageWorkspace(
+            rootDirectory, sourcePackagePath, [], limits, deleteParentWhenEmpty: !parentExisted);
         try
         {
             var files = await workspace.ExtractAsync(selectedEntries, limits, cancellationToken);
-            return new NupkgInnerPackageWorkspace(rootDirectory, sourcePackagePath, files, limits);
+            return new NupkgInnerPackageWorkspace(
+                rootDirectory, sourcePackagePath, files, limits, deleteParentWhenEmpty: !parentExisted);
         }
         catch
         {
@@ -194,6 +209,7 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         var temporaryPath = Path.Combine(outputDirectory, $"{Guid.NewGuid():N}.tmp");
         var substituted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var totalBudget = budget.MaxTotalBytes + (SignatureOverheadBytes * _files.Count);
         long totalBytes = 0;
         var entryCount = 0;
 
@@ -209,13 +225,14 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
                     var target = archive.CreateEntry(entry.FullName, CompressionLevel.Optimal);
                     target.LastWriteTime = ClampEntryTimestamp(entry.LastWriteTime);
 
-                    if (string.IsNullOrEmpty(entry.Name))
-                        continue; // directory entry: name and timestamp are enough
-
+                    // Count every entry, matching the preflight budget.
                     if (++entryCount > budget.MaxEntries)
                         throw new NupkgWorkspaceException(
                             NupkgInnerSigningError.LimitExceeded,
                             "The package exceeds the inner-signing entry limit.");
+
+                    if (string.IsNullOrEmpty(entry.Name))
+                        continue; // directory entry: name and timestamp are enough
 
                     var selected = _files.FirstOrDefault(
                         file => string.Equals(file.EntryName, entry.FullName, StringComparison.OrdinalIgnoreCase));
@@ -229,18 +246,15 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
                         ? entry.Open()
                         : new FileStream(selected.LocalPath, FileMode.Open, FileAccess.Read, FileShare.Read);
 
-                    var remaining = budget.MaxTotalBytes - totalBytes;
-                    if (remaining <= 0)
-                        throw new NupkgWorkspaceException(
-                            NupkgInnerSigningError.LimitExceeded,
-                            $"The package exceeds the total inner-signing limit of {budget.MaxTotalBytes} bytes.");
+                    var remaining = totalBudget - totalBytes;
 
                     // The per-file ceiling applies to the files that receive an
-                    // Authenticode signature. Unselected entries are data and
-                    // are bounded by the package-wide total budget only.
+                    // Authenticode signature, plus the bounded signature
+                    // allowance. Unselected entries are data and are bounded by
+                    // the package-wide total budget only.
                     var entryBudget = selected is null
                         ? remaining
-                        : Math.Min(budget.MaxEntryBytes, remaining);
+                        : Math.Min(budget.MaxEntryBytes + SignatureOverheadBytes, remaining);
 
                     try
                     {
@@ -249,11 +263,12 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
                     }
                     catch (NupkgEntryLimitException)
                     {
-                        var message = selected is not null && entryBudget == budget.MaxEntryBytes
+                        var message = selected is not null &&
+                                      entryBudget == budget.MaxEntryBytes + SignatureOverheadBytes
                             ? $"Selected file '{entry.FullName}' exceeds the per-file inner-signing " +
-                              $"limit of {budget.MaxEntryBytes} bytes."
+                              $"limit of {budget.MaxEntryBytes} bytes plus the signed-output allowance."
                             : $"The package exceeds the total inner-signing limit of " +
-                              $"{budget.MaxTotalBytes} bytes.";
+                              $"{budget.MaxTotalBytes} bytes plus the signed-output allowance.";
                         throw new NupkgWorkspaceException(
                             NupkgInnerSigningError.LimitExceeded,
                             message);
@@ -317,7 +332,28 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
     public ValueTask DisposeAsync()
     {
         DeleteRootDirectory();
+        if (_deleteParentWhenEmpty)
+            DeleteParentIfEmpty();
         return ValueTask.CompletedTask;
+    }
+
+    private void DeleteParentIfEmpty()
+    {
+        var parent = Path.GetDirectoryName(RootDirectory);
+        if (string.IsNullOrEmpty(parent))
+            return;
+
+        try
+        {
+            if (Directory.Exists(parent) && !Directory.EnumerateFileSystemEntries(parent).Any())
+                Directory.Delete(parent);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     private void DeleteRootDirectory()

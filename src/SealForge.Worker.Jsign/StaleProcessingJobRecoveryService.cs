@@ -19,9 +19,16 @@ public sealed class StaleProcessingJobRecoveryService(
     IArtifactStorage storage,
     IVerificationTool verification,
     ISigningPermissionAuthorizationService permissions,
-    ILogger<StaleProcessingJobRecoveryService> logger)
+    ILogger<StaleProcessingJobRecoveryService> logger,
+    string? nupkgWorkspaceRoot = null)
 {
+    private readonly string _nupkgWorkspaceRoot =
+        string.IsNullOrWhiteSpace(nupkgWorkspaceRoot) ? string.Empty : nupkgWorkspaceRoot;
+
     private const string RecoveryErrorCode = "WORKER_INTERRUPTED";
+    // Marks a row another recovery pass already picked up. The lease stays
+    // expired so the finalize path still accepts the recovered output.
+    private const string RecoveryLeasePrefix = "recovery:";
     private const string RecoveryFailedReason =
         "Worker interrupted before completion. The artifact could not be verified; resubmit the job.";
 
@@ -41,14 +48,23 @@ public sealed class StaleProcessingJobRecoveryService(
             .ToListAsync(cancellationToken);
 
         var recovered = 0;
+        var recoveryOwner = $"recovery-{Guid.NewGuid():N}";
         foreach (var jobId in staleIds)
         {
+            // Claim the still-expired lease atomically before any storage work.
+            // A heartbeat that renewed the lease between the select and this
+            // point makes the claim match nothing, so a live job is never
+            // treated as stale.
+            if (!await TryClaimAsync(jobId, recoveryOwner, now, nullLeaseCutoff, cancellationToken))
+                continue;
+
             // Re-query after every failure. ChangeTracker.Clear() detaches the
             // remaining candidates; reusing those detached entities could save
             // nothing and still delete their inputs.
             var job = await db.SigningJobs.SingleOrDefaultAsync(
                 candidate => candidate.Id == jobId, cancellationToken);
-            if (job is null || job.Status != SigningJobStatus.Processing)
+            if (job is null || job.Status != SigningJobStatus.Processing ||
+                !string.Equals(job.LeasedBy, recoveryOwner, StringComparison.Ordinal))
                 continue;
 
             try
@@ -76,6 +92,51 @@ public sealed class StaleProcessingJobRecoveryService(
         return recovered;
     }
 
+    private async Task<bool> TryClaimAsync(
+        Guid jobId,
+        string recoveryOwner,
+        DateTimeOffset now,
+        DateTimeOffset nullLeaseCutoff,
+        CancellationToken cancellationToken)
+    {
+        var expiredAt = now.AddMinutes(-1);
+        if (db.Database.IsRelational())
+        {
+            var claimed = await db.SigningJobs
+                .Where(job =>
+                    job.Id == jobId &&
+                    job.Status == SigningJobStatus.Processing &&
+                    (job.LeasedBy == null || !job.LeasedBy.StartsWith(RecoveryLeasePrefix)) &&
+                    ((job.LeaseExpiresAt != null && job.LeaseExpiresAt <= now) ||
+                     (job.LeaseExpiresAt == null &&
+                      (job.LeasedAt ?? job.CreatedAt) <= nullLeaseCutoff)))
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(job => job.LeasedBy, recoveryOwner)
+                        .SetProperty(job => job.LeasedAt, now)
+                        .SetProperty(job => job.LeaseExpiresAt, expiredAt),
+                    cancellationToken);
+            return claimed == 1;
+        }
+
+        // In-memory tests: the provider supports neither ExecuteUpdate nor
+        // multi-process updates, so the expiry check is sufficient.
+        var candidate = await db.SigningJobs.SingleOrDefaultAsync(
+            job => job.Id == jobId, cancellationToken);
+        if (candidate is null || candidate.Status != SigningJobStatus.Processing)
+            return false;
+        if (candidate.LeasedBy?.StartsWith(RecoveryLeasePrefix, StringComparison.Ordinal) == true)
+            return false;
+        var expired = candidate.LeaseExpiresAt is { } leaseExpiry
+            ? leaseExpiry <= now
+            : (candidate.LeasedAt ?? candidate.CreatedAt) <= nullLeaseCutoff;
+        // Keep the lease expired; only the holder marker changes.
+        if (!expired || !candidate.TryClaimExpiredLease(recoveryOwner, TimeSpan.FromMinutes(-1)))
+            return false;
+        await db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     private async Task<bool> RecoverJobAsync(
         SigningJob job,
         CancellationToken cancellationToken)
@@ -97,6 +158,7 @@ public sealed class StaleProcessingJobRecoveryService(
                 "The uploaded artifact or authorized signer fingerprint is missing; resubmit the job.",
                 detail: null,
                 cancellationToken);
+            await DeleteJobProcessingDataAsync(job);
             return false;
         }
 
@@ -112,6 +174,7 @@ public sealed class StaleProcessingJobRecoveryService(
                 "signatures cannot be proven; resubmit the job.",
                 detail: null,
                 cancellationToken);
+            await DeleteJobProcessingDataAsync(job);
             return false;
         }
 
@@ -130,6 +193,7 @@ public sealed class StaleProcessingJobRecoveryService(
                 "The uploaded artifact is no longer available; resubmit the job.",
                 ex.Message,
                 cancellationToken);
+            await DeleteJobProcessingDataAsync(job);
             return false;
         }
 
@@ -157,6 +221,8 @@ public sealed class StaleProcessingJobRecoveryService(
                         "Recovered job {JobId}, but its processing copy could not be deleted.",
                         job.Id);
                 }
+
+                DeleteNupkgWorkspace(job);
             }
         }
     }
@@ -261,6 +327,49 @@ public sealed class StaleProcessingJobRecoveryService(
             "Recovered stale job {JobId} as ReadyForDownload after lease expiry.",
             job.Id);
         return true;
+    }
+
+    private async Task DeleteJobProcessingDataAsync(SigningJob job)
+    {
+        if (!string.IsNullOrWhiteSpace(job.InputArtifactReference))
+        {
+            try
+            {
+                await storage.DeleteProcessingCopyForJobAsync(
+                    job.InputArtifactReference,
+                    job.Id.ToString("N"),
+                    CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Failed stale job {JobId}, but its processing copy could not be deleted.",
+                    job.Id);
+            }
+        }
+
+        DeleteNupkgWorkspace(job);
+    }
+
+    private void DeleteNupkgWorkspace(SigningJob job)
+    {
+        if (_nupkgWorkspaceRoot.Length == 0)
+            return;
+
+        try
+        {
+            var path = Path.Combine(_nupkgWorkspaceRoot, job.Id.ToString("N"));
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(
+                ex,
+                "Job {JobId} finished, but its NuGet workspace could not be deleted.",
+                job.Id);
+        }
     }
 
     private async Task<SigningPermissionDecision> ReadPermissionAsync(

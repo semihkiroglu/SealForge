@@ -1135,6 +1135,7 @@
 
     private static bool SamePhysicalToken(TokenSlotInfo token, TokenRegistration registration) =>
         string.Equals(token.Serial, registration.TokenSerial, StringComparison.Ordinal) &&
+        string.Equals(token.SourceLib, registration.SourceLib, StringComparison.Ordinal) &&
         string.Equals(token.Manufacturer, registration.TokenManufacturer, StringComparison.OrdinalIgnoreCase);
 
     private static bool SameTarget(TokenSlotInfo token, TokenSlotInfo selected) =>

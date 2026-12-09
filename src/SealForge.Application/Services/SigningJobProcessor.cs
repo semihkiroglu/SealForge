@@ -379,7 +379,24 @@ public class SigningJobProcessor
         finally
         {
             if (innerWorkspace is not null)
+            {
                 await innerWorkspace.DisposeAsync();
+                // The workspace is scoped under a per-job directory so stale
+                // recovery can identify it. Remove the empty parent too.
+                try
+                {
+                    var jobWorkspaceRoot = Path.Combine(_nupkgWorkspaceRoot, job.Id.ToString("N"));
+                    if (Directory.Exists(jobWorkspaceRoot) && !Directory.EnumerateFileSystemEntries(jobWorkspaceRoot).Any())
+                        Directory.Delete(jobWorkspaceRoot);
+                }
+                catch (IOException)
+                {
+                    // Best-effort cleanup; recovery reaps anything left behind.
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
+            }
             // The job-keyed copy stays until the worker commits the terminal
             // state. Deleting it here would make stale recovery fall back to
             // the unsigned upload after a crash before that commit.
@@ -492,10 +509,12 @@ public class SigningJobProcessor
                     preflight.Message ?? "The package could not be prepared for inner signing.",
                     cancellationToken));
 
+            // Scope the workspace to the job so a crash leaves a directory that
+            // stale recovery can identify and reap.
             workspace = await NupkgInnerPackageWorkspace.PrepareAsync(
                 packagePath,
                 preflight.SelectedEntries,
-                _nupkgWorkspaceRoot,
+                Path.Combine(_nupkgWorkspaceRoot, job.Id.ToString("N")),
                 limits,
                 _availableFreeSpace,
                 ct);

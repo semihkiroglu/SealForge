@@ -373,19 +373,24 @@ public sealed class Pkcs11TokenSlotScanner
         var label = NormalizeExactIdentityPart(token.Label);
         var manufacturer = NormalizeIdentityPart(token.Manufacturer);
 
+        // Length-prefixed fields keep the identity unambiguous even when a
+        // serial or label contains the delimiter character.
         if (!string.IsNullOrEmpty(serial))
-            return $"module|{module}|serial|{manufacturer}|{serial}";
+            return BuildIdentity("serial", module, manufacturer, serial);
 
         if (!string.IsNullOrEmpty(label))
-            return $"module|{module}|label|{manufacturer}|{label}";
+            return BuildIdentity("label", module, manufacturer, label);
 
         return null;
     }
 
+    private static string BuildIdentity(string kind, string module, string manufacturer, string value) =>
+        $"{kind}|{module.Length}:{module}|{manufacturer.Length}:{manufacturer}|{value.Length}:{value}";
+
+    // Only PKCS#11 padding is removed. Interior spaces are part of the serial,
+    // so two distinct tokens can never collapse into one identity.
     private static string NormalizeExactIdentityPart(string? value)
-        => string.IsNullOrWhiteSpace(value)
-            ? string.Empty
-            : string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        => value is null ? string.Empty : value.Trim();
 
     private static string NormalizeIdentityPart(string? value)
         => NormalizeExactIdentityPart(value).ToUpperInvariant();

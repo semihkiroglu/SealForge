@@ -88,9 +88,18 @@ validate_certificate_dir() {
     echo "Validating $VALIDATION_LABEL certificates in $VALIDATION_DIR..."
 
     for cert_file in "$VALIDATION_DIR"/*.crt; do
-        [ -f "$cert_file" ] || continue
+        # A dangling symlink must be rejected, not silently skipped: skipping
+        # it would rebuild the store without an anchor the operator expected.
+        [ -e "$cert_file" ] || [ -L "$cert_file" ] || continue
 
-        if [ ! -r "$cert_file" ]; then
+        if [ -L "$cert_file" ]; then
+            echo "WARNING: Rejecting $cert_file — symbolic links are not accepted in the trust directory."
+            VALIDATION_REJECTED=$((VALIDATION_REJECTED + 1))
+            VALIDATION_REJECTED_NAMES="$VALIDATION_REJECTED_NAMES $(basename "$cert_file")"
+            continue
+        fi
+
+        if [ ! -f "$cert_file" ] || [ ! -r "$cert_file" ]; then
             echo "WARNING: Rejecting $cert_file — certificate file is not readable."
             VALIDATION_REJECTED=$((VALIDATION_REJECTED + 1))
             VALIDATION_REJECTED_NAMES="$VALIDATION_REJECTED_NAMES $(basename "$cert_file")"

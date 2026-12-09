@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 
 namespace SealForge.Worker.Jsign;
 
@@ -21,6 +22,10 @@ internal static class BoundedProcessRunner
 {
     private static readonly TimeSpan KillWaitTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan PipeDrainTimeout = TimeSpan.FromSeconds(10);
+    // A noisy child must not be able to exhaust worker memory before the
+    // timeout or log sanitization runs. Extra output is drained and dropped.
+    private const int MaxCapturedCharacters = 256 * 1024;
+    private const string TruncationMarker = "\n[output truncated]";
 
     public static async Task<BoundedProcessResult> RunAsync(
         ProcessStartInfo startInfo,
@@ -36,8 +41,8 @@ internal static class BoundedProcessRunner
 
         // Drain both pipes while the process runs; a full pipe buffer would
         // deadlock a process that is only waited on.
-        var standardOutputTask = process.StandardOutput.ReadToEndAsync();
-        var standardErrorTask = process.StandardError.ReadToEndAsync();
+        var standardOutputTask = ReadBoundedAsync(process.StandardOutput);
+        var standardErrorTask = ReadBoundedAsync(process.StandardError);
 
         using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutSource.CancelAfter(timeout);
@@ -89,6 +94,34 @@ internal static class BoundedProcessRunner
 
         _ = await DrainBoundedAsync(process.StandardOutput, standardOutputTask);
         _ = await DrainBoundedAsync(process.StandardError, standardErrorTask);
+    }
+
+    private static async Task<string> ReadBoundedAsync(StreamReader reader)
+    {
+        var buffer = new char[8192];
+        var builder = new StringBuilder();
+        var truncated = false;
+        while (true)
+        {
+            var read = await reader.ReadAsync(buffer);
+            if (read == 0)
+                break;
+            if (builder.Length < MaxCapturedCharacters)
+            {
+                var take = Math.Min(read, MaxCapturedCharacters - builder.Length);
+                builder.Append(buffer, 0, take);
+                if (take < read)
+                    truncated = true;
+            }
+            else
+            {
+                truncated = true;
+            }
+        }
+
+        if (truncated)
+            builder.Append(TruncationMarker);
+        return builder.ToString();
     }
 
     private static async Task<string> DrainBoundedAsync(

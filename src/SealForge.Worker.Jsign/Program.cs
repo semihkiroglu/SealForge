@@ -72,7 +72,17 @@ builder.Services.AddSingleton<IRuntimeConfigurationService, RuntimeConfiguration
 // ── Queue ────────────────────────────────────────────────────
 builder.Services.AddTransient<SigningJobQueueService>();
 builder.Services.AddScoped<IAuditService, ScopedAuditService>();
-builder.Services.AddScoped<StaleProcessingJobRecoveryService>();
+builder.Services.AddScoped(serviceProvider => new StaleProcessingJobRecoveryService(
+    serviceProvider.GetRequiredService<SealForgeDbContext>(),
+    serviceProvider.GetRequiredService<IArtifactStorage>(),
+    serviceProvider.GetRequiredService<IVerificationTool>(),
+    serviceProvider.GetRequiredService<ISigningPermissionAuthorizationService>(),
+    serviceProvider.GetRequiredService<ILogger<StaleProcessingJobRecoveryService>>(),
+    serviceProvider.GetRequiredService<IConfiguration>()["Worker:NupkgWorkspacePath"]
+        ?? Path.Combine(
+            serviceProvider.GetRequiredService<IConfiguration>()["Worker:ProcessingStoragePath"]
+                ?? "/var/lib/sealforge/processing",
+            "nupkg-work")));
 
 // ── Processor ────────────────────────────────────────────────
 // The inner-package workspace lives inside the worker-private processing

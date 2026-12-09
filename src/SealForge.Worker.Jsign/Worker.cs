@@ -205,7 +205,42 @@ public class Worker : BackgroundService
             if (await heartbeat)
                 return;
 
-            // 5. Save the job state, completion audit and key-access changes in
+            // 5. Re-authorize the immutable target one last time, immediately
+            // before the ReadyForDownload write. A revoke, disable or revision
+            // change that lands after the processor's check but before this
+            // commit must not leave a downloadable artifact.
+            if (finalStatus == SigningJobStatus.ReadyForDownload)
+            {
+                var finalAuthorization = await services
+                    .GetRequiredService<ISigningPermissionAuthorizationService>()
+                    .AuthorizeJobAsync(job, CancellationToken.None);
+                if (!finalAuthorization.IsAuthorized ||
+                    (job.SigningAssignmentId.HasValue && !finalAuthorization.MatchesJob(job)))
+                {
+                    if (job.OutputArtifactReference is { } revokedOutput)
+                    {
+                        try
+                        {
+                            await services.GetRequiredService<IArtifactStorage>()
+                                .DeleteAsync(revokedOutput, CancellationToken.None);
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogWarning(
+                                ex,
+                                "Could not delete the output of job {JobId} after a late revocation.",
+                                job.Id);
+                        }
+                    }
+
+                    job.RecordSignFailure(
+                        "The signing permission was revoked, changed or is unavailable.",
+                        errorCode: "PERMISSION_REVOKED");
+                    finalStatus = job.Status;
+                }
+            }
+
+            // 6. Save the job state, completion audit and key-access changes in
             // one transaction. The audit must not become durable before the
             // ReadyForDownload state it records.
             if (finalStatus == SigningJobStatus.ReadyForDownload &&

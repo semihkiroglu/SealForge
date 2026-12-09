@@ -30,7 +30,7 @@ KEY = b"-----BEGIN PRIVATE KEY-----\nfixture\n-----END PRIVATE KEY-----\n"
 
 def make_manifest(compose):
     return {
-        "format": 2, "postgres": 18, "arch": backup.platform.machine(), "project": "fixture",
+        "format": backup.FORMAT, "postgres": 18, "arch": backup.platform.machine(), "project": "fixture",
         "usb": False, "source": "local",
         "compose": {name: hashlib.sha256(data).hexdigest() for name, data in compose.items()},
     }
@@ -47,6 +47,10 @@ def build_archive(directory, tls_source, manifest, compose, env=ENV, dump=DUMP, 
         if prefix == "volumes/app-secrets":
             (source / "Worker__InternalApiSecret").write_bytes(b"synthetic")
             (source / "Worker__InternalApiSecret").chmod(0o400)
+            # Format 1/2 archives keep the protector key in app-secrets.
+            if manifest["format"] < backup.FORMAT:
+                (source / "sealforge_protector_key").write_bytes(b"a" * 32)
+                (source / "sealforge_protector_key").chmod(0o400)
         if prefix == "volumes/web-secrets":
             (source / "sealforge_protector_key").write_bytes(b"a" * 32)
             (source / "sealforge_protector_key").chmod(0o400)
@@ -98,11 +102,31 @@ class ArchiveTests(ArchiveFixture, unittest.TestCase):
             manifest = {**self.manifest, "format": 1}
             archive = build_archive(
                 directory, self.make_tls(directory), manifest, self.compose,
-                roots=backup.bundle_roots(backup.LEGACY_VOLUMES))
+                roots=backup.bundle_roots(backup.VOLUMES_V1))
 
             parsed, _ = backup.read_archive(archive)
 
             self.assertEqual(1, parsed["format"])
+
+    def test_format_two_archive_keeps_the_protector_key_in_app_secrets(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            manifest = {**self.manifest, "format": 2}
+            archive = build_archive(
+                directory, self.make_tls(directory), manifest, self.compose,
+                roots=backup.bundle_roots(backup.VOLUMES_V2))
+
+            roots = {
+                name: directory / name.replace("/", "-")
+                for name in backup.bundle_roots(backup.VOLUMES_V2)
+            }
+            parsed, _ = backup.read_archive(archive, roots.__getitem__)
+
+            self.assertEqual(2, parsed["format"])
+            self.assertEqual(
+                b"a" * 32,
+                (roots["volumes/app-secrets"] / "sealforge_protector_key").read_bytes())
+            self.assertNotIn("volumes/web-secrets", roots)
 
     def test_legacy_format_one_archive_with_pin_state_is_accepted(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -110,7 +134,7 @@ class ArchiveTests(ArchiveFixture, unittest.TestCase):
             manifest = {**self.manifest, "format": 1}
             archive = build_archive(
                 directory, self.make_tls(directory), manifest, self.compose,
-                roots=backup.bundle_roots((*backup.LEGACY_VOLUMES, "pin-state")))
+                roots=backup.bundle_roots((*backup.VOLUMES_V1, "pin-state")))
 
             roots = {
                 name: directory / name.replace("/", "-")
@@ -573,8 +597,15 @@ class RestoreOrderTLSTests(ArchiveFixture, unittest.TestCase):
                 with self.assertRaisesRegex(backup.BackupError, "TLS probe failed"):
                     backup.activate(candidate, None, io.BytesIO(), {}, target)
 
-    def _restore_patches(self, directory, tls_run):
-        payload = self.archive(directory)
+    def _restore_patches(self, directory, tls_run, manifest_format=None):
+        if manifest_format is None:
+            payload = self.archive(directory)
+        else:
+            manifest = {**self.manifest, "format": manifest_format}
+            roots = backup.VOLUMES_V2 if manifest_format < backup.FORMAT else backup.VOLUMES
+            payload = build_archive(
+                directory, self.make_tls(directory), manifest, self.compose,
+                roots=backup.bundle_roots(roots))
 
         @contextlib.contextmanager
         def in_memory_archive(_):
@@ -604,6 +635,38 @@ class RestoreOrderTLSTests(ArchiveFixture, unittest.TestCase):
             patch.object(backup.subprocess, "run", side_effect=tls_run),
             patch.object(builtins, "open", side_effect=fake_open),
         ]
+
+    def test_restore_moves_a_legacy_protector_key_into_web_secrets(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            target = directory / "destination"
+            volumes = {}
+
+            def volume_path(project, suffix):
+                path = directory / f"{project}_{suffix}"
+                path.mkdir()
+                volumes[suffix] = path
+                return path
+
+            def tls_run(command, **kwargs):
+                return Mock(returncode=0)
+
+            _, patches = self._restore_patches(directory, tls_run, manifest_format=2)
+            patches = [p if getattr(p, "attribute", None) != "volume_path" else
+                       patch.object(backup, "volume_path", side_effect=volume_path)
+                       for p in patches]
+            # The test harness is not root; regain ownership is exercised in the
+            # production path only.
+            patches.append(patch.object(backup.os, "chown"))
+            with contextlib.ExitStack() as stack:
+                [stack.enter_context(p) for p in patches]
+                backup.restore("fixture.tar.age", target, ROOT, replace=None)
+
+            key = volumes["web-secrets"] / "sealforge_protector_key"
+            self.assertEqual(b"a" * 32, key.read_bytes())
+            self.assertEqual(0o400, key.stat().st_mode & 0o777)
+            self.assertFalse(
+                (volumes["app-secrets"] / "sealforge_protector_key").exists())
 
     def test_prepare_runs_before_target_is_published(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -425,6 +425,12 @@ The archive contains:
   `TRUST_DIR`. File symlinks are copied only if the target stays inside
   the selected directory. Copy vendor libraries only if permitted.
 
+Backups written before the Web-only protector volume use format 1 or 2 and
+keep the protector key inside `app-secrets`. Restore accepts those formats and
+moves the exact 32-byte key into `web-secrets` under the application UID, so
+existing protected database values stay readable. A key file that is not
+exactly 32 bytes aborts the restore instead of being replaced.
+
 It does not contain Docker images, the Docker/OS installation, hardware tokens
 or their keys, USB passthrough, the PC/SC socket, the derived worker trust store,
 or RAM-only PIN material. A session or single-job PIN must be entered again

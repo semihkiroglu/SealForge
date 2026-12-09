@@ -26,8 +26,11 @@ from urllib.parse import urlsplit
 STATE = ".sealforge-tui-state"
 COMPOSE = "docker-compose.yml"
 HOST_DIRS = ("pkcs11", "trust")
-VOLUMES = ("artifacts", "app-secrets", "web-secrets", "dataprotection-keys", "pin-store", "pin-state", "processing")
-LEGACY_VOLUMES = tuple(name for name in VOLUMES if name not in ("pin-state", "processing"))
+# Frozen layout history. Backups are restorable across the layout change, so
+# these tuples must never be derived from the current VOLUMES.
+VOLUMES_V1 = ("artifacts", "app-secrets", "dataprotection-keys", "pin-store")
+VOLUMES_V2 = ("artifacts", "app-secrets", "dataprotection-keys", "pin-store", "pin-state", "processing")
+VOLUMES = VOLUMES_V2 + ("web-secrets",)
 WRITERS = ("nginx", "sealforge-web", "sealforge-worker-jsign")
 DATA_MOUNTS = {
     "sealforge-web": {"/var/lib/sealforge/artifacts": "volumes/artifacts",
@@ -54,7 +57,9 @@ LITERAL = re.compile(r"[A-Za-z0-9_./:@%+=,-]*")
 METADATA_LIMIT = 64 * 1024
 DOCKER_SOCKET = "unix:///var/run/docker.sock"
 HEALTHY = ("Healthy", "Degraded")
+FORMAT = 3
 PROTECTOR = "volumes/web-secrets/sealforge_protector_key"
+LEGACY_PROTECTOR = "volumes/app-secrets/sealforge_protector_key"
 INTERNAL_SECRET = "volumes/app-secrets/Worker__InternalApiSecret"
 
 
@@ -124,7 +129,7 @@ def recipe(source, usb):
 
 def read_manifest(data):
     manifest = json.loads(data)
-    require(isinstance(manifest, dict) and manifest.get("format") in (1, 2)
+    require(isinstance(manifest, dict) and manifest.get("format") in (1, 2, FORMAT)
             and manifest.get("postgres") == 18, "Unsupported backup format or PostgreSQL version.")
     project = manifest.get("project")
     require(isinstance(project, str) and PROJECT.fullmatch(project), "Invalid backup project name.")
@@ -236,18 +241,25 @@ def read_archive(stream, destination=None, dump=None):
         first = archive.next()
         require(first and first.name == "manifest.json" and first.isreg(), "Invalid backup manifest.")
         manifest = read_manifest(read_small(archive.extractfile(first)))
-        if manifest["format"] >= 2:
-            allowed_roots = bundle_roots(VOLUMES)
-            required_roots = allowed_roots
+        if manifest["format"] >= FORMAT:
+            volumes = VOLUMES
+            protector = PROTECTOR
+        elif manifest["format"] == 2:
+            # Format 2 predates the Web-only protector volume; the key lived in
+            # app-secrets and was readable by the worker.
+            volumes = VOLUMES_V2
+            protector = LEGACY_PROTECTOR
         else:
             # 49a9c57 wrote format 1 archives with pin-state but no processing.
-            allowed_roots = bundle_roots((*LEGACY_VOLUMES, "pin-state"))
-            required_roots = bundle_roots(LEGACY_VOLUMES)
+            volumes = VOLUMES_V1
+            protector = LEGACY_PROTECTOR
+        allowed_roots = bundle_roots((*volumes, "pin-state"))
+        required_roots = bundle_roots(volumes)
         seen = {"manifest.json"}
         directories = set()
         owners = []
         compose_files = {f"host/{name}": digest for name, digest in manifest["compose"].items()}
-        required = required_roots | set(compose_files) | {"host/.env", "database.dump", PROTECTOR, INTERNAL_SECRET, "host/tls/active", "host/tls/active/fullchain.pem", "host/tls/active/key.pem"}
+        required = required_roots | set(compose_files) | {"host/.env", "database.dump", protector, INTERNAL_SECRET, "host/tls/active", "host/tls/active/fullchain.pem", "host/tls/active/key.pem"}
         while (member := archive.next()) is not None:
             name = member.name
             path = PurePosixPath(name)
@@ -293,8 +305,8 @@ def read_archive(stream, destination=None, dump=None):
                             f"Unexpected host/tls entry: {name}")
                 else:
                     require(False, f"Unexpected host/tls entry: {name}")
-            if name in (PROTECTOR, INTERNAL_SECRET):
-                require(member.isreg() and (member.size == 32 if name == PROTECTOR else member.size > 0),
+            if name in (PROTECTOR, LEGACY_PROTECTOR, INTERNAL_SECRET):
+                require(member.isreg() and (member.size == 32 if name != INTERNAL_SECRET else member.size > 0),
                         "Required application key material is missing or invalid.")
             if name != root:
                 require(str(path.parent) in directories, "Backup parent directory is missing.")
@@ -515,7 +527,7 @@ def create(source, target, installer):
     require(compose_files == compose_contents(installer, stack.files),
             "This deployment uses a different Compose recipe than the installer.")
     manifest = {
-        "format": 2, "postgres": 18, "arch": platform.machine(), "project": stack.project,
+        "format": FORMAT, "postgres": 18, "arch": platform.machine(), "project": stack.project,
         "source": stack.source, "usb": stack.usb,
         "compose": {name: hashlib.sha256(data).hexdigest() for name, data in compose_files.items()},
     }
@@ -732,6 +744,25 @@ def restore(backup, destination, installer, replace):
             with decrypted(backup) as archive:
                 manifest, values = read_archive(archive, allocate, dump)
             require(manifest["arch"] == platform.machine(), "Restore requires the original host architecture.")
+            if manifest["format"] < FORMAT:
+                # The historical backup keeps the protector key in app-secrets.
+                # Move the exact bytes into the Web-only volume so already
+                # protected rows stay readable after the layout change.
+                web_root = allocate("volumes/web-secrets")
+                legacy_key = paths["volumes/app-secrets"] / "sealforge_protector_key"
+                require(legacy_key.is_file() and not legacy_key.is_symlink(),
+                        "The backup protector key is missing.")
+                key_bytes = legacy_key.read_bytes()
+                require(len(key_bytes) == 32, "The backup protector key is invalid.")
+                target_key = web_root / "sealforge_protector_key"
+                with target_key.open("xb") as out:
+                    out.write(key_bytes)
+                    out.flush()
+                    os.fsync(out.fileno())
+                app_uid = int(values.get("APP_UID") or 1654)
+                os.chown(target_key, app_uid, app_uid)
+                os.chmod(target_key, 0o400)
+                legacy_key.unlink()
             verify_recipe(manifest, installer)
             require(values.get("POSTGRES_USER") and values.get("POSTGRES_PASSWORD") and values.get("WORKER_DB_PASSWORD"),
                     "Database credentials are missing from the backup.")

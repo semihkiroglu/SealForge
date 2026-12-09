@@ -18,8 +18,11 @@ public static class ZipCentralDirectoryGuard
     public const long DefaultMaxCentralDirectoryBytes = 64L * 1024 * 1024;
 
     private const uint EndOfCentralDirectorySignature = 0x06054b50;
+    private const uint CentralDirectoryHeaderSignature = 0x02014b50;
     private const int EndOfCentralDirectorySize = 22;
+    private const int CentralDirectoryHeaderSize = 46;
     private const int MaxCommentLength = 65_535;
+    private const ushort Zip64ExtraFieldId = 0x0001;
 
     public static bool TryValidate(
         Stream stream,
@@ -94,7 +97,17 @@ public static class ZipCentralDirectoryGuard
                 return false;
             }
 
-            return true;
+            // The counts above are attacker-supplied declarations. Walk the
+            // actual records now, bounded by the same byte and entry budgets,
+            // so the runtime parser cannot be handed more work than was
+            // validated.
+            return TryWalkCentralDirectory(
+                stream,
+                directoryOffset,
+                directorySize,
+                entryCount,
+                maxEntries,
+                out error);
         }
         catch (EndOfStreamException)
         {
@@ -104,6 +117,157 @@ public static class ZipCentralDirectoryGuard
         finally
         {
             stream.Position = originalPosition;
+        }
+    }
+
+
+    private static bool TryWalkCentralDirectory(
+        Stream stream,
+        uint directoryOffset,
+        uint directorySize,
+        ushort declaredEntryCount,
+        int maxEntries,
+        out string? error)
+    {
+        error = null;
+        if (directorySize == 0 && declaredEntryCount == 0)
+            return true;
+
+        if (declaredEntryCount > maxEntries)
+        {
+            error = $"The ZIP archive contains {declaredEntryCount} entries; the limit is {maxEntries}.";
+            return false;
+        }
+
+        stream.Position = directoryOffset;
+        long consumed = 0;
+        var counted = 0;
+        var header = new byte[CentralDirectoryHeaderSize];
+
+        while (consumed < directorySize)
+        {
+            if (directorySize - consumed < CentralDirectoryHeaderSize)
+            {
+                error = "The ZIP central directory is truncated.";
+                return false;
+            }
+
+            ReadExactly(stream, header);
+            consumed += CentralDirectoryHeaderSize;
+
+            if (BinaryPrimitives.ReadUInt32LittleEndian(header) != CentralDirectoryHeaderSignature)
+            {
+                error = "The ZIP central directory contains an invalid record.";
+                return false;
+            }
+
+            var compressedSize = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(20, 4));
+            var uncompressedSize = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(24, 4));
+            var nameLength = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(28, 2));
+            var extraLength = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(30, 2));
+            var commentLength = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(32, 2));
+            var diskStart = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(34, 2));
+            var localHeaderOffset = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(42, 4));
+
+            // ZIP64 markers in any of these fields mean the non-ZIP64 end
+            // record cannot describe the archive; reject instead of guessing.
+            if (compressedSize == uint.MaxValue || uncompressedSize == uint.MaxValue ||
+                diskStart == ushort.MaxValue || localHeaderOffset == uint.MaxValue)
+            {
+                error = "The ZIP64 central directory is not accepted.";
+                return false;
+            }
+
+            var variableLength = (long)nameLength + extraLength + commentLength;
+            if (directorySize - consumed < variableLength)
+            {
+                error = "The ZIP central directory record exceeds the directory size.";
+                return false;
+            }
+
+            if (extraLength > 0)
+            {
+                var extra = new byte[extraLength];
+                // Skip the name so the extra field can be inspected.
+                Skip(stream, nameLength);
+                ReadExactly(stream, extra);
+                if (ContainsZip64ExtraField(extra))
+                {
+                    error = "The ZIP64 central directory is not accepted.";
+                    return false;
+                }
+                Skip(stream, commentLength);
+            }
+            else
+            {
+                Skip(stream, nameLength + commentLength);
+            }
+
+            consumed += variableLength;
+            counted++;
+
+            if (counted > declaredEntryCount)
+            {
+                error = "The ZIP central directory contains more entries than its end record declares.";
+                return false;
+            }
+        }
+
+        if (counted != declaredEntryCount)
+        {
+            error = "The ZIP central directory contains fewer entries than its end record declares.";
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool ContainsZip64ExtraField(ReadOnlySpan<byte> extra)
+    {
+        var offset = 0;
+        while (offset + 4 <= extra.Length)
+        {
+            var headerId = BinaryPrimitives.ReadUInt16LittleEndian(extra[offset..]);
+            var dataSize = BinaryPrimitives.ReadUInt16LittleEndian(extra[(offset + 2)..]);
+            if (offset + 4 + dataSize > extra.Length)
+                return true; // malformed extra field: treat as unsupported
+            if (headerId == Zip64ExtraFieldId)
+                return true;
+            offset += 4 + dataSize;
+        }
+
+        return offset != extra.Length; // trailing partial field is malformed
+    }
+
+    private static void ReadExactly(Stream stream, Span<byte> buffer)
+    {
+        var offset = 0;
+        while (offset < buffer.Length)
+        {
+            var read = stream.Read(buffer[offset..]);
+            if (read == 0)
+                throw new EndOfStreamException();
+            offset += read;
+        }
+    }
+
+    private static void Skip(Stream stream, int count)
+    {
+        if (count <= 0)
+            return;
+        if (stream.CanSeek)
+        {
+            stream.Seek(count, SeekOrigin.Current);
+            return;
+        }
+        var buffer = new byte[Math.Min(count, 4096)];
+        var remaining = count;
+        while (remaining > 0)
+        {
+            var read = stream.Read(buffer, 0, Math.Min(buffer.Length, remaining));
+            if (read == 0)
+                throw new EndOfStreamException();
+            remaining -= read;
         }
     }
 

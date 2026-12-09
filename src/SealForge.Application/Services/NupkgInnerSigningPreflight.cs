@@ -133,12 +133,13 @@ public sealed class NupkgInnerSigningPreflight
             var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var hasSignatureFile = false;
 
+            // Every entry, including directories, is counted and validated
+            // before it is classified. Rebuild preserves directory names, so an
+            // unchecked directory name would reach the signed package.
+            var entryCount = 0;
             foreach (var entry in archive.Entries)
             {
-                if (IsDirectory(entry))
-                    continue;
-
-                if (files.Count == limits.MaxEntries)
+                if (++entryCount > limits.MaxEntries)
                     return LimitExceeded(
                         entry.FullName,
                         $"The package contains more than {limits.MaxEntries} ZIP entries.");
@@ -150,12 +151,16 @@ public sealed class NupkgInnerSigningPreflight
                         $"The package contains an unsafe entry path '{Describe(entry.FullName)}'. " +
                         "Upload a package produced by a standard NuGet pack.");
 
-                if (!seenPaths.Add(entry.FullName))
+                var normalizedPath = NormalizeEntryPath(entry.FullName);
+                if (!seenPaths.Add(normalizedPath))
                     return NupkgInnerSigningPreflightResult.Fail(
                         NupkgInnerSigningError.DuplicateEntryPath,
                         entry.FullName,
                         $"The package contains the entry '{Describe(entry.FullName)}' more than once. " +
                         "Upload a package produced by a standard NuGet pack.");
+
+                if (IsDirectory(entry))
+                    continue;
 
                 if (string.Equals(entry.FullName, SignatureEntry, StringComparison.Ordinal))
                     hasSignatureFile = true;
@@ -269,14 +274,28 @@ public sealed class NupkgInnerSigningPreflight
         if (name.Any(char.IsControl) || name.StartsWith('/') || (name.Length > 1 && name[1] == ':'))
             return true;
 
-        foreach (var segment in name.Split('/'))
+        var segments = name.Split('/');
+        for (var index = 0; index < segments.Length; index++)
         {
+            var segment = segments[index];
             if (segment is ".." or ".")
+                return true;
+            // A trailing empty segment marks a directory entry; any other empty
+            // segment is an ambiguous alias for another path.
+            if (segment.Length == 0 && index != segments.Length - 1)
                 return true;
         }
 
         return false;
     }
+
+    /// <summary>
+    /// Canonical comparison key: directory markers and case are collapsed so a
+    /// file and a directory cannot claim the same path, or two spellings the
+    /// same file.
+    /// </summary>
+    private static string NormalizeEntryPath(string name) =>
+        name.EndsWith('/') ? name[..^1] : name;
 
     /// <summary>
     /// Strips control characters and caps the length, so an entry name cannot

@@ -99,6 +99,16 @@ def no_new_privileges(service_config: dict[str, Any]) -> bool:
     return "no-new-privileges:true" in service_config.get("security_opt", [])
 
 
+def check_secret_volume_isolation(config: dict[str, Any], label: str) -> None:
+    """The protector volume source may only reach Web and the secret initializer."""
+    allowed = {WEB, SECRET_INIT}
+    for name, item in (config.get("services") or {}).items():
+        sources = {mount.get("source") for mount in item.get("volumes", []) if isinstance(mount, dict)}
+        if name not in allowed:
+            expect("web-secrets" not in sources,
+                   f"{label}: {name} must not mount the web-secrets volume")
+
+
 def check_base(config: dict[str, Any]) -> None:
     worker = service(config, WORKER)
     web = service(config, WEB)
@@ -530,6 +540,10 @@ check_nginx_contract(usb, "base+usb", base_nginx_image)
 check_nginx_contract(production, "base+prod", base_nginx_image)
 check_nginx_contract(production_usb, "base+prod+usb", base_nginx_image)
 check_base(base)
+check_secret_volume_isolation(base, "base")
+check_secret_volume_isolation(usb, "base+usb")
+check_secret_volume_isolation(production, "base+prod")
+check_secret_volume_isolation(production_usb, "base+prod+usb")
 check_nginx_ports(base)
 check_usb(usb)
 check_production_without_usb(production)

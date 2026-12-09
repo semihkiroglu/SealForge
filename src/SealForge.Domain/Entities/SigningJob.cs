@@ -416,6 +416,23 @@ public class SigningJob
     /// <summary>
     /// Renew/extend the lease. Only the lease-holding worker can renew.
     /// </summary>
+    /// <summary>
+    /// Claim a Processing job whose lease already expired. Used only by stale
+    /// recovery; a live lease is never taken from its holder.
+    /// </summary>
+    public bool TryClaimExpiredLease(string workerId, TimeSpan duration)
+    {
+        if (Status != SigningJobStatus.Processing)
+            return false;
+        if (LeaseExpiresAt.HasValue && LeaseExpiresAt.Value > DateTimeOffset.UtcNow)
+            return false;
+
+        LeasedBy = workerId;
+        LeasedAt = DateTimeOffset.UtcNow;
+        LeaseExpiresAt = DateTimeOffset.UtcNow + duration;
+        return true;
+    }
+
     public bool TryRenewLease(string workerId, TimeSpan extension)
     {
         if (LeasedBy != workerId)

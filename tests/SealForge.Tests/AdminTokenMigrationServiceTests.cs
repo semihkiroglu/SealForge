@@ -697,11 +697,8 @@ public sealed class AdminTokenMigrationServiceTests
         source.Certificates.Add(certificate);
         db.RegisteredTokens.Add(source);
         await db.SaveChangesAsync();
-        var sameToken = Slot(source, certificate) with
-        {
-            SlotId = 9,
-            SourceLib = "/usr/lib/pkcs11/libeToken.so"
-        };
+        // Same physical token (module + serial + manufacturer) in a new slot.
+        var sameToken = Slot(source, certificate) with { SlotId = 9 };
         var service = CreateService(db, FreshAdmin(admin.Id), sameToken);
 
         var result = await service.PreviewNewTokenAsync(

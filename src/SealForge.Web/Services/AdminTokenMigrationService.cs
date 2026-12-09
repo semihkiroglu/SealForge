@@ -989,6 +989,10 @@ public sealed class AdminTokenMigrationService(
         TokenMigrationTarget target) =>
         string.Equals(registration.Serial, target.Serial, StringComparison.Ordinal) &&
         string.Equals(
+            registration.ModulePath,
+            target.SourceLib,
+            StringComparison.Ordinal) &&
+        string.Equals(
             registration.Manufacturer,
             target.Manufacturer,
             StringComparison.OrdinalIgnoreCase);
@@ -1004,7 +1008,7 @@ public sealed class AdminTokenMigrationService(
         string.Equals(
             observed.SourceLib,
             target.SourceLib,
-            StringComparison.OrdinalIgnoreCase);
+            StringComparison.Ordinal);
 
     private static async Task<bool> SnapshotStillMatchesAsync(
         SealForgeDbContext commandDb,
