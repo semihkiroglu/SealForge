@@ -2,7 +2,7 @@
 #
 # sealforge-bootstrap-secrets.sh — one-shot secret provisioning for SealForge.
 #
-# Runs as root (compose user override, cap_add CHOWN) before the Web and
+# Runs as root (compose user override, cap_add CHOWN + DAC_OVERRIDE) before the Web and
 # worker containers start. Creates two secret volumes on first boot:
 #
 #   app-secrets                 — Worker__InternalApiSecret, the Web<->worker

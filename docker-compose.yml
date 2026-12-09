@@ -222,9 +222,12 @@ services:
     cap_drop:
       - ALL
     # chown requires CAP_CHOWN — needed once to hand the generated secret
-    # files to the non-root app UID (1654). Nothing else is re-granted.
+    # files to the non-root app UID (1654). CAP_DAC_OVERRIDE is needed once to
+    # read the legacy 0400 protector key owned by the app UID while moving it
+    # to web-secrets. The container has no network and exits after provisioning.
     cap_add:
       - CHOWN
+      - DAC_OVERRIDE
     security_opt:
       - no-new-privileges:true
     logging: *default-logging
