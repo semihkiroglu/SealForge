@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-138cb69339daee8bf9eabe64811928c168196b24323fc30eeb88f3e113347909  0640  a  sealforge-v1.0.0.tar.gz
+ca4b39ab6a0b12f87941b62cb3ab442202ef1101e31b1c5e06176d6e5ff149af  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -442,9 +442,9 @@ b9b68117fc4e9a09cca32085b65c4eda460d3dac58867baa3e17a21418da9b1a  0640  f  src/S
 53d7d80d898d9d2f24eba250586f4e557c102865a154fa12138b69fa95536a62  0640  f  src/SealForge.Worker.Jsign/Pkcs11KeyAccessProvider.cs
 6e3fa33c756e294827b8e17bf38564ff332064854d7a8817aa02c68bce8f7f13  0640  f  src/SealForge.Worker.Jsign/Pkcs11ModuleCatalog.cs
 d81a99ffd4d6f9f9a9befc5dacdb313a94484b24b77fabb36ffa786129be2c9f  0640  f  src/SealForge.Worker.Jsign/Pkcs11NativeLibraryResolver.cs
-2984a494e0a9fc6e48ae949c892c7bfeba40bc56ec4e50350b87d9366b47d802  0640  f  src/SealForge.Worker.Jsign/Pkcs11StatusChildProcess.cs
+247942836659832717f474da2a7f2ec0971d31727f65e558793d78613bd6633e  0640  f  src/SealForge.Worker.Jsign/Pkcs11StatusChildProcess.cs
 90c170b7e6af7ff86255f0d69e12f68908f18b4a74dd4a4c088d3ddc529ad4bc  0640  f  src/SealForge.Worker.Jsign/Pkcs11TokenSlotChildProcess.cs
-2a1656b3d6e78918b20900a4db8f405300f14de659ce18f1696c78898c1514da  0640  f  src/SealForge.Worker.Jsign/Pkcs11TokenSlotScanner.cs
+66c49b2cec8ff9e71b7a1a46968e86d3b55ca41d2e38ccb99b4f669b39e99c71  0640  f  src/SealForge.Worker.Jsign/Pkcs11TokenSlotScanner.cs
 2ce72fdbaea11a19b5322e3d314cc05cbde136e0c564fe5013f00596ef01fa23  0640  f  src/SealForge.Worker.Jsign/ProcSwapsDetector.cs
 3e6e7afe73cb24df5d6e0b8787a6fb532b10727733f5d3fe3116b8b40cdcfa93  0640  f  src/SealForge.Worker.Jsign/Program.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Worker.Jsign/Properties
@@ -454,7 +454,7 @@ f82d4580f4e9a49c392d704ab4e6c9d97146131cc95426aa3b66fcc8469b6e18  0640  f  src/S
 a95a9275a04958dc4c4895a9644be3a3c77241231dd7679a9255bfc7ab2d91e9  0640  f  src/SealForge.Worker.Jsign/SecretFileMaterializer.cs
 df3054a32fd4ea7d72fd4ff8b743a914ad1accf34cf0788a245677a749f8488d  0640  f  src/SealForge.Worker.Jsign/StaleProcessingJobRecoveryService.cs
 1895fb7481c36efdda9210a378a17a561831d6fb2a10f3a4efe581866f864097  0640  f  src/SealForge.Worker.Jsign/TrustBundleStatusProvider.cs
-77d66f28a44927375d60a01b2153e7581644457cc9d4b28ffc00c17026b0b118  0640  f  src/SealForge.Worker.Jsign/Worker.cs
+610705d08ef14b84e76f41d2af5312c519affc2715980333959270dd459410e5  0640  f  src/SealForge.Worker.Jsign/Worker.cs
 c96471ae1bd4a0e79541f77938c64783f51916738599ca3d1f0825402a55c8b2  0640  f  src/SealForge.Worker.Jsign/WorkerTokenConfigurationResolver.cs
 4fa48ed62f4916b83224c5145e05aa3d29da799569ab2eedc7e1c6bdd88ee08b  0640  f  src/SealForge.Worker.Jsign/appsettings.Development.json
 0fa57ce24869f94e6ccea3b9fa6306ba11b18eda8df7b0297d8cdc006c01e8a7  0640  f  src/SealForge.Worker.Jsign/appsettings.json
