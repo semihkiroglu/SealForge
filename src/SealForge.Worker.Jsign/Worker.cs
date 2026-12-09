@@ -174,7 +174,9 @@ public class Worker : BackgroundService
             // Persist Processing before the signing pipeline starts. The lease
             // row must never stay Queued while a signing operation is running:
             // a crash would otherwise let the job be leased and signed again.
-            await AlignLeaseConcurrencyValuesAsync(dbContext, job, CancellationToken.None);
+            if (!await AlignLeaseConcurrencyValuesAsync(
+                    dbContext, job, _workerId, stoppingToken))
+                return;
             await dbContext.SaveChangesAsync(stoppingToken);
             heartbeat = RunLeaseHeartbeatAsync(job.Id, jobCancellation);
 
@@ -191,7 +193,9 @@ public class Worker : BackgroundService
                     return;
                 if (!await StillOwnsLeaseAsync(dbContext, job, _workerId, CancellationToken.None))
                     return;
-                await AlignLeaseConcurrencyValuesAsync(dbContext, job, CancellationToken.None);
+                if (!await AlignLeaseConcurrencyValuesAsync(
+                        dbContext, job, _workerId, CancellationToken.None))
+                    return;
                 await dbContext.SaveChangesAsync(CancellationToken.None);
                 releaseAllowed = true;
                 return;
@@ -237,27 +241,6 @@ public class Worker : BackgroundService
                     return;
                 }
 
-                // Share-lock every mutable authorization dependency for the rest
-                // of the transaction. A concurrent revoke/disable waits until
-                // either the ready write or the denial is committed.
-                if (job.SigningAssignmentId is { } finalAssignmentId)
-                {
-                    await dbContext.Database.ExecuteSqlInterpolatedAsync(
-                        $@"SELECT 1 FROM signing_permissions WHERE ""Id"" = {finalAssignmentId} FOR SHARE",
-                        CancellationToken.None);
-                }
-                if (job.TokenCertificateId is { } certificateId)
-                {
-                    await dbContext.Database.ExecuteSqlInterpolatedAsync(
-                        $@"SELECT 1 FROM token_certificates WHERE ""Id"" = {certificateId} FOR SHARE",
-                        CancellationToken.None);
-                }
-                if (job.RegisteredTokenId is { } tokenId)
-                {
-                    await dbContext.Database.ExecuteSqlInterpolatedAsync(
-                        $@"SELECT 1 FROM registered_tokens WHERE ""Id"" = {tokenId} FOR SHARE",
-                        CancellationToken.None);
-                }
             }
 
             if (finalStatus == SigningJobStatus.ReadyForDownload)
@@ -327,7 +310,9 @@ public class Worker : BackgroundService
                 return;
             }
 
-            await AlignLeaseConcurrencyValuesAsync(dbContext, job, CancellationToken.None);
+            if (!await AlignLeaseConcurrencyValuesAsync(
+                    dbContext, job, _workerId, CancellationToken.None))
+                return;
             await dbContext.SaveChangesAsync(CancellationToken.None);
             if (finalTransaction is not null)
                 await finalTransaction.CommitAsync(CancellationToken.None);
@@ -396,32 +381,35 @@ public class Worker : BackgroundService
             if (await heartbeat)
                 return;
 
-            // Fail the job if processing threw unexpectedly. A job already
-            // marked ReadyForDownload must use the publish-denial transition,
-            // which clears the output reference.
+            // Discard anything staged by the failed write (including a success
+            // audit) and reload the durable row, so the failure transition
+            // cannot persist the success event it is supposed to replace.
             try
             {
+                dbContext.ChangeTracker.Clear();
+                var durableJob = await dbContext.SigningJobs
+                    .SingleOrDefaultAsync(candidate => candidate.Id == job.Id, CancellationToken.None);
+                if (durableJob is null)
+                    return;
+                job = durableJob;
+
                 if (job.Status == SigningJobStatus.ReadyForDownload)
                 {
                     job.FailAfterPublishDenial($"Unexpected processing error: {ex.Message}");
                 }
-                else
+                else if (job.Status == SigningJobStatus.Processing)
                 {
-                    try
-                    {
-                        job.StartProcessing(); // Safe to call again if not yet started
-                    }
-                    catch
-                    {
-                        // Ignore if already processing
-                    }
-
                     job.RecordSignFailure($"Unexpected processing error: {ex.Message}");
                 }
-
-                if (!await StillOwnsLeaseAsync(dbContext, job, _workerId, CancellationToken.None))
+                else
+                {
+                    // Already terminal; nothing to persist.
                     return;
-                await AlignLeaseConcurrencyValuesAsync(dbContext, job, CancellationToken.None);
+                }
+
+                if (!await AlignLeaseConcurrencyValuesAsync(
+                        dbContext, job, _workerId, CancellationToken.None))
+                    return;
                 await dbContext.SaveChangesAsync(CancellationToken.None);
                 releaseAllowed = true;
             }
@@ -524,17 +512,26 @@ public class Worker : BackgroundService
                string.Equals(lease.LeasedBy, workerId, StringComparison.Ordinal);
     }
 
-    private static async Task AlignLeaseConcurrencyValuesAsync(
-        SealForgeDbContext dbContext, SigningJob job, CancellationToken cancellationToken)
+    private static async Task<bool> AlignLeaseConcurrencyValuesAsync(
+        SealForgeDbContext dbContext,
+        SigningJob job,
+        string workerId,
+        CancellationToken cancellationToken)
     {
         var lease = await dbContext.SigningJobs
             .AsNoTracking()
             .Where(candidate => candidate.Id == job.Id)
-            .Select(candidate => new { candidate.LeasedBy, candidate.LeaseExpiresAt })
+            .Select(candidate => new { candidate.Status, candidate.LeasedBy, candidate.LeaseExpiresAt })
             .SingleAsync(cancellationToken);
+        // Never adopt a different owner's concurrency values.
+        if (lease.Status != SigningJobStatus.Processing ||
+            !string.Equals(lease.LeasedBy, workerId, StringComparison.Ordinal))
+            return false;
+
         var entry = dbContext.Entry(job);
         entry.Property(nameof(SigningJob.LeasedBy)).OriginalValue = lease.LeasedBy;
         entry.Property(nameof(SigningJob.LeaseExpiresAt)).OriginalValue = lease.LeaseExpiresAt;
+        return true;
     }
 
     /// <summary>

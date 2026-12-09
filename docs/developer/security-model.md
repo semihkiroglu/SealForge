@@ -161,12 +161,20 @@ exists.
   follows that commit. Before that write the worker locks the signing-assignment
   row, re-authorizes the immutable target and saves either readiness or a
   denial audit, so a concurrent revoke cannot land inside the final window. The
-  job row is locked first (`FOR UPDATE`), then the permission, certificate and
-  token rows are share-locked (`FOR SHARE`) for the transaction. A denial
-  clears the output reference and deletes the stored artifact. Principal
-  disablement (`users`/`api_clients`) does not take part in that row lock; a
-  job may therefore still be published during that window, but both download
-  endpoints re-authorize the job and refuse to serve it.
+  job row is locked first (`FOR UPDATE`); the final authorization reads the
+  permission, certificate and token rows under that lock. A denial clears the
+  output reference and deletes the stored artifact. Output references are
+  attempt-unique, so a stale worker cannot overwrite a recovery winner's bytes.
+
+  Permission, certificate, token and principal changes are not row-locked
+  against publication: PostgreSQL requires `UPDATE` privilege for every locking
+  clause, including `FOR SHARE`, and the least-privilege worker role has only
+  `SELECT` on those tables. A revoke or disable that commits after the final
+  read can therefore still leave the job `ReadyForDownload` with a success
+  audit. Both download endpoints re-authorize the job and refuse to serve it,
+  so a revoked principal cannot obtain the artifact. Closing that publication
+  window needs a narrowly scoped `SECURITY DEFINER` lock function (a database
+  schema change) or broader worker UPDATE grants; neither is part of 1.0.0.
 - A token or certificate migration re-checks the acting administrator
   immediately before saving. A role or session revoked while the worker was
   responding aborts the change.

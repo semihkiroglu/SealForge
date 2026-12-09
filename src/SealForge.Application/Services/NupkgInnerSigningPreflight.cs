@@ -313,7 +313,8 @@ public sealed class NupkgInnerSigningPreflight
             return true;
 
         var segments = name.Split('/');
-        if (segments.Length > 32)
+        var depth = segments.Length - (segments[^1].Length == 0 ? 1 : 0);
+        if (depth > 32)
             return true;
 
         for (var index = 0; index < segments.Length; index++)

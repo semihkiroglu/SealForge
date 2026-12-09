@@ -93,8 +93,24 @@ public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
         try
         {
             await process.WaitForExitAsync(timeout.Token);
-            var (stdout, truncated) = await stdoutTask.WaitAsync(ProbeDrainTimeout);
-            _ = await stderrTask.WaitAsync(ProbeDrainTimeout);
+            string stdout;
+            bool truncated;
+            try
+            {
+                (stdout, truncated) = await stdoutTask.WaitAsync(ProbeDrainTimeout);
+                _ = await stderrTask.WaitAsync(ProbeDrainTimeout);
+            }
+            catch (TimeoutException)
+            {
+                // The direct child exited but a descendant may hold the pipe.
+                // Close both readers so nothing stays pending.
+                TryKill(process);
+                CloseProbeReader(process.StandardOutput);
+                CloseProbeReader(process.StandardError);
+                return Failed(
+                    Pkcs11ModuleFailureCode.UnknownLoadFailure,
+                    "PKCS#11 module probe output did not close.");
+            }
 
             if (truncated || process.ExitCode != 0)
             {
@@ -120,6 +136,20 @@ public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
         {
             TryKill(process);
             return Failed(Pkcs11ModuleFailureCode.UnknownLoadFailure);
+        }
+    }
+
+    private static void CloseProbeReader(StreamReader reader)
+    {
+        try
+        {
+            reader.BaseStream.Close();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (IOException)
+        {
         }
     }
 

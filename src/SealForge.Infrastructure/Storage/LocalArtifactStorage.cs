@@ -158,7 +158,7 @@ public class LocalArtifactStorage : IArtifactStorage
         try
         {
             foreach (var file in Directory.EnumerateFiles(
-                         outputDirectory, $"{jobKey}.*", SearchOption.TopDirectoryOnly)
+                         outputDirectory, $"{jobKey}*", SearchOption.TopDirectoryOnly)
                      .Concat(Directory.EnumerateFiles(
                          outputDirectory, $".{jobKey}-*.tmp", SearchOption.TopDirectoryOnly)))
             {

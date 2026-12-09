@@ -26,6 +26,9 @@ public sealed class StaleProcessingJobRecoveryService(
         string.IsNullOrWhiteSpace(nupkgWorkspaceRoot) ? string.Empty : nupkgWorkspaceRoot;
 
     private const string RecoveryErrorCode = "WORKER_INTERRUPTED";
+
+    private enum RecoveryOutcome { Recovered, Failed, LostClaim }
+
     // Marks a row another recovery pass already picked up. The lease stays
     // expired so the finalize path still accepts the recovered output.
     private const string RecoveryLeasePrefix = "recovery:";
@@ -197,12 +200,15 @@ public sealed class StaleProcessingJobRecoveryService(
         var terminalStateSaved = false;
         try
         {
-            var recovered = await RecoverJobWithCopyAsync(
+            var outcome = await RecoverJobWithCopyAsync(
                 job, processingCopyPath, recoveryOwner, cancellationToken);
+            if (outcome == RecoveryOutcome.LostClaim)
+                return false; // another owner won; leave its files alone
+
             // Both the success and failure paths persist a terminal state
             // before returning. Only then is it safe to discard the signed copy.
             terminalStateSaved = true;
-            return recovered;
+            return outcome == RecoveryOutcome.Recovered;
         }
         finally
         {
@@ -225,7 +231,7 @@ public sealed class StaleProcessingJobRecoveryService(
         }
     }
 
-    private async Task<bool> RecoverJobWithCopyAsync(
+    private async Task<RecoveryOutcome> RecoverJobWithCopyAsync(
         SigningJob job,
         string processingPath,
         string recoveryOwner,
@@ -239,7 +245,7 @@ public sealed class StaleProcessingJobRecoveryService(
                 "The signing permission is no longer valid; resubmit the job.",
                 authorization.Error,
                 cancellationToken);
-            return false;
+            return RecoveryOutcome.Failed;
         }
 
         var verificationResult = await verification.VerifyAsync(
@@ -254,7 +260,7 @@ public sealed class StaleProcessingJobRecoveryService(
                 RecoveryFailedReason,
                 verificationResult.Detail ?? verificationResult.Message,
                 cancellationToken);
-            return false;
+            return RecoveryOutcome.Failed;
         }
 
         var fileHash = await ComputeSha256HashAsync(processingPath, cancellationToken);
@@ -283,35 +289,15 @@ public sealed class StaleProcessingJobRecoveryService(
                     "Skipped recovered job {JobId}; its recovery claim was taken over.",
                     job.Id);
                 await publishTransaction.RollbackAsync(cancellationToken);
-                return false;
+                return RecoveryOutcome.LostClaim;
             }
 
-            // Share-lock every mutable authorization dependency. A concurrent
-            // revoke/disable waits for this transaction.
-            if (job.SigningAssignmentId is { } publishAssignmentId)
-            {
-                await db.Database.ExecuteSqlInterpolatedAsync(
-                    $@"SELECT 1 FROM signing_permissions WHERE ""Id"" = {publishAssignmentId} FOR SHARE",
-                    cancellationToken);
-            }
-            if (job.TokenCertificateId is { } certificateId)
-            {
-                await db.Database.ExecuteSqlInterpolatedAsync(
-                    $@"SELECT 1 FROM token_certificates WHERE ""Id"" = {certificateId} FOR SHARE",
-                    cancellationToken);
-            }
-            if (job.RegisteredTokenId is { } tokenId)
-            {
-                await db.Database.ExecuteSqlInterpolatedAsync(
-                    $@"SELECT 1 FROM registered_tokens WHERE ""Id"" = {tokenId} FOR SHARE",
-                    cancellationToken);
-            }
         }
 
         outputReference = await storage.StoreForJobAsync(
             processingPath,
             "output",
-            job.Id.ToString("N"),
+            job.Id.ToString("N") + Guid.NewGuid().ToString("N"),
             cancellationToken);
 
         var publishPermission = await ReadPermissionAsync(job, cancellationToken);
@@ -335,7 +321,7 @@ public sealed class StaleProcessingJobRecoveryService(
                 "The signing permission was revoked, changed or is unavailable.",
                 publishPermission.Error,
                 cancellationToken);
-            return false;
+            return RecoveryOutcome.Failed;
         }
 
         job.RecoverVerifiedOutput(outputReference!, recoveryOwner);
@@ -380,7 +366,7 @@ public sealed class StaleProcessingJobRecoveryService(
         logger.LogInformation(
             "Recovered stale job {JobId} as ReadyForDownload after lease expiry.",
             job.Id);
-        return true;
+        return RecoveryOutcome.Recovered;
     }
 
     private async Task DeleteJobProcessingDataAsync(SigningJob job)

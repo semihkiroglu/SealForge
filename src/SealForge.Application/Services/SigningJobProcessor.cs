@@ -312,10 +312,12 @@ public class SigningJobProcessor
                 cancellationToken: cancellationToken);
 
             // 6. Store the signed output
+            // Attempt-unique reference: a stale worker must never overwrite a
+            // recovery winner's published bytes.
             var artifactReference = await _storage.StoreForJobAsync(
                 processingPath,
                 "output",
-                job.Id.ToString("N"),
+                job.Id.ToString("N") + Guid.NewGuid().ToString("N"),
                 cancellationToken);
 
             // 7. Re-authorize immediately before publish. A permission revoked
