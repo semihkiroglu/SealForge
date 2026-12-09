@@ -175,7 +175,7 @@ public class Worker : BackgroundService
             // row must never stay Queued while a signing operation is running:
             // a crash would otherwise let the job be leased and signed again.
             if (!await AlignLeaseConcurrencyValuesAsync(
-                    dbContext, job, _workerId, stoppingToken))
+                    dbContext, job, _workerId, SigningJobStatus.Queued, stoppingToken))
                 return;
             await dbContext.SaveChangesAsync(stoppingToken);
             heartbeat = RunLeaseHeartbeatAsync(job.Id, jobCancellation);
@@ -194,7 +194,7 @@ public class Worker : BackgroundService
                 if (!await StillOwnsLeaseAsync(dbContext, job, _workerId, CancellationToken.None))
                     return;
                 if (!await AlignLeaseConcurrencyValuesAsync(
-                        dbContext, job, _workerId, CancellationToken.None))
+                        dbContext, job, _workerId, SigningJobStatus.Processing, CancellationToken.None))
                     return;
                 await dbContext.SaveChangesAsync(CancellationToken.None);
                 releaseAllowed = true;
@@ -311,7 +311,7 @@ public class Worker : BackgroundService
             }
 
             if (!await AlignLeaseConcurrencyValuesAsync(
-                    dbContext, job, _workerId, CancellationToken.None))
+                    dbContext, job, _workerId, SigningJobStatus.Processing, CancellationToken.None))
                 return;
             await dbContext.SaveChangesAsync(CancellationToken.None);
             if (finalTransaction is not null)
@@ -407,8 +407,21 @@ public class Worker : BackgroundService
                     return;
                 }
 
+                dbContext.AuditEvents.Add(AuditEventFactory.Create(new AuditRecord(
+                    "SigningLifecycle",
+                    AuditEventTypes.SigningFailed,
+                    AuditOutcomes.Failure,
+                    AuditActorTypes.Worker,
+                    JobId: job.Id,
+                    ClientCorrelationId: job.ClientCorrelationId,
+                    Metadata: new Dictionary<string, object?>
+                    {
+                        ["stage"] = "FinalWriteRecovery",
+                        ["reason"] = "The final processing write failed."
+                    })));
+
                 if (!await AlignLeaseConcurrencyValuesAsync(
-                        dbContext, job, _workerId, CancellationToken.None))
+                        dbContext, job, _workerId, SigningJobStatus.Processing, CancellationToken.None))
                     return;
                 await dbContext.SaveChangesAsync(CancellationToken.None);
                 releaseAllowed = true;
@@ -452,13 +465,19 @@ public class Worker : BackgroundService
         try
         {
             var storage = _serviceProvider.GetRequiredService<IArtifactStorage>();
-            await storage.DeleteProcessingCopyForJobAsync(
-                job.InputArtifactReference,
-                job.Id.ToString("N"),
-                CancellationToken.None);
-            if (finalStatus != SigningJobStatus.ReadyForDownload)
-                await storage.CleanupJobOutputsAsync(
-                    job.Id.ToString("N"), CancellationToken.None);
+            if (finalStatus == SigningJobStatus.ReadyForDownload)
+            {
+                await storage.DeleteProcessingCopyForJobAsync(
+                    job.InputArtifactReference,
+                    job.Id.ToString("N"),
+                    CancellationToken.None);
+            }
+            else if (job.OutputArtifactReference is { } attemptOutput)
+            {
+                // Remove only this attempt's private output. Another worker may
+                // have requeued the job and published its own bytes.
+                await storage.DeleteAsync(attemptOutput, CancellationToken.None);
+            }
         }
         catch (Exception ex)
         {
@@ -516,6 +535,7 @@ public class Worker : BackgroundService
         SealForgeDbContext dbContext,
         SigningJob job,
         string workerId,
+        SigningJobStatus expectedStatus,
         CancellationToken cancellationToken)
     {
         var lease = await dbContext.SigningJobs
@@ -524,7 +544,7 @@ public class Worker : BackgroundService
             .Select(candidate => new { candidate.Status, candidate.LeasedBy, candidate.LeaseExpiresAt })
             .SingleAsync(cancellationToken);
         // Never adopt a different owner's concurrency values.
-        if (lease.Status != SigningJobStatus.Processing ||
+        if (lease.Status != expectedStatus ||
             !string.Equals(lease.LeasedBy, workerId, StringComparison.Ordinal))
             return false;
 

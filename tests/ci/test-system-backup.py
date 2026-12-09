@@ -289,6 +289,7 @@ class ArchiveTests(ArchiveFixture, unittest.TestCase):
                   patch.object(backup, "docker_text", return_value=""),
                   patch.object(backup, "docker", return_value=Mock(returncode=0)) as docker,
                   patch.object(backup, "volume_path", side_effect=volume_path),
+                  patch.object(backup, "verify_recipe"),
                   patch.object(backup, "subprocess") as mock_subprocess,
                   patch.object(backup, "activate") as activate):
                 with self.assertRaisesRegex(backup.BackupError, "Authentication failed"):

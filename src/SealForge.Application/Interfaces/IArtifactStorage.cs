@@ -31,6 +31,16 @@ public interface IArtifactStorage
         => Task.CompletedTask;
 
     /// <summary>
+    /// Delete output files older than the age that no durable job references.
+    /// Attempt-unique output names mean a crash can leave an orphan.
+    /// </summary>
+    Task<int> CleanupAbandonedOutputsAsync(
+        IReadOnlySet<string> activeReferences,
+        TimeSpan minimumAge,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(0);
+
+    /// <summary>
     /// Store an uploaded input stream, returning a neutral artifact reference.
     /// </summary>
     Task<string> StoreInputAsync(Stream stream, string fileName, CancellationToken cancellationToken = default);

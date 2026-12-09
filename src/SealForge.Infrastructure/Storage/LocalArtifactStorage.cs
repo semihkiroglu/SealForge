@@ -143,6 +143,47 @@ public class LocalArtifactStorage : IArtifactStorage
         }
     }
 
+    public Task<int> CleanupAbandonedOutputsAsync(
+        IReadOnlySet<string> activeReferences,
+        TimeSpan minimumAge,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(activeReferences);
+        if (minimumAge < TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(minimumAge));
+
+        var outputDirectory = Path.Combine(_baseDirectory, "output");
+        if (!Directory.Exists(outputDirectory))
+            return Task.FromResult(0);
+
+        var cutoff = DateTimeOffset.UtcNow - minimumAge;
+        var removed = 0;
+        foreach (var file in Directory.EnumerateFiles(outputDirectory, "*", SearchOption.TopDirectoryOnly))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var name = Path.GetFileName(file);
+            var reference = Path.Combine("output", name);
+            if (activeReferences.Contains(reference))
+                continue;
+
+            try
+            {
+                if (File.GetLastWriteTimeUtc(file) > cutoff.UtcDateTime)
+                    continue;
+                SafeArtifactFile.Delete(_baseDirectory, NormalizeReference(reference));
+                removed++;
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+
+        return Task.FromResult(removed);
+    }
+
     public Task CleanupJobOutputsAsync(
         string jobKey,
         CancellationToken cancellationToken = default)

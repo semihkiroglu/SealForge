@@ -304,8 +304,15 @@ public sealed class StaleProcessingJobRecoveryService(
         if (!publishPermission.IsAuthorized ||
             (job.SigningAssignmentId.HasValue && !publishPermission.MatchesJob(job)))
         {
+            // Commit the denial (and its audit) while the job row is still
+            // locked, then remove only this attempt's private output.
+            await FailAsync(
+                job,
+                "The signing permission was revoked, changed or is unavailable.",
+                publishPermission.Error,
+                cancellationToken);
             if (publishTransaction is not null)
-                await publishTransaction.RollbackAsync(cancellationToken);
+                await publishTransaction.CommitAsync(cancellationToken);
             try
             {
                 if (outputReference is not null)
@@ -313,14 +320,9 @@ public sealed class StaleProcessingJobRecoveryService(
             }
             catch
             {
-                // Best-effort cleanup; the job still fails closed.
+                // Best-effort cleanup; the job already failed closed.
             }
 
-            await FailAsync(
-                job,
-                "The signing permission was revoked, changed or is unavailable.",
-                publishPermission.Error,
-                cancellationToken);
             return RecoveryOutcome.Failed;
         }
 

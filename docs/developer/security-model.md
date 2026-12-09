@@ -172,7 +172,9 @@ exists.
   `SELECT` on those tables. A revoke or disable that commits after the final
   read can therefore still leave the job `ReadyForDownload` with a success
   audit. Both download endpoints re-authorize the job and refuse to serve it,
-  so a revoked principal cannot obtain the artifact. Closing that publication
+  so a revoked principal cannot obtain the artifact. Attempt-unique output
+  files left by a crash before the terminal write are swept after 24 hours
+  unless a durable job still references them. Closing that publication
   window needs a narrowly scoped `SECURITY DEFINER` lock function (a database
   schema change) or broader worker UPDATE grants; neither is part of 1.0.0.
 - A token or certificate migration re-checks the acting administrator

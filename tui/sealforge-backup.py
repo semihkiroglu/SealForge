@@ -757,6 +757,7 @@ def restore(backup, destination, installer, replace):
         def validate_manifest(manifest):
             require(manifest["arch"] == platform.machine(),
                     "Restore requires the original host architecture.")
+            verify_recipe(manifest, installer)
 
         with tempfile.TemporaryFile(dir=parent) as dump:
             dump_limit = max(0, shutil.disk_usage(parent).free - (64 * 1024 * 1024))
@@ -764,7 +765,6 @@ def restore(backup, destination, installer, replace):
                 manifest, values = read_archive(
                     archive, allocate, dump, restore_mode=True,
                     dump_limit=dump_limit, manifest_validator=validate_manifest)
-            verify_recipe(manifest, installer)
             require(values.get("POSTGRES_USER") and values.get("POSTGRES_PASSWORD") and values.get("WORKER_DB_PASSWORD"),
                     "Database credentials are missing from the backup.")
             port = values.get("SEALFORGE_HTTPS_PORT", "443")

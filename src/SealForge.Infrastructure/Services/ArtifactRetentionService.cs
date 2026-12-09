@@ -140,6 +140,23 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
         if (dbContext.ChangeTracker.HasChanges())
             await dbContext.SaveChangesAsync(cancellationToken);
 
+        // 1a. Attempt-unique outputs from a crash before the terminal write are
+        // not referenced by any job. Sweep them after a grace period.
+        var activeOutputs = await dbContext.SigningJobs
+            .AsNoTracking()
+            .Where(job => job.OutputArtifactReference != null)
+            .Select(job => job.OutputArtifactReference!)
+            .ToListAsync(cancellationToken);
+        var orphaned = await storage.CleanupAbandonedOutputsAsync(
+            activeOutputs.ToHashSet(StringComparer.Ordinal),
+            TimeSpan.FromHours(24),
+            cancellationToken);
+        if (orphaned > 0)
+        {
+            _logger.LogInformation(
+                "Deleted {Count} abandoned output attempt(s).", orphaned);
+        }
+
         // 1b. Failed / Cancelled / Rejected input cleanup — delete input artifacts after TTL
         await auditService.RecordAuditAsync(new AuditRecord(
             "ArtifactRetention",

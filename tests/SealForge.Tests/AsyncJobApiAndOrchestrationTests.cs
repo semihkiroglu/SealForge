@@ -1315,6 +1315,41 @@ public class LocalArtifactStorageTests
     }
 
     [Fact]
+    public async Task CleanupAbandonedOutputs_KeepsActiveReferencesAndOldFilesOnly()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        var sourcePath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".exe");
+        try
+        {
+            var storage = new LocalArtifactStorage(baseDir);
+            await File.WriteAllTextAsync(sourcePath, "binary-content");
+            var active = await storage.StoreForJobAsync(
+                sourcePath, "output", new string('a', 32), CancellationToken.None);
+            var abandoned = await storage.StoreForJobAsync(
+                sourcePath, "output", new string('b', 32), CancellationToken.None);
+
+            var old = DateTime.UtcNow.AddHours(-48);
+            File.SetLastWriteTimeUtc(Path.Combine(baseDir, active), old);
+            File.SetLastWriteTimeUtc(Path.Combine(baseDir, abandoned), old);
+
+            var removed = await storage.CleanupAbandonedOutputsAsync(
+                new HashSet<string>(StringComparer.Ordinal) { active },
+                TimeSpan.FromHours(24),
+                CancellationToken.None);
+
+            Assert.Equal(1, removed);
+            Assert.True(File.Exists(Path.Combine(baseDir, active)));
+            Assert.False(File.Exists(Path.Combine(baseDir, abandoned)));
+        }
+        finally
+        {
+            if (Directory.Exists(baseDir))
+                Directory.Delete(baseDir, recursive: true);
+            File.Delete(sourcePath);
+        }
+    }
+
+    [Fact]
     public async Task DeleteAsync_RemovesStoredArtifact()
     {
         var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());

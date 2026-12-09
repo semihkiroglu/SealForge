@@ -100,14 +100,16 @@ internal static class BoundedProcessRunner
         _ = await DrainBoundedAsync(process.StandardError, standardErrorTask);
     }
 
-    internal static async Task<(string Text, bool Truncated)> ReadBoundedAsync(StreamReader reader)
+    internal static async Task<(string Text, bool Truncated)> ReadBoundedAsync(
+        StreamReader reader,
+        CancellationToken cancellationToken = default)
     {
         var buffer = new char[8192];
         var builder = new StringBuilder();
         var truncated = false;
         while (true)
         {
-            var read = await reader.ReadAsync(buffer);
+            var read = await reader.ReadAsync(buffer, cancellationToken);
             if (read == 0)
                 break;
             if (builder.Length < MaxCapturedCharacters)

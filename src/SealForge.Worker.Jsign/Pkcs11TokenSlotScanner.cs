@@ -457,10 +457,10 @@ public sealed class IsolatedPkcs11TokenSlotChildProcess : IPkcs11TokenSlotChildP
         cancellationToken.ThrowIfCancellationRequested();
 
         using var process = StartChildProcess(modulePath);
-        var stdoutTask = BoundedProcessRunner.ReadBoundedAsync(process.StandardOutput);
-        var stderrTask = BoundedProcessRunner.ReadBoundedAsync(process.StandardError);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(ProbeTimeout);
+        var stdoutTask = BoundedProcessRunner.ReadBoundedAsync(process.StandardOutput, timeout.Token);
+        var stderrTask = BoundedProcessRunner.ReadBoundedAsync(process.StandardError, timeout.Token);
 
         try
         {
@@ -475,10 +475,20 @@ public sealed class IsolatedPkcs11TokenSlotChildProcess : IPkcs11TokenSlotChildP
             catch (TimeoutException)
             {
                 // The direct child exited but a descendant may hold the pipe.
-                // Close both readers so nothing stays pending.
+                // Cancel the reads, close both handles and observe completion.
+                timeout.Cancel();
                 TryKill(process);
                 CloseProbeReader(process.StandardOutput);
                 CloseProbeReader(process.StandardError);
+                try
+                {
+                    await Task.WhenAll(stdoutTask, stderrTask);
+                }
+                catch
+                {
+                    // Cancellation/disposal is the expected outcome.
+                }
+
                 return Failed(
                     Pkcs11ModuleFailureCode.UnknownLoadFailure,
                     "PKCS#11 module probe output did not close.");
