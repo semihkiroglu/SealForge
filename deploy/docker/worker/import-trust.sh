@@ -110,7 +110,22 @@ validate_certificate_dir() {
         # host mount can never alter what is installed after validation, because
         # every later step reads only this private copy.
         candidate_cert="$VALIDATION_STAGING_DIR/.candidate-$(basename "$cert_file")"
-        install -m 0644 "$cert_file" "$candidate_cert"
+        # --no-dereference copies a symlink as a symlink, so a concurrent swap
+        # to a symlink is caught below instead of being followed.
+        if ! cp --no-dereference -- "$cert_file" "$candidate_cert" 2>/dev/null; then
+            echo "WARNING: Rejecting $cert_file — certificate could not be staged."
+            VALIDATION_REJECTED=$((VALIDATION_REJECTED + 1))
+            VALIDATION_REJECTED_NAMES="$VALIDATION_REJECTED_NAMES $(basename "$cert_file")"
+            continue
+        fi
+        if [ -L "$candidate_cert" ] || [ ! -f "$candidate_cert" ]; then
+            echo "WARNING: Rejecting $cert_file — certificate changed to a non-regular file while staging."
+            rm -f -- "$candidate_cert"
+            VALIDATION_REJECTED=$((VALIDATION_REJECTED + 1))
+            VALIDATION_REJECTED_NAMES="$VALIDATION_REJECTED_NAMES $(basename "$cert_file")"
+            continue
+        fi
+        chmod 0644 "$candidate_cert"
 
         # `openssl x509` accepts the first certificate in a concatenated file and
         # can ignore trailing payloads. Check the complete PEM envelope first.

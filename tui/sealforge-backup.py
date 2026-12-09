@@ -235,7 +235,7 @@ def write_archive(stream, manifest, env, compose_files, dump, entries):
                     archive.addfile(member, data)
 
 
-def read_archive(stream, destination=None, dump=None, restore_mode=False, dump_limit=None, manifest_validator=None):
+def read_archive(stream, destination=None, dump=None, restore_mode=False, dump_limit=None, manifest_validator=None, restore_reserve=0):
     """Validate every entry without using tar's pathname, owner or link extraction."""
     with tarfile.open(fileobj=stream, mode="r|") as archive:
         first = archive.next()
@@ -330,7 +330,7 @@ def read_archive(stream, destination=None, dump=None, restore_mode=False, dump_l
                         dest.mkdir(mode=0o700)
                     owners.append((dest, member, root.startswith("volumes/"), root.startswith("host/tls")))
                 else:
-                    require(shutil.disk_usage(dest.parent).free >= member.size,
+                    require(shutil.disk_usage(dest.parent).free >= member.size + restore_reserve,
                             "Not enough free space for the restore.")
                     with dest.open("xb") as out, archive.extractfile(member) as data:
                         shutil.copyfileobj(data, out)
@@ -764,7 +764,8 @@ def restore(backup, destination, installer, replace):
             with decrypted(backup) as archive:
                 manifest, values = read_archive(
                     archive, allocate, dump, restore_mode=True,
-                    dump_limit=dump_limit, manifest_validator=validate_manifest)
+                    dump_limit=dump_limit, manifest_validator=validate_manifest,
+                    restore_reserve=64 * 1024 * 1024)
             require(values.get("POSTGRES_USER") and values.get("POSTGRES_PASSWORD") and values.get("WORKER_DB_PASSWORD"),
                     "Database credentials are missing from the backup.")
             port = values.get("SEALFORGE_HTTPS_PORT", "443")

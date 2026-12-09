@@ -296,7 +296,7 @@ public sealed class MigrationSafetyTests
     }
 
     [Fact]
-    public void InitialMigration_IsTheOnlyApplicationMigration()
+    public void ApplicationMigrations_AreInitialPlusTheAuthorizationLockFunction()
     {
         var repoRoot = FindRepositoryRoot();
         var migrationsDir = Path.Combine(repoRoot, MigrationDirectory);
@@ -304,8 +304,15 @@ public sealed class MigrationSafetyTests
             .Where(f => !f.Contains("Designer") && !f.EndsWith("ModelSnapshot.cs"))
             .ToList();
 
-        Assert.Single(migrationFiles);
-        Assert.EndsWith("_Initial.cs", migrationFiles[0]);
+        Assert.Equal(2, migrationFiles.Count);
+        Assert.Single(migrationFiles, f => f.EndsWith("_Initial.cs"));
+        var lockMigration = Assert.Single(migrationFiles, f => f.Contains("AuthorizationLockFunction"));
+        var sql = File.ReadAllText(lockMigration);
+        Assert.Contains("sealforge_lock_signing_authorization", sql);
+        Assert.Contains("SECURITY DEFINER", sql);
+        Assert.Contains("DROP FUNCTION IF EXISTS", sql);
+        Assert.DoesNotContain("CreateTable", sql);
+        Assert.DoesNotContain("DropTable", sql);
     }
 
     // ───────────────────────────────────────────────────────────────────

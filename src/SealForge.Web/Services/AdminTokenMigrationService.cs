@@ -803,6 +803,19 @@ public sealed class AdminTokenMigrationService(
                 : null;
             try
             {
+                // Take the same authorization locks as the worker in a stable
+                // order before mutating permission/certificate/token rows.
+                if (transaction is not null)
+                {
+                    foreach (var assignment in assignments.OrderBy(item => item.Id))
+                    {
+                        await commandDb.Database.ExecuteSqlInterpolatedAsync(
+                            $@"SELECT public.sealforge_lock_signing_authorization(
+                                {assignment.Id}, {assignment.TokenCertificateId}, {source.Id})",
+                            cancellationToken);
+                    }
+                }
+
                 source.Retire();
                 foreach (var certificate in source.Certificates)
                     certificate.Retire();

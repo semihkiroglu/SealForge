@@ -28,7 +28,10 @@ public static class DbRoleBootstrapper
         "SELECT (\"Id\", \"Enabled\") ON users",
         "SELECT (\"Id\", \"Enabled\", \"ExpiresAt\", \"Scopes\", \"DeletedAt\") ON api_clients",
         "INSERT ON audit_events",
-        "INSERT ON access_events"
+        "INSERT ON access_events",
+        // Locks authorization rows under the function owner; the worker gets no
+        // table UPDATE privilege.
+        "EXECUTE ON FUNCTION public.sealforge_lock_signing_authorization(uuid, uuid, uuid)"
     ];
 
     public static async Task EnsureWorkerRoleAsync(
