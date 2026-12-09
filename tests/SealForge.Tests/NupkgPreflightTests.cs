@@ -195,6 +195,18 @@ public sealed class NupkgPreflightTests : IDisposable
     }
 
     [Fact]
+    public async Task FileAndImpliedDirectoryConflict_IsRejected()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            ("lib", Encoding.UTF8.GetBytes("not a directory")),
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)));
+
+        var result = await InspectAsync(path, ArtifactType.Dll);
+
+        Assert.Equal(NupkgInnerSigningError.DuplicateEntryPath, result.Error);
+    }
+
+    [Fact]
     public async Task EntryCountLimit_IsRejected()
     {
         var entries = Enumerable.Range(0, 4)

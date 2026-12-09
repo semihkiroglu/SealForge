@@ -84,18 +84,18 @@ public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
         }
 
         using var process = StartChildProcess(resolvedModulePath, expectedIdentity);
-        var stdoutTask = process.StandardOutput.ReadToEndAsync();
-        var stderrTask = process.StandardError.ReadToEndAsync();
+        var stdoutTask = BoundedProcessRunner.ReadBoundedAsync(process.StandardOutput);
+        var stderrTask = BoundedProcessRunner.ReadBoundedAsync(process.StandardError);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(ProbeTimeout);
 
         try
         {
             await process.WaitForExitAsync(timeout.Token);
-            var stdout = await stdoutTask;
+            var (stdout, truncated) = await stdoutTask;
             _ = await stderrTask;
 
-            if (process.ExitCode != 0)
+            if (truncated || process.ExitCode != 0)
             {
                 return Failed(Pkcs11ModuleFailureCode.UnknownLoadFailure);
             }

@@ -245,21 +245,23 @@ def read_archive(stream, destination=None, dump=None):
             volumes = VOLUMES
             protector = PROTECTOR
         elif manifest["format"] == 2:
-            # Format 2 predates the Web-only protector volume; the key lived in
-            # app-secrets and was readable by the worker.
-            volumes = VOLUMES_V2
-            protector = LEGACY_PROTECTOR
+            # Two format-2 layouts existed: the first kept the protector key in
+            # app-secrets, the second already used web-secrets. Accept both.
+            volumes = (*VOLUMES_V2, "web-secrets")
+            protector = None
         else:
             # 49a9c57 wrote format 1 archives with pin-state but no processing.
             volumes = VOLUMES_V1
             protector = LEGACY_PROTECTOR
         allowed_roots = bundle_roots((*volumes, "pin-state"))
-        required_roots = bundle_roots(volumes)
+        required_roots = bundle_roots(VOLUMES_V2 if manifest["format"] == 2 else volumes)
         seen = {"manifest.json"}
         directories = set()
         owners = []
         compose_files = {f"host/{name}": digest for name, digest in manifest["compose"].items()}
-        required = required_roots | set(compose_files) | {"host/.env", "database.dump", protector, INTERNAL_SECRET, "host/tls/active", "host/tls/active/fullchain.pem", "host/tls/active/key.pem"}
+        required = required_roots | set(compose_files) | {"host/.env", "database.dump", INTERNAL_SECRET, "host/tls/active", "host/tls/active/fullchain.pem", "host/tls/active/key.pem"}
+        if protector is not None:
+            required.add(protector)
         while (member := archive.next()) is not None:
             name = member.name
             path = PurePosixPath(name)
@@ -325,6 +327,9 @@ def read_archive(stream, destination=None, dump=None):
                         shutil.copyfileobj(data, out)
                         apply_permissions(out.fileno(), member, root)
         require(required <= seen, "Required backup entries are missing.")
+        if manifest["format"] == 2:
+            require(LEGACY_PROTECTOR in seen or PROTECTOR in seen,
+                    "The format-2 backup has no SecretProtector key.")
         for parent, pair in (("previous", {"key.pem", "fullchain.pem"}),
                              ("pending", {"key.pem", "request.csr"})):
             if f"host/tls/{parent}" in seen:
@@ -744,25 +749,9 @@ def restore(backup, destination, installer, replace):
             with decrypted(backup) as archive:
                 manifest, values = read_archive(archive, allocate, dump)
             require(manifest["arch"] == platform.machine(), "Restore requires the original host architecture.")
-            if manifest["format"] < FORMAT:
-                # The historical backup keeps the protector key in app-secrets.
-                # Move the exact bytes into the Web-only volume so already
-                # protected rows stay readable after the layout change.
-                web_root = allocate("volumes/web-secrets")
-                legacy_key = paths["volumes/app-secrets"] / "sealforge_protector_key"
-                require(legacy_key.is_file() and not legacy_key.is_symlink(),
-                        "The backup protector key is missing.")
-                key_bytes = legacy_key.read_bytes()
-                require(len(key_bytes) == 32, "The backup protector key is invalid.")
-                target_key = web_root / "sealforge_protector_key"
-                with target_key.open("xb") as out:
-                    out.write(key_bytes)
-                    out.flush()
-                    os.fsync(out.fileno())
-                app_uid = int(values.get("APP_UID") or 1654)
-                os.chown(target_key, app_uid, app_uid)
-                os.chmod(target_key, 0o400)
-                legacy_key.unlink()
+            require(manifest["format"] >= FORMAT,
+                    "This backup predates the 1.0.0 volume layout and cannot be activated by this "
+                    "installer. Restore it with the release that produced it, then upgrade.")
             verify_recipe(manifest, installer)
             require(values.get("POSTGRES_USER") and values.get("POSTGRES_PASSWORD") and values.get("WORKER_DB_PASSWORD"),
                     "Database credentials are missing from the backup.")

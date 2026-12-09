@@ -162,6 +162,18 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
         startInfo.ArgumentList.Add(timestampBundlePath);
 
         var result = await BoundedProcessRunner.RunAsync(startInfo, _options.ProcessTimeout, cancellationToken);
+        if (result.OutputTruncated)
+        {
+            _logger.LogWarning(
+                "Authenticode verification output exceeded the capture limit for {FilePath}; result is indeterminate.",
+                filePath);
+            return Failure(
+                filePath,
+                SigningErrorCode.VERIFICATION_INDETERMINATE,
+                "Authenticode verification output was truncated; the result cannot be trusted.",
+                "The verifier produced more output than the worker captures.");
+        }
+
         if (!result.Success)
         {
             var errorCode = ClassifyAuthenticodeFailure(result.CombinedOutput);
@@ -267,6 +279,18 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
         startInfo.ArgumentList.Add(expectedCertificateFingerprint);
 
         var result = await BoundedProcessRunner.RunAsync(startInfo, _options.ProcessTimeout, cancellationToken);
+        if (result.OutputTruncated)
+        {
+            _logger.LogWarning(
+                "NuGet verification output exceeded the capture limit for {FilePath}; result is indeterminate.",
+                filePath);
+            return Failure(
+                filePath,
+                SigningErrorCode.VERIFICATION_INDETERMINATE,
+                "NuGet verification output was truncated; the result cannot be trusted.",
+                "The verifier produced more output than the worker captures.");
+        }
+
         if (result.Success)
         {
             bool hasTimestamp;

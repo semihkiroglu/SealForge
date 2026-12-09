@@ -229,6 +229,7 @@ public class ArtifactTypeDetectorMismatchTests
         bytes[0] = 0x50; bytes[1] = 0x4B; bytes[2] = 0x03; bytes[3] = 0x04;
         var eocd = bytes.AsSpan(bytes.Length - 22);
         eocd[0] = 0x50; eocd[1] = 0x4B; eocd[2] = 0x05; eocd[3] = 0x06;
+        eocd[8] = 0xFF; eocd[9] = 0xFF;   // entries on this disk
         eocd[10] = 0xFF; eocd[11] = 0xFF; // 0xFFFF is the ZIP64 entry-count sentinel
         using var stream = new MemoryStream(bytes);
 

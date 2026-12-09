@@ -31,7 +31,8 @@ public sealed class JobDownloadEndpointIntegrationTests
         using var factory = CreateFactory(
             out var dbOptions,
             out var storage,
-            out var audit);
+            out var audit,
+            out _);
         var readyJob = CreateReadyJob(OwnerId, "ready.exe", "output/ready.exe");
         var foreignJob = CreateReadyJob(OtherOwnerId, "foreign.exe", "output/foreign.exe");
         var queuedJob = new SigningJob("queued.exe", ArtifactType.Exe);
@@ -120,11 +121,39 @@ public sealed class JobDownloadEndpointIntegrationTests
     }
 
     [Fact]
+    public async Task DownloadTicket_IsDeniedWhenThePermissionNoLongerAuthorizesTheJob()
+    {
+        using var factory = CreateFactory(
+            out _,
+            out var storage,
+            out _,
+            out var permissions);
+        permissions.Allow = false;
+        var readyJob = CreateReadyJob(OwnerId, "revoked.exe", "output/revoked.exe");
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            db.AuthRealms.Add(new AuthRealm("Local Realm", AuthRealmProviderType.Local));
+            db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", "TRUE"));
+            db.SigningJobs.Add(readyJob);
+            db.SaveChanges();
+        }
+
+        using var client = CreateAuthenticatedClient(factory);
+        using var response = await client.PostAsync(
+            $"/jobs/{readyJob.Id:D}/download-ticket", content: null);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(0, storage.RetrieveCount);
+    }
+
+    [Fact]
     public async Task InteractiveDownload_IsDeniedForClientJob_EvenForClientOwner()
     {
         using var factory = CreateFactory(
             out _,
             out var storage,
+            out _,
             out _);
         var token = SigningTestInventory.Token();
         var certificate = SigningTestInventory.Certificate(token);
@@ -163,7 +192,8 @@ public sealed class JobDownloadEndpointIntegrationTests
     private static WebApplicationFactory<Program> CreateFactory(
         out DbContextOptions<SealForgeDbContext> dbOptions,
         out TestArtifactStorage storage,
-        out RecordingAuditService audit)
+        out RecordingAuditService audit,
+        out SigningTestPermission permissions)
     {
         var databaseName = $"job-download-{Guid.NewGuid():N}";
         dbOptions = new DbContextOptionsBuilder<SealForgeDbContext>()
@@ -171,9 +201,11 @@ public sealed class JobDownloadEndpointIntegrationTests
             .Options;
         storage = new TestArtifactStorage();
         audit = new RecordingAuditService();
+        permissions = new SigningTestPermission();
         var configuredDbOptions = dbOptions;
         var configuredStorage = storage;
         var configuredAudit = audit;
+        var configuredPermissions = permissions;
 
         return new WebApplicationFactory<Program>()
             .WithWebHostBuilder(builder =>
@@ -212,6 +244,8 @@ public sealed class JobDownloadEndpointIntegrationTests
                     services.AddSingleton<IArtifactStorage>(configuredStorage);
                     services.RemoveAll<IAuditService>();
                     services.AddSingleton<IAuditService>(configuredAudit);
+                    services.RemoveAll<ISigningPermissionAuthorizationService>();
+                    services.AddSingleton<ISigningPermissionAuthorizationService>(configuredPermissions);
                     services.RemoveAll<IRuntimeConfigurationService>();
                     services.AddSingleton<IRuntimeConfigurationService>(
                         new TestRuntimeConfigurationService());
@@ -388,5 +422,29 @@ public sealed class JobDownloadEndpointIntegrationTests
             string value,
             CancellationToken cancellationToken = default)
             => Task.FromResult(new RuntimeConfigurationChange(key, string.Empty, value, true));
+    }
+}
+
+internal sealed class SigningTestPermission : ISigningPermissionAuthorizationService
+{
+    public bool Allow { get; set; } = true;
+
+    public Task<SigningPermissionDecision> AuthorizeAsync(
+        Guid assignmentId, Guid? userId, Guid? apiClientId,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(Decision());
+
+    public Task<SigningPermissionDecision> AuthorizeJobAsync(
+        SigningJob job, CancellationToken cancellationToken = default)
+        => Task.FromResult(Decision());
+
+    private SigningPermissionDecision Decision()
+    {
+        if (!Allow)
+            return SigningPermissionDecision.Denied();
+        var token = SigningTestInventory.Token();
+        var certificate = SigningTestInventory.Certificate(token);
+        var permission = SigningTestInventory.Permission(certificate, userId: Guid.NewGuid());
+        return new SigningPermissionDecision(permission, certificate);
     }
 }

@@ -66,9 +66,19 @@ public static class ZipCentralDirectoryGuard
             }
 
             var eocd = tail.AsSpan(eocdOffset, EndOfCentralDirectorySize);
+            var diskNumber = BinaryPrimitives.ReadUInt16LittleEndian(eocd[4..6]);
+            var directoryStartDisk = BinaryPrimitives.ReadUInt16LittleEndian(eocd[6..8]);
+            var entriesOnDisk = BinaryPrimitives.ReadUInt16LittleEndian(eocd[8..10]);
             var entryCount = BinaryPrimitives.ReadUInt16LittleEndian(eocd[10..12]);
             var directorySize = BinaryPrimitives.ReadUInt32LittleEndian(eocd[12..16]);
             var directoryOffset = BinaryPrimitives.ReadUInt32LittleEndian(eocd[16..20]);
+            var commentLength = BinaryPrimitives.ReadUInt16LittleEndian(eocd[20..22]);
+
+            if (diskNumber != 0 || directoryStartDisk != 0 || entriesOnDisk != entryCount)
+            {
+                error = "Multi-disk ZIP archives are not accepted.";
+                return false;
+            }
 
             if (entryCount == ushort.MaxValue ||
                 directorySize == uint.MaxValue ||
@@ -91,9 +101,18 @@ public static class ZipCentralDirectoryGuard
             }
 
             var eocdAbsoluteOffset = length - tailLength + eocdOffset;
-            if ((long)directoryOffset + directorySize > eocdAbsoluteOffset)
+            // The end record must be the last thing in the file and the
+            // directory must end exactly where it starts. A gap could hide
+            // records the runtime parser still reads.
+            if (commentLength != length - eocdAbsoluteOffset - EndOfCentralDirectorySize)
             {
-                error = "The ZIP central directory has an invalid range.";
+                error = "The ZIP end record is not at the end of the file.";
+                return false;
+            }
+
+            if ((long)directoryOffset + directorySize != eocdAbsoluteOffset)
+            {
+                error = "The ZIP central directory does not end at the end record.";
                 return false;
             }
 

@@ -209,7 +209,6 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         var temporaryPath = Path.Combine(outputDirectory, $"{Guid.NewGuid():N}.tmp");
         var substituted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var totalBudget = budget.MaxTotalBytes + (SignatureOverheadBytes * _files.Count);
         long totalBytes = 0;
         var entryCount = 0;
 
@@ -220,6 +219,28 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
                        temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             using (var archive = new ZipArchive(rebuilt, ZipArchiveMode.Create))
             {
+                // Charge only the measured growth caused by signing, never a
+                // pooled allowance that unselected content could consume.
+                var originalLengths = source.Entries
+                    .Where(entry => !string.IsNullOrEmpty(entry.Name))
+                    .ToDictionary(
+                        entry => entry.FullName,
+                        entry => entry.Length,
+                        StringComparer.OrdinalIgnoreCase);
+                long outputAllowance = 0;
+                foreach (var file in _files)
+                {
+                    var originalLength = originalLengths.GetValueOrDefault(file.EntryName);
+                    var signedLength = new FileInfo(file.LocalPath).Length;
+                    var growth = Math.Max(0, signedLength - originalLength);
+                    if (growth > SignatureOverheadBytes)
+                        throw new NupkgWorkspaceException(
+                            NupkgInnerSigningError.LimitExceeded,
+                            $"Selected file '{file.EntryName}' grew beyond the signed-output allowance.");
+                    outputAllowance += growth;
+                }
+
+                var totalBudget = budget.MaxTotalBytes + outputAllowance;
                 foreach (var entry in source.Entries)
                 {
                     var target = archive.CreateEntry(entry.FullName, CompressionLevel.Optimal);
@@ -232,7 +253,15 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
                             "The package exceeds the inner-signing entry limit.");
 
                     if (string.IsNullOrEmpty(entry.Name))
-                        continue; // directory entry: name and timestamp are enough
+                    {
+                        // A directory entry with payload would be silently
+                        // dropped by the rebuild; reject it instead.
+                        if (entry.Length != 0)
+                            throw new NupkgWorkspaceException(
+                                NupkgInnerSigningError.InvalidArchive,
+                                "The package contains a directory entry with data.");
+                        continue;
+                    }
 
                     var selected = _files.FirstOrDefault(
                         file => string.Equals(file.EntryName, entry.FullName, StringComparison.OrdinalIgnoreCase));
@@ -252,9 +281,9 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
                     // Authenticode signature, plus the bounded signature
                     // allowance. Unselected entries are data and are bounded by
                     // the package-wide total budget only.
-                    var entryBudget = selected is null
-                        ? remaining
-                        : Math.Min(budget.MaxEntryBytes + SignatureOverheadBytes, remaining);
+                    // The per-file input ceiling was enforced at preflight; the
+                    // rebuild only has to keep the measured total bounded.
+                    var entryBudget = remaining;
 
                     try
                     {
@@ -263,12 +292,8 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
                     }
                     catch (NupkgEntryLimitException)
                     {
-                        var message = selected is not null &&
-                                      entryBudget == budget.MaxEntryBytes + SignatureOverheadBytes
-                            ? $"Selected file '{entry.FullName}' exceeds the per-file inner-signing " +
-                              $"limit of {budget.MaxEntryBytes} bytes plus the signed-output allowance."
-                            : $"The package exceeds the total inner-signing limit of " +
-                              $"{budget.MaxTotalBytes} bytes plus the signed-output allowance.";
+                        var message = $"The package exceeds the total inner-signing limit of " +
+                                      $"{budget.MaxTotalBytes} bytes plus the signed-output allowance.";
                         throw new NupkgWorkspaceException(
                             NupkgInnerSigningError.LimitExceeded,
                             message);

@@ -130,7 +130,8 @@ public sealed class NupkgInnerSigningPreflight
             using var archive = ZipFile.OpenRead(packagePath);
 
             var files = new List<ZipArchiveEntry>();
-            var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var filePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var directoryPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var hasSignatureFile = false;
 
             // Every entry, including directories, is counted and validated
@@ -152,20 +153,42 @@ public sealed class NupkgInnerSigningPreflight
                         "Upload a package produced by a standard NuGet pack.");
 
                 var normalizedPath = NormalizeEntryPath(entry.FullName);
-                if (!seenPaths.Add(normalizedPath))
+                if (IsDirectory(entry))
+                {
+                    if (entry.Length != 0)
+                        return NupkgInnerSigningPreflightResult.Fail(
+                            NupkgInnerSigningError.InvalidArchive,
+                            entry.FullName,
+                            $"The package directory entry '{Describe(entry.FullName)}' contains data. " +
+                            "Upload a package produced by a standard NuGet pack.");
+
+                    if (filePaths.Contains(normalizedPath) || !directoryPaths.Add(normalizedPath))
+                        return NupkgInnerSigningPreflightResult.Fail(
+                            NupkgInnerSigningError.DuplicateEntryPath,
+                            entry.FullName,
+                            $"The package path '{Describe(entry.FullName)}' is used by both a file and a directory.");
+                }
+                else
+                {
+                    if (directoryPaths.Contains(normalizedPath) || !filePaths.Add(normalizedPath))
+                        return NupkgInnerSigningPreflightResult.Fail(
+                            NupkgInnerSigningError.DuplicateEntryPath,
+                            entry.FullName,
+                            $"The package path '{Describe(entry.FullName)}' is used more than once. " +
+                            "Upload a package produced by a standard NuGet pack.");
+
+                    if (string.Equals(entry.FullName, SignatureEntry, StringComparison.Ordinal))
+                        hasSignatureFile = true;
+
+                    files.Add(entry);
+                }
+
+                if (!AddImpliedDirectories(normalizedPath, directoryPaths, filePaths))
                     return NupkgInnerSigningPreflightResult.Fail(
                         NupkgInnerSigningError.DuplicateEntryPath,
                         entry.FullName,
-                        $"The package contains the entry '{Describe(entry.FullName)}' more than once. " +
+                        $"The package path '{Describe(entry.FullName)}' conflicts with a file entry. " +
                         "Upload a package produced by a standard NuGet pack.");
-
-                if (IsDirectory(entry))
-                    continue;
-
-                if (string.Equals(entry.FullName, SignatureEntry, StringComparison.Ordinal))
-                    hasSignatureFile = true;
-
-                files.Add(entry);
             }
 
             if (hasSignatureFile)
@@ -296,6 +319,22 @@ public sealed class NupkgInnerSigningPreflight
     /// </summary>
     private static string NormalizeEntryPath(string name) =>
         name.EndsWith('/') ? name[..^1] : name;
+
+    private static bool AddImpliedDirectories(
+        string path,
+        HashSet<string> directories,
+        HashSet<string> files)
+    {
+        for (var index = path.IndexOf('/'); index >= 0; index = path.IndexOf('/', index + 1))
+        {
+            var parent = path[..index];
+            if (files.Contains(parent))
+                return false;
+            directories.Add(parent);
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// Strips control characters and caps the length, so an entry name cannot

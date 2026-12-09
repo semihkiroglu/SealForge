@@ -101,13 +101,25 @@ public sealed class ZipCentralDirectoryGuardTests
             ZipCentralDirectoryGuard.TryValidate(stream, 20_000, 1024 * 1024, out var error), error);
     }
 
-    private static MemoryStream BuildSingleRecordZip(bool withZip64Extra)
+    [Fact]
+    public void TryValidate_RejectsGapBetweenDirectoryAndEndRecord()
+    {
+        using var stream = BuildSingleRecordZip(withZip64Extra: false, gapBytes: 1);
+
+        var accepted = ZipCentralDirectoryGuard.TryValidate(
+            stream, 20_000, 1024 * 1024, out var error);
+
+        Assert.False(accepted);
+        Assert.Contains("end record", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static MemoryStream BuildSingleRecordZip(bool withZip64Extra, int gapBytes = 0)
     {
         const int headerSize = 46;
         const int nameLength = 1;
         var extraLength = withZip64Extra ? 8 : 0;
         var recordSize = headerSize + nameLength + extraLength;
-        var bytes = new byte[recordSize + 22];
+        var bytes = new byte[recordSize + gapBytes + 22];
 
         var record = bytes.AsSpan(0, recordSize);
         BinaryPrimitives.WriteUInt32LittleEndian(record, 0x02014b50);
@@ -125,7 +137,7 @@ public sealed class ZipCentralDirectoryGuardTests
             BinaryPrimitives.WriteUInt16LittleEndian(extra[2..], 4);
         }
 
-        var eocd = bytes.AsSpan(recordSize, 22);
+        var eocd = bytes.AsSpan(recordSize + gapBytes, 22);
         BinaryPrimitives.WriteUInt32LittleEndian(eocd, 0x06054b50);
         BinaryPrimitives.WriteUInt16LittleEndian(eocd[8..], 1);       // entries on this disk
         BinaryPrimitives.WriteUInt16LittleEndian(eocd[10..], 1);      // total entries

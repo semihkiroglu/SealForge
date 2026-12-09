@@ -189,6 +189,8 @@ public class Worker : BackgroundService
                 jobCancellation.Cancel();
                 if (await heartbeat)
                     return;
+                if (!await StillOwnsLeaseAsync(dbContext, job, _workerId, CancellationToken.None))
+                    return;
                 await AlignLeaseConcurrencyValuesAsync(dbContext, job, CancellationToken.None);
                 await dbContext.SaveChangesAsync(CancellationToken.None);
                 releaseAllowed = true;
@@ -206,9 +208,20 @@ public class Worker : BackgroundService
                 return;
 
             // 5. Re-authorize the immutable target one last time, immediately
-            // before the ReadyForDownload write. A revoke, disable or revision
-            // change that lands after the processor's check but before this
-            // commit must not leave a downloadable artifact.
+            // before the ReadyForDownload write. The permission row is locked
+            // for the duration of the authorization and the status write, so a
+            // concurrent revoke either lands before the check or after the
+            // commit, never inside the window.
+            await using var finalTransaction = dbContext.Database.IsRelational()
+                ? await dbContext.Database.BeginTransactionAsync(CancellationToken.None)
+                : null;
+            if (finalTransaction is not null && job.SigningAssignmentId is { } finalAssignmentId)
+            {
+                await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $@"SELECT 1 FROM signing_permissions WHERE ""Id"" = {finalAssignmentId} FOR UPDATE",
+                    CancellationToken.None);
+            }
+
             if (finalStatus == SigningJobStatus.ReadyForDownload)
             {
                 var finalAuthorization = await services
@@ -233,9 +246,21 @@ public class Worker : BackgroundService
                         }
                     }
 
-                    job.RecordSignFailure(
+                    job.FailAfterPublishDenial(
                         "The signing permission was revoked, changed or is unavailable.",
                         errorCode: "PERMISSION_REVOKED");
+                    dbContext.AuditEvents.Add(AuditEventFactory.Create(new AuditRecord(
+                        "SigningLifecycle",
+                        AuditEventTypes.SigningFailed,
+                        AuditOutcomes.Denied,
+                        AuditActorTypes.Worker,
+                        JobId: job.Id,
+                        ClientCorrelationId: job.ClientCorrelationId,
+                        Metadata: new Dictionary<string, object?>
+                        {
+                            ["stage"] = "PublishAuthorization",
+                            ["errorCode"] = "PERMISSION_REVOKED"
+                        })));
                     finalStatus = job.Status;
                 }
             }
@@ -256,8 +281,18 @@ public class Worker : BackgroundService
                     Metadata: completionMetadata)));
             }
 
+            if (!await StillOwnsLeaseAsync(dbContext, job, _workerId, CancellationToken.None))
+            {
+                _logger.LogWarning(
+                    "Job {JobId} is no longer leased by this worker; skipping the final write. WorkerId: {WorkerId}",
+                    job.Id, _workerId);
+                return;
+            }
+
             await AlignLeaseConcurrencyValuesAsync(dbContext, job, CancellationToken.None);
             await dbContext.SaveChangesAsync(CancellationToken.None);
+            if (finalTransaction is not null)
+                await finalTransaction.CommitAsync(CancellationToken.None);
             releaseAllowed = true;
 
             // Delete the uploaded input and the job-keyed processing copy only
@@ -323,19 +358,31 @@ public class Worker : BackgroundService
             if (await heartbeat)
                 return;
 
-            // Fail the job if processing threw unexpectedly
+            // Fail the job if processing threw unexpectedly. A job already
+            // marked ReadyForDownload must use the publish-denial transition,
+            // which clears the output reference.
             try
             {
-                job.StartProcessing(); // Safe to call again if not yet started
-            }
-            catch
-            {
-                // Ignore if already processing
-            }
+                if (job.Status == SigningJobStatus.ReadyForDownload)
+                {
+                    job.FailAfterPublishDenial($"Unexpected processing error: {ex.Message}");
+                }
+                else
+                {
+                    try
+                    {
+                        job.StartProcessing(); // Safe to call again if not yet started
+                    }
+                    catch
+                    {
+                        // Ignore if already processing
+                    }
 
-            try
-            {
-                job.RecordSignFailure($"Unexpected processing error: {ex.Message}");
+                    job.RecordSignFailure($"Unexpected processing error: {ex.Message}");
+                }
+
+                if (!await StillOwnsLeaseAsync(dbContext, job, _workerId, CancellationToken.None))
+                    return;
                 await AlignLeaseConcurrencyValuesAsync(dbContext, job, CancellationToken.None);
                 await dbContext.SaveChangesAsync(CancellationToken.None);
                 releaseAllowed = true;
@@ -424,6 +471,21 @@ public class Worker : BackgroundService
     /// Copies the heartbeat-owned lease values into the job's original values
     /// so a successful renewal is not mistaken for a competing worker update.
     /// </summary>
+    private static async Task<bool> StillOwnsLeaseAsync(
+        SealForgeDbContext dbContext,
+        SigningJob job,
+        string workerId,
+        CancellationToken cancellationToken)
+    {
+        var lease = await dbContext.SigningJobs
+            .AsNoTracking()
+            .Where(candidate => candidate.Id == job.Id)
+            .Select(candidate => new { candidate.Status, candidate.LeasedBy })
+            .SingleOrDefaultAsync(cancellationToken);
+        return lease is { Status: SigningJobStatus.Processing } &&
+               string.Equals(lease.LeasedBy, workerId, StringComparison.Ordinal);
+    }
+
     private static async Task AlignLeaseConcurrencyValuesAsync(
         SealForgeDbContext dbContext, SigningJob job, CancellationToken cancellationToken)
     {

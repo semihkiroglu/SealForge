@@ -158,7 +158,10 @@ exists.
   A crash therefore cannot leave the row `Queued` with a live lease and let the
   same job be signed again. `ReadyForDownload`, its completion audit event and
   the key-access changes are saved in one transaction; uploaded input deletion
-  follows that commit.
+  follows that commit. Before that write the worker locks the signing-assignment
+  row, re-authorizes the immutable target and saves either readiness or a
+  denial audit, so a concurrent revoke cannot land inside the final window. A
+  denial clears the output reference and deletes the stored artifact.
 - A token or certificate migration re-checks the acting administrator
   immediately before saving. A role or session revoked while the worker was
   responding aborts the change.
@@ -225,7 +228,9 @@ exists.
 - Signed artifacts **cannot be downloaded** unless signing, timestamping,
   and verification have all succeeded.
 - `SigningJob.MarkReadyForDownload` and `DownloadGate` fail closed unless
-  the job reaches the `ReadyForDownload` state after the three stages.
+  the job reaches the `ReadyForDownload` state after the three stages. Both
+  download endpoints re-authorize the job's signing assignment before serving
+  bytes, so a permission revoked after publication still blocks the download.
 - A verification/tool error leaves the job non-downloadable; unverified
   output is never served through the download endpoint.
 - Failed, cancelled, verification-failed, and partially processed artifacts

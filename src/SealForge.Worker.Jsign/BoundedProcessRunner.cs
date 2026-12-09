@@ -6,7 +6,8 @@ namespace SealForge.Worker.Jsign;
 internal readonly record struct BoundedProcessResult(
     bool Success,
     string StandardOutput,
-    string StandardError)
+    string StandardError,
+    bool OutputTruncated = false)
 {
     public string CombinedOutput => string.IsNullOrWhiteSpace(StandardError)
         ? StandardOutput
@@ -62,19 +63,22 @@ internal static class BoundedProcessRunner
             throw;
         }
 
-        var standardOutput = await DrainBoundedAsync(process.StandardOutput, standardOutputTask);
-        var standardError = await DrainBoundedAsync(process.StandardError, standardErrorTask);
+        var (standardOutput, outputTruncated) =
+            await DrainBoundedAsync(process.StandardOutput, standardOutputTask);
+        var (standardError, errorTruncated) =
+            await DrainBoundedAsync(process.StandardError, standardErrorTask);
 
         return new BoundedProcessResult(
             process.ExitCode == 0,
             standardOutput,
-            standardError);
+            standardError,
+            outputTruncated || errorTruncated);
     }
 
     private static async Task KillAndDrainAsync(
         Process process,
-        Task<string> standardOutputTask,
-        Task<string> standardErrorTask)
+        Task<(string Text, bool Truncated)> standardOutputTask,
+        Task<(string Text, bool Truncated)> standardErrorTask)
     {
         KillProcessTree(process);
 
@@ -96,7 +100,7 @@ internal static class BoundedProcessRunner
         _ = await DrainBoundedAsync(process.StandardError, standardErrorTask);
     }
 
-    private static async Task<string> ReadBoundedAsync(StreamReader reader)
+    internal static async Task<(string Text, bool Truncated)> ReadBoundedAsync(StreamReader reader)
     {
         var buffer = new char[8192];
         var builder = new StringBuilder();
@@ -121,12 +125,12 @@ internal static class BoundedProcessRunner
 
         if (truncated)
             builder.Append(TruncationMarker);
-        return builder.ToString();
+        return (builder.ToString(), truncated);
     }
 
-    private static async Task<string> DrainBoundedAsync(
+    private static async Task<(string Text, bool Truncated)> DrainBoundedAsync(
         StreamReader reader,
-        Task<string> readTask)
+        Task<(string Text, bool Truncated)> readTask)
     {
         try
         {
@@ -135,15 +139,15 @@ internal static class BoundedProcessRunner
         catch (TimeoutException)
         {
             CloseReader(reader);
-            return string.Empty;
+            return (string.Empty, true);
         }
         catch (ObjectDisposedException)
         {
-            return string.Empty;
+            return (string.Empty, true);
         }
         catch (IOException)
         {
-            return string.Empty;
+            return (string.Empty, true);
         }
     }
 

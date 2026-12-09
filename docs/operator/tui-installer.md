@@ -425,11 +425,12 @@ The archive contains:
   `TRUST_DIR`. File symlinks are copied only if the target stays inside
   the selected directory. Copy vendor libraries only if permitted.
 
-Backups written before the Web-only protector volume use format 1 or 2 and
-keep the protector key inside `app-secrets`. Restore accepts those formats and
-moves the exact 32-byte key into `web-secrets` under the application UID, so
-existing protected database values stay readable. A key file that is not
-exactly 32 bytes aborts the restore instead of being replaced.
+`verify` accepts historical format 1 and 2 backups (both format-2 layouts:
+protector key in `app-secrets` or already in `web-secrets`). `restore` accepts
+only the current format 3 layout: a pre-1.0.0 backup must first be restored
+with the release that produced it, then upgraded. This avoids activating old
+Compose files that do not mount `web-secrets`; a key file that is not exactly
+32 bytes aborts verification instead of being replaced.
 
 It does not contain Docker images, the Docker/OS installation, hardware tokens
 or their keys, USB passthrough, the PC/SC socket, the derived worker trust store,

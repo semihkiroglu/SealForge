@@ -48,7 +48,7 @@ public sealed class StaleProcessingJobRecoveryService(
             .ToListAsync(cancellationToken);
 
         var recovered = 0;
-        var recoveryOwner = $"recovery-{Guid.NewGuid():N}";
+        var recoveryOwner = RecoveryLeasePrefix + Guid.NewGuid().ToString("N");
         foreach (var jobId in staleIds)
         {
             // Claim the still-expired lease atomically before any storage work.
@@ -69,7 +69,7 @@ public sealed class StaleProcessingJobRecoveryService(
 
             try
             {
-                if (await RecoverJobAsync(job, cancellationToken))
+                if (await RecoverJobAsync(job, recoveryOwner, cancellationToken))
                     recovered++;
             }
             catch (DbUpdateConcurrencyException)
@@ -99,14 +99,18 @@ public sealed class StaleProcessingJobRecoveryService(
         DateTimeOffset nullLeaseCutoff,
         CancellationToken cancellationToken)
     {
-        var expiredAt = now.AddMinutes(-1);
+        var claimUntil = now.AddMinutes(30);
         if (db.Database.IsRelational())
         {
             var claimed = await db.SigningJobs
                 .Where(job =>
                     job.Id == jobId &&
                     job.Status == SigningJobStatus.Processing &&
-                    (job.LeasedBy == null || !job.LeasedBy.StartsWith(RecoveryLeasePrefix)) &&
+                    // A live recovery claim excludes other recoverers; a
+                    // crashed claim becomes reclaimable when it expires.
+                    (job.LeasedBy == null ||
+                     !job.LeasedBy.StartsWith(RecoveryLeasePrefix) ||
+                     (job.LeaseExpiresAt != null && job.LeaseExpiresAt <= now)) &&
                     ((job.LeaseExpiresAt != null && job.LeaseExpiresAt <= now) ||
                      (job.LeaseExpiresAt == null &&
                       (job.LeasedAt ?? job.CreatedAt) <= nullLeaseCutoff)))
@@ -114,7 +118,7 @@ public sealed class StaleProcessingJobRecoveryService(
                     setters => setters
                         .SetProperty(job => job.LeasedBy, recoveryOwner)
                         .SetProperty(job => job.LeasedAt, now)
-                        .SetProperty(job => job.LeaseExpiresAt, expiredAt),
+                        .SetProperty(job => job.LeaseExpiresAt, claimUntil),
                     cancellationToken);
             return claimed == 1;
         }
@@ -125,13 +129,13 @@ public sealed class StaleProcessingJobRecoveryService(
             job => job.Id == jobId, cancellationToken);
         if (candidate is null || candidate.Status != SigningJobStatus.Processing)
             return false;
-        if (candidate.LeasedBy?.StartsWith(RecoveryLeasePrefix, StringComparison.Ordinal) == true)
-            return false;
         var expired = candidate.LeaseExpiresAt is { } leaseExpiry
             ? leaseExpiry <= now
             : (candidate.LeasedAt ?? candidate.CreatedAt) <= nullLeaseCutoff;
-        // Keep the lease expired; only the holder marker changes.
-        if (!expired || !candidate.TryClaimExpiredLease(recoveryOwner, TimeSpan.FromMinutes(-1)))
+        var recoveryClaimed = candidate.LeasedBy?.StartsWith(RecoveryLeasePrefix, StringComparison.Ordinal) == true;
+        if (recoveryClaimed && !expired)
+            return false;
+        if (!expired || !candidate.TryClaimExpiredLease(recoveryOwner, TimeSpan.FromMinutes(30)))
             return false;
         await db.SaveChangesAsync(cancellationToken);
         return true;
@@ -139,6 +143,7 @@ public sealed class StaleProcessingJobRecoveryService(
 
     private async Task<bool> RecoverJobAsync(
         SigningJob job,
+        string recoveryOwner,
         CancellationToken cancellationToken)
     {
         try
@@ -200,7 +205,8 @@ public sealed class StaleProcessingJobRecoveryService(
         var terminalStateSaved = false;
         try
         {
-            var recovered = await RecoverJobWithCopyAsync(job, processingCopyPath, cancellationToken);
+            var recovered = await RecoverJobWithCopyAsync(
+                job, processingCopyPath, recoveryOwner, cancellationToken);
             // Both the success and failure paths persist a terminal state
             // before returning. Only then is it safe to discard the signed copy.
             terminalStateSaved = true;
@@ -230,6 +236,7 @@ public sealed class StaleProcessingJobRecoveryService(
     private async Task<bool> RecoverJobWithCopyAsync(
         SigningJob job,
         string processingPath,
+        string recoveryOwner,
         CancellationToken cancellationToken)
     {
         var authorization = await permissions.AuthorizeJobAsync(job, cancellationToken);
@@ -265,10 +272,24 @@ public sealed class StaleProcessingJobRecoveryService(
             job.Id.ToString("N"),
             cancellationToken);
 
+        // Lock the permission row across the final check and the ready write so
+        // a concurrent revoke cannot land inside that window.
+        await using var publishTransaction = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        if (publishTransaction is not null && job.SigningAssignmentId is { } publishAssignmentId)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $@"SELECT 1 FROM signing_permissions WHERE ""Id"" = {publishAssignmentId} FOR UPDATE",
+                cancellationToken);
+        }
+
         var publishPermission = await ReadPermissionAsync(job, cancellationToken);
         if (!publishPermission.IsAuthorized ||
             (job.SigningAssignmentId.HasValue && !publishPermission.MatchesJob(job)))
         {
+            if (publishTransaction is not null)
+                await publishTransaction.RollbackAsync(cancellationToken);
             try
             {
                 await storage.DeleteAsync(outputReference, CancellationToken.None);
@@ -286,7 +307,7 @@ public sealed class StaleProcessingJobRecoveryService(
             return false;
         }
 
-        job.RecoverVerifiedOutput(outputReference);
+        job.RecoverVerifiedOutput(outputReference, recoveryOwner);
         var evidenceMetadata = new Dictionary<string, object?>
         {
             ["recoveredAfterLeaseExpiry"] = true,
@@ -310,6 +331,8 @@ public sealed class StaleProcessingJobRecoveryService(
             ClientCorrelationId: job.ClientCorrelationId,
             Metadata: evidenceMetadata)));
         await db.SaveChangesAsync(cancellationToken);
+        if (publishTransaction is not null)
+            await publishTransaction.CommitAsync(cancellationToken);
 
         try
         {

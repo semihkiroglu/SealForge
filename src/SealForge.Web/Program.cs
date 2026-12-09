@@ -1254,6 +1254,7 @@ v1Api.MapGet("/jobs/{jobId:guid}/download", async (
     DownloadGate downloadGate,
     IArtifactStorage storage,
     IRuntimeConfigurationService runtimeConfiguration,
+    ISigningPermissionAuthorizationService permissions,
     CancellationToken ct) =>
 {
     var job = await db.SigningJobs.FindAsync(new object[] { jobId }, ct);
@@ -1274,6 +1275,18 @@ v1Api.MapGet("/jobs/{jobId:guid}/download", async (
             jobId: job.Id,
             clientCorrelationId: job.ClientCorrelationId,
             metadata: new Dictionary<string, object?> { ["status"] = job.Status.ToString(), ["reason"] = "Download gate denied" }, cancellationToken: ct);
+        return Results.Json(new { error = "Download is not available for this job." }, statusCode: StatusCodes.Status403Forbidden);
+    }
+
+    // Revocation must also block a download that was already published; a
+    // revoke can land between the worker's final check and its ready write.
+    var stillAuthorized = await permissions.AuthorizeJobAsync(job, ct);
+    if (!stillAuthorized.IsAuthorized)
+    {
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload, AuditOutcomes.Denied, 403,
+            jobId: job.Id,
+            clientCorrelationId: job.ClientCorrelationId,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Signing permission no longer authorizes this job" }, cancellationToken: ct);
         return Results.Json(new { error = "Download is not available for this job." }, statusCode: StatusCodes.Status403Forbidden);
     }
 
@@ -1317,6 +1330,7 @@ app.MapPost("/jobs/{jobId:guid}/download-ticket", async (
     SealForgeDbContext db,
     DownloadGate downloadGate,
     JobDownloadTicketStore ticketStore,
+    ISigningPermissionAuthorizationService permissions,
     CancellationToken ct) =>
 {
     if (!Guid.TryParse(httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId))
@@ -1344,6 +1358,18 @@ app.MapPost("/jobs/{jobId:guid}/download-ticket", async (
                 ["reason"] = "Download gate denied"
             }, cancellationToken: ct);
         return Results.Forbid();
+    }
+
+    var stillAuthorized = await permissions.AuthorizeJobAsync(job, ct);
+    if (!stillAuthorized.IsAuthorized)
+    {
+        await RecordInteractiveAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload,
+            AuditOutcomes.Denied, 403, ownerId, job.Id,
+            clientCorrelationId: job.ClientCorrelationId,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Signing permission no longer authorizes this job" },
+            cancellationToken: ct);
+        return Results.Json(new { error = "Download is not available for this job." },
+            statusCode: StatusCodes.Status403Forbidden);
     }
 
     if (string.IsNullOrEmpty(job.OutputArtifactReference))
@@ -1384,6 +1410,7 @@ app.MapGet("/jobs/{jobId:guid}/download", async (
     IArtifactStorage storage,
     IRuntimeConfigurationService runtimeConfiguration,
     JobDownloadTicketStore ticketStore,
+    ISigningPermissionAuthorizationService permissions,
     CancellationToken ct) =>
 {
     if (!Guid.TryParse(httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId))
@@ -1435,6 +1462,18 @@ app.MapGet("/jobs/{jobId:guid}/download", async (
                 ["reason"] = "Download gate denied"
             }, cancellationToken: ct);
         return Results.Forbid();
+    }
+
+    var stillAuthorized = await permissions.AuthorizeJobAsync(job, ct);
+    if (!stillAuthorized.IsAuthorized)
+    {
+        await RecordInteractiveAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload,
+            AuditOutcomes.Denied, 403, ownerId, job.Id,
+            clientCorrelationId: job.ClientCorrelationId,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Signing permission no longer authorizes this job" },
+            cancellationToken: ct);
+        return Results.Json(new { error = "Download is not available for this job." },
+            statusCode: StatusCodes.Status403Forbidden);
     }
 
     if (string.IsNullOrEmpty(job.OutputArtifactReference))

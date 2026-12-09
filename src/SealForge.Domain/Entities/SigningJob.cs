@@ -278,12 +278,19 @@ public class SigningJob
     /// timestamped and verified. The caller must verify the artifact and bind
     /// the output to the job's authorized certificate fingerprint first.
     /// </summary>
-    public void RecoverVerifiedOutput(string outputArtifactReference)
+    public void RecoverVerifiedOutput(string outputArtifactReference, string? expectedRecoveryOwner = null)
     {
         if (Status != SigningJobStatus.Processing)
             throw new InvalidOperationException($"Cannot recover a job in status {Status}.");
-        if (LeaseExpiresAt.HasValue && !IsLeaseExpired)
+        if (expectedRecoveryOwner is not null)
+        {
+            if (!string.Equals(LeasedBy, expectedRecoveryOwner, StringComparison.Ordinal))
+                throw new InvalidOperationException("The recovery claim is no longer held by this process.");
+        }
+        else if (LeaseExpiresAt.HasValue && !IsLeaseExpired)
+        {
             throw new InvalidOperationException("Cannot recover a job whose lease is still active.");
+        }
         if (string.IsNullOrWhiteSpace(outputArtifactReference))
             throw new ArgumentException("OutputArtifactReference must not be null or empty.", nameof(outputArtifactReference));
 
@@ -300,6 +307,25 @@ public class SigningJob
         _events.Add(new ValueObjects.JobEvent(Id, "Verified"));
         _events.Add(new ValueObjects.JobEvent(Id, "RecoveredAfterLeaseExpiry"));
         _events.Add(new ValueObjects.JobEvent(Id, "ReadyForDownload"));
+    }
+
+    /// <summary>
+    /// Fails a job whose output was already prepared when the final
+    /// publication authorization was denied. Only valid while the job is
+    /// Processing or ReadyForDownload.
+    /// </summary>
+    public void FailAfterPublishDenial(string reason, string? errorCode = null)
+    {
+        if (Status is not (SigningJobStatus.Processing or SigningJobStatus.ReadyForDownload))
+            throw new InvalidOperationException($"Cannot deny publication in status {Status}.");
+
+        OutputArtifactReference = null;
+        _signSucceeded = false;
+        _timestampSucceeded = false;
+        _verifySucceeded = false;
+        Fail(reason, detail: null, errorCode);
+        ReleaseLease();
+        _events.Add(new ValueObjects.JobEvent(Id, "PublishDenied", FailureReason ?? reason));
     }
 
     public void RecordSignFailure(string reason, string? detail = null, string? errorCode = null)
