@@ -1138,7 +1138,7 @@
         string.Equals(token.Manufacturer, registration.TokenManufacturer, StringComparison.OrdinalIgnoreCase);
 
     private static bool SameTarget(TokenSlotInfo token, TokenSlotInfo selected) =>
-        string.Equals(token.SourceLib, selected.SourceLib, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(token.SourceLib, selected.SourceLib, StringComparison.Ordinal) &&
         string.Equals(token.Serial, selected.Serial, StringComparison.Ordinal) &&
         string.Equals(token.Manufacturer, selected.Manufacturer, StringComparison.OrdinalIgnoreCase);
 

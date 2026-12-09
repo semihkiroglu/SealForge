@@ -82,6 +82,11 @@ public sealed class NupkgInnerSigningPreflight
     private const string SignatureEntry = ".signature.p7s";
     private const ArtifactType SupportedInnerTypes = ArtifactType.Exe | ArtifactType.Dll;
 
+    // PE headers and the certificate-table directory live at the front of the
+    // image; reading this prefix is enough to classify a file without keeping
+    // the whole (up to 512 MiB) payload in memory.
+    private const int PortableExecutablePrefixBytes = 4 * 1024 * 1024;
+
     public async Task<NupkgInnerSigningPreflightResult> InspectAsync(
         string packagePath,
         ArtifactType innerTypes,
@@ -178,8 +183,24 @@ public sealed class NupkgInnerSigningPreflight
                     $"The package contains {targets.Count} signable .exe/.dll files; " +
                     $"the inner-signing limit is {limits.MaxTargets}.");
 
+            // The total budget covers every file the rebuild step will stream,
+            // not only the files selected for signing. Checking the declared
+            // uncompressed sizes here makes the upload decision and the worker
+            // decision use the same value; the worker still enforces the same
+            // budget against the bytes it actually reads.
+            long declaredTotalBytes = 0;
+            foreach (var entry in files)
+            {
+                if (declaredTotalBytes > limits.MaxTotalBytes - entry.Length)
+                    return LimitExceeded(
+                        entry.FullName,
+                        $"The package expands to more than the total inner-signing limit of " +
+                        $"{limits.MaxTotalBytes} bytes.");
+
+                declaredTotalBytes += entry.Length;
+            }
+
             var selected = new List<string>(targets.Count);
-            long totalBytes = 0;
 
             foreach (var target in targets)
             {
@@ -189,21 +210,10 @@ public sealed class NupkgInnerSigningPreflight
                         $"Selected file '{Describe(target.FullName)}' is {target.Length} bytes; " +
                         $"the per-file inner-signing limit is {limits.MaxEntryBytes} bytes.");
 
-                byte[] content;
-                try
-                {
-                    var remaining = limits.MaxTotalBytes - totalBytes;
-                    content = await ReadEntryAsync(
-                        target, Math.Min(limits.MaxEntryBytes, remaining), cancellationToken);
-                }
-                catch (NupkgEntryLimitException)
-                {
-                    return LimitExceeded(
-                        target.FullName,
-                        $"The selected files exceed the total inner-signing limit of {limits.MaxTotalBytes} bytes.");
-                }
-
-                totalBytes += content.LongLength;
+                var content = await ReadEntryPrefixAsync(
+                    target,
+                    Math.Min(limits.MaxEntryBytes, PortableExecutablePrefixBytes),
+                    cancellationToken);
 
                 if (!IsPortableExecutable(content))
                     return NupkgInnerSigningPreflightResult.Fail(
@@ -286,13 +296,25 @@ public sealed class NupkgInnerSigningPreflight
         return builder.ToString();
     }
 
-    private static async Task<byte[]> ReadEntryAsync(
+    private static async Task<byte[]> ReadEntryPrefixAsync(
         ZipArchiveEntry entry, long maxBytes, CancellationToken cancellationToken)
     {
+        var take = (int)Math.Min(maxBytes, entry.Length);
+        var buffer = new byte[take];
+        if (take == 0)
+            return buffer;
+
         await using var source = entry.Open();
-        using var buffer = new MemoryStream();
-        await NupkgEntryCopy.CopyLimitedAsync(source, buffer, maxBytes, cancellationToken);
-        return buffer.ToArray();
+        var offset = 0;
+        while (offset < take)
+        {
+            var read = await source.ReadAsync(buffer.AsMemory(offset, take - offset), cancellationToken);
+            if (read == 0)
+                break;
+            offset += read;
+        }
+
+        return offset == take ? buffer : buffer[..offset];
     }
 
     private static bool IsPortableExecutable(byte[] content)

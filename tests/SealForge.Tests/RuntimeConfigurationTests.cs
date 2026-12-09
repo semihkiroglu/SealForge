@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SealForge.Application;
 using SealForge.Application.Interfaces;
+using SealForge.Application.Services;
 using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Services;
@@ -40,6 +41,9 @@ public sealed class RuntimeConfigurationTests
         Assert.True(RuntimeConfigurationDefaults.DefaultSnapshot.IncludeOpenSc);
         Assert.Equal("UTC", RuntimeConfigurationDefaults.DefaultSnapshot.DisplayTimeZone);
         Assert.Equal(50_000, RuntimeConfigurationDefaults.DefaultSnapshot.NupkgInnerMaxEntries);
+        Assert.Equal(
+            ZipCentralDirectoryGuard.DefaultMaxEntries,
+            RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMaximum);
         Assert.Equal(64, RuntimeConfigurationDefaults.DefaultSnapshot.NupkgInnerMaxTargets);
         Assert.Equal(512, RuntimeConfigurationDefaults.DefaultSnapshot.NupkgInnerMaxEntryMiB);
         Assert.Equal(1024, RuntimeConfigurationDefaults.DefaultSnapshot.NupkgInnerMaxTotalMiB);

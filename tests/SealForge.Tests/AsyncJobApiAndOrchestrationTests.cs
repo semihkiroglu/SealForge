@@ -1117,6 +1117,50 @@ public class StaleProcessingJobRecoveryTests
     }
 
     [Fact]
+    public async Task Recovery_FailsClosedForNupkgInnerSigningBecauseInnerSignaturesAreUnprovable()
+    {
+        var root = Directory.CreateTempSubdirectory("stale-inner-copy-");
+        try
+        {
+            var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+                .UseInMemoryDatabase($"stale-recovery-inner-{Guid.NewGuid():N}")
+                .Options;
+            await using var db = new SealForgeDbContext(options);
+            var authorization = new TestSigningPermissionAuthorization();
+            var storage = new LocalArtifactStorage(root.FullName);
+
+            await using var input = new MemoryStream("unsigned-input"u8.ToArray());
+            var inputReference = await storage.StoreInputAsync(input, "test.nupkg", CancellationToken.None);
+            var job = new SigningJob("test.nupkg", ArtifactType.Nupkg, "stale-inner-copy");
+            job.SetInputArtifactReference(inputReference);
+            job.BindPermission(authorization.Permission, authorization.Certificate, authorization.Token);
+            job.SelectNupkgInnerArtifacts(ArtifactType.Dll);
+            job.Enqueue();
+            Assert.True(job.TryAcquireLease("worker-1", TimeSpan.FromMilliseconds(-1)));
+            job.StartProcessing();
+            db.SigningJobs.Add(job);
+            await db.SaveChangesAsync();
+
+            var service = new StaleProcessingJobRecoveryService(
+                db,
+                storage,
+                new FakeVerificationTool(true),
+                authorization,
+                new FakeLogger<StaleProcessingJobRecoveryService>());
+
+            var recovered = await service.RecoverAsync(CancellationToken.None);
+
+            Assert.Equal(0, recovered);
+            Assert.Equal(SigningJobStatus.Failed, job.Status);
+            Assert.Contains("inner", job.FailureReason, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            Directory.Delete(root.FullName, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Recovery_KeepsTheCopyWhenTheTerminalStateCannotBePersisted()
     {
         var options = new DbContextOptionsBuilder<SealForgeDbContext>()

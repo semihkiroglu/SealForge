@@ -163,17 +163,35 @@ builder.Services.AddSingleton<IPkcs11StatusChildProcess, IsolatedPkcs11StatusChi
 builder.Services.AddSingleton<IPcscReachabilityProbe, LibPcscReachabilityProbe>();
 builder.Services.AddSingleton<Pkcs11TokenSlotScanner>();
 
+// Both bundles are operator-approved inputs built by the one-shot CA init
+// container. There is deliberately no fallback: an unset path must not
+// silently widen trust to the system TLS store, and a missing timestamp
+// bundle must not reuse the signer bundle.
+var verificationTrustStorePath = builder.Configuration["Worker:VerificationTrustStorePath"];
+var timestampTrustStorePath = builder.Configuration["Worker:TimestampTrustStorePath"];
+if (string.IsNullOrWhiteSpace(verificationTrustStorePath) ||
+    string.IsNullOrWhiteSpace(timestampTrustStorePath))
+{
+    throw new InvalidOperationException(
+        "Worker:VerificationTrustStorePath and Worker:TimestampTrustStorePath are required; " +
+        "artifact verification fails closed without both bundles.");
+}
+
+if (!File.Exists(verificationTrustStorePath) || !File.Exists(timestampTrustStorePath))
+{
+    throw new InvalidOperationException(
+        "The configured artifact verification trust bundle is unavailable; " +
+        "start the sealforge-worker-ca-init container first.");
+}
+
 var verificationOptions = new AuthenticodeVerificationOptions
 {
     OsslsigncodeExecutablePath = builder.Configuration["Worker:OsslsigncodeExecutablePath"]
         ?? "/usr/bin/osslsigncode",
     DotnetExecutablePath = builder.Configuration["Worker:DotnetExecutablePath"]
         ?? "/usr/bin/dotnet",
-    TrustedCertificateBundlePath = builder.Configuration["Worker:VerificationTrustStorePath"]
-        ?? "/etc/ssl/certs/ca-certificates.crt",
-    TimestampCertificateBundlePath = builder.Configuration["Worker:TimestampTrustStorePath"]
-        ?? builder.Configuration["Worker:VerificationTrustStorePath"]
-        ?? "/etc/ssl/certs/ca-certificates.crt"
+    TrustedCertificateBundlePath = verificationTrustStorePath,
+    TimestampCertificateBundlePath = timestampTrustStorePath
 };
 builder.Services.AddSingleton(verificationOptions);
 builder.Services.AddSingleton<TrustBundleStatusProvider>();

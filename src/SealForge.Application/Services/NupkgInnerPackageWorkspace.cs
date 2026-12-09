@@ -68,7 +68,7 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
         if (!File.Exists(sourcePackagePath))
             throw new FileNotFoundException("The package to prepare was not found.", sourcePackagePath);
 
-        ValidateMetadata(sourcePackagePath, limits);
+        var declaredTotalBytes = ValidateMetadata(sourcePackagePath, limits);
 
         var unique = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var name in selectedEntries)
@@ -82,7 +82,11 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
         Directory.CreateDirectory(rootParentDirectory);
         var rootDirectory = Path.Combine(rootParentDirectory, Guid.NewGuid().ToString("N"));
 
-        var requiredBytes = (new FileInfo(sourcePackagePath).Length * 2) + DiskOverheadBytes;
+        // The workspace holds the untouched upload, the extracted targets and
+        // the rebuilt package. Budget against the declared uncompressed total
+        // so a small, highly compressed package cannot exhaust the volume.
+        var requiredBytes =
+            (new FileInfo(sourcePackagePath).Length * 2) + declaredTotalBytes + DiskOverheadBytes;
         if (availableFreeSpace(rootParentDirectory) < requiredBytes)
             throw new NupkgWorkspaceException(
                 NupkgInnerSigningError.InsufficientDisk,
@@ -231,17 +235,28 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
                             NupkgInnerSigningError.LimitExceeded,
                             $"The package exceeds the total inner-signing limit of {budget.MaxTotalBytes} bytes.");
 
+                    // The per-file ceiling applies to the files that receive an
+                    // Authenticode signature. Unselected entries are data and
+                    // are bounded by the package-wide total budget only.
+                    var entryBudget = selected is null
+                        ? remaining
+                        : Math.Min(budget.MaxEntryBytes, remaining);
+
                     try
                     {
                         totalBytes += await NupkgEntryCopy.CopyLimitedAsync(
-                            content, targetStream,
-                            Math.Min(budget.MaxEntryBytes, remaining), cancellationToken);
+                            content, targetStream, entryBudget, cancellationToken);
                     }
                     catch (NupkgEntryLimitException)
                     {
+                        var message = selected is not null && entryBudget == budget.MaxEntryBytes
+                            ? $"Selected file '{entry.FullName}' exceeds the per-file inner-signing " +
+                              $"limit of {budget.MaxEntryBytes} bytes."
+                            : $"The package exceeds the total inner-signing limit of " +
+                              $"{budget.MaxTotalBytes} bytes.";
                         throw new NupkgWorkspaceException(
                             NupkgInnerSigningError.LimitExceeded,
-                            $"The package exceeds the total inner-signing limit of {budget.MaxTotalBytes} bytes.");
+                            message);
                     }
                 }
             }
@@ -263,19 +278,40 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
         }
     }
 
-    private static void ValidateMetadata(string sourcePath, NupkgInnerSigningLimits limits)
+    private static long ValidateMetadata(string sourcePath, NupkgInnerSigningLimits limits)
     {
-        using var stream = File.OpenRead(sourcePath);
-        if (!ZipCentralDirectoryGuard.TryValidate(
-                stream,
-                limits.MaxEntries,
-                ZipCentralDirectoryGuard.DefaultMaxCentralDirectoryBytes,
-                out var error))
+        using (var stream = File.OpenRead(sourcePath))
         {
-            throw new NupkgWorkspaceException(
-                NupkgInnerSigningError.InvalidArchive,
-                $"The package ZIP metadata is not accepted: {error}");
+            if (!ZipCentralDirectoryGuard.TryValidate(
+                    stream,
+                    limits.MaxEntries,
+                    ZipCentralDirectoryGuard.DefaultMaxCentralDirectoryBytes,
+                    out var error))
+            {
+                var limitError = error?.Contains("entries", StringComparison.OrdinalIgnoreCase) == true;
+                throw new NupkgWorkspaceException(
+                    limitError ? NupkgInnerSigningError.LimitExceeded : NupkgInnerSigningError.InvalidArchive,
+                    $"The package ZIP metadata is not accepted: {error}");
+            }
         }
+
+        using var archive = ZipFile.OpenRead(sourcePath);
+        long totalBytes = 0;
+        foreach (var entry in archive.Entries)
+        {
+            if (string.IsNullOrEmpty(entry.Name))
+                continue;
+
+            if (totalBytes > limits.MaxTotalBytes - entry.Length)
+                throw new NupkgWorkspaceException(
+                    NupkgInnerSigningError.LimitExceeded,
+                    $"The package expands to more than the total inner-signing limit of " +
+                    $"{limits.MaxTotalBytes} bytes.");
+
+            totalBytes += entry.Length;
+        }
+
+        return totalBytes;
     }
 
     public ValueTask DisposeAsync()

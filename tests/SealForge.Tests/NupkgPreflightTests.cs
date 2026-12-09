@@ -255,6 +255,21 @@ public sealed class NupkgPreflightTests : IDisposable
     }
 
     [Fact]
+    public async Task TotalUncompressedLimit_IncludesUnselectedEntries()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)),
+            ("content/payload.bin", new byte[2048]));
+        var limits = new NupkgInnerSigningLimits(MaxEntries: 1024, MaxTargets: 16,
+            MaxEntryBytes: 1024 * 1024, MaxTotalBytes: 1500);
+
+        var result = await InspectAsync(path, ArtifactType.Dll, limits);
+
+        Assert.Equal(NupkgInnerSigningError.LimitExceeded, result.Error);
+        Assert.Equal("content/payload.bin", result.Entry);
+    }
+
+    [Fact]
     public async Task TotalUncompressedLimit_IsRejected()
     {
         var path = NupkgFixture.WritePackage(_root,

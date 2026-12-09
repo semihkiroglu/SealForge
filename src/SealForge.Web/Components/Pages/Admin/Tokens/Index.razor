@@ -1706,7 +1706,7 @@
 
     private bool TokenMatchesSelection(TokenSlotInfo token) =>
         _wizardSelectedToken is not null &&
-        string.Equals(_wizardSelectedToken.SourceLib, token.SourceLib, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(_wizardSelectedToken.SourceLib, token.SourceLib, StringComparison.Ordinal) &&
         string.Equals(_wizardSelectedToken.Serial, token.Serial, StringComparison.Ordinal) &&
         string.Equals(_wizardSelectedToken.Manufacturer, token.Manufacturer, StringComparison.OrdinalIgnoreCase);
 
@@ -1923,8 +1923,8 @@
 
     private bool IsWizardSelected(TokenSlotInfo token)
         => _wizardSelectedToken is not null
-            && string.Equals(_wizardSelectedToken.SourceLib, token.SourceLib, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(_wizardSelectedToken.Serial, token.Serial, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(_wizardSelectedToken.SourceLib, token.SourceLib, StringComparison.Ordinal)
+            && string.Equals(_wizardSelectedToken.Serial, token.Serial, StringComparison.Ordinal)
             && string.Equals(_wizardSelectedToken.Manufacturer, token.Manufacturer, StringComparison.OrdinalIgnoreCase);
 
     private async Task PrepareWizardPinAsync()

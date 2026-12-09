@@ -146,7 +146,8 @@ RUN chmod +x /usr/local/bin/sealforge-import-trust.sh
 
 # One-shot secret bootstrap script — runs as root ONLY in the dedicated
 # sealforge-secret-init container; provisions the shared app-secrets volume
-# (internal API secret + SecretProtector key) before Web/worker start.
+# (internal API secret) and the Web-only web-secrets volume (SecretProtector
+# key) before Web/worker start.
 COPY deploy/docker/worker/sealforge-bootstrap-secrets.sh /usr/local/bin/sealforge-bootstrap-secrets.sh
 RUN chmod +x /usr/local/bin/sealforge-bootstrap-secrets.sh
 

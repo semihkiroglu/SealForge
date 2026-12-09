@@ -46,7 +46,8 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
         {
             OsslsigncodeExecutablePath = verifierPath,
             DotnetExecutablePath = "/unused/dotnet",
-            TrustedCertificateBundlePath = trustStorePath
+            TrustedCertificateBundlePath = trustStorePath,
+            TimestampCertificateBundlePath = trustStorePath
         }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
         var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, ExpectedLeafFingerprint, CancellationToken.None);
@@ -70,7 +71,8 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
         {
             OsslsigncodeExecutablePath = verifierPath,
             DotnetExecutablePath = "/unused/dotnet",
-            TrustedCertificateBundlePath = trustStorePath
+            TrustedCertificateBundlePath = trustStorePath,
+            TimestampCertificateBundlePath = trustStorePath
         }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
         var result = await tool.VerifyAsync(artifactPath, ArtifactType.Dll, ExpectedLeafFingerprint, CancellationToken.None);
@@ -112,7 +114,8 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
         {
             OsslsigncodeExecutablePath = verifierPath,
             DotnetExecutablePath = "/unused/dotnet",
-            TrustedCertificateBundlePath = trustStorePath
+            TrustedCertificateBundlePath = trustStorePath,
+            TimestampCertificateBundlePath = trustStorePath
         }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
         var result = await tool.VerifyAsync(artifactPath, ArtifactType.Msi, ExpectedLeafFingerprint, CancellationToken.None);
@@ -147,7 +150,8 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
         {
             OsslsigncodeExecutablePath = verifierPath,
             DotnetExecutablePath = "/unused/dotnet",
-            TrustedCertificateBundlePath = trustStorePath
+            TrustedCertificateBundlePath = trustStorePath,
+            TimestampCertificateBundlePath = trustStorePath
         });
 
         var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, ExpectedLeafFingerprint, CancellationToken.None);
@@ -166,7 +170,8 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
         {
             OsslsigncodeExecutablePath = "/opt/private/osslsigncode",
             DotnetExecutablePath = "/unused/dotnet",
-            TrustedCertificateBundlePath = trustStorePath
+            TrustedCertificateBundlePath = trustStorePath,
+            TimestampCertificateBundlePath = trustStorePath
         });
 
         var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, ExpectedLeafFingerprint, CancellationToken.None);
@@ -194,7 +199,8 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
         {
             OsslsigncodeExecutablePath = verifierPath,
             DotnetExecutablePath = "/unused/dotnet",
-            TrustedCertificateBundlePath = trustStorePath
+            TrustedCertificateBundlePath = trustStorePath,
+            TimestampCertificateBundlePath = trustStorePath
         }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
         var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, ExpectedLeafFingerprint, CancellationToken.None);
@@ -229,7 +235,8 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
         {
             OsslsigncodeExecutablePath = "/unused/osslsigncode",
             DotnetExecutablePath = dotnetPath,
-            TrustedCertificateBundlePath = trustStorePath
+            TrustedCertificateBundlePath = trustStorePath,
+            TimestampCertificateBundlePath = trustStorePath
         }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
         var result = await tool.VerifyAsync(packagePath, ArtifactType.Nupkg, ExpectedLeafFingerprint, CancellationToken.None);
@@ -255,7 +262,8 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
         {
             OsslsigncodeExecutablePath = "/unused/osslsigncode",
             DotnetExecutablePath = dotnetPath,
-            TrustedCertificateBundlePath = trustStorePath
+            TrustedCertificateBundlePath = trustStorePath,
+            TimestampCertificateBundlePath = trustStorePath
         }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
         var result = await tool.VerifyAsync(packagePath, ArtifactType.Nupkg, ExpectedLeafFingerprint, CancellationToken.None);
@@ -281,13 +289,33 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
         {
             OsslsigncodeExecutablePath = "/unused/osslsigncode",
             DotnetExecutablePath = dotnetPath,
-            TrustedCertificateBundlePath = trustStorePath
+            TrustedCertificateBundlePath = trustStorePath,
+            TimestampCertificateBundlePath = trustStorePath
         }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
         var result = await tool.VerifyAsync(packagePath, ArtifactType.Nupkg, ExpectedLeafFingerprint, CancellationToken.None);
 
         Assert.False(result.IsSigned);
         Assert.Equal("TIMESTAMP_UNTRUSTED", ReadContractValue(result, "ErrorCode"));
+    }
+
+    [UnixFact]
+    public async Task VerifyAsync_MissingTimestampBundle_DoesNotFallBackToSignerBundle()
+    {
+        var artifactPath = await WriteFileAsync("signed.exe", "fixture");
+        var trustStorePath = await WriteFileAsync("trusted-ca.pem", "fixture-ca");
+        var tool = new AuthenticodeVerificationTool(new AuthenticodeVerificationOptions
+        {
+            OsslsigncodeExecutablePath = "/bin/sh",
+            TrustedCertificateBundlePath = trustStorePath,
+            TimestampCertificateBundlePath = null
+        }, NullLogger<AuthenticodeVerificationTool>.Instance);
+
+        var result = await tool.VerifyAsync(
+            artifactPath, ArtifactType.Exe, ExpectedLeafFingerprint, CancellationToken.None);
+
+        Assert.False(result.IsSigned);
+        Assert.Equal("TRUST_BUNDLE_UNAVAILABLE", ReadContractValue(result, "ErrorCode"));
     }
 
     [UnixFact]
@@ -347,7 +375,8 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
         {
             OsslsigncodeExecutablePath = verifierPath,
             DotnetExecutablePath = "/unused/dotnet",
-            TrustedCertificateBundlePath = trustStorePath
+            TrustedCertificateBundlePath = trustStorePath,
+            TimestampCertificateBundlePath = trustStorePath
         }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
         var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, fingerprint, CancellationToken.None);
@@ -378,7 +407,8 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
         {
             OsslsigncodeExecutablePath = verifierPath,
             DotnetExecutablePath = "/unused/dotnet",
-            TrustedCertificateBundlePath = trustStorePath
+            TrustedCertificateBundlePath = trustStorePath,
+            TimestampCertificateBundlePath = trustStorePath
         }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
         var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, ExpectedLeafFingerprint, CancellationToken.None);
@@ -410,7 +440,9 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
         using var certificate = request.CreateSelfSigned(
             DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(5));
 
-        var cms = new SignedCms(new ContentInfo(Array.Empty<byte>()));
+        // .NET 10 rejects an empty CMS content value; the worker only reads the
+        // signature entry, so a one-byte payload keeps the fixture valid.
+        var cms = new SignedCms(new ContentInfo(new byte[] { 0x01 }));
         var signer = new CmsSigner(certificate);
         if (timestamped)
         {

@@ -77,7 +77,9 @@ public static class RuntimeConfigurationDefaults
 
     public const int NupkgInnerMaxEntriesDefault = 50_000;
     public const int NupkgInnerMaxEntriesMinimum = 100;
-    public const int NupkgInnerMaxEntriesMaximum = 200_000;
+    // Non-ZIP64 packages carry a 16-bit entry count; higher limits cannot be
+    // enforced by the central-directory guard and are rejected as ZIP64.
+    public const int NupkgInnerMaxEntriesMaximum = 65_534;
 
     public const int NupkgInnerMaxTargetsDefault = 64;
     public const int NupkgInnerMaxTargetsMinimum = 1;
@@ -229,7 +231,7 @@ public static class RuntimeConfigurationDefaults
         new(
             NupkgInnerMaxEntriesKey,
             "NUPKG inner entry limit",
-            "Maximum ZIP entries inspected before inner signing is refused.",
+            "Maximum ZIP entries (files and directories) in the whole package before inner signing is refused. The hard ceiling is 65,534 because ZIP64 is not accepted.",
             "Entries",
             NupkgInnerMaxEntriesDefault.ToString(CultureInfo.InvariantCulture),
             NupkgInnerMaxEntriesMinimum,
@@ -237,7 +239,7 @@ public static class RuntimeConfigurationDefaults
         new(
             NupkgInnerMaxTargetsKey,
             "NUPKG inner file limit",
-            "Maximum number of .exe/.dll files signed inside one NuGet package.",
+            "Maximum number of selected .exe/.dll files signed inside one NuGet package.",
             "Files",
             NupkgInnerMaxTargetsDefault.ToString(CultureInfo.InvariantCulture),
             NupkgInnerMaxTargetsMinimum,
@@ -245,7 +247,7 @@ public static class RuntimeConfigurationDefaults
         new(
             NupkgInnerMaxEntryMiBKey,
             "NUPKG inner per-file limit",
-            "Maximum size of one inner file signed inside a NuGet package.",
+            "Maximum uncompressed size of each selected file signed inside a NuGet package.",
             "MiB",
             NupkgInnerMaxEntryMiBDefault.ToString(CultureInfo.InvariantCulture),
             NupkgInnerMaxEntryMiBMinimum,
@@ -253,7 +255,7 @@ public static class RuntimeConfigurationDefaults
         new(
             NupkgInnerMaxTotalMiBKey,
             "NUPKG inner total limit",
-            "Maximum total size of the inner files signed inside a NuGet package.",
+            "Maximum total uncompressed size of all file entries in the package, selected and unselected.",
             "MiB",
             NupkgInnerMaxTotalMiBDefault.ToString(CultureInfo.InvariantCulture),
             NupkgInnerMaxTotalMiBMinimum,

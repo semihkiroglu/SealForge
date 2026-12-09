@@ -140,10 +140,8 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
                 "The configured osslsigncode executable is unavailable.");
         }
 
-        var timestampBundlePath = string.IsNullOrWhiteSpace(_options.TimestampCertificateBundlePath)
-            ? _options.TrustedCertificateBundlePath!
-            : _options.TimestampCertificateBundlePath;
-        if (!File.Exists(timestampBundlePath))
+        var timestampBundlePath = _options.TimestampCertificateBundlePath;
+        if (string.IsNullOrWhiteSpace(timestampBundlePath) || !File.Exists(timestampBundlePath))
         {
             return Failure(
                 filePath,

@@ -1174,8 +1174,8 @@ public sealed class AdminTokenMigrationService(
     }
 
     private static bool IdentityMatches(RegisteredToken registration, TokenSlotInfo observed) =>
-        string.Equals(observed.SourceLib, registration.ModulePath, StringComparison.OrdinalIgnoreCase) &&
-        string.Equals(observed.Serial, registration.Serial, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(observed.SourceLib, registration.ModulePath, StringComparison.Ordinal) &&
+        string.Equals(observed.Serial, registration.Serial, StringComparison.Ordinal) &&
         string.Equals(observed.Manufacturer, registration.Manufacturer, StringComparison.OrdinalIgnoreCase);
 
     private sealed record AssignmentRow(

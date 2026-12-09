@@ -340,11 +340,14 @@ public sealed class Pkcs11TokenSlotScanner
             tokens);
     }
 
-    private static IReadOnlyList<TokenSlotInfo> DeduplicateTokens(
+    internal static IReadOnlyList<TokenSlotInfo> DeduplicateTokens(
         IReadOnlyList<TokenSlotInfo> tokens)
     {
         var result = new List<TokenSlotInfo>(tokens.Count);
-        var identities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Module paths and serials are case-sensitive; the manufacturer is
+        // normalized to upper case inside the identity, so the identity itself
+        // must be compared ordinally.
+        var identities = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var token in tokens)
         {
@@ -360,24 +363,32 @@ public sealed class Pkcs11TokenSlotScanner
 
     private static string? BuildTokenIdentity(TokenSlotInfo token)
     {
-        var serial = NormalizeIdentityPart(token.Serial);
-        var label = NormalizeIdentityPart(token.Label);
+        // The registered identity is module + serial + manufacturer. The same
+        // serial in a different module is a different token, and a serial must
+        // match exactly (ordinal), not case-insensitively.
+        var module = string.IsNullOrWhiteSpace(token.SourceLib)
+            ? string.Empty
+            : NormalizeModulePath(token.SourceLib);
+        var serial = NormalizeExactIdentityPart(token.Serial);
+        var label = NormalizeExactIdentityPart(token.Label);
         var manufacturer = NormalizeIdentityPart(token.Manufacturer);
 
         if (!string.IsNullOrEmpty(serial))
-            return $"serial|{manufacturer}|{serial}";
+            return $"module|{module}|serial|{manufacturer}|{serial}";
 
         if (!string.IsNullOrEmpty(label))
-            return $"label|{manufacturer}|{label}";
+            return $"module|{module}|label|{manufacturer}|{label}";
 
         return null;
     }
 
-    private static string NormalizeIdentityPart(string? value)
+    private static string NormalizeExactIdentityPart(string? value)
         => string.IsNullOrWhiteSpace(value)
             ? string.Empty
-            : string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-                .ToUpperInvariant();
+            : string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    private static string NormalizeIdentityPart(string? value)
+        => NormalizeExactIdentityPart(value).ToUpperInvariant();
 
     private static bool TryDetectArchitectureMismatch(string modulePath)
     {

@@ -569,6 +569,7 @@ access:
 | Source | Host/source | Service | Container path | Access |
 |----------|-------------|---------|----------------|--------|
 | Application secrets (automatic) | `app-secrets` (named volume, written by the one-shot `sealforge-secret-init`) | web + worker | `/run/sealforge-secrets/` | init `rw`; web/worker `ro` |
+| SecretProtector key (automatic) | `web-secrets` (named volume, written by the one-shot `sealforge-secret-init`) | web only | `/run/sealforge-web-secrets/` | init `rw`; web `ro` |
 | DataProtection key ring | `dataprotection-keys` (named volume) | web only | `/var/lib/sealforge/dataprotection-keys/` | `rw`, files `0600` |
 | Encrypted PIN store | `pin-store` (named volume) | worker only | `/var/lib/sealforge/pin/` | `rw` |
 | PIN zeroization marker | `pin-state` (named volume, separate from `pin-store`) | worker only | `/var/lib/sealforge/pin-state/` | `rw` |
@@ -585,10 +586,12 @@ access:
 
 `PKCS11_DIR` only selects the mount source and does not change bind-mount
 targets; in-container module paths come from the `pkcs11.modules` runtime
-registry. The Web↔worker internal API secret and the SecretProtector key are
-automatically provisioned into the `app-secrets` named volume
-(`/run/sealforge-secrets`) by the one-shot `sealforge-secret-init` service
-and mounted read-only into Web and worker. The PIN is never a plaintext
+registry. The Web↔worker internal API secret is automatically provisioned
+into the `app-secrets` named volume (`/run/sealforge-secrets`) and mounted
+read-only into Web and worker. The SecretProtector key is provisioned into
+the separate Web-only `web-secrets` volume
+(`/run/sealforge-web-secrets`), so a compromised worker cannot decrypt
+DB-stored MFA/LDAP secrets. The PIN is never a plaintext
 file: production deployments use the browser-encrypted envelope in the
 `pin-store` volume; a separate `pin-state` volume keeps the zeroization marker
 durable if the PIN volume itself cannot be written, and a marker in the
@@ -668,14 +671,14 @@ side:
 
 | Mount | Path (web) | Purpose |
 |-------|-----------|---------|
-| SecretProtector key | `/run/sealforge-secrets/sealforge_protector_key` (provisioned into `app-secrets` by `sealforge-secret-init`) | AES-256-GCM protection for MFA/LDAP secret material stored in the DB |
+| SecretProtector key | `/run/sealforge-web-secrets/sealforge_protector_key` (provisioned into `web-secrets` by `sealforge-secret-init`) | AES-256-GCM protection for MFA/LDAP secret material stored in the DB |
 | DataProtection key ring | `/var/lib/sealforge/dataprotection-keys` (`dataprotection-keys` volume) | ASP.NET Core cookie/DataProtection continuity across restarts and container recreations |
 
-The worker mounts the same `app-secrets` volume read-only (it requires
-`Worker__InternalApiSecret`), but never reads the protector key. Losing the
-`app-secrets` volume or rotating these keys without a migration/recovery
-plan can invalidate cookies or make protected database values unreadable.
-Back up the volume
+The worker mounts only `app-secrets` read-only (it requires
+`Worker__InternalApiSecret`) and never mounts `web-secrets`. Losing either
+volume or rotating these keys without a migration/recovery plan can
+invalidate cookies or make protected database values unreadable. Back up
+both volumes
 ([Deployment guide](../operator/deployment-docker-compose.md#secretprotector-key)).
 
 ## Legal / packaging

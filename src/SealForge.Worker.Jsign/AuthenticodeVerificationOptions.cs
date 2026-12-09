@@ -30,9 +30,9 @@ public sealed class AuthenticodeVerificationOptions
     public string? TrustedCertificateBundlePath { get; set; }
 
     /// <summary>
-    /// PEM bundle of trusted timestamp-authority roots. Defaults to
-    /// <see cref="TrustedCertificateBundlePath"/> when unset so existing
-    /// deployments stay valid.
+    /// PEM bundle of trusted timestamp-authority roots. Required and separate
+    /// from the signer bundle; a missing timestamp bundle fails verification
+    /// instead of reusing the signer trust anchors.
     /// </summary>
     public string? TimestampCertificateBundlePath { get; set; }
 

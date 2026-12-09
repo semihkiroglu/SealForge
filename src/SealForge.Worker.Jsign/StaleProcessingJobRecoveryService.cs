@@ -100,6 +100,21 @@ public sealed class StaleProcessingJobRecoveryService(
             return false;
         }
 
+        // A recovered package proves only the outer package signature. For a
+        // job that also signs files inside the package, the completed inner
+        // signatures leave no durable evidence after a crash, so a partially
+        // rebuilt package must not be published as a success.
+        if (job.NupkgInnerArtifactTypes != 0)
+        {
+            await FailAsync(
+                job,
+                "Worker interrupted during NuGet inner-file signing. The completed inner " +
+                "signatures cannot be proven; resubmit the job.",
+                detail: null,
+                cancellationToken);
+            return false;
+        }
+
         string processingCopyPath;
         try
         {

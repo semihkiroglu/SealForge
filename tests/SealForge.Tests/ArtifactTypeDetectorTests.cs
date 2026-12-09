@@ -223,19 +223,19 @@ public class ArtifactTypeDetectorMismatchTests
     }
 
     [Fact]
-    public async Task Detect_NupkgWithOversizedCentralDirectoryEntryCount_RejectsBeforeMaterializing()
+    public async Task Detect_NupkgWithZIP64EntryCount_RejectsBeforeMaterializing()
     {
         var bytes = new byte[8 + 4 + 22];
         bytes[0] = 0x50; bytes[1] = 0x4B; bytes[2] = 0x03; bytes[3] = 0x04;
         var eocd = bytes.AsSpan(bytes.Length - 22);
         eocd[0] = 0x50; eocd[1] = 0x4B; eocd[2] = 0x05; eocd[3] = 0x06;
-        eocd[10] = 0x21; eocd[11] = 0x4E; // 20,001 entries
+        eocd[10] = 0xFF; eocd[11] = 0xFF; // 0xFFFF is the ZIP64 entry-count sentinel
         using var stream = new MemoryStream(bytes);
 
         var result = await _detector.DetectAsync("package.nupkg", stream, CancellationToken.None);
 
         Assert.False(result.IsSuccess);
-        Assert.Contains("entries", result.ErrorDetail, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ZIP64", result.ErrorDetail, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

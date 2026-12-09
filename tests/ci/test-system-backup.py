@@ -45,10 +45,11 @@ def build_archive(directory, tls_source, manifest, compose, env=ENV, dump=DUMP, 
         source = directory / f"src-{index}"
         source.mkdir()
         if prefix == "volumes/app-secrets":
-            for name, content in (("sealforge_protector_key", b"a" * 32),
-                                  ("Worker__InternalApiSecret", b"synthetic")):
-                (source / name).write_bytes(content)
-                (source / name).chmod(0o400)
+            (source / "Worker__InternalApiSecret").write_bytes(b"synthetic")
+            (source / "Worker__InternalApiSecret").chmod(0o400)
+        if prefix == "volumes/web-secrets":
+            (source / "sealforge_protector_key").write_bytes(b"a" * 32)
+            (source / "sealforge_protector_key").chmod(0o400)
         if prefix == "volumes/artifacts":
             (source / "job.bin").write_bytes(b"fixture artifact")
         if prefix == "volumes/pin-state":
@@ -134,7 +135,7 @@ class ArchiveTests(ArchiveFixture, unittest.TestCase):
             self.assertEqual("/opt/fixture files", settings["PKCS11_DIR"])
             self.assertEqual(DUMP, dump.getvalue())
             self.assertEqual(b"fixture artifact", (roots["volumes/artifacts"] / "job.bin").read_bytes())
-            key = roots["volumes/app-secrets"] / "sealforge_protector_key"
+            key = roots["volumes/web-secrets"] / "sealforge_protector_key"
             self.assertEqual(b"a" * 32, key.read_bytes())
             self.assertEqual(0o400, key.stat().st_mode & 0o777)
             self.assertEqual([], list(output.glob("**/*.yml")))
@@ -275,7 +276,7 @@ class CreateInventoryTests(ArchiveFixture, unittest.TestCase):
             volumes = {name: directory / f"volume-{name}" for name in backup.VOLUMES}
             for path in volumes.values():
                 path.mkdir()
-            (volumes["app-secrets"] / "sealforge_protector_key").write_bytes(b"a" * 32)
+            (volumes["web-secrets"] / "sealforge_protector_key").write_bytes(b"a" * 32)
             (volumes["app-secrets"] / "Worker__InternalApiSecret").write_bytes(b"synthetic")
             stack = Mock(directory=stack_directory, project="fixture", source="local", usb=False,
                          files=[backup.COMPOSE])

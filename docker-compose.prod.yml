@@ -29,7 +29,7 @@
 #
 # INTERNAL_API_SECRET and the SecretProtector key are provisioned
 # automatically by the one-shot sealforge-secret-init service into the
-# app-secrets named volume — no operator input required.
+# app-secrets and web-secrets named volumes — no operator input required.
 #
 # The `${VAR:?error}` syntax below makes `docker compose config` fail when any
 # required value is unset or empty, so production can never start with the
@@ -51,10 +51,11 @@ services:
     environment:
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=${POSTGRES_USER:?POSTGRES_USER is required in production};Password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required in production}
       - WorkerDbPassword=${WORKER_DB_PASSWORD:?WORKER_DB_PASSWORD is required in production}
-      - SecretProtector__KeyFilePath=/run/sealforge-secrets/sealforge_protector_key
+      - SecretProtector__KeyFilePath=/run/sealforge-web-secrets/sealforge_protector_key
       - SecretProtector__FailOnMissingKey=true
     volumes:
       - app-secrets:/run/sealforge-secrets:ro
+      - web-secrets:/run/sealforge-web-secrets:ro
       # Stated explicitly (base compose also defines it) so a future base
       # change cannot silently drop the persisted cookie/antiforgery key ring.
       - dataprotection-keys:/var/lib/sealforge/dataprotection-keys

@@ -105,7 +105,9 @@ The signing service is memory-capped (`WORKER_MEM_LIMIT`, default `2g`) and has
 no swap. A large artifact can push `dotnet` plus `osslsigncode` over the limit.
 The kernel then kills the service and Docker restarts it. An expired `Processing`
 job is recovered on the next worker poll: a verified artifact is finalized;
-otherwise the job is failed closed with `WORKER_INTERRUPTED`. During normal
+otherwise the job is failed closed with `WORKER_INTERRUPTED`. NUPKG inner-file
+signing jobs always fail closed after an interruption because completed inner
+signatures cannot be proven; resubmit them. During normal
 processing the Worker renews its lease every minute; a lost lease cancels the
 job before another worker can recover it. Signer and verifier child processes
 are killed after a hard timeout. Check for an OOM before treating the job as a

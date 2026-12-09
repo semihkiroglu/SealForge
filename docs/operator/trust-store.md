@@ -137,6 +137,8 @@ The script:
    inputs for `.crt` files only (`.pem` files are rejected with a warning).
 2. Validates the complete PEM envelope and the X.509 payload; stages each
    accepted file outside the shared volume as a non-executable (0644) snapshot.
+   Every later step reads only that snapshot, so a host file changed during the
+   import cannot be installed without validation.
 3. Exits without changing any store if any candidate is rejected; otherwise
    cleans stale managed anchors and `sealforge-*.pem` links inside
    `/etc/ssl/certs/sealforge-local/`.

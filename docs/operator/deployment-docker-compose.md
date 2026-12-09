@@ -116,9 +116,10 @@ sealforge-deployment/
 │   └── smoke-test-usb-token.sh
 └── artifacts/                (shared volume)
 
-> Secrets (`INTERNAL_API_SECRET`, `sealforge_protector_key`) live in the
-> `app-secrets` **named volume**, provisioned automatically by the one-shot
-> `sealforge-secret-init` service — no `secrets/` host directory needed.
+> `INTERNAL_API_SECRET` lives in the shared `app-secrets` **named volume**.
+> `sealforge_protector_key` lives in the Web-only `web-secrets` volume. Both
+> are provisioned automatically by the one-shot `sealforge-secret-init`
+> service — no `secrets/` host directory needed.
 ```
 
 ## Configuration
@@ -127,8 +128,9 @@ Create a `.env` file in the deployment directory:
 
 ```env
 # INTERNAL_API_SECRET and the SecretProtector key are generated automatically
-# by the one-shot sealforge-secret-init service on first start — no entries
-# needed here (see "SecretProtector Key" below).
+# by the one-shot sealforge-secret-init service on first start (app-secrets
+# and web-secrets volumes) — no entries needed here (see "SecretProtector Key"
+# below).
 
 # PostgreSQL
 POSTGRES_USER=postgres
@@ -201,8 +203,8 @@ Checklist before every production deploy:
    ```
    Expected: exit code 0 with register values and secrets set; non-zero with a
    required interpolation error when any value is unset/empty.
-5. **Back up the `app-secrets` volume** after first start — it holds
-   `INTERNAL_API_SECRET` and the SecretProtector key (see
+5. **Back up the `app-secrets` and `web-secrets` volumes** after first start —
+   they hold `INTERNAL_API_SECRET` and the SecretProtector key (see
    [SecretProtector Key](#secretprotector-key)).
 6. **Place the PKCS#11 module and trust certificates** — `pkcs11/`,
    `trust/tls/` and `trust/code-signing/` per
@@ -217,34 +219,34 @@ Checklist before every production deploy:
 The `sealforge_protector_key` file protects DB-stored secrets (MFA TOTP secrets, LDAP bind credentials, etc.).
 
 **Automatic provisioning (default):** the one-shot `sealforge-secret-init`
-service generates the key on first start into the `app-secrets` named volume
-(alongside `Worker__InternalApiSecret`). The key is **exactly 32 raw random
-bytes** (PEM, Base64, hex, or text formats are rejected). Both Web and worker
-mount the volume read-only; only Web reads the protector key.
+service generates the key on first start into the Web-only `web-secrets`
+named volume. The key is **exactly 32 raw random bytes** (PEM, Base64, hex,
+or text formats are rejected). Only Web mounts `web-secrets` read-only; the
+worker never sees the protector key.
 
 **Pinning / rotation (optional):** to supply your own key, create the volume
 content before the first start:
 
 ```bash
-# Seed the app-secrets volume with your own values (idempotent — existing
+# Seed the web-secrets volume with your own key (idempotent — existing
 # files are never overwritten by the bootstrap)
-docker run --rm -v sealforge_app-secrets:/run/sealforge-secrets \
-  -e SECRETS_DIR=/run/sealforge-secrets \
+docker run --rm -v sealforge_web-secrets:/run/sealforge-web-secrets \
+  -e WEB_SECRETS_DIR=/run/sealforge-web-secrets \
   --entrypoint /bin/sh mcr.microsoft.com/dotnet/sdk:10.0 -c \
-  'mkdir -p /run/sealforge-secrets && openssl rand -out /run/sealforge-secrets/sealforge_protector_key 32 && chmod 0400 /run/sealforge-secrets/sealforge_protector_key'
+  'mkdir -p /run/sealforge-web-secrets && openssl rand -out /run/sealforge-web-secrets/sealforge_protector_key 32 && chmod 0400 /run/sealforge-web-secrets/sealforge_protector_key'
 ```
 
 ### Verification
 
 ```bash
 # Confirm the key file is exactly 32 bytes inside the running web container
-docker compose exec sealforge-web wc -c /run/sealforge-secrets/sealforge_protector_key
-# Expected output: 32 /run/sealforge-secrets/sealforge_protector_key
+docker compose exec sealforge-web wc -c /run/sealforge-web-secrets/sealforge_protector_key
+# Expected output: 32 /run/sealforge-web-secrets/sealforge_protector_key
 ```
 
 This key is mounted into the web container only — the worker does not access
-it. **Keep the `app-secrets` volume backed up** (e.g. `docker run --rm -v
-sealforge_app-secrets:/src -v "$PWD":/dst alpine cp -a /src /dst/app-secrets`).
+it. **Keep the `web-secrets` volume backed up** (e.g. `docker run --rm -v
+sealforge_web-secrets:/src -v "$PWD":/dst alpine cp -a /src /dst/web-secrets`).
 If lost, existing TOTP secrets and LDAP bind credentials become unrecoverable.
 
 ## DataProtection Key Persistence
@@ -269,8 +271,8 @@ cp .env.example .env
 nano .env   # configure passwords and settings (INTERNAL_API_SECRET + protector key are auto-generated)
 
 # 3. No secret files to create — the one-shot sealforge-secret-init service
-#    provisions INTERNAL_API_SECRET and sealforge_protector_key into the
-#    app-secrets volume on first start. (The PIN is never a file: enter it in
+#    provisions INTERNAL_API_SECRET into app-secrets and sealforge_protector_key
+#    into web-secrets on first start. (The PIN is never a file: enter it in
 #    Admin → Tokens; the worker stores the browser-encrypted envelope.)
 
 # 4. Place PKCS#11 middleware
@@ -400,6 +402,7 @@ importer, the long-lived non-root worker, and the dedicated pcscd sidecar:
 | Resource | Service | Container path | Mode |
 |----------|---------|----------------|------|
 | `app-secrets` (provisioned by `sealforge-secret-init`) | web + worker | `/run/sealforge-secrets` | `ro` (init `rw`) |
+| `web-secrets` (provisioned by `sealforge-secret-init`) | web only | `/run/sealforge-web-secrets` | `ro` (init `rw`) |
 | `./tls/active` (host-managed certificate pair) | `nginx` only | `/etc/nginx/sealforge-tls` | `ro` |
 | `./deploy/nginx/conf.d` (checked-in proxy config) | `nginx` only | `/etc/nginx/conf.d` | `ro` |
 | `dataprotection-keys` (cookie/antiforgery key ring) | web only | `/var/lib/sealforge/dataprotection-keys` | `rw` |

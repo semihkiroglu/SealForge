@@ -97,6 +97,12 @@ validate_certificate_dir() {
             continue
         fi
 
+        # Snapshot first, then validate the snapshot. A concurrent change to the
+        # host mount can never alter what is installed after validation, because
+        # every later step reads only this private copy.
+        candidate_cert="$VALIDATION_STAGING_DIR/.candidate-$(basename "$cert_file")"
+        install -m 0644 "$cert_file" "$candidate_cert"
+
         # `openssl x509` accepts the first certificate in a concatenated file and
         # can ignore trailing payloads. Check the complete PEM envelope first.
         if ! pem_shape="$(awk '
@@ -129,7 +135,7 @@ validate_certificate_dir() {
                 printf "%d %d %d %d\n", begins + 0, ends + 0,
                     private_keys + 0, invalid + 0
             }
-        ' "$cert_file")"; then
+        ' "$candidate_cert")"; then
             echo "WARNING: Rejecting $cert_file — certificate envelope could not be read."
             VALIDATION_REJECTED=$((VALIDATION_REJECTED + 1))
             VALIDATION_REJECTED_NAMES="$VALIDATION_REJECTED_NAMES $(basename "$cert_file")"
@@ -150,16 +156,14 @@ validate_certificate_dir() {
             continue
         fi
 
-        if ! openssl x509 -in "$cert_file" -noout 2>/dev/null; then
+        if ! openssl x509 -in "$candidate_cert" -noout 2>/dev/null; then
             echo "WARNING: Rejecting $cert_file — not a valid single X.509 certificate."
             VALIDATION_REJECTED=$((VALIDATION_REJECTED + 1))
             VALIDATION_REJECTED_NAMES="$VALIDATION_REJECTED_NAMES $(basename "$cert_file")"
             continue
         fi
 
-        # Stage a non-executable snapshot so a concurrent host-file change cannot
-        # alter what is applied after validation.
-        install -m 0644 "$cert_file" "$VALIDATION_STAGING_DIR/sealforge-$(basename "$cert_file")"
+        mv "$candidate_cert" "$VALIDATION_STAGING_DIR/sealforge-$(basename "$cert_file")"
         VALIDATED_COUNT=$((VALIDATED_COUNT + 1))
         echo "  OK: $(basename "$cert_file")"
     done

@@ -101,8 +101,29 @@ def no_new_privileges(service_config: dict[str, Any]) -> bool:
 
 def check_base(config: dict[str, Any]) -> None:
     worker = service(config, WORKER)
+    web = service(config, WEB)
+    secret_init = service(config, SECRET_INIT)
     ca_init = service(config, CA_INIT)
     pcscd = service(config, PCSCD)
+
+    # The SecretProtector key is Web-only: a compromised worker must not be
+    # able to decrypt DB-stored MFA/LDAP secrets.
+    web_secrets = volume(web, "/run/sealforge-web-secrets")
+    expect(web_secrets.get("source") == "web-secrets", "Web must mount the web-secrets volume")
+    expect(web_secrets.get("read_only") is True, "Web web-secrets mount must be read-only")
+    expect(
+        all(item.get("target") != "/run/sealforge-web-secrets" for item in worker.get("volumes", [])),
+        "worker must never mount the web-secrets volume",
+    )
+    init_web_secrets = volume(secret_init, "/run/sealforge-web-secrets")
+    expect(
+        init_web_secrets.get("source") == "web-secrets",
+        "secret-init must provision the web-secrets volume",
+    )
+    expect(
+        init_web_secrets.get("read_only") is not True,
+        "secret-init must be able to write the web-secrets volume",
+    )
 
     expect(worker.get("read_only") is True, "worker root filesystem must stay read-only")
     expect(has_all_cap_drop(worker), "worker must keep cap_drop: ALL")

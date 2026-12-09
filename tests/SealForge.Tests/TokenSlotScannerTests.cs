@@ -17,7 +17,7 @@ public sealed class SealForgeNonParallelCollection { }
 public sealed class TokenSlotScannerTests
 {
     [Fact]
-    public async Task ConfiguredModulesHavePriorityAndDuplicateTokensAreHidden()
+    public async Task ConfiguredModulesAreScannedAndTokenIdentityIncludesTheModule()
     {
         var root = Path.Combine(Path.GetTempPath(), $"sealforge-token-slots-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
@@ -66,13 +66,17 @@ public sealed class TokenSlotScannerTests
 
             var response = await scanner.ScanAsync();
 
-            Assert.Equal(2, response.Tokens.Count);
-            var sharedToken = Assert.Single(response.Tokens, token => token.Serial == "SERIAL-1");
-            Assert.Equal(Path.GetFullPath(preferredModule), sharedToken.SourceLib);
-            // The winning token carries its whole certificate inventory, not a selection.
-            var preferredCertificate = Assert.Single(sharedToken.Certificates!);
+            // The same serial in a different module is a different physical
+            // identity: both must stay visible instead of hiding one candidate.
+            Assert.Equal(3, response.Tokens.Count);
+            var sharedTokens = response.Tokens.Where(token => token.Serial == "SERIAL-1").ToList();
+            Assert.Equal(2, sharedTokens.Count);
+            var preferredToken = Assert.Single(
+                sharedTokens, token => token.SourceLib == Path.GetFullPath(preferredModule));
+            var preferredCertificate = Assert.Single(preferredToken.Certificates!);
             Assert.Equal("AA", preferredCertificate.Thumbprint);
             Assert.Equal("preferred-cert", preferredCertificate.Label);
+            Assert.Contains(sharedTokens, token => token.SourceLib == Path.GetFullPath(secondaryModule));
             Assert.Contains(response.Tokens, token => token.Serial == "SERIAL-2");
 
             Assert.Equal(3, response.LoadedLibraries.Count);

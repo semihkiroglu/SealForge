@@ -26,12 +26,13 @@ from urllib.parse import urlsplit
 STATE = ".sealforge-tui-state"
 COMPOSE = "docker-compose.yml"
 HOST_DIRS = ("pkcs11", "trust")
-VOLUMES = ("artifacts", "app-secrets", "dataprotection-keys", "pin-store", "pin-state", "processing")
+VOLUMES = ("artifacts", "app-secrets", "web-secrets", "dataprotection-keys", "pin-store", "pin-state", "processing")
 LEGACY_VOLUMES = tuple(name for name in VOLUMES if name not in ("pin-state", "processing"))
 WRITERS = ("nginx", "sealforge-web", "sealforge-worker-jsign")
 DATA_MOUNTS = {
     "sealforge-web": {"/var/lib/sealforge/artifacts": "volumes/artifacts",
                       "/run/sealforge-secrets": "volumes/app-secrets",
+                      "/run/sealforge-web-secrets": "volumes/web-secrets",
                       "/var/lib/sealforge/dataprotection-keys": "volumes/dataprotection-keys"},
     "sealforge-worker-jsign": {"/var/lib/sealforge/artifacts": "volumes/artifacts",
                                "/run/sealforge-secrets": "volumes/app-secrets",
@@ -53,7 +54,7 @@ LITERAL = re.compile(r"[A-Za-z0-9_./:@%+=,-]*")
 METADATA_LIMIT = 64 * 1024
 DOCKER_SOCKET = "unix:///var/run/docker.sock"
 HEALTHY = ("Healthy", "Degraded")
-PROTECTOR = "volumes/app-secrets/sealforge_protector_key"
+PROTECTOR = "volumes/web-secrets/sealforge_protector_key"
 INTERNAL_SECRET = "volumes/app-secrets/Worker__InternalApiSecret"
 
 
@@ -543,8 +544,9 @@ def create(source, target, installer):
     for name in VOLUMES:
         paths[f"volumes/{name}"] = volume_path(stack.project, name)
     verify_mounts(containers, paths)
-    for name, size in (("sealforge_protector_key", 32), ("Worker__InternalApiSecret", None)):
-        with open_regular(paths["volumes/app-secrets"] / name) as secret:
+    for volume, name, size in (("web-secrets", "sealforge_protector_key", 32),
+                               ("app-secrets", "Worker__InternalApiSecret", None)):
+        with open_regular(paths[f"volumes/{volume}"] / name) as secret:
             length = os.fstat(secret.fileno()).st_size
             require(length == size if size is not None else length > 0,
                     "Required application key material is missing or invalid.")

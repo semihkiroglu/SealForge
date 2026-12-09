@@ -1,4 +1,8 @@
+using System.IO.Compression;
 using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using System.Security.Cryptography.Pkcs;
+using System.Security.Cryptography.X509Certificates;
 using SealForge.Domain.Enums;
 using SealForge.Worker.Jsign;
 
@@ -39,7 +43,8 @@ public sealed class AuthorizedSignerVerificationTests : IDisposable
         var tool = new AuthenticodeVerificationTool(new AuthenticodeVerificationOptions
         {
             OsslsigncodeExecutablePath = executable,
-            TrustedCertificateBundlePath = ca
+            TrustedCertificateBundlePath = ca,
+            TimestampCertificateBundlePath = ca
         });
         var result = await tool.VerifyAsync(artifact, ArtifactType.Exe, Fingerprint, CancellationToken.None);
         Assert.True(result.IsSigned, result.Detail ?? result.Message);
@@ -51,7 +56,7 @@ public sealed class AuthorizedSignerVerificationTests : IDisposable
         var artifact = Path.Combine(_root, "sample.nupkg");
         var ca = Path.Combine(_root, "ca.pem");
         var executable = Path.Combine(_root, "dotnet-verify");
-        await File.WriteAllTextAsync(artifact, "unit test package");
+        await WriteTimestampedPackageAsync(artifact);
         await File.WriteAllTextAsync(ca, "unit test trust bundle");
         await File.WriteAllTextAsync(executable, """
             #!/bin/sh
@@ -70,7 +75,8 @@ public sealed class AuthorizedSignerVerificationTests : IDisposable
         var tool = new AuthenticodeVerificationTool(new AuthenticodeVerificationOptions
         {
             DotnetExecutablePath = executable,
-            TrustedCertificateBundlePath = ca
+            TrustedCertificateBundlePath = ca,
+            TimestampCertificateBundlePath = ca
         });
         Assert.True((await tool.VerifyAsync(artifact, ArtifactType.Nupkg, Fingerprint, CancellationToken.None)).IsSigned);
     }
@@ -92,7 +98,8 @@ public sealed class AuthorizedSignerVerificationTests : IDisposable
         var tool = new AuthenticodeVerificationTool(new AuthenticodeVerificationOptions
         {
             OsslsigncodeExecutablePath = executable,
-            TrustedCertificateBundlePath = ca
+            TrustedCertificateBundlePath = ca,
+            TimestampCertificateBundlePath = ca
         });
         var result = await tool.VerifyAsync(artifact, ArtifactType.Exe, expected, CancellationToken.None);
         Assert.False(result.IsSigned);
@@ -117,11 +124,33 @@ public sealed class AuthorizedSignerVerificationTests : IDisposable
         var tool = new AuthenticodeVerificationTool(new AuthenticodeVerificationOptions
         {
             OsslsigncodeExecutablePath = executable,
-            TrustedCertificateBundlePath = ca
+            TrustedCertificateBundlePath = ca,
+            TimestampCertificateBundlePath = ca
         });
         var result = await tool.VerifyAsync(artifact, ArtifactType.Exe, Fingerprint, CancellationToken.None);
         Assert.False(result.IsSigned);
         Assert.Equal(SigningErrorCode.CHAIN_BROKEN, result.ErrorCode);
+    }
+
+    private static async Task WriteTimestampedPackageAsync(string path)
+    {
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest(
+            "CN=SealForge Test Signer", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var certificate = request.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(5));
+        var cms = new SignedCms(new ContentInfo(new byte[] { 0x01 }));
+        var signer = new CmsSigner(certificate);
+        signer.UnsignedAttributes.Add(new AsnEncodedData(
+            new Oid("1.2.840.113549.1.9.16.2.14", "RFC 3161 timestamp"),
+            new byte[] { 0x05, 0x00 }));
+        cms.ComputeSignature(signer);
+
+        await using var stream = File.Create(path);
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Create);
+        var entry = archive.CreateEntry(".signature.p7s");
+        await using var entryStream = entry.Open();
+        await entryStream.WriteAsync(cms.Encode());
     }
 
     public void Dispose() => Directory.Delete(_root, recursive: true);

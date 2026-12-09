@@ -21,9 +21,10 @@ timestamping and signature verification.
   dropped by the reference Compose configuration.
 - Connects to PostgreSQL and to the signing worker over the private Compose
   network. No public port is published; the reverse proxy is the entry point.
-- Reads the provisioned internal API secret and SecretProtector key from the
-  `app-secrets` volume. It writes artifacts to its volume and never mounts
-  PKCS#11 middleware, Jsign, or token PIN material.
+- Reads the provisioned internal API secret from the shared `app-secrets`
+  volume and the SecretProtector key from the Web-only `web-secrets` volume.
+  It writes artifacts to its volume and never mounts PKCS#11 middleware,
+  Jsign, or token PIN material.
 - Keeps the ASP.NET DataProtection key ring on the web-only
   `dataprotection-keys` volume so cookie and antiforgery keys survive container
   recreation. The worker and reverse proxy never mount it.

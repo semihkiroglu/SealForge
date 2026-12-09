@@ -238,7 +238,7 @@ The failure is asynchronous, so poll the job status for:
 | `NUPKG_INNER_NONE_FOUND` | No file matched the selected extensions |
 | `NUPKG_INNER_UNSAFE_ENTRY` | The package contains an unsafe entry path |
 | `NUPKG_INNER_DUPLICATE_ENTRY` | The package contains a duplicated entry path |
-| `NUPKG_INNER_LIMIT_EXCEEDED` | The package exceeds the inner-signing limits (defaults: 50000 entries, 64 files, 512 MiB per file, 1 GiB total; configurable in Admin Settings). The failure message names the exceeded limit and the observed value. The signing permission policy may reject, require administrator approval, or allow the hard safety ceilings. |
+| `NUPKG_INNER_LIMIT_EXCEEDED` | The package exceeds the inner-signing limits. Limits apply to the whole package: entries = all ZIP central-directory entries, files and directories (default 50,000; hard ceiling 65,534 because the ZIP end record is not ZIP64), files = selected `.exe`/`.dll` targets (64), per-file = uncompressed size of each selected target (512 MiB), total = uncompressed size of all entries (1 GiB). The failure message names the limit and the observed value. The signing permission policy may reject, require administrator approval, or allow the hard safety ceilings. |
 | `NUPKG_INNER_MISSING_ENTRY` | A selected entry disappeared from the package |
 | `NUPKG_INNER_INVALID_PE` | A selected file is not a valid Windows executable |
 | `NUPKG_INNER_INVALID_ARCHIVE` | The package is not a readable NuGet ZIP archive |

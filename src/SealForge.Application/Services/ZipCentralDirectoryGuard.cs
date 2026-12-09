@@ -11,8 +11,11 @@ namespace SealForge.Application.Services;
 /// </summary>
 public static class ZipCentralDirectoryGuard
 {
-    public const int DefaultMaxEntries = 20_000;
-    public const long DefaultMaxCentralDirectoryBytes = 16L * 1024 * 1024;
+    // The non-ZIP64 end-of-central-directory record stores the entry count as
+    // a 16-bit value, so 65,534 is the largest archive this guard can count
+    // without accepting ZIP64. Keep it equal to the NUPKG hard ceiling.
+    public const int DefaultMaxEntries = 65_534;
+    public const long DefaultMaxCentralDirectoryBytes = 64L * 1024 * 1024;
 
     private const uint EndOfCentralDirectorySignature = 0x06054b50;
     private const int EndOfCentralDirectorySize = 22;

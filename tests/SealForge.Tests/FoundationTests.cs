@@ -189,7 +189,8 @@ public class AuthenticodeVerificationToolCapabilityTests
     {
         OsslsigncodeExecutablePath = "/usr/bin/osslsigncode",
         DotnetExecutablePath = "/usr/bin/dotnet",
-        TrustedCertificateBundlePath = "/etc/ssl/certs/ca-certificates.crt"
+        TrustedCertificateBundlePath = "/etc/ssl/certs/ca-certificates.crt",
+        TimestampCertificateBundlePath = "/etc/ssl/certs/ca-certificates.crt"
     };
 
     [Fact]

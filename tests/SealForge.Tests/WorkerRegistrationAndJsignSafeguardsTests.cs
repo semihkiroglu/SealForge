@@ -710,7 +710,8 @@ public class AuthenticodeVerificationToolExecutionTests
             {
                 OsslsigncodeExecutablePath = "/nonexistent/path/to/osslsigncode",
                 DotnetExecutablePath = "/nonexistent/path/to/dotnet",
-                TrustedCertificateBundlePath = trustBundlePath
+                TrustedCertificateBundlePath = trustBundlePath,
+                TimestampCertificateBundlePath = trustBundlePath
             };
             var tool = new AuthenticodeVerificationTool(options, NullLogger<AuthenticodeVerificationTool>.Instance);
 

@@ -197,20 +197,18 @@ public sealed class NupkgRepackTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Build_RejectsOversizedUnselectedEntry()
+    public async Task Prepare_RejectsPackageAboveTheTotalLimit_IncludingUnselectedEntries()
     {
         var package = Package(
             ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)),
             ("content/payload.bin", new byte[64 * 1024]));
         var limits = new NupkgInnerSigningLimits(
-            MaxEntries: 1024, MaxTargets: 16, MaxEntryBytes: 16 * 1024, MaxTotalBytes: 128 * 1024);
-
-        await using var workspace = await PrepareAsync(package, ["lib/A.dll"], limits: limits);
+            MaxEntries: 1024, MaxTargets: 16, MaxEntryBytes: 512 * 1024, MaxTotalBytes: 32 * 1024);
 
         var error = await Assert.ThrowsAsync<NupkgWorkspaceException>(
-            () => workspace.BuildAsync(CancellationToken.None));
+            () => PrepareAsync(package, ["lib/A.dll"], limits: limits));
+
         Assert.Equal(NupkgInnerSigningError.LimitExceeded, error.Error);
-        Assert.Empty(Directory.GetFiles(Path.Combine(workspace.RootDirectory, "out")));
     }
 
     [Fact]
