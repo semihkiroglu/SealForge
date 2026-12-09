@@ -197,7 +197,7 @@ public class SigningJobProcessorTests
             new FakeSigningTool(success: true, timestampSucceeded: true),
             new FakeVerificationTool(isSigned: true),
             storage,
-            new DenyAfterCallsAuthorization(authorization, denyAtCall: 5));
+            new DenyAfterCallsAuthorization(authorization, denyAtCall: 4));
 
         var result = await processor.ProcessAsync(
             job, new KeyAccessState("key-post-sign", "Post Sign Key"), CancellationToken.None);
@@ -499,7 +499,7 @@ public class SigningJobProcessorTests
     }
 
     [Fact]
-    public async Task ProcessJob_KeyAccessError_SoftLocksKeyAccessState()
+    public async Task ProcessJob_CredentialUnavailable_SoftLocksKeyAccessState()
     {
         // Arrange
         var job = new SigningJob("test.exe", ArtifactType.Exe);
@@ -508,8 +508,13 @@ public class SigningJobProcessorTests
         job.StartProcessing();
 
         var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
-        var keyAccess = new FakeKeyAccessProvider(success: false, errorMessage: "PKCS#11 session error: CKR_SESSION_HANDLE_INVALID");
-        var signingTool = new FakeSigningTool(success: true, timestampSucceeded: true);
+        var keyAccess = new FakeKeyAccessProvider(success: true);
+        // The signing tool owns the single PKCS#11 validation; its failure is
+        // what proves the key became unavailable.
+        var signingTool = new FakeSigningTool(
+            success: false,
+            timestampSucceeded: false,
+            errorMessage: "PKCS#11 session error: CKR_SESSION_HANDLE_INVALID");
         var verificationTool = new FakeVerificationTool(isSigned: true);
         var storage = new FakeArtifactStorage();
         var keyAccessState = new KeyAccessState("key-4", "Test Key 4");
@@ -538,10 +543,11 @@ public class SigningJobProcessorTests
         job.StartProcessing();
 
         var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
-        var keyAccess = new FakeKeyAccessProvider(
+        var keyAccess = new FakeKeyAccessProvider(success: true);
+        var signingTool = new FakeSigningTool(
             success: false,
+            timestampSucceeded: false,
             errorMessage: "PKCS#11 tokenPin=fake-test-pin session error: CKR_PIN_LOCKED");
-        var signingTool = new FakeSigningTool(success: true, timestampSucceeded: true);
         var verificationTool = new FakeVerificationTool(isSigned: true);
         var storage = new FakeArtifactStorage();
         var keyAccessState = new KeyAccessState("key-audit-token", "Audit Token Key");
@@ -572,7 +578,7 @@ public class SigningJobProcessorTests
     }
 
     [Fact]
-    public async Task ProcessJob_KeyAccessError_NoAutomaticRetry()
+    public async Task ProcessJob_CredentialFailure_DoesNotRetrySigning()
     {
         // Arrange — prove the processor does NOT attempt retry loops
         var job = new SigningJob("test.dll", ArtifactType.Dll);
@@ -581,24 +587,27 @@ public class SigningJobProcessorTests
         job.StartProcessing();
 
         var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
-        var keyAccess = new FakeKeyAccessProvider(success: false, errorMessage: "Token unavailable");
-        var signingTool = new FakeSigningTool(success: true, timestampSucceeded: true);
+        var keyAccess = new FakeKeyAccessProvider(success: true);
+        var signingTool = new FakeSigningTool(
+            success: false,
+            timestampSucceeded: false,
+            errorMessage: "PKCS#11 tokenPin=fake-test-pin CKR_PIN_LOCKED");
         var verificationTool = new FakeVerificationTool(isSigned: true);
         var storage = new FakeArtifactStorage();
         var keyAccessState = new KeyAccessState("key-5", "Test Key 5");
 
-        // Track how many times TrySelectKey is called
-        int callCount = 0;
-        var trackingKeyAccess = new TrackingKeyAccessProvider(keyAccess, () => callCount++);
+        int keyAccessCount = 0;
+        var trackingKeyAccess = new TrackingKeyAccessProvider(keyAccess, () => keyAccessCount++);
 
         var processor = new SigningJobProcessor(scanner, trackingKeyAccess, signingTool, verificationTool, storage,
             new TestSigningPermissionAuthorization());
 
         // Act
-        var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
+        _ = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
 
-        // Assert — exactly one call, no automatic retry
-        Assert.Equal(1, callCount);
+        // Assert — one signing attempt, no retry and no extra token session
+        Assert.Equal(1, signingTool.SignCallCount);
+        Assert.Equal(0, keyAccessCount);
         Assert.True(keyAccessState.IsLocked);
     }
 
@@ -651,7 +660,6 @@ public class SigningJobProcessorTests
 
         var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
         var keyAccess = new SequencedKeyAccessProvider(
-            new KeyAccessResult(true, "test-key"),
             new KeyAccessResult(false, null, "PKCS#11 token unavailable"));
         var signingTool = new FakeSigningTool(success: false, timestampSucceeded: false);
         var verificationTool = new FakeVerificationTool(isSigned: true);
@@ -672,7 +680,7 @@ public class SigningJobProcessorTests
 
         Assert.Equal(SigningJobStatus.BlockedByTokenState, result);
         Assert.True(keyAccessState.IsLocked);
-        Assert.Equal(2, keyAccess.CallCount);
+        Assert.Equal(1, keyAccess.CallCount);
         Assert.Contains(audit.AuditRecords, record =>
             record.EventType == AuditEventTypes.TokenSoftLock &&
             record.Metadata!["stage"]!.Equals("PostSigningKeyAccess"));
@@ -713,7 +721,7 @@ public class SigningJobProcessorTests
 
         Assert.Equal(SigningJobStatus.BlockedByTokenState, result);
         Assert.True(keyAccessState.IsLocked);
-        Assert.Equal(1, keyAccessCalls);
+        Assert.Equal(0, keyAccessCalls);
         Assert.DoesNotContain("jsign-test-pin", keyAccessState.SanitizedSummary ?? string.Empty);
         var tokenSoftLock = Assert.Single(audit.AuditRecords,
             record => record.EventType == AuditEventTypes.TokenSoftLock);
@@ -754,7 +762,9 @@ public class SigningJobProcessorTests
 
         Assert.Equal(SigningJobStatus.Failed, result);
         Assert.False(keyAccessState.IsLocked);
-        Assert.Equal(2, keyAccessCalls);
+        // The signing tool already performed the token validation; only the
+        // post-failure recheck touches the provider.
+        Assert.Equal(1, keyAccessCalls);
     }
 
     [Theory]
@@ -788,7 +798,7 @@ public class SigningJobProcessorTests
 
         Assert.Equal(SigningJobStatus.BlockedByTokenState, result);
         Assert.True(keyAccessState.IsLocked);
-        Assert.Equal(1, keyAccessCalls);
+        Assert.Equal(0, keyAccessCalls);
     }
 
     [Fact]
@@ -2439,9 +2449,12 @@ internal class FakeSigningTool : ISigningTool
 
     public SigningTarget? LastTarget { get; private set; }
 
+    public int SignCallCount { get; private set; }
+
     public Task<SigningResult> SignAsync(string filePath, ArtifactType artifactType, SigningTarget target, CancellationToken cancellationToken = default)
     {
         LastTarget = target;
+        SignCallCount++;
         return Task.FromResult(new SigningResult(
             filePath,
             _success,

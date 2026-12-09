@@ -51,7 +51,7 @@ public sealed class Pkcs11ModuleCandidatesServiceTests
 
         Assert.False(result.Succeeded);
         Assert.Empty(result.Paths);
-        Assert.Contains("unexpected response", result.Error);
+        Assert.Contains("HTTP 503", result.Error);
     }
 
     private sealed class StubHandler(

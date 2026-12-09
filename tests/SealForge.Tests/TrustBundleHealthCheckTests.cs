@@ -73,7 +73,7 @@ public sealed class TrustBundleHealthCheckTests
 
         Assert.Equal(HealthStatus.Degraded, result.Status);
         Assert.Equal(0, result.Data["caCount"]);
-        Assert.Contains("unavailable", (string)result.Data["reason"], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("worker unreachable", (string)result.Data["reason"], StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

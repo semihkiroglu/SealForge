@@ -123,7 +123,7 @@ public sealed class LdapErrorDescriptionTests
         var message = LdapError.Describe(exception);
 
         Assert.Contains("LDAP result 81", message, StringComparison.Ordinal);
-        Assert.Contains("connection was lost", message, StringComparison.Ordinal);
+        Assert.Contains("lost the directory connection", message, StringComparison.Ordinal);
         Assert.DoesNotContain("busy", message, StringComparison.Ordinal);
     }
 

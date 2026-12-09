@@ -838,9 +838,11 @@ public sealed class AdminUserManagementServiceTests
         {
             ListResult = new LdapDirectoryListResult(true, null,
             [
+                // The DN is the stable match key before an immutable ID is
+                // known; the directory renames the username and display name.
                 new LdapDirectoryAccount(
                     "new.user",
-                    "CN=New User,DC=corp,DC=test",
+                    "CN=Old User,DC=corp,DC=test",
                     "New Display",
                     "9d8f7c1e-2a3b-4c5d-8e9f-0a1b2c3d4e5f")
             ])
@@ -859,7 +861,7 @@ public sealed class AdminUserManagementServiceTests
         Assert.True(result.Succeeded);
         Assert.Equal(1, result.Updated);
         Assert.Equal("new.user", identity.Username);
-        Assert.Equal("CN=New User,DC=corp,DC=test", identity.DistinguishedName);
+        Assert.Equal("CN=Old User,DC=corp,DC=test", identity.DistinguishedName);
         Assert.Equal("9d8f7c1e-2a3b-4c5d-8e9f-0a1b2c3d4e5f", identity.DirectoryObjectId);
         Assert.Equal("New Display", target.DisplayName);
         Assert.NotEqual(stamp, target.SecurityStamp);

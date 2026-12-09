@@ -168,6 +168,21 @@ internal sealed class UiUserManagementService : IUserManagementService
         => Task.FromResult(UserManagementResult.Failure("Not exercised by this render test."));
 }
 
+internal sealed class UiLdapUserSyncService : ILdapUserSyncService
+{
+    public Task<LdapSyncResult> SyncRealmAsync(
+        Guid realmId,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(LdapSyncResult.Failure(
+            "LDAP directory sync is not configured in this render test."));
+
+    public Task<LdapSyncResult> SyncUserAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(LdapSyncResult.Failure(
+            "LDAP directory sync is not configured in this render test."));
+}
+
 internal sealed class UiLdapDirectoryService : ILdapDirectoryService
 {
     public Task<LdapConnectionTestResult> TestConnectionAsync(

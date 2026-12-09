@@ -101,7 +101,8 @@ public sealed class LdapRealmsUiTests
         await using var page = await PageFixture.CreateAsync();
 
         await page.OpenCreateDialogAsync();
-        Assert.Equal("389", page.Field("Port").GetState(x => x.Value));
+        // New realms default to the recommended LDAPS transport.
+        Assert.Equal("636", page.Field("Port").GetState(x => x.Value));
         await page.SetFieldAsync("Port", string.Empty);
         await page.ClickCreateAsync();
 
@@ -374,7 +375,8 @@ public sealed class LdapRealmsUiTests
         var gridItems = dialog.QuerySelectorAll(".mud-grid .mud-grid-item");
         var expectedLabels = new[]
         {
-            "Name *", "LDAP Server *", "Port *", "Base DN", "Bind identity", "Bind Secret", "Search Filter"
+            "Name *", "LDAP Server *", "Port *", "Transport *", "Base DN", "Bind identity",
+            "Bind Secret", "Search Filter"
         };
         Assert.Equal(expectedLabels.Length, gridItems.Length);
         for (var i = 0; i < expectedLabels.Length; i++)
@@ -392,13 +394,15 @@ public sealed class LdapRealmsUiTests
         Assert.Contains("mud-grid-item-xs-12", itemClasses[2]);
         Assert.Contains("mud-grid-item-md-4", itemClasses[2]);
         Assert.Contains("mud-grid-item-xs-12", itemClasses[3]);
-        Assert.DoesNotContain("mud-grid-item-sm-6", itemClasses[3]);
+        Assert.DoesNotContain("mud-grid-item-md-6", itemClasses[3]);
         Assert.Contains("mud-grid-item-xs-12", itemClasses[4]);
-        Assert.Contains("mud-grid-item-md-6", itemClasses[4]);
+        Assert.DoesNotContain("mud-grid-item-sm-6", itemClasses[4]);
         Assert.Contains("mud-grid-item-xs-12", itemClasses[5]);
         Assert.Contains("mud-grid-item-md-6", itemClasses[5]);
         Assert.Contains("mud-grid-item-xs-12", itemClasses[6]);
-        Assert.DoesNotContain("mud-grid-item-sm-6", itemClasses[6]);
+        Assert.Contains("mud-grid-item-md-6", itemClasses[6]);
+        Assert.Contains("mud-grid-item-xs-12", itemClasses[7]);
+        Assert.DoesNotContain("mud-grid-item-sm-6", itemClasses[7]);
 
         var baseDn = page.Field("Base DN");
         Assert.True(baseDn.ReadOnly);

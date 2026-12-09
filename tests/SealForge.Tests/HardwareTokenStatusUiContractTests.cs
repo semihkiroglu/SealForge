@@ -15,6 +15,7 @@ using SealForge.Web.Components.Pages.Admin;
 using SealForge.Web.Components.Pages.Admin.Health;
 using SealForge.Web.HealthChecks;
 using SealForge.Web.Services;
+using SealForge.Web.Ui;
 using System.Net;
 using System.Net.Http.Json;
 using HealthPage = SealForge.Web.Components.Pages.Admin.Health.Index;
@@ -449,14 +450,15 @@ public sealed class HardwareTokenStatusUiContractTests
         Assert.DoesNotContain("leave blank to block signing", signingContent.TextContent);
         Assert.Contains("Timestamp authority URL", signingContent.TextContent);
         Assert.True(signingContent.InnerHtml.IndexOf("token-pin-input", StringComparison.Ordinal) <
-                    signingContent.InnerHtml.IndexOf("Persist encrypted PIN/key", StringComparison.Ordinal));
+                    signingContent.InnerHtml.IndexOf("PIN lifetime", StringComparison.Ordinal));
         Assert.Single(signingContent.QuerySelectorAll("button[aria-label='Save timestamp authority']"));
         Assert.Single(signingContent.QuerySelectorAll("button[aria-label='Edit PIN']"));
 
-        // Persist toggle writes through immediately; no separate save step.
-        var persistSwitch = cut.FindComponents<MudSwitch<bool>>()
-            .Single(toggle => toggle.Instance.Label == "Persist encrypted PIN/key across restarts");
-        await cut.InvokeAsync(() => persistSwitch.Instance.ValueChanged.InvokeAsync(true));
+        // PIN lifetime writes through immediately; no separate save step.
+        var lifetime = cut.FindComponents<MudSelect<PinPersistenceMode>>()
+            .Single(select => select.Instance.Label == "PIN lifetime");
+        await cut.InvokeAsync(() =>
+            lifetime.Instance.ValueChanged.InvokeAsync(PinPersistenceMode.AcrossRestarts));
         cut.WaitForAssertion(() => Assert.Single(tokenConfig.SettingsUpdates));
         Assert.True(tokenConfig.SettingsUpdates[0].PinPersist);
 

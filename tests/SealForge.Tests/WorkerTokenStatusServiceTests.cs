@@ -62,7 +62,7 @@ public sealed class WorkerTokenStatusServiceTests
 
         Assert.Equal(HardwareTokenStatus.Unavailable, result.Status);
         Assert.True(result.IsTransportFailure);
-        Assert.Contains("unexpected response", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("HTTP 503", result.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     private static HttpClient CreateClient(

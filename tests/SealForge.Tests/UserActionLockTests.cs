@@ -216,16 +216,16 @@ public sealed class UserActionLockTests
     }
 
     [Fact]
-    public async Task EditUser_LdapUsernameIsReadOnly()
+    public async Task LdapUser_ShowsDirectoryManagedIdentityAndSyncInsteadOfLocalEdit()
     {
         await using var page = await PageFixture.CreateAsync(seedLocalIdentity: false);
 
-        await page.Button("Edit User").ClickAsync(new MouseEventArgs());
+        Assert.DoesNotContain(page.Cut.FindAll("button"),
+            button => button.TextContent.Trim() == "Edit User");
+        Assert.Equal("Sync from realm", page.Button("Sync from realm").TextContent.Trim());
 
-        page.Cut.WaitForAssertion(() =>
-            Assert.NotEmpty(page.Cut.FindAll("[role='dialog'][aria-label='Edit User']")));
-        Assert.True(page.EditFieldInput("Username").HasAttribute("disabled"));
-        Assert.Contains("Managed by the directory", page.Cut.Markup);
+        await page.OpenMfaTabAsync();
+        Assert.Contains("Managed by the directory for this realm.", page.Cut.Markup);
     }
 
     [Fact]

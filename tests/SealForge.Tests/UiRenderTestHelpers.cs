@@ -28,6 +28,7 @@ internal static class UiRenderTestHelpers
         context.Services.AddSingleton<IPagePollingTimerFactory>(pollingTimers);
         context.Services.AddSingleton(pollingTimers);
         context.Services.AddSingleton<ILdapDirectoryService>(new UiLdapDirectoryService());
+        context.Services.AddSingleton<ILdapUserSyncService>(new UiLdapUserSyncService());
         context.Services.AddScoped<SigningJobActions>();
         context.Services.AddSingleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService());
         context.Services.AddSingleton<NupkgInnerSigningPreflight>();
