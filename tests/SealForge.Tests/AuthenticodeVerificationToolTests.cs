@@ -222,7 +222,9 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
     [UnixFact]
     public async Task VerifyAsync_NuGetPackageUsesDotnetNugetVerifyAll()
     {
-        var packagePath = await WriteNupkgAsync("signed.nupkg", timestamped: true);
+        var packagePath = Path.Combine(_tempDirectory, "signed.nupkg");
+        var timestampBundle = await NuGetTestPackageFactory.CreateTimestampedAsync(
+            Path.Combine(_tempDirectory, "tsa"), packagePath);
         var trustStorePath = await WriteFileAsync("trusted-ca.pem", "fixture-ca");
         var argumentsPath = Path.Combine(_tempDirectory, "dotnet-arguments.txt");
         var dotnetPath = await WriteExecutableAsync(
@@ -236,13 +238,13 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
             OsslsigncodeExecutablePath = "/unused/osslsigncode",
             DotnetExecutablePath = dotnetPath,
             TrustedCertificateBundlePath = trustStorePath,
-            TimestampCertificateBundlePath = trustStorePath
+            TimestampCertificateBundlePath = timestampBundle
         }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
         var result = await tool.VerifyAsync(packagePath, ArtifactType.Nupkg, ExpectedLeafFingerprint, CancellationToken.None);
         var arguments = await File.ReadAllLinesAsync(argumentsPath);
 
-        Assert.True(result.IsSigned);
+        Assert.True(result.IsSigned, result.Detail ?? result.Message);
         Assert.Equal("nuget", arguments[0]);
         Assert.Equal("verify", arguments[1]);
         Assert.Equal(packagePath, arguments[2]);

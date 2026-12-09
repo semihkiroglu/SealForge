@@ -286,9 +286,11 @@ verification.
 For NuGet packages, the worker invokes the equivalent of the following command.
 The worker mounts `code-signing-store` at the NuGet system code-signing path,
 so the verifier uses the built-in SDK code-signing roots plus
-`trust/code-signing/`. NuGet's timestamp trust roots are always the SDK
-`timestampctl.pem`; operator-specific TSA roots are not configurable for this
-verifier and must be covered by the SDK bundle.
+`trust/code-signing/`. After the SDK accepts the package signature, the worker
+parses `.signature.p7s`, decodes the RFC 3161 token, verifies it over the
+package signer signature, and builds the TSA chain against
+`timestamp-ca-bundle.pem` with custom-root trust. The SDK timestamp roots are
+therefore not the timestamp policy for NuGet packages; the operator bundle is.
 
 ```bash
 EXPECTED_SIGNER_SHA256='<64-character SHA-256 fingerprint of the permission certificate>'

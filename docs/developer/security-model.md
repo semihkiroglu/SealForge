@@ -212,19 +212,18 @@ exists.
 - NUPKG artifacts are verified with `dotnet nuget verify --all <artifact.nupkg>`
   using the isolated code-signing store at the NuGet system bundle path.
   NuGet's CLI accepts a package without a timestamp, so the worker additionally
-  parses `.signature.p7s` and requires the RFC 3161 timestamp unsigned
-  attribute (`1.2.840.113549.1.9.16.2.14`); its absence fails with
-  `TIMESTAMP_UNTRUSTED`. The signing command requests Jsign
-  `--tsmode RFC3161` for NUPKG so the timestamp is emitted as that standard
-  unsigned attribute instead of a legacy Authenticode counter-signature.
+  parses `.signature.p7s`, decodes the RFC 3161 timestamp unsigned attribute
+  (`1.2.840.113549.1.9.16.2.14`), verifies the token over the package signer
+  signature and builds the TSA chain against `timestamp-ca-bundle.pem` with
+  custom-root trust. Missing, malformed or untrusted timestamps fail with
+  `TIMESTAMP_UNTRUSTED`. The signing command requests Jsign `--tsmode RFC3161`
+  for NUPKG so the timestamp is emitted as that standard unsigned attribute
+  instead of a legacy Authenticode counter-signature.
 - NUPKG inner-signing limits are enforced before a job is queued. A signing
   permission chooses whether an exceedance is rejected, held for administrator
   approval, or allowed up to hard safety ceilings. An approved override is
   stored on that one job; the worker still enforces the hard ceilings and
   re-authorizes every inner-file signing step.
-- The NuGet verifier always uses the SDK `timestampctl.pem` for timestamp
-  trust. An operator-specific timestamp CA cannot be injected for NUPKG
-  verification; this is a documented limit of the SDK verifier.
 - Revocation checking is weak. `dotnet nuget verify` uses its default
   `allowUnknownRevocation` policy, so a revoked certificate can pass when no
   CRL/OCSP response is available; `osslsigncode` is not configured for

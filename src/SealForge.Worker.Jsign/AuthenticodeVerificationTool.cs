@@ -270,6 +270,16 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
                 "The configured dotnet executable is unavailable.");
         }
 
+        var timestampBundlePath = _options.TimestampCertificateBundlePath;
+        if (string.IsNullOrWhiteSpace(timestampBundlePath) || !File.Exists(timestampBundlePath))
+        {
+            return Failure(
+                filePath,
+                SigningErrorCode.TRUST_BUNDLE_UNAVAILABLE,
+                "Timestamp verification trust bundle is unavailable.",
+                "The configured timestamp trust bundle is unavailable.");
+        }
+
         var startInfo = CreateProcessStartInfo(_options.DotnetExecutablePath);
         startInfo.ArgumentList.Add("nuget");
         startInfo.ArgumentList.Add("verify");
@@ -293,34 +303,17 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
 
         if (result.Success)
         {
-            bool hasTimestamp;
-            try
-            {
-                hasTimestamp = HasRfc3161Timestamp(filePath);
-            }
-            catch (Exception ex)
+            if (!NuGetTimestampTrustVerifier.TryVerify(filePath, timestampBundlePath, out var timestampError))
             {
                 _logger.LogWarning(
-                    "NuGet package signature timestamp could not be inspected for {FilePath}: {Detail}",
+                    "NuGet package timestamp is not trusted for {FilePath}: {Detail}",
                     filePath,
-                    ex.Message);
+                    timestampError);
                 return Failure(
                     filePath,
                     SigningErrorCode.TIMESTAMP_UNTRUSTED,
-                    "NuGet package signature timestamp could not be verified.",
-                    ex.Message);
-            }
-
-            if (!hasTimestamp)
-            {
-                _logger.LogWarning(
-                    "NuGet package signature has no RFC 3161 timestamp for {FilePath}.",
-                    filePath);
-                return Failure(
-                    filePath,
-                    SigningErrorCode.TIMESTAMP_UNTRUSTED,
-                    "NuGet package signature has no trusted RFC 3161 timestamp.",
-                    "The package signature does not contain an RFC 3161 timestamp unsigned attribute.");
+                    "NuGet package signature timestamp could not be verified against the configured trust bundle.",
+                    timestampError);
             }
 
             return new VerificationResult(
@@ -340,42 +333,6 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
             "NuGet package signature verification failed.",
             result.CombinedOutput,
             cancellationToken);
-    }
-
-    private static bool HasRfc3161Timestamp(string packagePath)
-    {
-        using var archive = ZipFile.OpenRead(packagePath);
-        var signatureEntry = archive.GetEntry(".signature.p7s");
-        if (signatureEntry is null)
-            return false;
-
-        using var entryStream = signatureEntry.Open();
-        using var signatureStream = new MemoryStream();
-        var buffer = new byte[81920];
-        int read;
-        while ((read = entryStream.Read(buffer, 0, buffer.Length)) > 0)
-        {
-            if (signatureStream.Length + read > MaxSignatureEntryBytes)
-                return false;
-            signatureStream.Write(buffer, 0, read);
-        }
-
-        var signedCms = new SignedCms();
-        signedCms.Decode(signatureStream.ToArray());
-        if (signedCms.SignerInfos.Count == 0)
-            return false;
-
-        var unsignedAttributes = signedCms.SignerInfos[0].UnsignedAttributes;
-        if (unsignedAttributes is null)
-            return false;
-
-        foreach (CryptographicAttributeObject attribute in unsignedAttributes)
-        {
-            if (attribute.Oid.Value == Rfc3161TimestampAttributeOid)
-                return true;
-        }
-
-        return false;
     }
 
     private static ProcessStartInfo CreateProcessStartInfo(string executablePath) => new()
