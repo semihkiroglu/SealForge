@@ -310,6 +310,20 @@ public class Worker : BackgroundService
                 return;
             }
 
+            // A retryable soft-lock can be requeued as soon as this status
+            // commits. Remove the attempt copy under the job lock first, or the
+            // retry would reuse a copy that may already contain signed inner
+            // files. Failure aborts the transaction (job stays recoverable).
+            if (finalStatus == SigningJobStatus.BlockedByTokenState &&
+                !string.IsNullOrWhiteSpace(job.InputArtifactReference))
+            {
+                await services.GetRequiredService<IArtifactStorage>()
+                    .DeleteProcessingCopyForJobAsync(
+                        job.InputArtifactReference,
+                        job.Id.ToString("N"),
+                        CancellationToken.None);
+            }
+
             if (!await AlignLeaseConcurrencyValuesAsync(
                     dbContext, job, _workerId, SigningJobStatus.Processing, CancellationToken.None))
                 return;
