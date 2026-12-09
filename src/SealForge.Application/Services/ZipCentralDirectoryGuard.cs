@@ -197,6 +197,12 @@ public static class ZipCentralDirectoryGuard
                 return false;
             }
 
+            if (diskStart != 0)
+            {
+                error = "Multi-disk ZIP archives are not accepted.";
+                return false;
+            }
+
             var variableLength = (long)nameLength + extraLength + commentLength;
             if (directorySize - consumed < variableLength)
             {

@@ -56,6 +56,7 @@ public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
     public const string ExpectedManufacturerArgument = "--expected-manufacturer";
     private const string TrustedRootsEnvironmentVariable = "SEALFORGE_PKCS11_TRUSTED_ROOTS";
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ProbeDrainTimeout = TimeSpan.FromSeconds(2);
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 
     public async Task<Pkcs11StatusChildResponse> ProbeAsync(
@@ -92,8 +93,8 @@ public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
         try
         {
             await process.WaitForExitAsync(timeout.Token);
-            var (stdout, truncated) = await stdoutTask;
-            _ = await stderrTask;
+            var (stdout, truncated) = await stdoutTask.WaitAsync(ProbeDrainTimeout);
+            _ = await stderrTask.WaitAsync(ProbeDrainTimeout);
 
             if (truncated || process.ExitCode != 0)
             {

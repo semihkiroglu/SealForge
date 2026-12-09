@@ -99,7 +99,8 @@ public sealed class StaleProcessingJobRecoveryService(
         DateTimeOffset nullLeaseCutoff,
         CancellationToken cancellationToken)
     {
-        var claimUntil = now.AddMinutes(30);
+        var claimNow = DateTimeOffset.UtcNow;
+        var claimUntil = claimNow.AddMinutes(30);
         if (db.Database.IsRelational())
         {
             var claimed = await db.SigningJobs
@@ -117,7 +118,7 @@ public sealed class StaleProcessingJobRecoveryService(
                 .ExecuteUpdateAsync(
                     setters => setters
                         .SetProperty(job => job.LeasedBy, recoveryOwner)
-                        .SetProperty(job => job.LeasedAt, now)
+                        .SetProperty(job => job.LeasedAt, claimNow)
                         .SetProperty(job => job.LeaseExpiresAt, claimUntil),
                     cancellationToken);
             return claimed == 1;
@@ -146,15 +147,6 @@ public sealed class StaleProcessingJobRecoveryService(
         string recoveryOwner,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            await storage.CleanupJobOutputsAsync(job.Id.ToString("N"), CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Could not clear previous outputs for stale job {JobId}.", job.Id);
-        }
-
         if (string.IsNullOrWhiteSpace(job.InputArtifactReference) ||
             string.IsNullOrWhiteSpace(job.CertificateFingerprint))
         {
@@ -266,23 +258,61 @@ public sealed class StaleProcessingJobRecoveryService(
         }
 
         var fileHash = await ComputeSha256HashAsync(processingPath, cancellationToken);
-        var outputReference = await storage.StoreForJobAsync(
+
+        // Lock the job row first so another recovery attempt cannot publish or
+        // delete this job's output while this one is finalizing. The ownership
+        // read after the lock is stable for the whole transaction.
+        await using var publishTransaction = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        string? outputReference = null;
+        if (publishTransaction is not null)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $@"SELECT 1 FROM signing_jobs WHERE ""Id"" = {job.Id} FOR UPDATE",
+                cancellationToken);
+            var dbLease = await db.SigningJobs
+                .AsNoTracking()
+                .Where(candidate => candidate.Id == job.Id)
+                .Select(candidate => new { candidate.Status, candidate.LeasedBy })
+                .SingleOrDefaultAsync(cancellationToken);
+            if (dbLease is not { Status: SigningJobStatus.Processing } ||
+                !string.Equals(dbLease.LeasedBy, recoveryOwner, StringComparison.Ordinal))
+            {
+                logger.LogInformation(
+                    "Skipped recovered job {JobId}; its recovery claim was taken over.",
+                    job.Id);
+                await publishTransaction.RollbackAsync(cancellationToken);
+                return false;
+            }
+
+            // Share-lock every mutable authorization dependency. A concurrent
+            // revoke/disable waits for this transaction.
+            if (job.SigningAssignmentId is { } publishAssignmentId)
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $@"SELECT 1 FROM signing_permissions WHERE ""Id"" = {publishAssignmentId} FOR SHARE",
+                    cancellationToken);
+            }
+            if (job.TokenCertificateId is { } certificateId)
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $@"SELECT 1 FROM token_certificates WHERE ""Id"" = {certificateId} FOR SHARE",
+                    cancellationToken);
+            }
+            if (job.RegisteredTokenId is { } tokenId)
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $@"SELECT 1 FROM registered_tokens WHERE ""Id"" = {tokenId} FOR SHARE",
+                    cancellationToken);
+            }
+        }
+
+        outputReference = await storage.StoreForJobAsync(
             processingPath,
             "output",
             job.Id.ToString("N"),
             cancellationToken);
-
-        // Lock the permission row across the final check and the ready write so
-        // a concurrent revoke cannot land inside that window.
-        await using var publishTransaction = db.Database.IsRelational()
-            ? await db.Database.BeginTransactionAsync(cancellationToken)
-            : null;
-        if (publishTransaction is not null && job.SigningAssignmentId is { } publishAssignmentId)
-        {
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $@"SELECT 1 FROM signing_permissions WHERE ""Id"" = {publishAssignmentId} FOR UPDATE",
-                cancellationToken);
-        }
 
         var publishPermission = await ReadPermissionAsync(job, cancellationToken);
         if (!publishPermission.IsAuthorized ||
@@ -292,7 +322,8 @@ public sealed class StaleProcessingJobRecoveryService(
                 await publishTransaction.RollbackAsync(cancellationToken);
             try
             {
-                await storage.DeleteAsync(outputReference, CancellationToken.None);
+                if (outputReference is not null)
+                    await storage.DeleteAsync(outputReference, CancellationToken.None);
             }
             catch
             {
@@ -307,7 +338,7 @@ public sealed class StaleProcessingJobRecoveryService(
             return false;
         }
 
-        job.RecoverVerifiedOutput(outputReference, recoveryOwner);
+        job.RecoverVerifiedOutput(outputReference!, recoveryOwner);
         var evidenceMetadata = new Dictionary<string, object?>
         {
             ["recoveredAfterLeaseExpiry"] = true,

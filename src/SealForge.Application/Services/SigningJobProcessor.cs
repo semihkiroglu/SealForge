@@ -335,11 +335,10 @@ public class SigningJobProcessor
                 return await DenyPermissionAsync(job, cancellationToken);
             }
 
-            // 8. Mark ready for download
-            job.MarkReadyForDownload(artifactReference);
-
-            // Compute file hash for audit evidence (SHA256 of final signed artifact)
+            // 8. Compute the hash before marking ready, so a hash failure is
+            // still a normal Processing -> Failed transition.
             var fileHash = await ComputeSha256HashAsync(processingPath, cancellationToken);
+            job.MarkReadyForDownload(artifactReference);
 
             // The final verifier has bound the output signer to this permission fingerprint.
             var evidenceMetadata = BuildBaseMetadata(job, "ReadyForDownload", null);

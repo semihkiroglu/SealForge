@@ -160,8 +160,13 @@ exists.
   the key-access changes are saved in one transaction; uploaded input deletion
   follows that commit. Before that write the worker locks the signing-assignment
   row, re-authorizes the immutable target and saves either readiness or a
-  denial audit, so a concurrent revoke cannot land inside the final window. A
-  denial clears the output reference and deletes the stored artifact.
+  denial audit, so a concurrent revoke cannot land inside the final window. The
+  job row is locked first (`FOR UPDATE`), then the permission, certificate and
+  token rows are share-locked (`FOR SHARE`) for the transaction. A denial
+  clears the output reference and deletes the stored artifact. Principal
+  disablement (`users`/`api_clients`) does not take part in that row lock; a
+  job may therefore still be published during that window, but both download
+  endpoints re-authorize the job and refuse to serve it.
 - A token or certificate migration re-checks the acting administrator
   immediately before saving. A role or session revoked while the worker was
   responding aborts the change.

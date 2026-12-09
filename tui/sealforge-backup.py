@@ -235,12 +235,16 @@ def write_archive(stream, manifest, env, compose_files, dump, entries):
                     archive.addfile(member, data)
 
 
-def read_archive(stream, destination=None, dump=None):
+def read_archive(stream, destination=None, dump=None, restore_mode=False, dump_limit=None):
     """Validate every entry without using tar's pathname, owner or link extraction."""
     with tarfile.open(fileobj=stream, mode="r|") as archive:
         first = archive.next()
         require(first and first.name == "manifest.json" and first.isreg(), "Invalid backup manifest.")
         manifest = read_manifest(read_small(archive.extractfile(first)))
+        if restore_mode and manifest["format"] < FORMAT:
+            require(False,
+                    "This backup predates the 1.0.0 volume layout and cannot be activated by this "
+                    "installer. Restore it with the release that produced it, then upgrade.")
         if manifest["format"] >= FORMAT:
             volumes = VOLUMES
             protector = PROTECTOR
@@ -283,6 +287,9 @@ def read_archive(stream, destination=None, dump=None):
                 continue
             if name == "database.dump":
                 require(member.isreg() and member.size > 5, "Missing PostgreSQL archive.")
+                if dump_limit is not None:
+                    require(member.size <= dump_limit,
+                            "Not enough free space for the database dump.")
                 with archive.extractfile(member) as data:
                     header = data.read(5)
                     require(header == b"PGDMP", "Invalid PostgreSQL archive.")
@@ -746,12 +753,11 @@ def restore(backup, destination, installer, replace):
     created = []
     try:
         with tempfile.TemporaryFile(dir=parent) as dump:
+            dump_limit = max(0, shutil.disk_usage(parent).free - (64 * 1024 * 1024))
             with decrypted(backup) as archive:
-                manifest, values = read_archive(archive, allocate, dump)
+                manifest, values = read_archive(
+                    archive, allocate, dump, restore_mode=True, dump_limit=dump_limit)
             require(manifest["arch"] == platform.machine(), "Restore requires the original host architecture.")
-            require(manifest["format"] >= FORMAT,
-                    "This backup predates the 1.0.0 volume layout and cannot be activated by this "
-                    "installer. Restore it with the release that produced it, then upgrade.")
             verify_recipe(manifest, installer)
             require(values.get("POSTGRES_USER") and values.get("POSTGRES_PASSWORD") and values.get("WORKER_DB_PASSWORD"),
                     "Database credentials are missing from the backup.")

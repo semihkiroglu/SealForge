@@ -215,11 +215,49 @@ public class Worker : BackgroundService
             await using var finalTransaction = dbContext.Database.IsRelational()
                 ? await dbContext.Database.BeginTransactionAsync(CancellationToken.None)
                 : null;
-            if (finalTransaction is not null && job.SigningAssignmentId is { } finalAssignmentId)
+            if (finalTransaction is not null)
             {
+                // Lock the job row first: stale recovery claims and final writes
+                // serialize on it, and the ownership read below is then stable
+                // for the whole transaction.
                 await dbContext.Database.ExecuteSqlInterpolatedAsync(
-                    $@"SELECT 1 FROM signing_permissions WHERE ""Id"" = {finalAssignmentId} FOR UPDATE",
+                    $@"SELECT 1 FROM signing_jobs WHERE ""Id"" = {job.Id} FOR UPDATE",
                     CancellationToken.None);
+                var dbLease = await dbContext.SigningJobs
+                    .AsNoTracking()
+                    .Where(candidate => candidate.Id == job.Id)
+                    .Select(candidate => new { candidate.Status, candidate.LeasedBy })
+                    .SingleOrDefaultAsync(CancellationToken.None);
+                if (dbLease is not { Status: SigningJobStatus.Processing } ||
+                    !string.Equals(dbLease.LeasedBy, _workerId, StringComparison.Ordinal))
+                {
+                    _logger.LogWarning(
+                        "Job {JobId} lost its lease before the final write; abandoning it. WorkerId: {WorkerId}",
+                        job.Id, _workerId);
+                    return;
+                }
+
+                // Share-lock every mutable authorization dependency for the rest
+                // of the transaction. A concurrent revoke/disable waits until
+                // either the ready write or the denial is committed.
+                if (job.SigningAssignmentId is { } finalAssignmentId)
+                {
+                    await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                        $@"SELECT 1 FROM signing_permissions WHERE ""Id"" = {finalAssignmentId} FOR SHARE",
+                        CancellationToken.None);
+                }
+                if (job.TokenCertificateId is { } certificateId)
+                {
+                    await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                        $@"SELECT 1 FROM token_certificates WHERE ""Id"" = {certificateId} FOR SHARE",
+                        CancellationToken.None);
+                }
+                if (job.RegisteredTokenId is { } tokenId)
+                {
+                    await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                        $@"SELECT 1 FROM registered_tokens WHERE ""Id"" = {tokenId} FOR SHARE",
+                        CancellationToken.None);
+                }
             }
 
             if (finalStatus == SigningJobStatus.ReadyForDownload)

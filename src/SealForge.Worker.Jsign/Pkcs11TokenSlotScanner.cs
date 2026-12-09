@@ -447,6 +447,7 @@ public sealed class IsolatedPkcs11TokenSlotChildProcess : IPkcs11TokenSlotChildP
 {
     public const string ChildArgument = "--pkcs11-token-slots-child";
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ProbeDrainTimeout = TimeSpan.FromSeconds(2);
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 
     public async Task<Pkcs11ChildScanResponse> ScanAsync(
@@ -464,8 +465,8 @@ public sealed class IsolatedPkcs11TokenSlotChildProcess : IPkcs11TokenSlotChildP
         try
         {
             await process.WaitForExitAsync(timeout.Token);
-            var (stdout, truncated) = await stdoutTask;
-            _ = await stderrTask;
+            var (stdout, truncated) = await stdoutTask.WaitAsync(ProbeDrainTimeout);
+            _ = await stderrTask.WaitAsync(ProbeDrainTimeout);
 
             if (truncated || process.ExitCode != 0)
             {
