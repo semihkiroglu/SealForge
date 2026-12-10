@@ -11,6 +11,7 @@
 @inject NavigationManager Navigation
 @inject ILogger<Notifications> Logger
 @inject IStringLocalizer<SharedResource> Localizer
+@inject NotificationMessageFormatter MessageFormatter
 
 <PageTitle>@Localizer["Notifications.PageTitle"]</PageTitle>
 <MudText Typo="Typo.h4" GutterBottom="true">@Localizer["Notifications.Title"]</MudText>
@@ -118,7 +119,7 @@
                              Value="@IsSelected(notification)"
                              ValueChanged="@(selected => SetSelected(notification, selected))"
                              Dense="true"
-                             aria-label="@Localizer["Notifications.SelectAria", DisplayMessage(notification)]" />
+                             aria-label="@Localizer["Notifications.SelectAria", MessageFormatter.Format(notification.Message, notification.JobStatus)]" />
             </MudTd>
         }
         <MudTd DataLabel="@Localizer["Notifications.Column.Notification"]">
@@ -129,7 +130,7 @@
                 }
                 <MudButton Variant="Variant.Text" Color="Color.Primary" Disabled="@_busy"
                            Class="@(notification.IsRead ? "sf-notification-history__link" : "sf-notification-history__link sf-notification-history__link--unread")"
-                           OnClick="@(() => OpenAsync(notification))">@DisplayMessage(notification)</MudButton>
+                           OnClick="@(() => OpenAsync(notification))">@MessageFormatter.Format(notification.Message, notification.JobStatus)</MudButton>
             </div>
         </MudTd>
         <MudTd DataLabel="@Localizer["Notifications.Column.Audience"]">
@@ -415,28 +416,6 @@
         _toDate = null;
         _validationMessage = null;
         await ReloadFirstPageAsync();
-    }
-
-    private string DisplayMessage(NotificationItem notification)
-    {
-        var key = notification.JobStatus switch
-        {
-            SigningJobStatus.ReadyForDownload => "Notifications.Message.SigningCompleted",
-            SigningJobStatus.Failed => "Notifications.Message.SigningFailed",
-            SigningJobStatus.Cancelled => "Notifications.Message.SigningCancelled",
-            SigningJobStatus.Rejected => "Notifications.Message.SigningRejected",
-            SigningJobStatus.BlockedByTokenState => "Notifications.Message.BlockedByTokenState",
-            SigningJobStatus.Expired => "Notifications.Message.SigningExpired",
-            SigningJobStatus.AwaitingPin => "Notifications.Message.AwaitingPin",
-            SigningJobStatus.PendingApproval => "Notifications.Message.PendingApproval",
-            _ => null
-        };
-        if (key is null)
-            return notification.Message;
-
-        var separator = notification.Message.IndexOf(": ", StringComparison.Ordinal);
-        var detail = separator >= 0 ? notification.Message[(separator + 2)..] : notification.Message;
-        return $"{Localizer[key]}: {detail}";
     }
 
     private Task OpenAsync(NotificationItem notification) => SetReadAsync(notification, isRead: true, open: true);

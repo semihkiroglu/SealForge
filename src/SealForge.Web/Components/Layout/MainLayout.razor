@@ -13,6 +13,7 @@
 @inject NavigationManager Navigation
 @inject ISnackbar Snackbar
 @inject IStringLocalizer<SharedResource> Localizer
+@inject NotificationMessageFormatter MessageFormatter
 
 <MudThemeProvider @bind-IsDarkMode="_isDarkMode" Theme="_theme" ObserveSystemDarkModeChange="false" />
 <MudDialogProvider />
@@ -108,7 +109,7 @@
                                                              Size="Size.Small"
                                                              Class="sf-notification-item__icon" />
                                                     <div class="sf-notification-item__content">
-                                                        <MudText Typo="Typo.body2">@notification.Message</MudText>
+                                                        <MudText Typo="Typo.body2">@MessageFormatter.Format(notification.Message, notification.JobStatus)</MudText>
                                                         <MudText Typo="Typo.caption" Class="mud-text-secondary">
                                                             @GetRelativeTime(notification.Timestamp)
                                                         </MudText>

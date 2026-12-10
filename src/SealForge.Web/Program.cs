@@ -120,6 +120,7 @@ builder.Services.AddScoped<IHealthWarningService, HealthWarningService>();
 builder.Services.AddScoped<IHealthWarningDataProvider, HealthWarningDataProvider>();
 builder.Services.AddScoped<ITokenHealthProvider, TokenHealthProvider>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
+builder.Services.AddScoped<NotificationMessageFormatter>();
 
 // Retention: periodic cleanup of expired artifacts
 builder.Services.AddSingleton<IArtifactRetentionService, ArtifactRetentionService>();

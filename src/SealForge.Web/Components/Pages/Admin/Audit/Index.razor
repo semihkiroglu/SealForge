@@ -1,8 +1,8 @@
 @page "/admin/audit"
-<PageTitle>Audit Log — SealForge</PageTitle>
 @using SealForge.Application
 @using System.Globalization
 @using Microsoft.EntityFrameworkCore
+@using Microsoft.Extensions.Localization
 @using SealForge.Application.Services
 @using SealForge.Domain.Entities
 @using SealForge.Infrastructure.Persistence
@@ -14,11 +14,14 @@
 @inject NavigationManager Navigation
 @inject DisplayTimeZoneFormatter DisplayTimeZone
 @inject SealForge.Application.Interfaces.IAdminActionAuthorizationService AdminAuthorization
+@inject IStringLocalizer<SharedResource> Localizer
 
-<MudText Typo="Typo.h4" GutterBottom="true">Audit Log</MudText>
+<PageTitle>@Localizer["AdminAudit.PageTitle"]</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">@Localizer["AdminAudit.Title"]</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
     <MudText Typo="Typo.body2" Class="mud-text-secondary">
-        Review and export sanitized administrative audit events.
+        @Localizer["AdminAudit.Description"]
     </MudText>
     <div class="d-flex flex-wrap align-center gap-2">
         <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
@@ -30,11 +33,11 @@
         <MudButton Variant="Variant.Outlined" Color="Color.Default"
                    StartIcon="@Icons.Material.Filled.Refresh"
                    Disabled="@isLoading"
-                   OnClick="RefreshAsync">Refresh</MudButton>
+                   OnClick="RefreshAsync">@Localizer["Common.Refresh"]</MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@isLoading"
                    StartIcon="@Icons.Material.Filled.Download"
                    OnClick="OpenExportDialog">
-            Export
+            @Localizer["AdminAudit.Export"]
         </MudButton>
     </div>
 </div>
@@ -44,16 +47,16 @@
     <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">
             <MudTextField @bind-Value="actorFilter" @bind-Value:after="LoadEventsAsync" Immediate="true"
-                          Label="Actor" Placeholder="Display name, username or actor type"
+                          Label="@Localizer["Common.Actor"]" Placeholder="@Localizer["AdminAudit.ActorPlaceholder"]"
                           Variant="Variant.Outlined" Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "audit-actor-search" }' />
-            <MudDatePicker @bind-Date="fromDate" @bind-Date:after="LoadEventsAsync" Variant="Variant.Outlined" Label="From" Class="sf-filter-field--sm" />
-            <MudDatePicker @bind-Date="toDate" @bind-Date:after="LoadEventsAsync" Variant="Variant.Outlined" Label="To" Class="sf-filter-field--sm" />
-            <MudAutocomplete T="string" @bind-Value="eventTypeFilter" @bind-Value:after="LoadEventsAsync" Variant="Variant.Outlined" Label="Event Type" Class="sf-filter-field"
+            <MudDatePicker @bind-Date="fromDate" @bind-Date:after="LoadEventsAsync" Variant="Variant.Outlined" Label="@Localizer["Common.From"]" Class="sf-filter-field--sm" />
+            <MudDatePicker @bind-Date="toDate" @bind-Date:after="LoadEventsAsync" Variant="Variant.Outlined" Label="@Localizer["Common.To"]" Class="sf-filter-field--sm" />
+            <MudAutocomplete T="string" @bind-Value="eventTypeFilter" @bind-Value:after="LoadEventsAsync" Variant="Variant.Outlined" Label="@Localizer["Common.EventType"]" Class="sf-filter-field"
                              SearchFunc="SearchEventTypes" ToStringFunc="@(s => s ?? string.Empty)"
                              Clearable="true" CoerceValue="false" ResetValueOnEmptyText="true" OpenOnFocus="true" />
-            <MudSelect @bind-Value="outcomeFilter" @bind-Value:after="LoadEventsAsync" Variant="Variant.Outlined" Label="Outcome" Class="sf-filter-field--sm">
-                <MudSelectItem Value="@string.Empty">All outcomes</MudSelectItem>
+            <MudSelect @bind-Value="outcomeFilter" @bind-Value:after="LoadEventsAsync" Variant="Variant.Outlined" Label="@Localizer["Common.Outcome"]" Class="sf-filter-field--sm">
+                <MudSelectItem Value="@string.Empty">@Localizer["AdminAudit.AllOutcomes"]</MudSelectItem>
                 <MudSelectItem Value="@AuditOutcomes.Started">@AuditOutcomes.Started</MudSelectItem>
                 <MudSelectItem Value="@AuditOutcomes.Success">@AuditOutcomes.Success</MudSelectItem>
                 <MudSelectItem Value="@AuditOutcomes.Failure">@AuditOutcomes.Failure</MudSelectItem>
@@ -65,7 +68,7 @@
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.ClearAll"
                        OnClick="@ClearFilters" Class="sf-filter-bar__clear">
-                Clear
+                @Localizer["Common.Clear"]
             </MudButton>
         </div>
     </MudPaper>
@@ -82,52 +85,53 @@
 }
 else if (!events.Any())
 {
-    <MudText Typo="Typo.body2" Class="mud-text-secondary">No audit events recorded for the selected filters.</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">@Localizer["AdminAudit.Empty.Filtered"]</MudText>
 }
 else
 {
     <MudTable Items="@events" Hover="true" Striped="true">
         <HeaderContent>
-            <MudTh>Time</MudTh>
-            <MudTh>Event type</MudTh>
-            <MudTh>Outcome</MudTh>
-            <MudTh>Actor</MudTh>
-            <MudTh Class="sf-table-actions-cell">Actions</MudTh>
+            <MudTh>@Localizer["Notifications.Column.Time"]</MudTh>
+            <MudTh>@Localizer["Common.EventType"]</MudTh>
+            <MudTh>@Localizer["Common.Outcome"]</MudTh>
+            <MudTh>@Localizer["Common.Actor"]</MudTh>
+            <MudTh Class="sf-table-actions-cell">@Localizer["Common.Actions"]</MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Time">@DisplayTimeZone.Format(context.OccurredAt)</MudTd>
-            <MudTd DataLabel="Event type">@(context.EventType ?? context.Category)</MudTd>
-            <MudTd DataLabel="Outcome">@context.Outcome</MudTd>
-            <MudTd DataLabel="Actor">
+            <MudTd DataLabel="@Localizer["Notifications.Column.Time"]">@DisplayTimeZone.Format(context.OccurredAt)</MudTd>
+            <MudTd DataLabel="@Localizer["Common.EventType"]">@(context.EventType ?? context.Category)</MudTd>
+            <MudTd DataLabel="@Localizer["Common.Outcome"]">@context.Outcome</MudTd>
+            <MudTd DataLabel="@Localizer["Common.Actor"]">
                 @if (context.ActorUserId is { } actorUserId &&
                      _userNames.TryGetValue(actorUserId, out var actorUserName))
                 {
                     <MudText Typo="Typo.body2">@actorUserName</MudText>
                     <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                        User · @(_userUsernames.GetValueOrDefault(actorUserId) ?? "—")
+                        @Localizer["Common.UserIdentity", _userUsernames.GetValueOrDefault(actorUserId) ?? "—"]
                     </MudText>
                 }
                 else if (context.ActorApiClientId is { } actorClientId &&
                          _apiClientNames.TryGetValue(actorClientId, out var actorClientName))
                 {
                     <MudText Typo="Typo.body2">@actorClientName</MudText>
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Client</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@Localizer["Jobs.Owner.Client"]</MudText>
                 }
                 else
                 {
                     <MudText Typo="Typo.body2">@DisplayActorType(context.ActorType)</MudText>
                 }
             </MudTd>
-            <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
+            <MudTd DataLabel="@Localizer["Common.Actions"]" Class="sf-table-actions-cell">
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                            StartIcon="@Icons.Material.Filled.Visibility"
                            OnClick="@(() => _selectedEvent = context)">
-                    Details
+                    @Localizer["Jobs.Details"]
                 </MudButton>
             </MudTd>
         </RowTemplate>
     <PagerContent>
-        <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
+        <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }"
+                       RowsPerPageString="@Localizer["Common.RowsPerPage"]" InfoFormat="@Localizer["Common.PagerInfo"]" />
     </PagerContent>
     </MudTable>
 }
@@ -135,12 +139,12 @@ else
 @if (_showExportModal)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="Export audit log">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@Localizer["AdminAudit.ExportTitle"]">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">Export audit log</MudText>
+                <MudText Typo="Typo.h5">@Localizer["AdminAudit.ExportTitle"]</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="@(() => _showExportModal = false)"
-                               aria-label="Close export dialog" />
+                               aria-label="@Localizer["AdminAudit.CloseExportDialog"]" />
             </div>
             <div class="sf-modal__body">
             @if (!string.IsNullOrWhiteSpace(_exportError))
@@ -148,11 +152,10 @@ else
                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">@_exportError</MudAlert>
             }
             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                Exports are limited to the latest @AuditLogExportFormatter.MaxExportRecords.ToString("N0", CultureInfo.InvariantCulture) matching records.
-                Timestamps use the application time zone and include offsets; source IP addresses are excluded and sensitive data is redacted.
+                @Localizer["AdminAudit.ExportDescription", AuditLogExportFormatter.MaxExportRecords.ToString("N0", CultureInfo.InvariantCulture)]
             </MudText>
             <MudSelect id="audit-export-format" @bind-Value="exportFormat" Variant="Variant.Outlined"
-                       Label="Export format" Class="sf-filter-field mb-4">
+                       Label="@Localizer["AdminAudit.ExportFormat"]" Class="sf-filter-field mb-4">
                 <MudSelectItem Value="@("csv")">CSV</MudSelectItem>
                 <MudSelectItem Value="@("json")">JSON</MudSelectItem>
             </MudSelect>
@@ -160,10 +163,10 @@ else
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Text" OnClick="@(() => _showExportModal = false)">
-                    Cancel
+                    @Localizer["Common.Cancel"]
                 </MudButton>
                  <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@ConfirmExport">
-                     Export
+                     @Localizer["AdminAudit.Export"]
                  </MudButton>
                 </div>
             </div>
@@ -180,49 +183,49 @@ else
 @if (_selectedEvent is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card-xl" role="dialog" aria-modal="true" aria-label="Audit event details">
+        <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card-xl" role="dialog" aria-modal="true" aria-label="@Localizer["AdminAudit.EventDetailsTitle"]">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">Audit event details</MudText>
+                <MudText Typo="Typo.h5">@Localizer["AdminAudit.EventDetailsTitle"]</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="@(() => _selectedEvent = null)"
-                               aria-label="Close event details" />
+                               aria-label="@Localizer["AdminAudit.CloseEventDetails"]" />
             </div>
             <div class="sf-modal__body sf-modal__body--tabs">
             <MudTabs @bind-ActivePanelIndex="_auditDetailsTabIndex" Rounded="true" Elevation="0" Class="sf-audit-details-tabs">
-                <MudTabPanel Text="Info">
+                <MudTabPanel Text="@Localizer["AdminAudit.Tab.Info"]">
                     <div class="sf-detail-grid">
-                        <DetailField Label="Event type" Value="@(_selectedEvent.EventType ?? _selectedEvent.Category)" />
-                        <DetailField Label="Category" Value="@_selectedEvent.Category" />
-                        <DetailField Label="Outcome" Value="@DisplayOrDash(_selectedEvent.Outcome)" />
-                        <DetailField Label="Time" Value="@DisplayTimeZone.Format(_selectedEvent.OccurredAt)" />
-                        <DetailField Label="Actor" Value="@ActorLabel(_selectedEvent)" />
-                        <DetailField Label="Actor type" Value="@DisplayActorType(_selectedEvent.ActorType)" />
+                        <DetailField Label="@Localizer["Common.EventType"]" Value="@(_selectedEvent.EventType ?? _selectedEvent.Category)" />
+                        <DetailField Label="@Localizer["AdminAudit.Field.Category"]" Value="@_selectedEvent.Category" />
+                        <DetailField Label="@Localizer["Common.Outcome"]" Value="@DisplayOrDash(_selectedEvent.Outcome)" />
+                        <DetailField Label="@Localizer["Notifications.Column.Time"]" Value="@DisplayTimeZone.Format(_selectedEvent.OccurredAt)" />
+                        <DetailField Label="@Localizer["Common.Actor"]" Value="@ActorLabel(_selectedEvent)" />
+                        <DetailField Label="@Localizer["AdminAudit.Field.ActorType"]" Value="@DisplayActorType(_selectedEvent.ActorType)" />
                         @if (_selectedEvent.ActorUserId is { } actorUserId)
                         {
-                            <DetailField Label="User ID" Value="@actorUserId.ToString()" Code="true" />
+                            <DetailField Label="@Localizer["AdminAudit.Field.UserId"]" Value="@actorUserId.ToString()" Code="true" />
                         }
                         @if (_selectedEvent.ActorApiClientId is { } actorClientId)
                         {
-                            <DetailField Label="API client ID" Value="@actorClientId.ToString()" Code="true" />
+                            <DetailField Label="@Localizer["AdminAudit.Field.ApiClientId"]" Value="@actorClientId.ToString()" Code="true" />
                         }
-                        <DetailField Label="Source IP" Value="@DisplayOrDash(_selectedEvent.SourceIp)" Code="true" />
+                        <DetailField Label="@Localizer["AdminAudit.Field.SourceIp"]" Value="@DisplayOrDash(_selectedEvent.SourceIp)" Code="true" />
                         @if (_selectedEvent.JobId is { } jobId)
                         {
-                            <DetailField Label="Job ID" Value="@jobId.ToString()" Code="true" Full="true" />
+                            <DetailField Label="@Localizer["Jobs.Detail.JobId"]" Value="@jobId.ToString()" Code="true" Full="true" />
                         }
                         @if (!string.IsNullOrWhiteSpace(_selectedEvent.ClientCorrelationId))
                         {
-                            <DetailField Label="Correlation ID" Value="@_selectedEvent.ClientCorrelationId" Code="true" Full="true" />
+                            <DetailField Label="@Localizer["AdminAudit.Field.CorrelationId"]" Value="@_selectedEvent.ClientCorrelationId" Code="true" Full="true" />
                         }
                         @if (!string.IsNullOrWhiteSpace(_selectedEvent.RequestId))
                         {
-                            <DetailField Label="Request ID" Value="@_selectedEvent.RequestId" Code="true" Full="true" />
+                            <DetailField Label="@Localizer["AdminAudit.Field.RequestId"]" Value="@_selectedEvent.RequestId" Code="true" Full="true" />
                         }
-                        <DetailField Label="Event ID" Value="@_selectedEvent.Id.ToString()" Code="true" Full="true" />
+                        <DetailField Label="@Localizer["AdminAudit.Field.EventId"]" Value="@_selectedEvent.Id.ToString()" Code="true" Full="true" />
                     </div>
                 </MudTabPanel>
 
-                <MudTabPanel Text="Data">
+                <MudTabPanel Text="@Localizer["AdminAudit.Tab.Data"]">
                     <MudPaper Outlined="true" Class="pa-3">
                         <pre class="mb-0" style="white-space: pre-wrap; word-break: break-word;"><code>@AuditDataFormatter.PrettifyJson(_selectedEvent.SanitizedData)</code></pre>
                     </MudPaper>
@@ -231,7 +234,7 @@ else
             </div>
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
-                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => { _selectedEvent = null; _auditDetailsTabIndex = 0; })">Close</MudButton>
+                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => { _selectedEvent = null; _auditDetailsTabIndex = 0; })">@Localizer["Common.Close"]</MudButton>
                 </div>
             </div>
         </MudPaper>
@@ -271,7 +274,9 @@ else
         (string.IsNullOrWhiteSpace(eventTypeFilter) ? 0 : 1) +
         (string.IsNullOrWhiteSpace(outcomeFilter) ? 0 : 1);
 
-    private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
+    private string GetFilterButtonText() => ActiveFilterCount > 0
+        ? Localizer["Notifications.Filter.WithCount", ActiveFilterCount].Value
+        : Localizer["Notifications.Filter.Button"].Value;
 
     private async Task ClearFilters()
     {
@@ -398,13 +403,13 @@ else
         var authorization = await AdminAuthorization.GetCurrentAsync();
         if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
         {
-            _exportError = "An MFA-authenticated administrator session is required to export the audit log.";
+            _exportError = Localizer["AdminAudit.ExportSessionRequired"].Value;
             return;
         }
 
         if (!authorization.IsMfaFresh)
         {
-            _mfaActionDescription = "exporting the audit log";
+            _mfaActionDescription = Localizer["AdminAudit.MfaExportAction"].Value;
             _showMfaReVerification = true;
             return;
         }
@@ -442,10 +447,10 @@ else
     private string ActorLabel(AuditEvent auditEvent)
     {
         if (auditEvent.ActorUserId is { } userId && _userNames.TryGetValue(userId, out var userName))
-            return $"{userName} (user)";
+            return Localizer["Common.UserFormat", userName].Value;
 
         if (auditEvent.ActorApiClientId is { } apiClientId && _apiClientNames.TryGetValue(apiClientId, out var clientName))
-            return $"{clientName} (client)";
+            return Localizer["Common.ClientFormat", clientName].Value;
 
         return DisplayActorType(auditEvent.ActorType);
     }
@@ -479,8 +484,8 @@ else
             .Take(DisplayLimit)
             .ToListAsync();
 
-    private static string DisplayActorType(string? actorType) =>
-        actorType == AuditActorTypes.ApiClient ? "Client" : actorType ?? "—";
+    private string DisplayActorType(string? actorType) =>
+        actorType == AuditActorTypes.ApiClient ? Localizer["Jobs.Owner.Client"].Value : actorType ?? "—";
 
     private static string DisplayOrDash(string? value) =>
         string.IsNullOrWhiteSpace(value) ? "—" : value;
@@ -499,7 +504,7 @@ else
             }
             catch (ArgumentException)
             {
-                validationMessage = $"From date starts at a nonexistent local time in {DisplayTimeZone.CurrentTimeZone.Id}.";
+                validationMessage = Localizer["Notifications.Validation.FromNonexistent", DisplayTimeZone.CurrentTimeZone.Id].Value;
                 return false;
             }
         }
@@ -509,7 +514,7 @@ else
             var to = DateOnly.FromDateTime(toDate.Value);
             if (to == DateOnly.MaxValue)
             {
-                validationMessage = "To date is out of range.";
+                validationMessage = Localizer["Notifications.Validation.ToOutOfRange"].Value;
                 return false;
             }
 
@@ -519,14 +524,14 @@ else
             }
             catch (ArgumentException)
             {
-                validationMessage = $"To date ends at a nonexistent local time in {DisplayTimeZone.CurrentTimeZone.Id}.";
+                validationMessage = Localizer["Notifications.Validation.ToNonexistent", DisplayTimeZone.CurrentTimeZone.Id].Value;
                 return false;
             }
         }
 
         if (fromUtc.HasValue && toUtc.HasValue && fromUtc.Value >= toUtc.Value)
         {
-            validationMessage = "From date cannot be later than To date.";
+            validationMessage = Localizer["Notifications.Validation.RangeOrder"].Value;
             return false;
         }
 

@@ -1,6 +1,6 @@
 @page "/admin/login-limits"
-<PageTitle>Rate Limits — SealForge</PageTitle>
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.Extensions.Localization
 @using SealForge.Application.Interfaces
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
@@ -9,10 +9,13 @@
 @inject IAdminActionAuthorizationService AdminAuthorization
 @inject RateLimitAdminService RateLimitAdmin
 @inject DisplayTimeZoneFormatter DisplayTimeZone
+@inject IStringLocalizer<SharedResource> Localizer
 
-<MudText Typo="Typo.h4" GutterBottom="true">Rate Limits</MudText>
+<PageTitle>@Localizer["AdminLoginLimit.PageTitle"]</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">@Localizer["Nav.RateLimits"]</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
-    <MudText Typo="Typo.body2" Class="mud-text-secondary">Review and clear temporarily blocked IP addresses and users.</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">@Localizer["AdminLoginLimit.Description"]</MudText>
     <div class="d-flex flex-wrap align-center gap-2">
         <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
                    StartIcon="@Icons.Material.Filled.FilterAlt"
@@ -20,7 +23,7 @@
                    OnClick="@(() => _showFilters = !_showFilters)">
             @GetFilterButtonText()
         </MudButton>
-        <MudButton Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Filled.Refresh" OnClick="@RefreshAsync">Refresh</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Filled.Refresh" OnClick="@RefreshAsync">@Localizer["Common.Refresh"]</MudButton>
     </div>
 </div>
 
@@ -35,17 +38,17 @@
 {
     <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">
-            <MudTextField @bind-Value="entryFilter" Immediate="true" Label="Search"
-                          Placeholder="Key" Variant="Variant.Outlined"
+            <MudTextField @bind-Value="entryFilter" Immediate="true" Label="@Localizer["Common.Search"]"
+                          Placeholder="@Localizer["AdminLoginLimit.Column.Key"]" Variant="Variant.Outlined"
                           Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "login-limit-search" }' />
-            <MudSelect T="string" @bind-Value="typeFilter" Label="Rate Limit Type"
+            <MudSelect T="string" @bind-Value="typeFilter" Label="@Localizer["AdminLoginLimit.RateLimitType"]"
                        Variant="Variant.Outlined" Class="sf-filter-field">
-                <MudSelectItem T="string" Value="@string.Empty">All types</MudSelectItem>
-                <MudSelectItem T="string" Value="@LoginType">Login</MudSelectItem>
-                <MudSelectItem T="string" Value="@PasswordResetType">Password Reset</MudSelectItem>
+                <MudSelectItem T="string" Value="@string.Empty">@Localizer["AdminLoginLimit.AllTypes"]</MudSelectItem>
+                <MudSelectItem T="string" Value="@LoginType">@Localizer["AdminLoginLimit.Kind.Login"]</MudSelectItem>
+                <MudSelectItem T="string" Value="@PasswordResetType">@Localizer["PasswordReset.Title"]</MudSelectItem>
             </MudSelect>
-            <MudAutocomplete T="LimitKindOption" @bind-Value="kindFilter" Label="Limit Kind"
+            <MudAutocomplete T="LimitKindOption" @bind-Value="kindFilter" Label="@Localizer["AdminLoginLimit.LimitKind"]"
                              Variant="Variant.Outlined" Class="sf-filter-field"
                              SearchFunc="SearchLimitKinds"
                              ToStringFunc="@(option => option?.Label ?? string.Empty)"
@@ -54,7 +57,7 @@
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.ClearAll"
                        OnClick="@ClearFilters" Class="sf-filter-bar__clear">
-                Clear
+                @Localizer["Common.Clear"]
             </MudButton>
         </div>
     </MudPaper>
@@ -70,36 +73,37 @@ else
         @if (!filteredEntries.Any())
         {
             <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">
-                @(entries.Count == 0 ? "No IPs or users are currently blocked." : "No blocked entries match the filter.")
+                @(entries.Count == 0 ? Localizer["AdminLoginLimit.Empty.None"] : Localizer["AdminLoginLimit.Empty.Filtered"])
             </MudText>
         }
         else
         {
             <MudTable Items="@filteredEntries" Hover="true" Striped="true">
                 <HeaderContent>
-                    <MudTh>Rate Limit Type</MudTh>
-                    <MudTh>Limit Kind</MudTh>
-                    <MudTh>Key</MudTh>
-                    <MudTh>Count</MudTh>
-                    <MudTh>Blocked Until</MudTh>
-                    <MudTh Class="sf-table-actions-cell">Actions</MudTh>
+                    <MudTh>@Localizer["AdminLoginLimit.RateLimitType"]</MudTh>
+                    <MudTh>@Localizer["AdminLoginLimit.LimitKind"]</MudTh>
+                    <MudTh>@Localizer["AdminLoginLimit.Column.Key"]</MudTh>
+                    <MudTh>@Localizer["AdminLoginLimit.Column.Count"]</MudTh>
+                    <MudTh>@Localizer["AdminLoginLimit.Column.BlockedUntil"]</MudTh>
+                    <MudTh Class="sf-table-actions-cell">@Localizer["Common.Actions"]</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="entry">
-                    <MudTd DataLabel="Rate Limit Type">@GetKindLabel(entry.Kind)</MudTd>
-                    <MudTd DataLabel="Limit Kind">@LimitKindOption.LabelFor(entry.Kind)</MudTd>
-                    <MudTd DataLabel="Key"><MudText Typo="Typo.body2"><code>@entry.Key</code></MudText></MudTd>
-                    <MudTd DataLabel="Count">@entry.FailureCount</MudTd>
-                    <MudTd DataLabel="Blocked Until">@DisplayTimeZone.Format(entry.BlockedUntil)</MudTd>
-                    <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
+                    <MudTd DataLabel="@Localizer["AdminLoginLimit.RateLimitType"]">@GetKindLabel(entry.Kind)</MudTd>
+                    <MudTd DataLabel="@Localizer["AdminLoginLimit.LimitKind"]">@LimitKindOption.LabelFor(entry.Kind)</MudTd>
+                    <MudTd DataLabel="@Localizer["AdminLoginLimit.Column.Key"]"><MudText Typo="Typo.body2"><code>@entry.Key</code></MudText></MudTd>
+                    <MudTd DataLabel="@Localizer["AdminLoginLimit.Column.Count"]">@entry.FailureCount</MudTd>
+                    <MudTd DataLabel="@Localizer["AdminLoginLimit.Column.BlockedUntil"]">@DisplayTimeZone.Format(entry.BlockedUntil)</MudTd>
+                    <MudTd DataLabel="@Localizer["Common.Actions"]" Class="sf-table-actions-cell">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
                                    StartIcon="@Icons.Material.Filled.LockOpen"
                                    OnClick="@(() => UnlockEntryAsync(entry))">
-                            Unlock
+                            @Localizer["AdminLoginLimit.Unlock"]
                         </MudButton>
                     </MudTd>
                 </RowTemplate>
                 <PagerContent>
-                    <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
+                    <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }"
+                                   RowsPerPageString="@Localizer["Common.RowsPerPage"]" InfoFormat="@Localizer["Common.PagerInfo"]" />
                 </PagerContent>
             </MudTable>
         }
@@ -137,7 +141,7 @@ else
     private bool StatusMessageIsError;
 
     private bool _showMfaReVerification;
-    private string _mfaActionDescription = "unlocking a rate limit";
+    private string _mfaActionDescription = string.Empty;
     private IRateLimitEntry? _pendingUnlock;
 
     private int ActiveFilterCount =>
@@ -198,6 +202,7 @@ else
 
     protected override void OnInitialized()
     {
+        _mfaActionDescription = Localizer["AdminLoginLimit.MfaActionGeneric"].Value;
         if (_serviceProvider is not { } sp) return;
         using var scope = sp.CreateScope();
         _blazorServer = new BlazorServices
@@ -231,7 +236,7 @@ else
         var authorization = await AdminAuthorization.GetCurrentAsync();
         if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
         {
-            StatusMessage = "An MFA-authenticated administrator session is required to unlock a rate limit.";
+            StatusMessage = Localizer["AdminLoginLimit.SessionRequired"].Value;
             StatusMessageIsError = true;
             return;
         }
@@ -239,7 +244,7 @@ else
         if (!authorization.IsMfaFresh)
         {
             _pendingUnlock = entry;
-            _mfaActionDescription = $"unlocking {GetKindLabel(entry.Kind)} {entry.Key}";
+            _mfaActionDescription = Localizer["AdminLoginLimit.MfaActionDescription", GetKindLabel(entry.Kind), entry.Key].Value;
             _showMfaReVerification = true;
             return;
         }
@@ -252,13 +257,13 @@ else
         var result = await RateLimitAdmin.UnlockAsync(entry.Kind, entry.Key);
         if (!result.Succeeded)
         {
-            StatusMessage = result.Error ?? "The block could not be removed.";
+            StatusMessage = result.Error ?? Localizer["AdminLoginLimit.UnlockFailed"].Value;
             StatusMessageIsError = true;
             return;
         }
 
         LoadEntries();
-        StatusMessage = $"Unlocked {GetKindLabel(entry.Kind)}: {entry.Key}";
+        StatusMessage = Localizer["AdminLoginLimit.Unlocked", GetKindLabel(entry.Kind), entry.Key].Value;
         StatusMessageIsError = false;
     }
 
@@ -282,12 +287,12 @@ else
         return Task.CompletedTask;
     }
 
-    private static string GetKindLabel(RateLimitKind kind) => kind switch
+    private string GetKindLabel(RateLimitKind kind) => kind switch
     {
-        RateLimitKind.LoginIp => "Login",
-        RateLimitKind.LoginUsername => "Login",
-        RateLimitKind.PasswordResetConsume => "Password Reset",
-        RateLimitKind.PasswordResetGenerate => "Password Reset",
+        RateLimitKind.LoginIp => Localizer["AdminLoginLimit.Kind.Login"].Value,
+        RateLimitKind.LoginUsername => Localizer["AdminLoginLimit.Kind.Login"].Value,
+        RateLimitKind.PasswordResetConsume => Localizer["PasswordReset.Title"].Value,
+        RateLimitKind.PasswordResetGenerate => Localizer["PasswordReset.Title"].Value,
         _ => kind.ToString(),
     };
 

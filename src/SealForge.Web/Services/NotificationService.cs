@@ -12,7 +12,8 @@ namespace SealForge.Web.Services;
 
 public sealed class NotificationService(
     AuthenticationStateProvider authenticationStateProvider,
-    IServiceScopeFactory scopeFactory) : INotificationService, IDisposable
+    IServiceScopeFactory scopeFactory,
+    NotificationMessageFormatter? messageFormatter = null) : INotificationService, IDisposable
 {
     public const int MaxNotificationCount = 20;
     private const int SigningJobBatchSize = 50;
@@ -170,15 +171,19 @@ public sealed class NotificationService(
         }
     }
 
-    private static IQueryable<NotificationEntry> ApplyFilter(
+    private IQueryable<NotificationEntry> ApplyFilter(
         IQueryable<NotificationEntry> query, NotificationFilter? filter)
     {
         if (filter is null)
             return query;
         if (!string.IsNullOrWhiteSpace(filter.SearchText))
         {
-            var search = filter.SearchText.Trim().ToLower();
-            query = query.Where(entry => entry.Message.ToLower().Contains(search));
+            var rawSearch = filter.SearchText.Trim();
+            var search = rawSearch.ToLower();
+            var localizedStatuses = messageFormatter?.StatusesMatching(rawSearch) ?? [];
+            query = query.Where(entry =>
+                entry.Message.ToLower().Contains(search) ||
+                (entry.JobStatus != null && localizedStatuses.Contains(entry.JobStatus.Value)));
         }
         if (filter.IsRead.HasValue)
             query = query.Where(entry => (entry.ReadAt != null) == filter.IsRead.Value);

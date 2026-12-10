@@ -40,6 +40,7 @@ internal static class UiRenderTestHelpers
         context.Services.AddSingleton<IRateLimitBlockPersistence>(new UiRateLimitBlockPersistence());
         context.Services.AddScoped<AdminRuntimeConfigurationService>();
         context.Services.AddSingleton<LoginResultCache>();
+        context.Services.AddScoped<NotificationMessageFormatter>();
         // Components read a circuit-scoped context instead of the ambient HttpContext.
         context.Services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor());
         context.Services.AddScoped<CircuitRequestContext>(sp => new CircuitRequestContext(

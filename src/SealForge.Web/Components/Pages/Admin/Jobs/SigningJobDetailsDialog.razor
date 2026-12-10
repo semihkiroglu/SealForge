@@ -1,3 +1,4 @@
+@using Microsoft.Extensions.Localization
 @using SealForge.Domain.Entities
 @using SealForge.Domain.Enums
 @using SealForge.Domain.ValueObjects
@@ -5,42 +6,43 @@
 @using SealForge.Web.Ui
 @inject IDialogService DialogService
 @inject DisplayTimeZoneFormatter DisplayTimeZone
+@inject IStringLocalizer<SharedResource> Localizer
 
 <MudDialog Class="sf-modal sf-job-details-dialog">
     <TitleContent>
         <div class="d-flex flex-column">
-            <MudText Typo="Typo.h6">Signing Job Details</MudText>
+            <MudText Typo="Typo.h6">@Localizer["AdminJobs.DetailsTitle"]</MudText>
             <MudText Typo="Typo.caption" Class="mud-text-secondary font-monospace">@Job.Id</MudText>
         </div>
     </TitleContent>
     <DialogContent>
         <MudTabs>
-            <MudTabPanel Text="Summary">
+            <MudTabPanel Text="@Localizer["AdminJobs.Tab.Summary"]">
                 @if (_confirmation is SigningJobAction.Approve)
                 {
-                    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">The job will be queued for signing. Confirm to continue.</MudAlert>
+                    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">@Localizer["AdminJobs.ConfirmApprove"]</MudAlert>
                 }
                 else if (_confirmation is SigningJobAction.Reject or SigningJobAction.Cancel)
                 {
-                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">The job will not be signed. Confirm to continue.</MudAlert>
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">@Localizer["AdminJobs.ConfirmReject"]</MudAlert>
                 }
                 <div class="sf-detail-grid">
-                    <DetailField Label="File" Value="@Job.FileName" Full="true" />
-                    <DetailField Label="Owner" Value="@Owner" />
-                    <DetailField Label="Artifact type" Value="@Job.ArtifactType.ToString()" />
-                    <DetailField Label="Inner files" Value="@FormatInnerExtensions(Job.NupkgInnerArtifactTypes)" />
-                    <DetailField Label="Signing permission ID" Value="@(Job.SigningAssignmentId?.ToString() ?? "—")" Code="true" />
-                    <DetailField Label="Certificate thumbprint" Value="@(Job.CertificateThumbprint ?? "—")" Code="true" />
-                    <DetailField Label="Status" Value="@SigningJobStatusText.Of(Job.Status)" ValueClass="@GetStatusValueClass()" />
-                    <DetailField Label="Error code" Value="@DisplayValue(ErrorCode)" Code="true" />
-                    <DetailField Label="Failure reason" Value="@DisplayValue(Job.FailureReason)" Full="true" ValueClass="@GetFailureReasonValueClass()" />
+                    <DetailField Label="@Localizer["Common.File"]" Value="@Job.FileName" Full="true" />
+                    <DetailField Label="@Localizer["Jobs.Column.Owner"]" Value="@Owner" />
+                    <DetailField Label="@Localizer["Jobs.Detail.ArtifactType"]" Value="@Job.ArtifactType.ToString()" />
+                    <DetailField Label="@Localizer["Jobs.Detail.InnerFiles"]" Value="@FormatInnerExtensions(Job.NupkgInnerArtifactTypes)" />
+                    <DetailField Label="@Localizer["AdminJobs.Field.SigningPermissionId"]" Value="@(Job.SigningAssignmentId?.ToString() ?? "—")" Code="true" />
+                    <DetailField Label="@Localizer["AdminJobs.Field.CertificateThumbprint"]" Value="@(Job.CertificateThumbprint ?? "—")" Code="true" />
+                    <DetailField Label="@Localizer["Common.Status"]" Value="@SigningJobStatusText.Of(Job.Status)" ValueClass="@GetStatusValueClass()" />
+                    <DetailField Label="@Localizer["AdminJobs.Field.ErrorCode"]" Value="@DisplayValue(ErrorCode)" Code="true" />
+                    <DetailField Label="@Localizer["Jobs.Detail.FailureReason"]" Value="@DisplayValue(Job.FailureReason)" Full="true" ValueClass="@GetFailureReasonValueClass()" />
                 </div>
             </MudTabPanel>
 
-            <MudTabPanel Text="Diagnostics">
+            <MudTabPanel Text="@Localizer["AdminJobs.Tab.Diagnostics"]">
                 @if (string.IsNullOrWhiteSpace(Job.FailureDetail))
                 {
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary mt-4">No diagnostic detail was recorded for this job.</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary mt-4">@Localizer["AdminJobs.NoDiagnostics"]</MudText>
                 }
                 else
                 {
@@ -48,10 +50,10 @@
                 }
             </MudTabPanel>
 
-            <MudTabPanel Text="Events">
+            <MudTabPanel Text="@Localizer["AdminJobs.Tab.Events"]">
                 @if (JobEvents.Count == 0)
                 {
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary mt-4">No lifecycle events were recorded.</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary mt-4">@Localizer["AdminJobs.NoEvents"]</MudText>
                 }
                 else
                 {
@@ -75,31 +77,31 @@
                 }
             </MudTabPanel>
 
-            <MudTabPanel Text="Audit">
+            <MudTabPanel Text="@Localizer["Nav.Audit"]">
                 @if (AuditEvents.Count == 0)
                 {
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary mt-4">No audit records were recorded for this job.</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary mt-4">@Localizer["AdminJobs.NoAudit"]</MudText>
                 }
                 else
                 {
                     <MudTable Items="@AuditEvents" Hover="true" Striped="true" Dense="true" Breakpoint="Breakpoint.Sm" Class="mt-4">
                         <HeaderContent>
-                            <MudTh>Time</MudTh>
-                            <MudTh>Event type</MudTh>
-                            <MudTh>Outcome</MudTh>
-                            <MudTh>Actor</MudTh>
-                            <MudTh>Sanitized data</MudTh>
+                            <MudTh>@Localizer["Notifications.Column.Time"]</MudTh>
+                            <MudTh>@Localizer["Common.EventType"]</MudTh>
+                            <MudTh>@Localizer["Common.Outcome"]</MudTh>
+                            <MudTh>@Localizer["Common.Actor"]</MudTh>
+                            <MudTh>@Localizer["AdminJobs.SanitizedData"]</MudTh>
                         </HeaderContent>
                         <RowTemplate Context="audit">
-                            <MudTd DataLabel="Time">
+                            <MudTd DataLabel="@Localizer["Notifications.Column.Time"]">
                                 @DisplayTimeZone.Format(audit.OccurredAt)
                             </MudTd>
-                            <MudTd DataLabel="Event type">@(audit.EventType ?? audit.Category)</MudTd>
-                            <MudTd DataLabel="Outcome">@DisplayValue(audit.Outcome)</MudTd>
-                            <MudTd DataLabel="Actor">@DisplayValue(audit.ActorType)</MudTd>
-                            <MudTd DataLabel="Sanitized data">
+                            <MudTd DataLabel="@Localizer["Common.EventType"]">@(audit.EventType ?? audit.Category)</MudTd>
+                            <MudTd DataLabel="@Localizer["Common.Outcome"]">@DisplayValue(audit.Outcome)</MudTd>
+                            <MudTd DataLabel="@Localizer["Common.Actor"]">@DisplayValue(audit.ActorType)</MudTd>
+                            <MudTd DataLabel="@Localizer["AdminJobs.SanitizedData"]">
                                 <button type="button" class="sf-job-details__audit-trigger"
-                                        aria-label="Open formatted audit data"
+                                        aria-label="@Localizer["AdminJobs.OpenAuditData"]"
                                         @onclick="() => ShowAuditDataAsync(audit.SanitizedData)">
                                     <code>@audit.SanitizedData</code>
                                 </button>
@@ -112,16 +114,16 @@
     </DialogContent>
     <DialogActions>
         <div class="sf-modal__primary-actions">
-            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => MudDialog.Close())">Close</MudButton>
+            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => MudDialog.Close())">@Localizer["Common.Close"]</MudButton>
             @if (OnAction.HasDelegate && Job.Status == SigningJobStatus.PendingApproval)
             {
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_submitted"
                            OnClick="@(() => SubmitActionAsync(SigningJobAction.Approve))">
-                    @(_confirmation == SigningJobAction.Approve ? "Confirm approval" : "Approve")
+                    @(_confirmation == SigningJobAction.Approve ? Localizer["AdminJobs.ConfirmApproval"] : Localizer["AdminJobs.Approve"])
                 </MudButton>
                 <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="@_submitted"
                            OnClick="@(() => SubmitActionAsync(SigningJobAction.Reject))">
-                    @(_confirmation == SigningJobAction.Reject ? "Confirm rejection" : "Reject")
+                    @(_confirmation == SigningJobAction.Reject ? Localizer["AdminJobs.ConfirmRejection"] : Localizer["AdminJobs.Reject"])
                 </MudButton>
             }
             @* Reject is the terminal alternative while approval is pending, so a
@@ -130,7 +132,7 @@
             {
                 <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="@_submitted"
                            OnClick="@(() => SubmitActionAsync(SigningJobAction.Cancel))">
-                    @(_confirmation == SigningJobAction.Cancel ? "Confirm cancellation" : "Cancel job")
+                    @(_confirmation == SigningJobAction.Cancel ? Localizer["Jobs.Details.ConfirmCancellation"] : Localizer["Jobs.Details.CancelJob"])
                 </MudButton>
             }
         </div>
@@ -177,7 +179,7 @@
             CloseOnEscapeKey = true
         };
 
-        await DialogService.ShowAsync<AuditEventDataDialog>("Audit Event Data", parameters, options);
+        await DialogService.ShowAsync<AuditEventDataDialog>(Localizer["AdminJobs.AuditDataTitle"].Value, parameters, options);
     }
 
     private async Task SubmitActionAsync(SigningJobAction action)
@@ -203,12 +205,12 @@
         _ => string.Empty
     };
 
-    private static string FormatInnerExtensions(ArtifactType types)
+    private string FormatInnerExtensions(ArtifactType types)
     {
         var values = new List<string>(2);
         if ((types & ArtifactType.Exe) != 0) values.Add(".exe");
         if ((types & ArtifactType.Dll) != 0) values.Add(".dll");
-        return values.Count == 0 ? "Package only" : string.Join(", ", values);
+        return values.Count == 0 ? Localizer["Jobs.NewJob.PackageOnly"].Value : string.Join(", ", values);
     }
 
     private string GetFailureReasonValueClass()
@@ -217,6 +219,6 @@
         return string.IsNullOrEmpty(statusClass) ? "sf-detail-value--wrap" : $"{statusClass} sf-detail-value--wrap";
     }
 
-    private static string DisplayValue(string? value)
-        => string.IsNullOrWhiteSpace(value) ? "Not recorded" : value;
+    private string DisplayValue(string? value)
+        => string.IsNullOrWhiteSpace(value) ? Localizer["AdminJobs.NotRecorded"].Value : value;
 }

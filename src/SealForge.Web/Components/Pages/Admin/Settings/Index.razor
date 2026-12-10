@@ -2,6 +2,7 @@
 @using System.Globalization
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.Localization
 @using MudBlazor
 @using SealForge.Application
 @using SealForge.Application.Interfaces
@@ -14,12 +15,13 @@
 @inject IAuditService AuditService
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject WorkerTokenSlotsService WorkerTokenSlots
+@inject IStringLocalizer<SharedResource> Localizer
 
-<PageTitle>Runtime Settings — SealForge</PageTitle>
+<PageTitle>@Localizer["AdminSettings.PageTitle"]</PageTitle>
 
-<MudText Typo="Typo.h4" GutterBottom="true">Runtime Settings</MudText>
+<MudText Typo="Typo.h4" GutterBottom="true">@Localizer["AdminSettings.Title"]</MudText>
 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-    Changes are applied without restarting the Web or Worker processes. Values are stored as minutes unless noted.
+    @Localizer["AdminSettings.Description"]
 </MudText>
 
 @if (_loading)
@@ -43,7 +45,7 @@ else
 
     <div class="sf-settings-layout">
         <MudPaper Outlined="true" Elevation="0" Class="sf-settings-nav">
-            <nav class="sf-settings-nav__list" aria-label="Runtime settings categories">
+            <nav class="sf-settings-nav__list" aria-label="@Localizer["AdminSettings.CategoriesAria"]">
                 @for (var index = 0; index < SettingsCategories.Length; index++)
                 {
                     var category = SettingsCategories[index];
@@ -54,7 +56,7 @@ else
                             aria-current="@(isActive ? "page" : null)"
                             @onclick="() => SelectSectionAsync(categoryIndex)">
                         <MudIcon Icon="@category.Icon" Size="Size.Small" />
-                        <span>@category.Label</span>
+                        <span>@Localizer[category.LabelKey]</span>
                     </button>
                 }
             </nav>
@@ -66,66 +68,66 @@ else
                 case 0:
                     <div class="sf-settings-panel__content">
                         <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                            Configure cleanup behavior for output and input artifacts.
+                            @Localizer["AdminSettings.Retention.Description"]
                         </MudText>
 
                         <MudGrid>
                             <MudItem xs="12" md="6">
-                                <SettingField OnReset="@ResetNeverDownloadedTtl" ResetLabel="Reset never-downloaded artifact TTL to recommended">
-                                    <MudNumericField T="int" @bind-Value="_neverDownloadedTtlHours" Label="Never-downloaded artifact TTL (hours)"
+                                <SettingField OnReset="@ResetNeverDownloadedTtl" ResetLabel="@Localizer["AdminSettings.ResetNeverDownloadedTtl"]">
+                                    <MudNumericField T="int" @bind-Value="_neverDownloadedTtlHours" Label="@Localizer["AdminSettings.Field.NeverDownloadedTtl"]"
                                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                                      Min="1"
                                                      Max="720" />
                                 </SettingField>
-                                <SettingHint Recommended="24" Min="1" Max="720" Unit="hours" />
+                                <SettingHint Recommended="24" Min="1" Max="720" Unit="@Localizer["AdminSettings.Unit.Hours"]" />
                             </MudItem>
 
                             <MudItem xs="12" md="6">
-                                <SettingField OnReset="@ResetPostDownloadTtl" ResetLabel="Reset post-download artifact TTL to recommended">
-                                    <MudNumericField T="int" @bind-Value="_postDownloadTtl" Label="Post-download artifact TTL (minutes)"
+                                <SettingField OnReset="@ResetPostDownloadTtl" ResetLabel="@Localizer["AdminSettings.ResetPostDownloadTtl"]">
+                                    <MudNumericField T="int" @bind-Value="_postDownloadTtl" Label="@Localizer["AdminSettings.Field.PostDownloadTtl"]"
                                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                                      Min="@RuntimeConfigurationDefaults.PostDownloadTtlMinimumMinutes"
                                                      Max="@RuntimeConfigurationDefaults.PostDownloadTtlMaximumMinutes" />
                                 </SettingField>
-                                <SettingHint Recommended="60" Min="@RuntimeConfigurationDefaults.PostDownloadTtlMinimumMinutes" Max="@RuntimeConfigurationDefaults.PostDownloadTtlMaximumMinutes" Unit="minutes" />
+                                <SettingHint Recommended="60" Min="@RuntimeConfigurationDefaults.PostDownloadTtlMinimumMinutes" Max="@RuntimeConfigurationDefaults.PostDownloadTtlMaximumMinutes" Unit="@Localizer["AdminSettings.Unit.Minutes"]" />
                             </MudItem>
 
                             <MudItem xs="12" md="6">
-                                <SettingField OnReset="@ResetFailedInputTtl" ResetLabel="Reset failed-input artifact TTL to recommended">
-                                    <MudNumericField T="int" @bind-Value="_failedInputTtlHours" Label="Failed-input artifact TTL (hours)"
+                                <SettingField OnReset="@ResetFailedInputTtl" ResetLabel="@Localizer["AdminSettings.ResetFailedInputTtl"]">
+                                    <MudNumericField T="int" @bind-Value="_failedInputTtlHours" Label="@Localizer["AdminSettings.Field.FailedInputTtl"]"
                                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                                      Min="1"
                                                      Max="720" />
                                 </SettingField>
-                                <SettingHint Recommended="24" Min="1" Max="720" Unit="hours" />
+                                <SettingHint Recommended="24" Min="1" Max="720" Unit="@Localizer["AdminSettings.Unit.Hours"]" />
                             </MudItem>
 
                             <MudItem xs="12" md="6">
-                                <SettingField OnReset="@ResetPerJobPostDownloadExpiry" ResetLabel="Reset per-job post-download expiry to recommended">
-                                    <MudNumericField T="int" @bind-Value="_perJobPostDownloadExpiry" Label="Per-job post-download expiry (minutes)"
+                                <SettingField OnReset="@ResetPerJobPostDownloadExpiry" ResetLabel="@Localizer["AdminSettings.ResetPerJobPostDownloadExpiry"]">
+                                    <MudNumericField T="int" @bind-Value="_perJobPostDownloadExpiry" Label="@Localizer["AdminSettings.Field.PerJobPostDownloadExpiry"]"
                                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                                      Min="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMinimumMinutes"
                                                      Max="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMaximumMinutes" />
                                 </SettingField>
-                                <SettingHint Recommended="30" Min="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMinimumMinutes" Max="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMaximumMinutes" Unit="minutes" />
+                                <SettingHint Recommended="30" Min="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMinimumMinutes" Max="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMaximumMinutes" Unit="@Localizer["AdminSettings.Unit.Minutes"]" />
                             </MudItem>
 
                             <MudItem xs="12" md="6">
-                                <SettingField OnReset="@ResetSweepInterval" ResetLabel="Reset retention sweep interval to recommended">
-                                    <MudNumericField T="int" @bind-Value="_sweepInterval" Label="Retention sweep interval (minutes)"
+                                <SettingField OnReset="@ResetSweepInterval" ResetLabel="@Localizer["AdminSettings.ResetSweepInterval"]">
+                                    <MudNumericField T="int" @bind-Value="_sweepInterval" Label="@Localizer["AdminSettings.Field.SweepInterval"]"
                                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                                      Min="@RuntimeConfigurationDefaults.SweepIntervalMinimumMinutes"
                                                      Max="@RuntimeConfigurationDefaults.SweepIntervalMaximumMinutes" />
                                 </SettingField>
-                                <SettingHint Recommended="15" Min="@RuntimeConfigurationDefaults.SweepIntervalMinimumMinutes" Max="@RuntimeConfigurationDefaults.SweepIntervalMaximumMinutes" Unit="minutes" />
+                                <SettingHint Recommended="15" Min="@RuntimeConfigurationDefaults.SweepIntervalMinimumMinutes" Max="@RuntimeConfigurationDefaults.SweepIntervalMaximumMinutes" Unit="@Localizer["AdminSettings.Unit.Minutes"]" />
                             </MudItem>
 
                             <MudItem xs="12" md="6">
                                 <MudPaper Class="pa-3" Outlined="true">
-                                    <MudSwitch T="bool" @bind-Value="_debugRetention" Color="Color.Warning" Label="Disable automatic artifact deletion" />
+                                    <MudSwitch T="bool" @bind-Value="_debugRetention" Color="Color.Warning" Label="@Localizer["AdminSettings.Field.DisableDeletion"]" />
                                 </MudPaper>
                                 <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-1">
-                                    Recommended: off. Artifacts are kept and never deleted automatically.
+                                    @Localizer["AdminSettings.Field.DisableDeletionHint"]
                                 </MudText>
                             </MudItem>
                         </MudGrid>
@@ -135,7 +137,7 @@ else
                 case 1:
                     <div class="sf-settings-panel__content">
                         <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                            PKCS#11 module discovery. Token selection and the timestamp authority are configured per token on Admin → Tokens.
+                            @Localizer["AdminSettings.Modules.Description"]
                         </MudText>
 
                         <MudGrid>
@@ -143,16 +145,16 @@ else
                                 <MudPaper Outlined="true" Elevation="0" Class="pa-3">
                                     <div class="d-flex flex-wrap align-center justify-space-between gap-2">
                                         <div>
-                                            <MudText Typo="Typo.subtitle2">PKCS#11 modules</MudText>
+                                            <MudText Typo="Typo.subtitle2">@Localizer["AdminSettings.Modules.Title"]</MudText>
                                             <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
-                                                Bundled OpenSC and modules under /usr/lib/pkcs11. Uncheck all to load no module.
+                                                @Localizer["AdminSettings.Modules.Hint"]
                                             </MudText>
                                         </div>
                                         <MudButton Variant="Variant.Text" Size="Size.Small"
                                                    StartIcon="@Icons.Material.Filled.Refresh"
                                                    OnClick="LoadModuleCandidatesAsync"
                                                    Disabled="@_loadingModuleCandidates">
-                                            Refresh
+                                            @Localizer["Common.Refresh"]
                                         </MudButton>
                                     </div>
 
@@ -165,19 +167,19 @@ else
                                         @if (!string.IsNullOrWhiteSpace(_moduleCandidatesError))
                                         {
                                             <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
-                                                @_moduleCandidatesError Use the raw list below to enter a path.
+                                                @Localizer["AdminSettings.Modules.CandidatesError", _moduleCandidatesError]
                                             </MudText>
                                         }
                                         else if (_bundledModulePaths.Count == 0 && _moduleCandidates.Count == 0 && ParseModulePaths().Count == 0)
                                         {
                                             <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
-                                                No .so files found. Add the vendor module to the PKCS11_DIR mount or use the raw list below.
+                                                @Localizer["AdminSettings.Modules.NoneFound"]
                                             </MudText>
                                         }
 
                                         @if (_bundledModulePaths.Count > 0 || _moduleCandidates.Count > 0 || ParseModulePaths().Count > 0)
                                         {
-                                            <MudTextField T="string" @bind-Value="_moduleFilter" Label="Filter modules"
+                                            <MudTextField T="string" @bind-Value="_moduleFilter" Label="@Localizer["AdminSettings.Modules.Filter"]"
                                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                                           Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
                                                           Class="mt-3" />
@@ -185,7 +187,7 @@ else
                                             @if (VisibleBundledModulePaths().Count == 0 && VisibleModulePaths().Count == 0)
                                             {
                                                 <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
-                                                    No modules match the filter.
+                                                    @Localizer["AdminSettings.Modules.NoMatches"]
                                                 </MudText>
                                             }
                                             else
@@ -214,12 +216,12 @@ else
 
                                     <MudButton Variant="Variant.Text" Size="Size.Small" Class="mt-2"
                                                OnClick="() => _showRawModuleEditor = !_showRawModuleEditor">
-                                        @(_showRawModuleEditor ? "Hide raw list" : "Advanced: edit raw list")
+                                        @(_showRawModuleEditor ? Localizer["AdminSettings.Modules.HideRaw"] : Localizer["AdminSettings.Modules.EditRaw"])
                                     </MudButton>
 
                                     @if (_showRawModuleEditor)
                                     {
-                                        <MudTextField T="string" @bind-Value="_pkcs11Modules" Label="PKCS#11 modules (one absolute .so path per line)"
+                                        <MudTextField T="string" @bind-Value="_pkcs11Modules" Label="@Localizer["AdminSettings.Modules.RawLabel"]"
                                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true" Lines="4"
                                                       Class="mt-2" />
                                     }
@@ -232,38 +234,38 @@ else
                 case 2:
                     <div class="sf-settings-panel__content">
                         <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                            These values affect newly issued sessions and the next server-side validation or high-risk action.
+                            @Localizer["AdminSettings.Session.Description"]
                         </MudText>
 
                         <MudGrid>
                             <MudItem xs="12" md="6">
-                                <SettingField OnReset="@ResetSessionIdleTimeout" ResetLabel="Reset session idle timeout to recommended">
-                                    <MudNumericField T="int" @bind-Value="_sessionIdleTimeout" Label="Session idle timeout (minutes)"
+                                <SettingField OnReset="@ResetSessionIdleTimeout" ResetLabel="@Localizer["AdminSettings.ResetSessionIdleTimeout"]">
+                                    <MudNumericField T="int" @bind-Value="_sessionIdleTimeout" Label="@Localizer["AdminSettings.Field.SessionIdleTimeout"]"
                                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                                      Min="@RuntimeConfigurationDefaults.SessionIdleTimeoutMinimumMinutes"
                                                      Max="@RuntimeConfigurationDefaults.SessionIdleTimeoutMaximumMinutes" />
                                 </SettingField>
-                                <SettingHint Recommended="15" Min="@RuntimeConfigurationDefaults.SessionIdleTimeoutMinimumMinutes" Max="@RuntimeConfigurationDefaults.SessionIdleTimeoutMaximumMinutes" Unit="minutes" />
+                                <SettingHint Recommended="15" Min="@RuntimeConfigurationDefaults.SessionIdleTimeoutMinimumMinutes" Max="@RuntimeConfigurationDefaults.SessionIdleTimeoutMaximumMinutes" Unit="@Localizer["AdminSettings.Unit.Minutes"]" />
                             </MudItem>
 
                             <MudItem xs="12" md="6">
-                                <SettingField OnReset="@ResetSessionAbsoluteLifetime" ResetLabel="Reset session absolute lifetime to recommended">
-                                    <MudNumericField T="int" @bind-Value="_sessionAbsoluteLifetime" Label="Session absolute lifetime (minutes)"
+                                <SettingField OnReset="@ResetSessionAbsoluteLifetime" ResetLabel="@Localizer["AdminSettings.ResetSessionAbsoluteLifetime"]">
+                                    <MudNumericField T="int" @bind-Value="_sessionAbsoluteLifetime" Label="@Localizer["AdminSettings.Field.SessionAbsoluteLifetime"]"
                                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                                      Min="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMinimumMinutes"
                                                      Max="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMaximumMinutes" />
                                 </SettingField>
-                                <SettingHint Recommended="60" Min="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMinimumMinutes" Max="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMaximumMinutes" Unit="minutes" />
+                                <SettingHint Recommended="60" Min="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMinimumMinutes" Max="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMaximumMinutes" Unit="@Localizer["AdminSettings.Unit.Minutes"]" />
                             </MudItem>
 
                             <MudItem xs="12" md="6">
-                                <SettingField OnReset="@ResetMfaFreshnessWindow" ResetLabel="Reset MFA freshness window to recommended">
-                                    <MudNumericField T="int" @bind-Value="_mfaFreshnessWindow" Label="MFA freshness window (minutes)"
+                                <SettingField OnReset="@ResetMfaFreshnessWindow" ResetLabel="@Localizer["AdminSettings.ResetMfaFreshnessWindow"]">
+                                    <MudNumericField T="int" @bind-Value="_mfaFreshnessWindow" Label="@Localizer["AdminSettings.Field.MfaFreshnessWindow"]"
                                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                                      Min="@RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes"
                                                      Max="@RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes" />
                                 </SettingField>
-                                <SettingHint Recommended="5" Min="@RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes" Max="@RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes" Unit="minutes" />
+                                <SettingHint Recommended="5" Min="@RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes" Max="@RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes" Unit="@Localizer["AdminSettings.Unit.Minutes"]" />
                             </MudItem>
                         </MudGrid>
                     </div>
@@ -272,59 +274,59 @@ else
                 case 3:
                     <div class="sf-settings-panel__content">
                         <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                            User-visible timestamps and zone-less time input use this application time zone. Stored timestamps remain UTC.
+                            @Localizer["AdminSettings.Display.Description"]
                         </MudText>
                         <MudAutocomplete T="string" @bind-Value="_displayTimeZone"
                                          SearchFunc="SearchDisplayTimeZones"
-                                         Label="Application time zone"
+                                         Label="@Localizer["AdminSettings.Field.DisplayTimeZone"]"
                                          Variant="Variant.Outlined" FullWidth="true"
                                          Clearable="false" CoerceValue="true"
                                          ResetValueOnEmptyText="false" OpenOnFocus="true"
-                                         HelperText="Select an available IANA time zone." />
+                                         HelperText="@Localizer["AdminSettings.Display.Helper"]" />
                     </div>
                     break;
 
                 case 4:
                     <div class="sf-settings-panel__content">
                         <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                            Limits use uncompressed sizes and are checked before any package-internal .exe or .dll is signed. Entry and total limits cover the whole package; the per-file limit covers only the selected files. They bound ZIP parsing, disk use and token-signing time.
+                            @Localizer["AdminSettings.Nupkg.Description"]
                         </MudText>
                         <MudGrid>
                             <MudItem xs="12" md="6">
-                                <SettingField OnReset="@ResetNupkgInnerMaxEntries" ResetLabel="Reset NUPKG entry limit to recommended">
-                                    <MudNumericField T="int" @bind-Value="_nupkgInnerMaxEntries" Label="NUPKG inner entry limit (entries)"
+                                <SettingField OnReset="@ResetNupkgInnerMaxEntries" ResetLabel="@Localizer["AdminSettings.ResetNupkgInnerMaxEntries"]">
+                                    <MudNumericField T="int" @bind-Value="_nupkgInnerMaxEntries" Label="@Localizer["AdminSettings.Field.NupkgInnerMaxEntries"]"
                                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                                      Min="@RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMinimum"
                                                      Max="@RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMaximum" />
                                 </SettingField>
-                                <SettingHint Recommended="50000" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMaximum" Unit="entries" />
+                                <SettingHint Recommended="50000" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxEntriesMaximum" Unit="@Localizer["AdminSettings.Unit.Entries"]" />
                             </MudItem>
                             <MudItem xs="12" md="6">
-                                <SettingField OnReset="@ResetNupkgInnerMaxTargets" ResetLabel="Reset NUPKG file limit to recommended">
-                                    <MudNumericField T="int" @bind-Value="_nupkgInnerMaxTargets" Label="NUPKG inner file limit (files)"
+                                <SettingField OnReset="@ResetNupkgInnerMaxTargets" ResetLabel="@Localizer["AdminSettings.ResetNupkgInnerMaxTargets"]">
+                                    <MudNumericField T="int" @bind-Value="_nupkgInnerMaxTargets" Label="@Localizer["AdminSettings.Field.NupkgInnerMaxTargets"]"
                                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                                      Min="@RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMinimum"
                                                      Max="@RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMaximum" />
                                 </SettingField>
-                                <SettingHint Recommended="64" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMaximum" Unit="files" />
+                                <SettingHint Recommended="64" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxTargetsMaximum" Unit="@Localizer["AdminSettings.Unit.Files"]" />
                             </MudItem>
                             <MudItem xs="12" md="6">
-                                <SettingField OnReset="@ResetNupkgInnerMaxEntryMiB" ResetLabel="Reset NUPKG per-file limit to recommended">
-                                    <MudNumericField T="int" @bind-Value="_nupkgInnerMaxEntryMiB" Label="NUPKG inner per-file limit (MiB)"
+                                <SettingField OnReset="@ResetNupkgInnerMaxEntryMiB" ResetLabel="@Localizer["AdminSettings.ResetNupkgInnerMaxEntryMiB"]">
+                                    <MudNumericField T="int" @bind-Value="_nupkgInnerMaxEntryMiB" Label="@Localizer["AdminSettings.Field.NupkgInnerMaxEntryMiB"]"
                                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                                      Min="@RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMinimum"
                                                      Max="@RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMaximum" />
                                 </SettingField>
-                                <SettingHint Recommended="512" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMaximum" Unit="MiB" />
+                                <SettingHint Recommended="512" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxEntryMiBMaximum" Unit="@Localizer["AdminSettings.Unit.MiB"]" />
                             </MudItem>
                             <MudItem xs="12" md="6">
-                                <SettingField OnReset="@ResetNupkgInnerMaxTotalMiB" ResetLabel="Reset NUPKG total limit to recommended">
-                                    <MudNumericField T="int" @bind-Value="_nupkgInnerMaxTotalMiB" Label="NUPKG inner total limit (MiB)"
+                                <SettingField OnReset="@ResetNupkgInnerMaxTotalMiB" ResetLabel="@Localizer["AdminSettings.ResetNupkgInnerMaxTotalMiB"]">
+                                    <MudNumericField T="int" @bind-Value="_nupkgInnerMaxTotalMiB" Label="@Localizer["AdminSettings.Field.NupkgInnerMaxTotalMiB"]"
                                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                                      Min="@RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMinimum"
                                                      Max="@RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMaximum" />
                                 </SettingField>
-                                <SettingHint Recommended="1024" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMaximum" Unit="MiB" />
+                                <SettingHint Recommended="1024" Min="@RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMinimum" Max="@RuntimeConfigurationDefaults.NupkgInnerMaxTotalMiBMaximum" Unit="@Localizer["AdminSettings.Unit.MiB"]" />
                             </MudItem>
                         </MudGrid>
                     </div>
@@ -333,10 +335,10 @@ else
 
             <div class="sf-settings-actions d-flex justify-end align-center gap-3">
                 <MudButton Variant="Variant.Outlined" Color="Color.Default" Disabled="@(!_isDirty || _saving)" OnClick="@ResetActiveSection">
-                    Reset to recommended
+                    @Localizer["AdminSettings.ResetToRecommended"]
                 </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!_isDirty || !_isValid || _saving)" OnClick="@SaveAsync">
-                    @(_saving ? "Saving..." : "Save changes")
+                    @(_saving ? Localizer["AdminSettings.Saving"] : Localizer["AdminSettings.Save"])
                 </MudButton>
             </div>
         </MudPaper>
@@ -358,20 +360,20 @@ else
     private bool _awaitingInitialMfa;
     private bool _messageIsError;
     private string? _message;
-    private string _mfaActionDescription = "accessing runtime settings";
+    private string _mfaActionDescription = string.Empty;
     private Func<Task>? _pendingMfaAction;
     private int _activeSection;
 
     [SupplyParameterFromQuery(Name = "section")]
     public string? Section { get; set; }
 
-    private static readonly (string Label, string Icon)[] SettingsCategories =
+    private static readonly (string LabelKey, string Icon)[] SettingsCategories =
     {
-        ("Artifact Retention", Icons.Material.Filled.DeleteSweep),
-        ("PKCS#11 Modules", Icons.Material.Filled.Extension),
-        ("Authentication & MFA", Icons.Material.Filled.Security),
-        ("Display", Icons.Material.Filled.Schedule),
-        ("NUPKG Inner Signing", Icons.Material.Filled.Inventory2)
+        ("AdminSettings.Category.ArtifactRetention", Icons.Material.Filled.DeleteSweep),
+        ("AdminSettings.Category.Pkcs11Modules", Icons.Material.Filled.Extension),
+        ("AdminSettings.Category.AuthenticationMfa", Icons.Material.Filled.Security),
+        ("AdminSettings.Category.Display", Icons.Material.Filled.Schedule),
+        ("AdminSettings.Category.NupkgInnerSigning", Icons.Material.Filled.Inventory2)
     };
 
     private bool _debugRetention;
@@ -433,11 +435,12 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        _mfaActionDescription = Localizer["AdminSettings.MfaAction.Access"].Value;
         await RuntimeConfiguration.RefreshAsync();
         var authorization = await AdminAuthorization.GetCurrentAsync();
         if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
         {
-            Deny("An MFA-authenticated administrator session is required to access Runtime Settings.");
+            Deny(Localizer["AdminSettings.Access.MfaSessionRequired"].Value);
             return;
         }
 
@@ -445,7 +448,7 @@ else
         {
             _loading = false;
             _awaitingInitialMfa = true;
-            _mfaActionDescription = "accessing runtime settings";
+            _mfaActionDescription = Localizer["AdminSettings.MfaAction.Access"].Value;
             _showMfaReVerification = true;
             return;
         }
@@ -563,13 +566,13 @@ else
         return Task.FromResult(matches);
     }
 
-    private static string BundledModuleLabel(string path)
-        => $"{Path.GetFileName(path)} (bundled)";
+    private string BundledModuleLabel(string path)
+        => Localizer["AdminSettings.Modules.Bundled", Path.GetFileName(path)].Value;
 
     private string ModuleLabel(string path)
         => _moduleCandidates.Contains(path, StringComparer.Ordinal)
             ? Path.GetFileName(path)
-            : $"{Path.GetFileName(path)} — not found under /usr/lib/pkcs11";
+            : Localizer["AdminSettings.Modules.NotFound", Path.GetFileName(path)].Value;
 
     private List<string> ParseModulePaths()
         => _pkcs11Modules
@@ -581,7 +584,7 @@ else
         if (!_isDirty || !_isValid || _saving)
             return;
 
-        if (!await EnsureFreshMfaAsync("updating runtime settings", SaveCoreAsync))
+        if (!await EnsureFreshMfaAsync(Localizer["AdminSettings.MfaAction.Update"].Value, SaveCoreAsync))
             return;
 
         await SaveCoreAsync();
@@ -617,7 +620,7 @@ else
             if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated || !authorization.IsMfaFresh ||
                 !Guid.TryParse(authorization.AdminUserId, out var actorUserId))
             {
-                Deny("Fresh MFA verification is required before saving runtime settings.");
+                Deny(Localizer["AdminSettings.Access.MfaFreshSave"].Value);
                 return;
             }
 
@@ -641,13 +644,13 @@ else
                     }));
             }
 
-            _message = "Runtime settings saved and applied without restart.";
+            _message = Localizer["AdminSettings.Message.Saved"].Value;
             _messageIsError = false;
             await LoadSettingsAsync();
         }
         catch (Exception exception)
         {
-            _message = $"Runtime settings could not be saved: {exception.Message}";
+            _message = Localizer["AdminSettings.Message.SaveFailed", exception.Message].Value;
             _messageIsError = true;
         }
         finally
@@ -661,7 +664,7 @@ else
         var authorization = await AdminAuthorization.GetCurrentAsync();
         if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
         {
-            Deny("An MFA-authenticated administrator session is required for this action.");
+            Deny(Localizer["AdminSettings.Access.MfaSessionForAction"].Value);
             return false;
         }
 
@@ -688,7 +691,7 @@ else
     {
         _pendingMfaAction = null;
         if (_awaitingInitialMfa)
-            Deny("Fresh MFA verification is required to access Runtime Settings.");
+            Deny(Localizer["AdminSettings.Access.MfaFreshAccess"].Value);
         return Task.CompletedTask;
     }
 

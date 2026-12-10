@@ -1,6 +1,6 @@
 @page "/admin/jobs"
-<PageTitle>Signing Jobs — SealForge</PageTitle>
 @using Microsoft.EntityFrameworkCore
+@using Microsoft.Extensions.Localization
 @using SealForge.Domain.Entities
 @using SealForge.Domain.Enums
 @using SealForge.Infrastructure.Persistence
@@ -18,11 +18,14 @@
 @inject IAdminActionAuthorizationService AdminAuth
 @inject SigningJobActions JobActions
 @inject ILogger<Index> Logger
+@inject IStringLocalizer<SharedResource> Localizer
 
-<MudText Typo="Typo.h4" GutterBottom="true">Signing Jobs</MudText>
+<PageTitle>@Localizer["AdminJobs.PageTitle"]</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">@Localizer["AdminJobs.Title"]</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
     <MudText Typo="Typo.body2" Class="mud-text-secondary">
-        Review recent signing jobs and their current processing status. Click a row to inspect its failure story, lifecycle events, and job-linked audit records.
+        @Localizer["AdminJobs.Description"]
     </MudText>
     <div class="d-flex flex-wrap align-center gap-2">
         <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
@@ -33,7 +36,7 @@
         </MudButton>
         <MudButton Variant="Variant.Outlined" Color="Color.Default"
                    StartIcon="@Icons.Material.Filled.Refresh"
-                   OnClick="LoadJobsAsync">Refresh</MudButton>
+                   OnClick="LoadJobsAsync">@Localizer["Common.Refresh"]</MudButton>
     </div>
 </div>
 
@@ -46,13 +49,13 @@
 {
     <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">
-            <MudTextField @bind-Value="searchText" Immediate="true" Label="Search"
-                          Placeholder="External job ID or file name" Variant="Variant.Outlined"
+            <MudTextField @bind-Value="searchText" Immediate="true" Label="@Localizer["Common.Search"]"
+                          Placeholder="@Localizer["AdminJobs.SearchPlaceholder"]" Variant="Variant.Outlined"
                           Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "job-search" }' />
-            <MudSelect T="SigningJobStatus?" @bind-Value="statusFilter" @bind-Value:after="LoadJobsAsync" Label="Status"
+            <MudSelect T="SigningJobStatus?" @bind-Value="statusFilter" @bind-Value:after="LoadJobsAsync" Label="@Localizer["Common.Status"]"
                        Variant="Variant.Outlined" Class="sf-filter-field--sm">
-                <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)null)">All statuses</MudSelectItem>
+                <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)null)">@Localizer["Notifications.Filter.AllStatuses"]</MudSelectItem>
                 @foreach (var status in Enum.GetValues<SigningJobStatus>())
                 {
                     <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)status)">@SigningJobStatusText.Of(status)</MudSelectItem>
@@ -62,16 +65,16 @@
                 @* Users and clients are both job owners; one searchable list keeps
                    either set from growing into an unusable dropdown. *@
                 <MudAutocomplete T="JobOwnerOption" @bind-Value="_ownerFilter" @bind-Value:after="LoadJobsAsync"
-                                 Label="Owner" Variant="Variant.Outlined" Class="sf-filter-field"
+                                 Label="@Localizer["Jobs.Column.Owner"]" Variant="Variant.Outlined" Class="sf-filter-field"
                                  SearchFunc="SearchOwners" ToStringFunc="@(owner => owner?.DisplayLabel ?? string.Empty)"
                                  Clearable="true" CoerceValue="false" ResetValueOnEmptyText="true" />
                 <MudCheckBox T="bool" Value="@_showDeletedOwners" ValueChanged="SetShowDeletedOwnersAsync"
-                             Label="Show deleted" Dense="true" />
+                             Label="@Localizer["AdminJobs.ShowDeleted"]" Dense="true" />
             </div>
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.ClearAll"
                        OnClick="@ClearFilters" Class="sf-filter-bar__clear">
-                Clear
+                @Localizer["Common.Clear"]
             </MudButton>
         </div>
     </MudPaper>
@@ -79,7 +82,7 @@
 
 @if (_loadFailed)
 {
-    <MudAlert Severity="Severity.Error">Could not load signing jobs. Refresh to try again.</MudAlert>
+    <MudAlert Severity="Severity.Error">@Localizer["AdminJobs.LoadFailed"]</MudAlert>
 }
 else if (jobs is null)
 {
@@ -91,47 +94,48 @@ else
         @if (!FilteredJobs.Any())
         {
             <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">
-                @(jobs.Count == 0 && !anyJobsExist ? "No signing jobs found." : "No signing jobs match the selected filters.")
+                @(jobs.Count == 0 && !anyJobsExist ? Localizer["AdminJobs.Empty.None"] : Localizer["AdminJobs.Empty.Filtered"])
             </MudText>
         }
         else
         {
             <MudTable T="SigningJob" Items="@FilteredJobs" Hover="true" Striped="true" Class="sf-admin-jobs-table">
                 <HeaderContent>
-                    <MudTh>File / Job ID</MudTh>
-                    <MudTh>Owner</MudTh>
-                    <MudTh>Status</MudTh>
-                    <MudTh>Created</MudTh>
-                    <MudTh Class="sf-table-actions-cell">Actions</MudTh>
+                    <MudTh>@Localizer["Jobs.Column.FileJobId"]</MudTh>
+                    <MudTh>@Localizer["Jobs.Column.Owner"]</MudTh>
+                    <MudTh>@Localizer["Common.Status"]</MudTh>
+                    <MudTh>@Localizer["Jobs.Column.Created"]</MudTh>
+                    <MudTh Class="sf-table-actions-cell">@Localizer["Common.Actions"]</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="job">
-                    <MudTd DataLabel="File / Job ID">
+                    <MudTd DataLabel="@Localizer["Jobs.Column.FileJobId"]">
                         <MudText Typo="Typo.body2">@job.FileName</MudText>
                         <MudText Typo="Typo.caption" Class="mud-text-secondary font-monospace">@job.Id</MudText>
                     </MudTd>
-                    <MudTd DataLabel="Owner">
+                    <MudTd DataLabel="@Localizer["Jobs.Column.Owner"]">
                         <MudText Typo="Typo.body2">@JobOwner(job)</MudText>
                         @if (JobOwnerIdentity(job) is { } ownerIdentity)
                         {
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">@ownerIdentity</MudText>
                         }
                     </MudTd>
-                    <MudTd DataLabel="Status">
+                    <MudTd DataLabel="@Localizer["Common.Status"]">
                         <MudChip T="string" Color="@SigningJobStatusColor.Of(job.Status)" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip>
                     </MudTd>
-                    <MudTd DataLabel="Created">
+                    <MudTd DataLabel="@Localizer["Jobs.Column.Created"]">
                         <MudText Typo="Typo.caption" Class="mud-text-secondary">@DisplayTimeZone.Format(job.CreatedAt)</MudText>
                     </MudTd>
-                    <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
+                    <MudTd DataLabel="@Localizer["Common.Actions"]" Class="sf-table-actions-cell">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
                                    OnClick="@(() => ShowJobDetailsAsync(job))">
-                            Details
+                            @Localizer["Jobs.Details"]
                         </MudButton>
                     </MudTd>
                 </RowTemplate>
             <PagerContent>
-                <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
+                <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }"
+                               RowsPerPageString="@Localizer["Common.RowsPerPage"]" InfoFormat="@Localizer["Common.PagerInfo"]" />
             </PagerContent>
             </MudTable>
         }
@@ -139,7 +143,7 @@ else
 }
 
 <MfaReVerificationModal @bind-Visible="_showMfa"
-                         ActionDescription="this signing job action"
+                         ActionDescription="@Localizer["AdminJobs.MfaAction"]"
                          OnVerified="ApplyVerifiedActionAsync"
                          OnCancelled="CancelPendingAction" />
 
@@ -170,7 +174,9 @@ else
         (statusFilter.HasValue ? 1 : 0) +
         (_ownerFilter is null ? 0 : 1);
 
-    private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
+    private string GetFilterButtonText() => ActiveFilterCount > 0
+        ? Localizer["Notifications.Filter.WithCount", ActiveFilterCount].Value
+        : Localizer["Notifications.Filter.Button"].Value;
 
     private IEnumerable<SigningJob> FilteredJobs
     {
@@ -302,13 +308,13 @@ else
         if (job.ApiClientId is { } apiClientId)
         {
             return _ownerOptions.FirstOrDefault(option => option.IsApiClient && option.Id == apiClientId)?.Label
-                ?? $"{apiClientId} (client)";
+                ?? Localizer["Common.ClientFormat", apiClientId].Value;
         }
 
         if (job.UserId is { } userId)
         {
             return _ownerOptions.FirstOrDefault(option => !option.IsApiClient && option.Id == userId)?.Label
-                ?? $"{userId} (user)";
+                ?? Localizer["Common.UserFormat", userId].Value;
         }
 
         return "—";
@@ -317,10 +323,10 @@ else
     private string? JobOwnerIdentity(SigningJob job)
     {
         if (job.ApiClientId.HasValue)
-            return "Client";
+            return Localizer["Jobs.Owner.Client"].Value;
 
         if (job.UserId is { } userId)
-            return $"User · {_ownerUsernames.GetValueOrDefault(userId) ?? "—"}";
+            return Localizer["Common.UserIdentity", _ownerUsernames.GetValueOrDefault(userId) ?? "—"].Value;
 
         return null;
     }
@@ -337,7 +343,7 @@ else
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Could not load signing job details.");
-            SetActionMessage("Could not load the job details. Refresh to try again.", failed: true);
+            SetActionMessage(Localizer["AdminJobs.DetailsLoadFailed"].Value, failed: true);
         }
         finally
         {
@@ -390,7 +396,7 @@ else
         };
 
         await DialogService.ShowAsync<SigningJobDetailsDialog>(
-            $"Signing job {job.Id}",
+            Localizer["AdminJobs.DialogTitle", job.Id].Value,
             parameters,
             options);
     }
@@ -406,7 +412,7 @@ else
             var authorization = await AdminAuth.GetCurrentAsync();
             if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
             {
-                SetActionMessage("A current administrator session is required.", failed: true);
+                SetActionMessage(Localizer["AdminJobs.AdminSessionRequired"].Value, failed: true);
                 return;
             }
             if (!authorization.IsMfaFresh)
@@ -462,9 +468,9 @@ else
         var result = await JobActions.ApplyInteractiveAsync(jobId, principal, action, asAdmin: true);
         var message = action switch
         {
-            SigningJobAction.Approve => "Job approved and queued.",
-            SigningJobAction.Reject => "Job rejected.",
-            _ => "Job cancelled."
+            SigningJobAction.Approve => Localizer["AdminJobs.Action.Approved"].Value,
+            SigningJobAction.Reject => Localizer["AdminJobs.Action.Rejected"].Value,
+            _ => Localizer["AdminJobs.Action.Cancelled"].Value
         };
         SetActionMessage(result.Error ?? message, failed: result.Outcome != SigningJobActionOutcome.Success);
         await LoadJobsAsync();
@@ -473,7 +479,7 @@ else
     private void ReportActionError(Exception ex)
     {
         Logger.LogWarning(ex, "Could not update the signing job.");
-        SetActionMessage("Could not confirm the job status. Refresh before trying again.", failed: true);
+        SetActionMessage(Localizer["AdminJobs.ActionStatusUnknown"].Value, failed: true);
     }
 
     private void SetActionMessage(string message, bool failed)

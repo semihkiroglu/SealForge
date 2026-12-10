@@ -239,6 +239,42 @@ public sealed class NotificationServiceTests
     }
 
     [Fact]
+    public async Task GetHistoryAsync_MatchesLocalizedSigningPrefix()
+    {
+        var userId = Guid.NewGuid();
+        var localizer = new ServiceCollection()
+            .AddLogging()
+            .AddLocalization(options => options.ResourcesPath = "Resources")
+            .BuildServiceProvider()
+            .GetRequiredService<Microsoft.Extensions.Localization.IStringLocalizer<SealForge.Web.SharedResource>>();
+        using var fixture = CreateFixture(
+            userId,
+            new StubHealthWarningService(),
+            isAdmin: true,
+            messageFormatter: new NotificationMessageFormatter(localizer));
+        var job = CreateReadyJob(userId, "tamam.exe");
+        fixture.Database.Notifications.Add(NotificationEntry.ForSigning(
+            userId, job, "Signing completed: tamam.exe"));
+        await fixture.Database.SaveChangesAsync();
+
+        var previous = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture =
+            System.Globalization.CultureInfo.GetCultureInfo("tr");
+        try
+        {
+            var history = await fixture.Service.GetHistoryAsync(
+                0, 20, searchText: "İmzalama tamamlandı");
+
+            var item = Assert.Single(history.Items);
+            Assert.Equal("Signing completed: tamam.exe", item.Message);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = previous;
+        }
+    }
+
+    [Fact]
     public async Task RefreshAsync_HidesAdminOnlyHealthWarningsFromNonAdminUsers()
     {
         var health = new StubHealthWarningService
@@ -501,7 +537,8 @@ public sealed class NotificationServiceTests
         Guid userId,
         StubHealthWarningService health,
         bool isAdmin = false,
-        string? connectionString = null)
+        string? connectionString = null,
+        NotificationMessageFormatter? messageFormatter = null)
     {
         var databaseName = $"NotificationService-{Guid.NewGuid()}";
         var services = new ServiceCollection();
@@ -515,7 +552,10 @@ public sealed class NotificationServiceTests
         var provider = services.BuildServiceProvider();
         var database = new SealForgeDbContext(options.Options);
         var authentication = new FixedAuthenticationStateProvider(userId, isAdmin);
-        var service = new NotificationService(authentication, provider.GetRequiredService<IServiceScopeFactory>());
+        var service = new NotificationService(
+            authentication,
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            messageFormatter);
         return new NotificationFixture(provider, database, service, authentication);
     }
 
