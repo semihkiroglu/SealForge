@@ -200,7 +200,9 @@ public sealed class AdminTokenConfigurationService(
                 .SingleOrDefaultAsync(t => t.Enabled && t.Id == expectedRegistrationId, cancellationToken);
             if (registration is null)
                 return TokenConfigurationResult.Failure("Token registration is stale. Reload and retry.");
-            var result = await pinSecretService.StoreEncryptedBlobAsync(encryptedPin, cancellationToken);
+            var result = await pinSecretService.StoreEncryptedBlobAsync(
+                encryptedPin with { RegisteredTokenId = registration.Id },
+                cancellationToken);
             if (!result.Success)
                 return TokenConfigurationResult.Failure(result.Message ?? "The encrypted PIN could not be delivered to the worker.");
 

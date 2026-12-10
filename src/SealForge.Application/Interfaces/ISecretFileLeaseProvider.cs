@@ -13,6 +13,7 @@ public interface ISecretFileLeaseProvider : ISecretFileMaterializer
     /// </summary>
     Task<SecretFileLease?> AcquireLeaseAsync(
         string secretName,
+        Guid? registeredTokenId = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>

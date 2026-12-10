@@ -29,7 +29,10 @@ public interface IEncryptedPinStore : ISecretFileLeaseProvider
         Guid migrationId,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Atomically publishes a staged PIN blob for one migration.</summary>
+    /// <summary>
+    /// Publishes a staged PIN blob for one migration. Fails if an active PIN
+    /// exists, so a stale migration cannot overwrite a newer PIN.
+    /// </summary>
     Task ActivatePreparedBlobAsync(
         Guid migrationId,
         CancellationToken cancellationToken = default);

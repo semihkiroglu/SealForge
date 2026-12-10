@@ -336,6 +336,15 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         try
         {
             await EnsureReadyCoreAsync(cancellationToken);
+            // Migration clears the active blob before committing the database.
+            // If a PIN appeared after that, another operation won the race and
+            // this staged blob must not overwrite it.
+            if (!TryGetPathState(_blobPath, out var activeExists, out _))
+                throw new InvalidOperationException(
+                    "The active PIN blob state could not be read.");
+            if (activeExists)
+                throw new InvalidOperationException(
+                    "An active PIN was stored by another operation. Activation was not applied.");
             var preparedPath = PreparedBlobPath(migrationId);
             if (!TryGetPathState(preparedPath, out var exists, out _) || !exists)
                 throw new InvalidOperationException("No prepared PIN blob is available.");
@@ -449,6 +458,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
 
     public async Task<SecretFileLease?> AcquireLeaseAsync(
         string secretName,
+        Guid? registeredTokenId = null,
         CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
@@ -461,6 +471,14 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             return null;
 
         if (!TryReadStoredBlob(out var blob))
+            return null;
+
+        // A PIN provisioned for one registration must not be offered to a job
+        // bound to a different token. Unbound blobs remain valid for initial
+        // enrollment and for upgrades from earlier releases.
+        if (blob.RegisteredTokenId is { } boundTokenId &&
+            registeredTokenId is { } expectedTokenId &&
+            boundTokenId != expectedTokenId)
             return null;
 
         if (IsZeroized())

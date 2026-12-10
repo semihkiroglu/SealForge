@@ -67,6 +67,43 @@ public sealed class EncryptedPinStoreTests
     }
 
     [Fact]
+    public async Task Lease_RejectsPinBoundToAnotherToken()
+    {
+        var root = Directory.CreateTempSubdirectory("sealforge-pin-binding-");
+        try
+        {
+            var blobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob");
+            using var store = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = blobPath,
+                LeaseDirectory = Path.Combine(root.FullName, "leases")
+            });
+            var firstTokenId = Guid.NewGuid();
+            var secondTokenId = Guid.NewGuid();
+            var pin = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            await store.StoreEncryptedBlobAsync(
+                Encrypt(store.PublicKey, pin) with { RegisteredTokenId = firstTokenId });
+
+            Assert.Null(await store.AcquireLeaseAsync("token_pin", secondTokenId));
+
+            var lease = await store.AcquireLeaseAsync("token_pin", firstTokenId);
+            Assert.NotNull(lease);
+            Assert.Equal(pin, await File.ReadAllTextAsync(lease!.FilePath));
+            await lease.DisposeAsync();
+
+            await store.StoreEncryptedBlobAsync(
+                Encrypt(store.PublicKey, pin) with { RegisteredTokenId = null });
+            var unbound = await store.AcquireLeaseAsync("token_pin", secondTokenId);
+            Assert.NotNull(unbound);
+            await unbound!.DisposeAsync();
+        }
+        finally
+        {
+            TryDeleteDirectory(root.FullName);
+        }
+    }
+
+    [Fact]
     public async Task PrepareAndActivate_ChangesActiveBlobOnlyAtActivation()
     {
         var root = Directory.CreateTempSubdirectory("sealforge-pin-prepare-");
@@ -92,6 +129,8 @@ public sealed class EncryptedPinStoreTests
             var preparedPath = blobPath + ".migration.pending." + migrationId.ToString("N");
             Assert.True(File.Exists(preparedPath));
 
+            await store.InvalidateActiveBlobAsync();
+            Assert.Null(await store.AcquireLeaseAsync("token_pin"));
             await store.ActivatePreparedBlobAsync(migrationId);
 
             Assert.False(File.Exists(preparedPath));
@@ -100,6 +139,42 @@ public sealed class EncryptedPinStoreTests
             Assert.Equal(preparedPin, await File.ReadAllTextAsync(after!.FilePath));
             await after.DisposeAsync();
             Assert.True((await store.GetStatusAsync("token_pin")).Available);
+        }
+        finally
+        {
+            TryDeleteDirectory(root.FullName);
+        }
+    }
+
+    [Fact]
+    public async Task ActivatePreparedBlob_AfterAnotherPinAppeared_DoesNotOverwrite()
+    {
+        var root = Directory.CreateTempSubdirectory("sealforge-pin-stale-activation-");
+        try
+        {
+            var blobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob");
+            using var store = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = blobPath,
+                LeaseDirectory = Path.Combine(root.FullName, "leases")
+            });
+            await store.StoreEncryptedBlobAsync(
+                Encrypt(store.PublicKey, Convert.ToHexString(RandomNumberGenerator.GetBytes(16))));
+            var migrationId = Guid.NewGuid();
+            await store.PrepareEncryptedBlobAsync(
+                Encrypt(store.PublicKey, Convert.ToHexString(RandomNumberGenerator.GetBytes(16))),
+                migrationId);
+            await store.InvalidateActiveBlobAsync();
+            var newerPin = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            await store.StoreEncryptedBlobAsync(Encrypt(store.PublicKey, newerPin));
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => store.ActivatePreparedBlobAsync(migrationId));
+
+            var lease = await store.AcquireLeaseAsync("token_pin");
+            Assert.NotNull(lease);
+            Assert.Equal(newerPin, await File.ReadAllTextAsync(lease!.FilePath));
+            await lease.DisposeAsync();
         }
         finally
         {

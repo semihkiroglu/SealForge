@@ -145,6 +145,7 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
         {
             ownedLease = await _secretFileLeaseProvider.AcquireLeaseAsync(
                 PinSecretName,
+                registeredTokenId: null,
                 cancellationToken);
             pinLease = ownedLease;
         }
@@ -383,6 +384,7 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
         {
             ownedLease = await _secretFileLeaseProvider.AcquireLeaseAsync(
                 PinSecretName,
+                target.RegisteredTokenId,
                 cancellationToken);
             pinLease = ownedLease;
         }

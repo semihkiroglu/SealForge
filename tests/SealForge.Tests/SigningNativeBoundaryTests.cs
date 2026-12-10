@@ -29,7 +29,7 @@ public sealed class SigningNativeBoundaryTests
     private sealed class CountingLeaseProvider : ISecretFileLeaseProvider
     {
         public int Calls { get; private set; }
-        public Task<SecretFileLease?> AcquireLeaseAsync(string secretName, CancellationToken cancellationToken = default)
+        public Task<SecretFileLease?> AcquireLeaseAsync(string secretName, Guid? registeredTokenId = null, CancellationToken cancellationToken = default)
         { Calls++; return Task.FromResult<SecretFileLease?>(null); }
         public Task<SecretFileLeaseStatus> GetStatusAsync(string secretName, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();

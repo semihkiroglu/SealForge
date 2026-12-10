@@ -148,6 +148,7 @@ public class JsignSigningTool : ISigningTool
 
             pinLease = await _secretFileLeaseProvider.AcquireLeaseAsync(
                 PinSecretName,
+                target.RegisteredTokenId,
                 cancellationToken);
             if (pinLease is null)
             {

@@ -187,6 +187,7 @@ public sealed class Pkcs11UiTokenSelectionTests
 
         public Task<SecretFileLease?> AcquireLeaseAsync(
             string secretName,
+            Guid? registeredTokenId = null,
             CancellationToken cancellationToken = default)
         {
             AcquireCalls++;

@@ -335,7 +335,11 @@
                 publicKey.PublicKeySpkiBase64,
                 publicKey.KeyId,
                 "sealforge-token-pin");
-            var result = await WorkerPinSecretService.StoreEncryptedBlobAsync(encryptedBlob);
+            var boundBlob = encryptedBlob with
+            {
+                RegisteredTokenId = tokenStatus?.RegisteredTokenId
+            };
+            var result = await WorkerPinSecretService.StoreEncryptedBlobAsync(boundBlob);
             pinMessage = result.Success
                 ? "Encrypted PIN stored successfully."
                 : result.Message ?? "Encrypted PIN could not be stored.";

@@ -36,7 +36,7 @@ public sealed class NativeValidationPinLifecycleTests
     {
         public bool Available { get; private set; } = true;
         public int MaterializedLeases { get; private set; }
-        public Task<SecretFileLease?> AcquireLeaseAsync(string name, CancellationToken ct = default)
+        public Task<SecretFileLease?> AcquireLeaseAsync(string name, Guid? registeredTokenId = null, CancellationToken ct = default)
         {
             if (!Available) return Task.FromResult<SecretFileLease?>(null);
             MaterializedLeases++;

@@ -183,7 +183,10 @@ exists.
   assignment locks plus the worker's principal, certificate and token locks
   before changing permissions, certificates or token state. A token replacement
   clears the worker's active PIN blob before the database commit, so a missing
-  or failed activation cannot fall back to the previous token's PIN.
+  or failed activation cannot fall back to the previous token's PIN. Activation
+  refuses to overwrite a PIN stored by another operation after that clear, and
+  a PIN envelope is bound to the registration it was provisioned for, so a job
+  for a different token receives no lease.
 - Migration retires missing or superseded certificates instead of deleting them.
   Authorization denies a retired certificate even when its permission row is
   still enabled. Mapping is explicit by SHA-256 DER fingerprint, transactional

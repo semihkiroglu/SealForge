@@ -12,7 +12,8 @@ public sealed record EncryptedPinBlob(
     [property: JsonPropertyName("wrappedKey")] string WrappedKey,
     [property: JsonPropertyName("nonce")] string Nonce,
     [property: JsonPropertyName("ciphertext")] string Ciphertext,
-    [property: JsonPropertyName("version")] int Version = 1);
+    [property: JsonPropertyName("version")] int Version = 1,
+    [property: JsonPropertyName("registeredTokenId")] Guid? RegisteredTokenId = null);
 
 /// <summary>
 /// Public RSA key material exposed by the worker. The private key is generated

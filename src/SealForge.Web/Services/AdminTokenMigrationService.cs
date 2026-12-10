@@ -861,7 +861,7 @@ public sealed class AdminTokenMigrationService(
 
         var migrationId = Guid.NewGuid();
         var prepared = await pinSecretService.PrepareEncryptedBlobAsync(
-            request.EncryptedPin,
+            request.EncryptedPin with { RegisteredTokenId = newToken.Id },
             migrationId,
             cancellationToken);
         if (!prepared.Success)
