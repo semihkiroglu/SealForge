@@ -332,7 +332,7 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
         return match.Success ? match.Groups[1].Value.Trim() : "uid";
     }
 
-    private static string? DirectoryObjectId(SearchResultEntry entry)
+    internal static string? DirectoryObjectId(SearchResultEntry entry)
     {
         if (entry.Attributes.Contains("objectGUID") &&
             entry.Attributes["objectGUID"] is DirectoryAttribute { Count: > 0 } objectGuid &&

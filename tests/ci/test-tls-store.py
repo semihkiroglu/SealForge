@@ -634,6 +634,12 @@ class StoreTests(unittest.TestCase):
         self.assertIn("TLS verified", out)
         self.assertIn("application health: Degraded", out)
 
+    def test_probe_accepts_public_degraded_warning_status(self):
+        self.assertTrue(tls.health_status_acceptable("Healthy"))
+        self.assertTrue(tls.health_status_acceptable("Warning"))
+        self.assertFalse(tls.health_status_acceptable("Unhealthy"))
+        self.assertFalse(tls.health_status_acceptable("Unknown"))
+
     def test_status_never_prints_key_material(self):
         root = self.init("--public-url", "https://sealforge.test")
         key = (root / "active" / "key.pem").read_text(encoding="ascii")

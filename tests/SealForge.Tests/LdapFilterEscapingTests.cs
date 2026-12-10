@@ -20,4 +20,21 @@ public sealed class LdapFilterEscapingTests
     {
         Assert.Equal(expected, LdapAuthenticator.EscapeFilterValue(value));
     }
+
+    [Theory]
+    [InlineData(null, "new-object", true)]
+    [InlineData("", "new-object", true)]
+    [InlineData("same-object", "same-object", true)]
+    [InlineData("SAME-OBJECT", "same-object", true)]
+    [InlineData("old-object", "new-object", false)]
+    [InlineData("old-object", null, false)]
+    public void DirectoryIdentityMatches_BindsToImmutableDirectoryId(
+        string? stored,
+        string? resolved,
+        bool expected)
+    {
+        Assert.Equal(
+            expected,
+            LdapAuthenticator.DirectoryIdentityMatches(stored, resolved));
+    }
 }

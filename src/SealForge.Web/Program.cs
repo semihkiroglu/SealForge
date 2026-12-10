@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http.Features;
 using MudBlazor.Services;
@@ -567,72 +566,82 @@ static string ToPublicHealthComponentStatus(string name, HealthReportEntry entry
     return ToPublicHealthStatus(entry.Status);
 }
 
-app.MapHealthChecks("/health", new HealthCheckOptions
+app.MapGet("/health", async (
+    HttpContext context,
+    HealthSnapshotService snapshotService) =>
 {
-    ResponseWriter = async (context, report) =>
+    context.Response.ContentType = "application/json; charset=utf-8";
+    context.Response.Headers.CacheControl = "no-store";
+
+    // Serve only the background snapshot. Anonymous polling must never start
+    // hardware, database or timestamp probes, even during a slow cold start.
+    var snapshot = snapshotService.GetCurrent();
+    if (snapshot is null)
     {
-        context.Response.ContentType = "application/json; charset=utf-8";
-        context.Response.Headers.CacheControl = "no-store";
-
-        // Read from the background snapshot cache. If the service has not yet
-        // produced its first snapshot (the first tick runs immediately, so
-        // this is only possible during the first milliseconds of startup),
-        // fall back to the live check the middleware just ran.
-        var snapshotService = context.RequestServices.GetRequiredService<HealthSnapshotService>();
-        var snapshot = snapshotService.GetCurrent();
-        var effectiveReport = snapshot?.Report ?? report;
-        var checkedAt = snapshot?.CheckedAtUtc ?? DateTimeOffset.UtcNow;
-
-        // Try optional API key authentication for detailed response
-        var authHeader = context.Request.Headers.Authorization.ToString();
-        if (!string.IsNullOrEmpty(authHeader) && authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
-        {
-            var authService = context.RequestServices.GetRequiredService<IAuthenticationService>();
-            var authResult = await authService.AuthenticateAsync(context, AuthConstants.ApiKeyScheme);
-
-            if (authResult.Succeeded &&
-                authResult.Principal.HasClaim(ClaimTypes.Role, ApiScope.HealthRead.GetName()))
-            {
-                // Detailed component breakdown (same shape as former /admin/api/health)
-                var components = effectiveReport.Entries
-                    .OrderBy(entry => entry.Key, StringComparer.Ordinal)
-                    .Select(entry => new
-                    {
-                        name = entry.Key,
-                        status = ToPublicHealthComponentStatus(entry.Key, entry.Value),
-                        duration = Math.Round(entry.Value.Duration.TotalMilliseconds, 3),
-                        description = entry.Value.Description,
-                        data = entry.Value.Data.ToDictionary(item => item.Key, item => item.Value)
-                    })
-                    .ToArray();
-
-                await context.Response.WriteAsJsonAsync(new
-                {
-                    status = ToPublicHealthStatus(effectiveReport.Status),
-                    duration = Math.Round(effectiveReport.TotalDuration.TotalMilliseconds, 3),
-                    components,
-                    checkedAt = checkedAt.ToString("O")
-                });
-                return;
-            }
-
-            // Rate-limited API key → 429 (handler already consumed the token;
-            // the response writer surfaces the handler's rate-limit decision)
-            if (authResult.Failure?.Message == "Rate limit exceeded")
-            {
-                context.Response.StatusCode = 429;
-                await context.Response.WriteAsJsonAsync(new { error = "Rate limit exceeded" });
-                return;
-            }
-        }
-
-        // Minimal response — never 401/403
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
         await context.Response.WriteAsJsonAsync(new
         {
-            status = ToPublicHealthStatus(effectiveReport.Status),
-            checkedAt = checkedAt.ToString("O")
+            status = "Starting",
+            checkedAt = DateTimeOffset.UtcNow.ToString("O")
         });
+        return;
     }
+
+    var effectiveReport = snapshot.Report;
+    var checkedAt = snapshot.CheckedAtUtc;
+    context.Response.StatusCode = effectiveReport.Status == HealthStatus.Unhealthy
+        ? StatusCodes.Status503ServiceUnavailable
+        : StatusCodes.Status200OK;
+
+    // Try optional API key authentication for detailed response
+    var authHeader = context.Request.Headers.Authorization.ToString();
+    if (!string.IsNullOrEmpty(authHeader) && authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+    {
+        var authService = context.RequestServices.GetRequiredService<IAuthenticationService>();
+        var authResult = await authService.AuthenticateAsync(context, AuthConstants.ApiKeyScheme);
+
+        if (authResult.Succeeded &&
+            authResult.Principal.HasClaim(ClaimTypes.Role, ApiScope.HealthRead.GetName()))
+        {
+            // Detailed component breakdown (same shape as former /admin/api/health)
+            var components = effectiveReport.Entries
+                .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+                .Select(entry => new
+                {
+                    name = entry.Key,
+                    status = ToPublicHealthComponentStatus(entry.Key, entry.Value),
+                    duration = Math.Round(entry.Value.Duration.TotalMilliseconds, 3),
+                    description = entry.Value.Description,
+                    data = entry.Value.Data.ToDictionary(item => item.Key, item => item.Value)
+                })
+                .ToArray();
+
+            await context.Response.WriteAsJsonAsync(new
+            {
+                status = ToPublicHealthStatus(effectiveReport.Status),
+                duration = Math.Round(effectiveReport.TotalDuration.TotalMilliseconds, 3),
+                components,
+                checkedAt = checkedAt.ToString("O")
+            });
+            return;
+        }
+
+        // Rate-limited API key → 429 (handler already consumed the token;
+        // the response writer surfaces the handler's rate-limit decision)
+        if (authResult.Failure?.Message == "Rate limit exceeded")
+        {
+            context.Response.StatusCode = 429;
+            await context.Response.WriteAsJsonAsync(new { error = "Rate limit exceeded" });
+            return;
+        }
+    }
+
+    // Minimal response — never 401/403
+    await context.Response.WriteAsJsonAsync(new
+    {
+        status = ToPublicHealthStatus(effectiveReport.Status),
+        checkedAt = checkedAt.ToString("O")
+    });
 }).RequireApiScope(ApiScope.HealthRead);
 
 // ─────────────────────────────────────────────────────────────────

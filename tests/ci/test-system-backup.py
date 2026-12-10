@@ -729,5 +729,80 @@ class RestoreOrderTLSTests(ArchiveFixture, unittest.TestCase):
             self.assertEqual([], list(directory.glob(".sealforge-restore-*")))
 
 
+class MountContractTests(unittest.TestCase):
+    def _paths(self, root):
+        names = (
+            "host/tls", "host/trust", "host/pkcs11",
+            "volumes/artifacts", "volumes/app-secrets", "volumes/web-secrets",
+            "volumes/dataprotection-keys", "volumes/pin-store", "volumes/pin-state",
+            "volumes/processing",
+        )
+        paths = {}
+        for name in names:
+            path = root / name.replace("/", "-")
+            path.mkdir(parents=True, exist_ok=True)
+            paths[name] = path
+        paths["host/tls"].joinpath("active").mkdir(exist_ok=True)
+        return paths
+
+    @staticmethod
+    def _container(service, mounts):
+        return {
+            "Config": {"Labels": {"com.docker.compose.service": service}},
+            "Mounts": [
+                {"Destination": destination, "Source": str(source),
+                 "Type": "bind", "RW": rw}
+                for destination, source, rw in mounts
+            ],
+        }
+
+    def test_shipped_ca_init_child_trust_mounts_are_accepted(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            paths = self._paths(root)
+            containers = [
+                self._container("nginx", [
+                    ("/etc/nginx/sealforge-tls", paths["host/tls"] / "active", False),
+                ]),
+            ]
+            for service, roots in backup.DATA_MOUNTS.items():
+                containers.append(self._container(service, [
+                    (destination, paths[index], False)
+                    for destination, index in roots.items()
+                ]))
+            containers.append(self._container("sealforge-worker-ca-init", [
+                ("/etc/ssl/certs/sealforge/tls", paths["host/trust"] / "tls", False),
+                ("/etc/ssl/certs/sealforge/code-signing",
+                 paths["host/trust"] / "code-signing", False),
+            ]))
+
+            backup.verify_mounts(containers, paths)
+
+    def test_ca_init_trust_root_mount_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            paths = self._paths(root)
+            containers = [
+                self._container("nginx", [
+                    ("/etc/nginx/sealforge-tls", paths["host/tls"] / "active", False),
+                ]),
+            ]
+            for service, roots in backup.DATA_MOUNTS.items():
+                containers.append(self._container(service, [
+                    (destination, paths[index], False)
+                    for destination, index in roots.items()
+                ]))
+            containers.append(self._container("sealforge-worker-ca-init", [
+                ("/etc/ssl/certs/sealforge", paths["host/trust"], False),
+            ]))
+
+            with self.assertRaisesRegex(backup.BackupError, "missing"):
+                backup.verify_mounts(containers, paths)
+
+    def test_backup_accepts_public_warning_health_status(self):
+        self.assertIn("Warning", backup.HEALTHY)
+        self.assertNotIn("Unhealthy", backup.HEALTHY)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -111,7 +111,11 @@ public sealed class LdapAuthenticator : ILdapAuthenticator
                 realm, LdapConnectionFactory.CreateServiceCredential(realm));
             serviceConnection.Bind();
 
-            var entry = FindSingleEntry(serviceConnection, realm, identity.Username);
+            var entry = FindSingleEntry(
+                serviceConnection,
+                realm,
+                identity.Username,
+                ["objectGUID", "entryUUID", "ibm-entryUUID"]);
             if (entry is null)
                 return LdapAuthenticationResult.Failure(
                     "LDAP directory lookup did not return exactly one account");
@@ -120,7 +124,10 @@ public sealed class LdapAuthenticator : ILdapAuthenticator
             if (!string.Equals(
                     resolvedDistinguishedName,
                     storedDistinguishedName,
-                    StringComparison.OrdinalIgnoreCase))
+                    StringComparison.OrdinalIgnoreCase) ||
+                !DirectoryIdentityMatches(
+                    identity.DirectoryObjectId,
+                    LdapDirectoryService.DirectoryObjectId(entry)))
             {
                 return LdapAuthenticationResult.Failure(
                     "LDAP account does not match the linked SealForge identity");
@@ -136,8 +143,58 @@ public sealed class LdapAuthenticator : ILdapAuthenticator
             new NetworkCredential(resolvedDistinguishedName, password));
         userConnection.Bind();
 
+        // Service-bind realms were checked above. Direct-bind realms must still
+        // prove the authenticated entry carries the immutable id linked to the
+        // SealForge identity, or a recreated account at the same DN could
+        // inherit it. A stored id that cannot be verified fails closed.
+        if (!string.IsNullOrWhiteSpace(identity.DirectoryObjectId) &&
+            !DirectoryIdentityMatches(
+                identity.DirectoryObjectId,
+                ReadDirectoryObjectId(userConnection, resolvedDistinguishedName)))
+        {
+            return LdapAuthenticationResult.Failure(
+                "LDAP account does not match the linked SealForge identity");
+        }
+
         return LdapAuthenticationResult.Success(resolvedDistinguishedName);
     }
+
+    private static string? ReadDirectoryObjectId(
+        LdapConnection connection,
+        string distinguishedName)
+    {
+        try
+        {
+            var request = new SearchRequest(
+                distinguishedName,
+                "(objectClass=*)",
+                SearchScope.Base,
+                ["objectGUID", "entryUUID", "ibm-entryUUID"]);
+            var response = (SearchResponse)connection.SendRequest(request);
+            return response.Entries.Count == 1
+                ? LdapDirectoryService.DirectoryObjectId(response.Entries[0])
+                : null;
+        }
+        catch (Exception error) when (IsExpected(error))
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// A linked identity is bound to the directory object, not only its name.
+    /// An empty stored id keeps legacy identities working until sync backfills
+    /// it; once present, a recreated account with a new immutable id is rejected.
+    /// </summary>
+    internal static bool DirectoryIdentityMatches(
+        string? storedDirectoryObjectId,
+        string? resolvedDirectoryObjectId) =>
+        string.IsNullOrWhiteSpace(storedDirectoryObjectId) ||
+        (!string.IsNullOrWhiteSpace(resolvedDirectoryObjectId) &&
+         string.Equals(
+             storedDirectoryObjectId.Trim(),
+             resolvedDirectoryObjectId.Trim(),
+             StringComparison.OrdinalIgnoreCase));
 
     internal static bool HasServiceBind(AuthRealm realm) =>
         !string.IsNullOrWhiteSpace(realm.LdapBindIdentity) &&

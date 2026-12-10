@@ -43,7 +43,6 @@ DATA_MOUNTS = {
                                "/var/lib/sealforge/pin-state": "volumes/pin-state",
                                "/var/lib/sealforge/processing": "volumes/processing",
                                "/usr/lib/pkcs11": "host/pkcs11"},
-    "sealforge-worker-ca-init": {"/etc/ssl/certs/sealforge": "host/trust"},
 }
 ENV_KEYS = (
     "POSTGRES_USER", "POSTGRES_PASSWORD", "WORKER_DB_PASSWORD", "APP_UID", "WORKER_MEM_LIMIT",
@@ -56,7 +55,7 @@ PROJECT = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
 LITERAL = re.compile(r"[A-Za-z0-9_./:@%+=,-]*")
 METADATA_LIMIT = 64 * 1024
 DOCKER_SOCKET = "unix:///var/run/docker.sock"
-HEALTHY = ("Healthy", "Degraded")
+HEALTHY = ("Healthy", "Degraded", "Warning")
 FORMAT = 3
 PROTECTOR = "volumes/web-secrets/sealforge_protector_key"
 LEGACY_PROTECTOR = "volumes/app-secrets/sealforge_protector_key"
@@ -522,7 +521,19 @@ def verify_mounts(containers, paths):
             require(Path(mount["Source"]).resolve() == Path(paths["host/tls"]).resolve() / "active",
                     "nginx TLS mount source must resolve to host/tls/active.")
             matched.add("nginx")
-        if service in DATA_MOUNTS:
+        if service == "sealforge-worker-ca-init":
+            # The importer mounts each trust purpose as its own child directory;
+            # it never sees the trust root itself.
+            for child in ("tls", "code-signing"):
+                destination = f"/etc/ssl/certs/sealforge/{child}"
+                mount = mounts.get(destination)
+                require(mount is not None, f"{service} is missing the {destination} mount.")
+                require(
+                    Path(mount["Source"]).resolve() ==
+                    (Path(paths["host/trust"]) / child).resolve(),
+                    "The running containers use different trust mounts than the TUI settings.")
+            matched.add(service)
+        elif service in DATA_MOUNTS:
             for destination, root in DATA_MOUNTS[service].items():
                 mount = mounts.get(destination)
                 require(mount is not None, f"{service} is missing the {destination} mount.")

@@ -663,6 +663,11 @@ def _context(settings, trust):
     context.check_hostname, context.verify_mode = True, ssl.CERT_REQUIRED
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     return context
+def health_status_acceptable(status):
+    """The public endpoint reports degraded as Warning; only failures reject."""
+    return status in ("Healthy", "Degraded", "Warning")
+
+
 def _probe_once(settings, host, leaf, trust, health):
     try:
         raw = socket.create_connection(("127.0.0.1", settings.https_port), timeout=5)
@@ -689,7 +694,7 @@ def _probe_once(settings, host, leaf, trust, health):
             status = json.loads(body.decode()).get("status")
         except (UnicodeDecodeError, ValueError, AttributeError):
             _fail("health endpoint did not return a JSON object")
-        if status not in ("Healthy", "Degraded"):
+        if not health_status_acceptable(status):
             _fail(f"health endpoint reported status {status!r}")
         return status
     except (ssl.SSLError, OSError, http.client.HTTPException, ValueError) as exc:
