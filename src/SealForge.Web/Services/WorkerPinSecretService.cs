@@ -108,9 +108,12 @@ public sealed class WorkerPinSecretService
     /// </summary>
     public async Task<PinStoreOperationResponse> PrepareEncryptedBlobAsync(
         EncryptedPinBlob blob,
+        Guid migrationId,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(blob);
+        if (migrationId == Guid.Empty)
+            throw new ArgumentException("A migration identifier is required.", nameof(migrationId));
         var authorizationError = await AuthorizeMutationAsync(cancellationToken);
         if (authorizationError is not null)
             return new PinStoreOperationResponse(false, authorizationError);
@@ -118,7 +121,7 @@ public sealed class WorkerPinSecretService
         try
         {
             using var response = await _httpClient.PutAsJsonAsync(
-                PreparePath,
+                $"{PreparePath}?migrationId={migrationId:D}",
                 blob,
                 cancellationToken);
             if (response.StatusCode != HttpStatusCode.OK)
@@ -146,8 +149,11 @@ public sealed class WorkerPinSecretService
     }
 
     public async Task<PinStoreOperationResponse> ActivatePreparedBlobAsync(
+        Guid migrationId,
         CancellationToken cancellationToken = default)
     {
+        if (migrationId == Guid.Empty)
+            throw new ArgumentException("A migration identifier is required.", nameof(migrationId));
         var authorizationError = await AuthorizeMutationAsync(cancellationToken);
         if (authorizationError is not null)
             return new PinStoreOperationResponse(false, authorizationError);
@@ -155,7 +161,7 @@ public sealed class WorkerPinSecretService
         try
         {
             using var response = await _httpClient.PostAsync(
-                ActivatePath,
+                $"{ActivatePath}?migrationId={migrationId:D}",
                 content: null,
                 cancellationToken);
             if (response.StatusCode != HttpStatusCode.OK)
@@ -183,15 +189,20 @@ public sealed class WorkerPinSecretService
     }
 
     public async Task<PinStoreOperationResponse> DiscardPreparedBlobAsync(
+        Guid migrationId,
         CancellationToken cancellationToken = default)
     {
+        if (migrationId == Guid.Empty)
+            throw new ArgumentException("A migration identifier is required.", nameof(migrationId));
         var authorizationError = await AuthorizeMutationAsync(cancellationToken);
         if (authorizationError is not null)
             return new PinStoreOperationResponse(false, authorizationError);
 
         try
         {
-            using var response = await _httpClient.DeleteAsync(PreparePath, cancellationToken);
+            using var response = await _httpClient.DeleteAsync(
+                $"{PreparePath}?migrationId={migrationId:D}",
+                cancellationToken);
             if (response.StatusCode != HttpStatusCode.OK)
                 return new PinStoreOperationResponse(false,
                     ExternalServiceError.FromResponse("Worker encrypted PIN store", response));

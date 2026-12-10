@@ -110,7 +110,13 @@ public sealed class AdminTokenMigrationService(
                     assignment.Revision))
                 .ToArray(),
             fingerprints.OrderBy(fingerprint => fingerprint, StringComparer.Ordinal).ToArray(),
-            target);
+            target,
+            registration.Certificates
+                .Where(certificate => certificate.IsRetired)
+                .Select(certificate => certificate.Fingerprint)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(fingerprint => fingerprint, StringComparer.Ordinal)
+                .ToArray());
 
         var changed = missing.Length > 0 ||
             reactivatable.Length > 0 ||
@@ -222,7 +228,13 @@ public sealed class AdminTokenMigrationService(
             targetFingerprints
                 .OrderBy(fingerprint => fingerprint, StringComparer.Ordinal)
                 .ToArray(),
-            canonicalTarget);
+            canonicalTarget,
+            registration.Certificates
+                .Where(certificate => certificate.IsRetired)
+                .Select(certificate => certificate.Fingerprint)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(fingerprint => fingerprint, StringComparer.Ordinal)
+                .ToArray());
         var requiresMapping = oldCertificates.Any(certificate =>
             !certificate.IsRetired &&
             certificate.Assignments.EnabledCount > 0);
@@ -552,16 +564,8 @@ public sealed class AdminTokenMigrationService(
         {
             await AcquireSourceMigrationLockAsync(
                 commandDb, registration.Id, cancellationToken);
-            if (transaction is not null)
-            {
-                foreach (var assignment in assignments.OrderBy(item => item.Id))
-                {
-                    await commandDb.Database.ExecuteSqlInterpolatedAsync(
-                        $@"SELECT public.sealforge_lock_signing_authorization(
-                            {assignment.Id}, {assignment.TokenCertificateId}, {registration.Id})",
-                        cancellationToken);
-                }
-            }
+            await LockAssignmentsForMigrationAsync(
+                commandDb, assignments, registration.Id, cancellationToken);
             // Revalidate after the row locks are held so a revoke that committed
             // while this request waited is still detected.
             if (!await SnapshotStillMatchesAsync(
@@ -571,6 +575,10 @@ public sealed class AdminTokenMigrationService(
                     cancellationToken))
                 return TokenConfigurationResult.Failure(
                     "The registration or permission set changed during validation. Review again.");
+            await LockActingAdministratorAsync(commandDb, adminId.Value, cancellationToken);
+            if (await AuthorizeAsync(cancellationToken) != adminId)
+                return TokenConfigurationResult.Failure(
+                    "Administrator authorization changed during certificate migration. No changes were saved.");
 
             await commandDb.SaveChangesAsync(cancellationToken);
             await commandAudit.RecordAuditAsync(new AuditRecord(
@@ -844,8 +852,10 @@ public sealed class AdminTokenMigrationService(
             return TokenConfigurationResult.Failure(
                 "The registration or permission set changed during validation. Review again.");
 
+        var migrationId = Guid.NewGuid();
         var prepared = await pinSecretService.PrepareEncryptedBlobAsync(
             request.EncryptedPin,
+            migrationId,
             cancellationToken);
         if (!prepared.Success)
             return TokenConfigurationResult.Failure(
@@ -862,18 +872,10 @@ public sealed class AdminTokenMigrationService(
             {
                 await AcquireSourceMigrationLockAsync(
                     commandDb, source.Id, cancellationToken);
-                // Take the same authorization locks as the worker in a stable
-                // order before mutating permission/certificate/token rows.
-                if (transaction is not null)
-                {
-                    foreach (var assignment in assignments.OrderBy(item => item.Id))
-                    {
-                        await commandDb.Database.ExecuteSqlInterpolatedAsync(
-                            $@"SELECT public.sealforge_lock_signing_authorization(
-                                {assignment.Id}, {assignment.TokenCertificateId}, {source.Id})",
-                            cancellationToken);
-                    }
-                }
+                // Exclusive assignment locks make a publishing worker wait
+                // until the certificate/token retirements commit.
+                await LockAssignmentsForMigrationAsync(
+                    commandDb, assignments, source.Id, cancellationToken);
                 // Revalidate after the row locks are held so a revoke that
                 // committed while this request waited is still detected.
                 if (!await SnapshotStillMatchesAsync(
@@ -881,8 +883,18 @@ public sealed class AdminTokenMigrationService(
                         request.Snapshot,
                         source.Id,
                         cancellationToken))
+                {
+                    await DiscardPreparedPinAsync(migrationId);
                     return TokenConfigurationResult.Failure(
                         "The registration or permission set changed during validation. Review again.");
+                }
+                await LockActingAdministratorAsync(commandDb, adminId.Value, cancellationToken);
+                if (await AuthorizeAsync(cancellationToken) != adminId)
+                {
+                    await DiscardPreparedPinAsync(migrationId);
+                    return TokenConfigurationResult.Failure(
+                        "Administrator authorization changed during token migration. No changes were saved.");
+                }
 
                 source.Retire();
                 foreach (var certificate in source.Certificates)
@@ -935,7 +947,7 @@ public sealed class AdminTokenMigrationService(
             {
                 if (transaction is not null)
                     await transaction.RollbackAsync(CancellationToken.None);
-                await DiscardPreparedPinAsync();
+                await DiscardPreparedPinAsync(migrationId);
                 return TokenConfigurationResult.Failure(
                     "The token migration conflicted with another operation. Migration was not applied.");
             }
@@ -943,34 +955,40 @@ public sealed class AdminTokenMigrationService(
             {
                 if (transaction is not null)
                     await transaction.RollbackAsync(CancellationToken.None);
-                await DiscardPreparedPinAsync();
+                await DiscardPreparedPinAsync(migrationId);
                 throw;
             }
         }
         catch (Exception error) when (error is ArgumentException or CryptographicException)
         {
-            await DiscardPreparedPinAsync();
+            await DiscardPreparedPinAsync(migrationId);
             return TokenConfigurationResult.Failure(
                 "The token migration could not be completed. Migration was not applied.");
         }
 
-        var activation = await pinSecretService.ActivatePreparedBlobAsync(cancellationToken);
+        var activation = await pinSecretService.ActivatePreparedBlobAsync(
+            migrationId,
+            cancellationToken);
         var warning = $"Token replaced: {added} certificate(s) added, {updated} permission(s) updated.";
         if (!activation.Success)
+        {
+            await DiscardPreparedPinAsync(migrationId);
             warning += " PIN activation failed; the new token is active but signing is blocked until the PIN is re-entered.";
+        }
         return new TokenConfigurationResult(true, Warning: warning);
     }
 
-    private async Task DiscardPreparedPinAsync()
+    private async Task DiscardPreparedPinAsync(Guid migrationId)
     {
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            await pinSecretService.DiscardPreparedBlobAsync(timeout.Token);
+            await pinSecretService.DiscardPreparedBlobAsync(migrationId, timeout.Token);
         }
         catch
         {
-            // The staged blob is encrypted and inert; activation can be retried.
+            // The staged blob is encrypted and inert; it cannot be activated by
+            // another request because activation is bound to this migration id.
         }
     }
 
@@ -1094,15 +1112,37 @@ public sealed class AdminTokenMigrationService(
     private static Task AcquireSourceMigrationLockAsync(
         SealForgeDbContext db,
         Guid sourceRegistrationId,
+        CancellationToken cancellationToken) =>
+        TokenMigrationLock.AcquireAsync(db, sourceRegistrationId, cancellationToken);
+
+    private static async Task LockAssignmentsForMigrationAsync(
+        SealForgeDbContext db,
+        IEnumerable<SigningAssignment> assignments,
+        Guid registrationId,
+        CancellationToken cancellationToken)
+    {
+        if (!db.Database.IsRelational())
+            return;
+        foreach (var assignment in assignments.OrderBy(item => item.Id))
+        {
+            await SigningAuthorizationLock.AcquireForUpdateAsync(
+                db,
+                assignment.Id,
+                assignment.TokenCertificateId,
+                registrationId,
+                cancellationToken);
+        }
+    }
+
+    private static Task LockActingAdministratorAsync(
+        SealForgeDbContext db,
+        Guid adminId,
         CancellationToken cancellationToken)
     {
         if (!db.Database.IsRelational())
             return Task.CompletedTask;
-        // Transaction-scoped, so a failed commit cannot leak the lock.
         return db.Database.ExecuteSqlInterpolatedAsync(
-            $@"SELECT pg_advisory_xact_lock(
-                hashtext('sealforge-token-migration'),
-                hashtext(CAST({sourceRegistrationId} AS text)))",
+            $@"SELECT 1 FROM public.users WHERE ""Id"" = {adminId} FOR SHARE",
             cancellationToken);
     }
 
@@ -1118,10 +1158,16 @@ public sealed class AdminTokenMigrationService(
 
         var certificates = await commandDb.TokenCertificates.AsNoTracking()
             .Where(certificate => certificate.RegisteredTokenId == registrationId)
-            .Select(certificate => certificate.Fingerprint)
+            .Select(certificate => new { certificate.Fingerprint, certificate.RetiredAt })
             .ToListAsync(cancellationToken);
-        if (!certificates.ToHashSet(StringComparer.Ordinal).SetEquals(
-                snapshot.SourceCertificateFingerprints ?? []))
+        if (!certificates.Select(certificate => certificate.Fingerprint)
+                .ToHashSet(StringComparer.Ordinal).SetEquals(
+                    snapshot.SourceCertificateFingerprints ?? []))
+            return false;
+        if (!certificates.Where(certificate => certificate.RetiredAt != null)
+                .Select(certificate => certificate.Fingerprint)
+                .ToHashSet(StringComparer.Ordinal).SetEquals(
+                    snapshot.RetiredCertificateFingerprints ?? []))
             return false;
 
         var assignments = await commandDb.SigningAssignments.AsNoTracking()
@@ -1157,6 +1203,15 @@ public sealed class AdminTokenMigrationService(
         var expectedCertificates = (snapshot.SourceCertificateFingerprints ?? [])
             .ToHashSet(StringComparer.Ordinal);
         if (!currentCertificates.SetEquals(expectedCertificates))
+            return false;
+
+        var currentRetired = registration.Certificates
+            .Where(certificate => certificate.IsRetired)
+            .Select(certificate => certificate.Fingerprint)
+            .ToHashSet(StringComparer.Ordinal);
+        var expectedRetired = (snapshot.RetiredCertificateFingerprints ?? [])
+            .ToHashSet(StringComparer.Ordinal);
+        if (!currentRetired.SetEquals(expectedRetired))
             return false;
 
         var currentAssignments = assignments

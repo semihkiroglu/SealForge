@@ -73,7 +73,8 @@ public sealed record TokenMigrationSnapshot(
     IReadOnlyList<string> SourceCertificateFingerprints,
     IReadOnlyList<TokenMigrationAssignmentRevision> Assignments,
     IReadOnlyList<string> TargetCertificateFingerprints,
-    TokenMigrationTarget Target);
+    TokenMigrationTarget Target,
+    IReadOnlyList<string>? RetiredCertificateFingerprints = null);
 
 public sealed record TokenMigrationPreview(
     TokenMigrationMode Mode,

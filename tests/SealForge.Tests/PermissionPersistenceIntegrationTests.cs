@@ -23,6 +23,9 @@ public sealed class PermissionPersistenceIntegrationTests : IAsyncLifetime
     private SealForgeDbContext Context(string? connection = null) => new(new DbContextOptionsBuilder<SealForgeDbContext>()
         .UseNpgsql(connection ?? _container.GetConnectionString()).Options);
 
+    private static SealForgeDbContext ContextOn(NpgsqlConnection connection) =>
+        new(new DbContextOptionsBuilder<SealForgeDbContext>().UseNpgsql(connection).Options);
+
     [Fact]
     public async Task SameCertificate_AllowsDifferentUserAndApiClientPermissions()
     {
@@ -148,16 +151,10 @@ public sealed class PermissionPersistenceIntegrationTests : IAsyncLifetime
     {
         await using var locker = new NpgsqlConnection(_container.GetConnectionString());
         await locker.OpenAsync();
-        await using var transaction = await locker.BeginTransactionAsync();
-        await using (var lockCommand = new NpgsqlCommand(
-            "SELECT public.sealforge_lock_signing_authorization(@assignment, @certificate, NULL)",
-            locker,
-            transaction))
-        {
-            lockCommand.Parameters.AddWithValue("assignment", assignmentId);
-            lockCommand.Parameters.AddWithValue("certificate", certificateId);
-            await lockCommand.ExecuteNonQueryAsync();
-        }
+        await using var lockerDb = ContextOn(locker);
+        await using var transaction = await lockerDb.Database.BeginTransactionAsync();
+        await SigningAuthorizationLock.AcquireAsync(
+            lockerDb, assignmentId, certificateId, null);
 
         await using var disabler = new NpgsqlConnection(_container.GetConnectionString());
         await disabler.OpenAsync();
@@ -177,6 +174,34 @@ public sealed class PermissionPersistenceIntegrationTests : IAsyncLifetime
             disabler);
         retry.Parameters.AddWithValue("id", principalId);
         Assert.Equal(1, await retry.ExecuteNonQueryAsync());
+    }
+
+    [Fact]
+    public async Task AuthorizationLockForUpdate_BlocksWorkerShareUntilCommit()
+    {
+        await using var db = Context();
+        await db.Database.MigrateAsync();
+        var (_, certificate, _, _, permission, _) = await SeedAsync(db);
+
+        await using var locker = new NpgsqlConnection(_container.GetConnectionString());
+        await locker.OpenAsync();
+        await using var lockerDb = ContextOn(locker);
+        await using var transaction = await lockerDb.Database.BeginTransactionAsync();
+        await SigningAuthorizationLock.AcquireForUpdateAsync(
+            lockerDb, permission.Id, certificate.Id, null);
+
+        await using var worker = new NpgsqlConnection(_container.GetConnectionString());
+        await worker.OpenAsync();
+        await using var workerDb = ContextOn(worker);
+        await workerDb.Database.ExecuteSqlRawAsync("SET lock_timeout = '500ms'");
+        var blocked = await Assert.ThrowsAsync<PostgresException>(
+            () => SigningAuthorizationLock.AcquireAsync(
+                workerDb, permission.Id, certificate.Id, null));
+        Assert.Equal(PostgresErrorCodes.LockNotAvailable, blocked.SqlState);
+
+        await transaction.CommitAsync();
+        await SigningAuthorizationLock.AcquireAsync(
+            workerDb, permission.Id, certificate.Id, null);
     }
 
     [Fact]

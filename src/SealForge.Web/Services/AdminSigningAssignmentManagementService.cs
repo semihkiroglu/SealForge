@@ -31,13 +31,24 @@ public sealed class AdminSigningAssignmentManagementService(
             !await db.Users.AsNoTracking().AnyAsync(user => user.Id == adminId && user.IsAdmin && user.Enabled, cancellationToken))
             return SigningAssignmentManagementResult.Failure("A fresh MFA-authenticated administrator session is required.");
 
-        var assignment = await db.SigningAssignments.SingleOrDefaultAsync(permission => permission.Id == assignmentId, cancellationToken);
+        var assignment = await db.SigningAssignments
+            .Include(permission => permission.TokenCertificate)
+            .SingleOrDefaultAsync(permission => permission.Id == assignmentId, cancellationToken);
         if (assignment is null)
             return SigningAssignmentManagementResult.Failure("Signing permission was not found.");
 
-        db.SigningAssignments.Remove(assignment);
         try
         {
+            await using var transaction = db.Database.IsRelational()
+                ? await db.Database.BeginTransactionAsync(cancellationToken)
+                : null;
+            await TokenMigrationLock.AcquireAsync(
+                db, assignment.TokenCertificate.RegisteredTokenId, cancellationToken);
+            if (!await db.SigningAssignments.AnyAsync(
+                    permission => permission.Id == assignmentId, cancellationToken))
+                return SigningAssignmentManagementResult.Failure(
+                    "Signing permission was removed by another operation. Reload and retry.");
+            db.SigningAssignments.Remove(assignment);
             await auditService.RecordAuditAsync(new AuditRecord(
                 "SigningPermission",
                 AuditEventTypes.SigningAssignmentDeleted,
@@ -53,6 +64,8 @@ public sealed class AdminSigningAssignmentManagementService(
                     ["certificateId"] = assignment.TokenCertificateId
                 }), cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+                await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
@@ -140,18 +153,54 @@ public sealed class AdminSigningAssignmentManagementService(
             currentAuth.AdminUserId != auth.AdminUserId || !await db.Users.AsNoTracking().AnyAsync(u => u.Id == adminId && u.Enabled && u.IsAdmin, ct))
             return SigningAssignmentManagementResult.Failure("Administrator authorization changed during certificate validation.");
         assignment ??= new SigningAssignment(change.Name);
-        assignment.Configure(
-            change.Name,
-            change.UserId,
-            change.ApiClientId,
-            certificate.Id,
-            change.Enabled,
-            change.RequiresAdminApproval,
-            change.NupkgInnerLimitPolicy);
-        if (!id.HasValue) db.SigningAssignments.Add(assignment);
         try
         {
-            await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null;
+            await using var transaction = db.Database.IsRelational()
+                ? await db.Database.BeginTransactionAsync(ct)
+                : null;
+            var sourceIds = new SortedSet<Guid> { certificate.RegisteredTokenId };
+            if (assignment.TokenCertificateId != certificate.Id)
+            {
+                var oldSourceId = await db.TokenCertificates.AsNoTracking()
+                    .Where(item => item.Id == assignment.TokenCertificateId)
+                    .Select(item => (Guid?)item.RegisteredTokenId)
+                    .SingleOrDefaultAsync(ct);
+                if (oldSourceId.HasValue)
+                    sourceIds.Add(oldSourceId.Value);
+            }
+            foreach (var sourceId in sourceIds)
+                await TokenMigrationLock.AcquireAsync(db, sourceId, ct);
+
+            var lockedCertificate = await db.TokenCertificates.AsNoTracking()
+                .Include(item => item.RegisteredToken)
+                .SingleAsync(item => item.Id == certificate.Id, ct);
+            if (validateMaterial)
+            {
+                if (!lockedCertificate.RegisteredToken.Enabled || lockedCertificate.IsRetired ||
+                    string.IsNullOrWhiteSpace(lockedCertificate.Label) ||
+                    string.IsNullOrWhiteSpace(lockedCertificate.KeyId))
+                    return SigningAssignmentManagementResult.Failure(
+                        "The certificate has no usable enrolled token/key identity.");
+                var lockedEligibility = CodeSigningCertificatePolicy.Validate(
+                    lockedCertificate.Der, DateTimeOffset.UtcNow);
+                if (lockedEligibility is not null)
+                    return SigningAssignmentManagementResult.Failure(lockedEligibility);
+            }
+            if (await db.SigningAssignments.AsNoTracking().AnyAsync(p => p.Id != id &&
+                p.UserId == change.UserId && p.ApiClientId == change.ApiClientId &&
+                p.TokenCertificateId == certificate.Id, ct))
+                return SigningAssignmentManagementResult.Failure(
+                    "This principal already has a permission for this certificate. Edit the existing permission.");
+
+            assignment.Configure(
+                change.Name,
+                change.UserId,
+                change.ApiClientId,
+                certificate.Id,
+                change.Enabled,
+                change.RequiresAdminApproval,
+                change.NupkgInnerLimitPolicy);
+            if (!id.HasValue) db.SigningAssignments.Add(assignment);
             await db.SaveChangesAsync(ct);
             await auditService.RecordAuditAsync(new AuditRecord("SigningPermission",
                 id.HasValue ? AuditEventTypes.SigningAssignmentUpdated : AuditEventTypes.SigningAssignmentCreated,

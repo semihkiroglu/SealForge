@@ -174,12 +174,14 @@ exists.
   defence in depth. Attempt-unique output files left by a crash before the
   terminal write are swept after 24 hours unless a durable job still
   references them.
-- A token or certificate migration re-checks the acting administrator
-  immediately before saving. A role or session revoked while the worker was
-  responding aborts the change. Both commit paths serialize on a per-source
-  transaction advisory lock, revalidate the preview snapshot, and take the same
-  authorization row locks as the worker before changing permissions,
-  certificates or token state.
+- A token or certificate migration locks the acting administrator row and
+  re-checks the session, MFA state, role and enabled flag after taking its
+  database locks, immediately before saving. A role or session revoked while
+  the request was waiting aborts the change. Both commit paths serialize with
+  permission creation on a per-source transaction advisory lock, revalidate the
+  preview snapshot including certificate retirement state, and take exclusive
+  assignment locks plus the worker's principal, certificate and token locks
+  before changing permissions, certificates or token state.
 - Migration retires missing or superseded certificates instead of deleting them.
   Authorization denies a retired certificate even when its permission row is
   still enabled. Mapping is explicit by SHA-256 DER fingerprint, transactional
@@ -217,9 +219,11 @@ exists.
   signature and builds the TSA chain against `timestamp-ca-bundle.pem` with
   custom-root trust. The chain is evaluated at the token timestamp, requires
   the time-stamping EKU, uses the token's embedded intermediates and disables
-  certificate downloads, so verification is offline and does not accept a
-  chain that was invalid when the timestamp was issued. Missing, malformed or
-  untrusted timestamps fail with `TIMESTAMP_UNTRUSTED`. The signing command requests Jsign `--tsmode RFC3161`
+  certificate downloads for that custom chain build, so it does not accept a
+  chain that was invalid when the timestamp was issued. The preceding
+  `dotnet nuget verify` invocation keeps its normal store and network behavior.
+  Missing, malformed or untrusted timestamps fail with `TIMESTAMP_UNTRUSTED`.
+  The signing command requests Jsign `--tsmode RFC3161`
   for NUPKG so the timestamp is emitted as that standard unsigned attribute
   instead of a legacy Authenticode counter-signature.
 - NUPKG inner-signing limits are enforced before a job is queued. A signing

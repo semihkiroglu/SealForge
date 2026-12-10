@@ -82,16 +82,17 @@ public sealed class EncryptedPinStoreTests
             var preparedPin = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
             await store.StoreEncryptedBlobAsync(Encrypt(store.PublicKey, activePin));
 
-            await store.PrepareEncryptedBlobAsync(Encrypt(store.PublicKey, preparedPin));
+            var migrationId = Guid.NewGuid();
+            await store.PrepareEncryptedBlobAsync(Encrypt(store.PublicKey, preparedPin), migrationId);
 
             var before = await store.AcquireLeaseAsync("token_pin");
             Assert.NotNull(before);
             Assert.Equal(activePin, await File.ReadAllTextAsync(before!.FilePath));
             await before.DisposeAsync();
-            var preparedPath = blobPath + ".migration.pending";
+            var preparedPath = blobPath + ".migration.pending." + migrationId.ToString("N");
             Assert.True(File.Exists(preparedPath));
 
-            await store.ActivatePreparedBlobAsync();
+            await store.ActivatePreparedBlobAsync(migrationId);
 
             Assert.False(File.Exists(preparedPath));
             var after = await store.AcquireLeaseAsync("token_pin");
@@ -120,12 +121,14 @@ public sealed class EncryptedPinStoreTests
             });
             var activePin = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
             await store.StoreEncryptedBlobAsync(Encrypt(store.PublicKey, activePin));
+            var migrationId = Guid.NewGuid();
             await store.PrepareEncryptedBlobAsync(
-                Encrypt(store.PublicKey, Convert.ToHexString(RandomNumberGenerator.GetBytes(16))));
+                Encrypt(store.PublicKey, Convert.ToHexString(RandomNumberGenerator.GetBytes(16))),
+                migrationId);
 
-            await store.DiscardPreparedBlobAsync();
+            await store.DiscardPreparedBlobAsync(migrationId);
 
-            Assert.False(File.Exists(blobPath + ".migration.pending"));
+            Assert.False(File.Exists(blobPath + ".migration.pending." + migrationId.ToString("N")));
             var lease = await store.AcquireLeaseAsync("token_pin");
             Assert.NotNull(lease);
             Assert.Equal(activePin, await File.ReadAllTextAsync(lease!.FilePath));
@@ -153,7 +156,7 @@ public sealed class EncryptedPinStoreTests
             await store.StoreEncryptedBlobAsync(Encrypt(store.PublicKey, activePin));
 
             await Assert.ThrowsAsync<InvalidOperationException>(
-                () => store.ActivatePreparedBlobAsync());
+                () => store.ActivatePreparedBlobAsync(Guid.NewGuid()));
 
             var lease = await store.AcquireLeaseAsync("token_pin");
             Assert.NotNull(lease);
@@ -182,9 +185,11 @@ public sealed class EncryptedPinStoreTests
             await store.StoreEncryptedBlobAsync(Encrypt(store.PublicKey, activePin));
 
             await Assert.ThrowsAnyAsync<Exception>(() => store.PrepareEncryptedBlobAsync(
-                new EncryptedPinBlob("wrong-key", "wrapped", "nonce", "cipher")));
+                new EncryptedPinBlob("wrong-key", "wrapped", "nonce", "cipher"),
+                Guid.NewGuid()));
 
-            Assert.False(File.Exists(blobPath + ".migration.pending"));
+            Assert.Empty(Directory.GetFiles(
+                Path.GetDirectoryName(blobPath)!, "*.migration.pending.*"));
             var lease = await store.AcquireLeaseAsync("token_pin");
             Assert.NotNull(lease);
             Assert.Equal(activePin, await File.ReadAllTextAsync(lease!.FilePath));

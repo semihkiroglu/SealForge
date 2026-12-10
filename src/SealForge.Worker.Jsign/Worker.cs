@@ -244,9 +244,11 @@ public class Worker : BackgroundService
                 // Lock the authorization rows through the SECURITY DEFINER
                 // function. The worker role has no table UPDATE privilege, so a
                 // direct FOR SHARE would fail. Locks are held until commit.
-                await dbContext.Database.ExecuteSqlInterpolatedAsync(
-                    $@"SELECT public.sealforge_lock_signing_authorization(
-                        {job.SigningAssignmentId}, {job.TokenCertificateId}, {job.RegisteredTokenId})",
+                await SigningAuthorizationLock.AcquireAsync(
+                    dbContext,
+                    job.SigningAssignmentId,
+                    job.TokenCertificateId,
+                    job.RegisteredTokenId,
                     CancellationToken.None);
 
             }

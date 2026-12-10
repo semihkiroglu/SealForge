@@ -142,6 +142,7 @@ jobs:
 
       - name: Test
         env:
+          SEALFORGE_REQUIRE_REAL_NUGET_FIXTURE: "1"
           SF_LDAP_TEST_HOST: 127.0.0.1
           SF_LDAP_TEST_PORT: 1389
           SF_LDAP_TEST_BASEDN: dc=example,dc=org

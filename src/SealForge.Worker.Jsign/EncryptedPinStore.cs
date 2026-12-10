@@ -279,10 +279,13 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
     /// </summary>
     public async Task PrepareEncryptedBlobAsync(
         EncryptedPinBlob blob,
+        Guid migrationId,
         CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(blob);
+        if (migrationId == Guid.Empty)
+            throw new ArgumentException("A migration identifier is required.", nameof(migrationId));
         cancellationToken.ThrowIfCancellationRequested();
         await _stateGate.WaitAsync(cancellationToken);
         try
@@ -295,7 +298,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
                 var serialized = JsonSerializer.SerializeToUtf8Bytes(blob, JsonOptions);
                 try
                 {
-                    var preparedPath = _blobPath + ".migration.pending";
+                    var preparedPath = PreparedBlobPath(migrationId);
                     await WriteAtomicallyAsync(serialized, preparedPath, cancellationToken);
                     if (!TrySyncDirectory(_blobDirectory))
                         throw new InvalidOperationException(
@@ -322,15 +325,18 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
     /// the normal store path. The database must already point at the new token.
     /// </summary>
     public async Task ActivatePreparedBlobAsync(
+        Guid migrationId,
         CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
+        if (migrationId == Guid.Empty)
+            throw new ArgumentException("A migration identifier is required.", nameof(migrationId));
         cancellationToken.ThrowIfCancellationRequested();
         await _stateGate.WaitAsync(cancellationToken);
         try
         {
             await EnsureReadyCoreAsync(cancellationToken);
-            var preparedPath = _blobPath + ".migration.pending";
+            var preparedPath = PreparedBlobPath(migrationId);
             if (!TryGetPathState(preparedPath, out var exists, out _) || !exists)
                 throw new InvalidOperationException("No prepared PIN blob is available.");
             if (IsSymlink(preparedPath))
@@ -361,14 +367,17 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
 
     /// <summary>Removes a staged migration PIN without touching the active blob.</summary>
     public async Task DiscardPreparedBlobAsync(
+        Guid migrationId,
         CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
+        if (migrationId == Guid.Empty)
+            throw new ArgumentException("A migration identifier is required.", nameof(migrationId));
         cancellationToken.ThrowIfCancellationRequested();
         await _stateGate.WaitAsync(cancellationToken);
         try
         {
-            var preparedPath = _blobPath + ".migration.pending";
+            var preparedPath = PreparedBlobPath(migrationId);
             if (!TryDeleteFileStrict(preparedPath))
                 throw new InvalidOperationException(
                     "The prepared PIN blob could not be removed.");
@@ -609,6 +618,8 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             // A crash can leave these files even though finally did not run.
             removed = TryDeleteFileStrict(_blobPath + ".pending") && removed;
             removed = TryDeleteFileStrict(_blobPath + ".migration.pending") && removed;
+            removed = TryDeleteTemporaryFiles(
+                _blobDirectory, "*.migration.pending.*") && removed;
             removed = TryDeleteTemporaryFiles(
                 _blobDirectory, ".encrypted-pin-*.tmp") && removed;
             removed = TryDeleteTemporaryFiles(
@@ -1070,6 +1081,9 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         var directory = Path.GetDirectoryName(path);
         return directory is null || TrySyncDirectory(directory);
     }
+
+    private string PreparedBlobPath(Guid migrationId) =>
+        _blobPath + ".migration.pending." + migrationId.ToString("N");
 
     private static bool TryDeleteTemporaryFiles(string directory, string pattern)
     {

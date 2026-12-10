@@ -304,7 +304,7 @@ public sealed class MigrationSafetyTests
             .Where(f => !f.Contains("Designer") && !f.EndsWith("ModelSnapshot.cs"))
             .ToList();
 
-        Assert.Equal(2, migrationFiles.Count);
+        Assert.Equal(3, migrationFiles.Count);
         Assert.Single(migrationFiles, f => f.EndsWith("_Initial.cs"));
         var lockMigration = Assert.Single(migrationFiles, f => f.Contains("AuthorizationLockFunction"));
         var sql = File.ReadAllText(lockMigration);
@@ -313,6 +313,15 @@ public sealed class MigrationSafetyTests
         Assert.Contains("DROP FUNCTION IF EXISTS", sql);
         Assert.DoesNotContain("CreateTable", sql);
         Assert.DoesNotContain("DropTable", sql);
+
+        var hardeningMigration = Assert.Single(
+            migrationFiles, f => f.Contains("AuthorizationLockHardening"));
+        var hardeningSql = File.ReadAllText(hardeningMigration);
+        Assert.Contains("SET search_path = pg_catalog, pg_temp", hardeningSql);
+        Assert.Contains("pg_catalog.uuid", hardeningSql);
+        Assert.Contains("sealforge_lock_signing_authorization_for_update", hardeningSql);
+        Assert.DoesNotContain("CreateTable", hardeningSql);
+        Assert.DoesNotContain("DropTable", hardeningSql);
     }
 
     // ───────────────────────────────────────────────────────────────────

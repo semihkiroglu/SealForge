@@ -756,18 +756,18 @@ app.MapPut(
 
 app.MapPut(
     "/api/v1/pin/blob/prepare",
-    async (EncryptedPinBlob? blob, IEncryptedPinStore store, CancellationToken cancellationToken) =>
+    async (EncryptedPinBlob? blob, Guid migrationId, IEncryptedPinStore store, CancellationToken cancellationToken) =>
     {
-        if (blob is null)
+        if (blob is null || migrationId == Guid.Empty)
         {
             return Results.BadRequest(new PinStoreOperationResponse(
                 false,
-                "Encrypted PIN blob is required."));
+                "Encrypted PIN blob and migration identifier are required."));
         }
 
         try
         {
-            await store.PrepareEncryptedBlobAsync(blob, cancellationToken);
+            await store.PrepareEncryptedBlobAsync(blob, migrationId, cancellationToken);
             return Results.Ok(new PinStoreOperationResponse(true));
         }
         catch (CryptographicException)
@@ -793,11 +793,18 @@ app.MapPut(
 
 app.MapPost(
     "/api/v1/pin/blob/activate",
-    async (IEncryptedPinStore store, CancellationToken cancellationToken) =>
+    async (Guid migrationId, IEncryptedPinStore store, CancellationToken cancellationToken) =>
     {
+        if (migrationId == Guid.Empty)
+        {
+            return Results.BadRequest(new PinStoreOperationResponse(
+                false,
+                "A migration identifier is required."));
+        }
+
         try
         {
-            await store.ActivatePreparedBlobAsync(cancellationToken);
+            await store.ActivatePreparedBlobAsync(migrationId, cancellationToken);
             return Results.Ok(new PinStoreOperationResponse(true));
         }
         catch (Exception error) when (error is CryptographicException or
@@ -812,11 +819,18 @@ app.MapPost(
 
 app.MapDelete(
     "/api/v1/pin/blob/prepare",
-    async (IEncryptedPinStore store, CancellationToken cancellationToken) =>
+    async (Guid migrationId, IEncryptedPinStore store, CancellationToken cancellationToken) =>
     {
+        if (migrationId == Guid.Empty)
+        {
+            return Results.BadRequest(new PinStoreOperationResponse(
+                false,
+                "A migration identifier is required."));
+        }
+
         try
         {
-            await store.DiscardPreparedBlobAsync(cancellationToken);
+            await store.DiscardPreparedBlobAsync(migrationId, cancellationToken);
             return Results.Ok(new PinStoreOperationResponse(true));
         }
         catch (InvalidOperationException)

@@ -13,6 +13,14 @@ internal static class RealSignedNuGetFixture
 {
     public const string TimestampOid = "1.2.840.113549.1.9.16.2.14";
 
+    // bunit is a direct test dependency, so restore always materializes it.
+    // The digest keeps the test tied to one real NuGet.org package instead of
+    // whichever signed package happens to be newest in the cache.
+    private const string PinnedPackageId = "bunit";
+    private const string PinnedPackageVersion = "2.15.2";
+    private const string PinnedPackageSha256 =
+        "516a874c400152b4d5ab0a38a8b892ba8eabab61480f69194a665ffed05b7321";
+
     public sealed record Fixture(
         string PackagePath,
         string TimestampBundlePath,
@@ -50,14 +58,51 @@ internal static class RealSignedNuGetFixture
             return null;
         }
 
-        foreach (var package in FindCandidatePackages().Take(300))
+        var package = FindPinnedPackage();
+        if (package is null)
         {
-            var fingerprint = TryReadRepositorySigner(package);
-            if (fingerprint is not null)
-                return new Fixture(package, bundle, dotnet, fingerprint);
+            unavailableReason =
+                $"The pinned {PinnedPackageId} {PinnedPackageVersion} package is not restored.";
+            return null;
+        }
+        if (!string.Equals(
+                Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(package))),
+                PinnedPackageSha256,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            unavailableReason = "The pinned NuGet.org package digest does not match.";
+            return null;
         }
 
-        unavailableReason = "No NuGet.org repository-signed package with a timestamp is cached.";
+        var fingerprint = TryReadRepositorySigner(package);
+        if (fingerprint is null)
+        {
+            unavailableReason = "The pinned package is not NuGet.org repository-signed with a timestamp.";
+            return null;
+        }
+
+        return new Fixture(package, bundle, dotnet, fingerprint);
+    }
+
+    private static string? FindPinnedPackage()
+    {
+        var roots = (Environment.GetEnvironmentVariable("NUGET_PACKAGES") ?? string.Empty)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Append(Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                ".nuget",
+                "packages"))
+            .Distinct(StringComparer.Ordinal);
+        foreach (var root in roots.Where(Directory.Exists))
+        {
+            var path = Path.Combine(
+                root,
+                PinnedPackageId,
+                PinnedPackageVersion,
+                $"{PinnedPackageId}.{PinnedPackageVersion}.nupkg");
+            if (File.Exists(path))
+                return path;
+        }
         return null;
     }
 
@@ -112,40 +157,13 @@ internal static class RealSignedNuGetFixture
             return null;
 
         return Directory.EnumerateDirectories(sdkDirectory)
-            .OrderByDescending(directory => Path.GetFileName(directory), StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(directory => ParseSdkVersion(Path.GetFileName(directory)))
             .Select(directory => Path.Combine(directory, "trustedroots", "timestampctl.pem"))
             .FirstOrDefault(File.Exists);
     }
 
-    private static IEnumerable<string> FindCandidatePackages()
-    {
-        var roots = (Environment.GetEnvironmentVariable("NUGET_PACKAGES") ?? string.Empty)
-            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Append(Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                ".nuget",
-                "packages"))
-            .Distinct(StringComparer.Ordinal);
-
-        foreach (var root in roots.Where(Directory.Exists))
-        {
-            IEnumerable<string> packages;
-            try
-            {
-                packages = Directory.EnumerateFiles(root, "*.nupkg", SearchOption.AllDirectories)
-                    .OrderByDescending(File.GetLastWriteTimeUtc)
-                    .ToArray();
-            }
-            catch (Exception error) when (
-                error is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            foreach (var package in packages)
-                yield return package;
-        }
-    }
+    private static Version ParseSdkVersion(string name) =>
+        Version.TryParse(name.Split('-')[0], out var version) ? version : new Version(0, 0);
 
     private static string? TryReadRepositorySigner(string packagePath)
     {
@@ -188,7 +206,8 @@ public sealed class RealSignedNuGetFactAttribute : FactAttribute
 {
     public RealSignedNuGetFactAttribute()
     {
-        if (RealSignedNuGetFixture.Find(out var reason) is null)
+        if (RealSignedNuGetFixture.Find(out var reason) is null &&
+            Environment.GetEnvironmentVariable("SEALFORGE_REQUIRE_REAL_NUGET_FIXTURE") != "1")
             Skip = reason;
     }
 }

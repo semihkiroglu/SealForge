@@ -138,6 +138,29 @@ public sealed class AuthorizedSignerVerificationTests : IDisposable
         Assert.True(result.IsSigned, result.Detail ?? result.Message ?? reason);
     }
 
+    [RealSignedNuGetFact]
+    public async Task Nuget_RealSignedPackageWithWrongPermissionFingerprint_IsRejectedByRealCli()
+    {
+        var fixture = RealSignedNuGetFixture.Find(out var reason);
+        Assert.NotNull(fixture);
+        var ca = Path.Combine(_root, "ca.pem");
+        await File.WriteAllTextAsync(ca, "unit test trust bundle");
+        var tool = new AuthenticodeVerificationTool(new AuthenticodeVerificationOptions
+        {
+            DotnetExecutablePath = fixture!.DotnetPath,
+            TrustedCertificateBundlePath = ca,
+            TimestampCertificateBundlePath = fixture.TimestampBundlePath
+        });
+
+        var result = await tool.VerifyAsync(
+            fixture.PackagePath,
+            ArtifactType.Nupkg,
+            new string('B', 64),
+            CancellationToken.None);
+
+        Assert.False(result.IsSigned, result.Detail ?? result.Message ?? reason);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA::")]

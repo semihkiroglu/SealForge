@@ -292,9 +292,11 @@ public sealed class StaleProcessingJobRecoveryService(
                 return RecoveryOutcome.LostClaim;
             }
 
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $@"SELECT public.sealforge_lock_signing_authorization(
-                    {job.SigningAssignmentId}, {job.TokenCertificateId}, {job.RegisteredTokenId})",
+            await SigningAuthorizationLock.AcquireAsync(
+                db,
+                job.SigningAssignmentId,
+                job.TokenCertificateId,
+                job.RegisteredTokenId,
                 cancellationToken);
         }
 

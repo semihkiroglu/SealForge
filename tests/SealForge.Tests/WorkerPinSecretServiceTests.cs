@@ -15,7 +15,8 @@ public sealed class WorkerPinSecretServiceTests
         var service = CreateService(handler);
 
         var result = await service.PrepareEncryptedBlobAsync(
-            new EncryptedPinBlob("key", "wrapped", "nonce", "cipher"));
+            new EncryptedPinBlob("key", "wrapped", "nonce", "cipher"),
+            Guid.NewGuid());
 
         Assert.True(result.Success);
         Assert.True(handler.Called);
@@ -27,7 +28,7 @@ public sealed class WorkerPinSecretServiceTests
         var handler = new RouteHandler(HttpMethod.Post, "/api/v1/pin/blob/activate");
         var service = CreateService(handler);
 
-        var result = await service.ActivatePreparedBlobAsync();
+        var result = await service.ActivatePreparedBlobAsync(Guid.NewGuid());
 
         Assert.True(result.Success);
         Assert.True(handler.Called);
@@ -39,7 +40,7 @@ public sealed class WorkerPinSecretServiceTests
         var handler = new RouteHandler(HttpMethod.Delete, "/api/v1/pin/blob/prepare");
         var service = CreateService(handler);
 
-        var result = await service.DiscardPreparedBlobAsync();
+        var result = await service.DiscardPreparedBlobAsync(Guid.NewGuid());
 
         Assert.True(result.Success);
         Assert.True(handler.Called);
@@ -69,6 +70,7 @@ public sealed class WorkerPinSecretServiceTests
         {
             Assert.Equal(method, request.Method);
             Assert.Equal(path, request.RequestUri?.AbsolutePath);
+            Assert.Contains("migrationId=", request.RequestUri?.Query);
             Called = true;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {

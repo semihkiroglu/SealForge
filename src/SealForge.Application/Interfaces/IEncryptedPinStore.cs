@@ -26,13 +26,16 @@ public interface IEncryptedPinStore : ISecretFileLeaseProvider
     /// <summary>Validates and stages a PIN blob without activating it.</summary>
     Task PrepareEncryptedBlobAsync(
         EncryptedPinBlob blob,
+        Guid migrationId,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Atomically publishes a staged PIN blob.</summary>
+    /// <summary>Atomically publishes a staged PIN blob for one migration.</summary>
     Task ActivatePreparedBlobAsync(
+        Guid migrationId,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Removes a staged PIN blob without touching the active blob.</summary>
+    /// <summary>Removes one migration's staged blob without touching the active blob.</summary>
     Task DiscardPreparedBlobAsync(
+        Guid migrationId,
         CancellationToken cancellationToken = default);
 }
