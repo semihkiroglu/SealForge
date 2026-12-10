@@ -1,5 +1,6 @@
 @page "/admin/realms"
-<PageTitle>Realms — SealForge</PageTitle>
+@using Microsoft.Extensions.Localization
+<PageTitle>@Localizer["AdminLdap.PageTitle"]</PageTitle>
 @using Microsoft.EntityFrameworkCore
 @using SealForge.Domain.Entities
 @using SealForge.Domain.Enums
@@ -15,11 +16,12 @@
 @inject ILdapDirectoryService LdapDirectoryService
 @inject ILdapUserSyncService LdapUserSyncService
 @inject DisplayTimeZoneFormatter DisplayTimeZone
+@inject IStringLocalizer<SharedResource> Localizer
 
-<MudText Typo="Typo.h4" GutterBottom="true">Realms</MudText>
+<MudText Typo="Typo.h4" GutterBottom="true">@Localizer["Nav.Realms"]</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
     <MudText Typo="Typo.body2" Class="mud-text-secondary">
-        Review and manage authentication realms.
+        @Localizer["AdminLdap.Description"]
     </MudText>
     <div class="d-flex flex-wrap align-center gap-2">
         <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
@@ -33,12 +35,12 @@
                 <MudButton Variant="Variant.Filled" Color="Color.Primary"
                            StartIcon="@Icons.Material.Filled.Add"
                            OnClick="@menuCtx.ToggleAsync">
-                    Add
+                    @Localizer["Common.Add"]
                 </MudButton>
             </ActivatorContent>
             <ChildContent>
                 <MudMenuItem OnClick="@(() => OpenCreateDialog(AuthRealmProviderType.Ldap))">
-                    LDAP
+                    @Localizer["AdminLdap.Ldap"]
                 </MudMenuItem>
             </ChildContent>
         </MudMenu>
@@ -57,26 +59,26 @@
 {
     <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">
-            <MudTextField @bind-Value="searchText" Immediate="true" Label="Search"
-                          Placeholder="Realm name" Variant="Variant.Outlined"
+            <MudTextField @bind-Value="searchText" Immediate="true" Label="@Localizer["Common.Search"]"
+                          Placeholder="@Localizer["AdminLdap.SearchPlaceholder"]" Variant="Variant.Outlined"
                           Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "realm-search" }' />
-            <MudSelect T="string" @bind-Value="typeFilter" Label="Type"
+            <MudSelect T="string" @bind-Value="typeFilter" Label="@Localizer["ApiDocs.Type"]"
                        Variant="Variant.Outlined" Class="sf-filter-field--sm">
-                <MudSelectItem T="string" Value="@("all")">All</MudSelectItem>
-                <MudSelectItem T="string" Value="@("local")">Local</MudSelectItem>
-                <MudSelectItem T="string" Value="@("ldap")">LDAP</MudSelectItem>
+                <MudSelectItem T="string" Value="@("all")">@Localizer["Common.All"]</MudSelectItem>
+                <MudSelectItem T="string" Value="@("local")">@Localizer["AdminLdap.Local"]</MudSelectItem>
+                <MudSelectItem T="string" Value="@("ldap")">@Localizer["AdminLdap.Ldap"]</MudSelectItem>
             </MudSelect>
-            <MudSelect T="string" @bind-Value="enabledFilter" Label="Enabled"
+            <MudSelect T="string" @bind-Value="enabledFilter" Label="@Localizer["Common.Enabled"]"
                        Variant="Variant.Outlined" Class="sf-filter-field--sm">
-                <MudSelectItem T="string" Value="@("all")">All</MudSelectItem>
-                <MudSelectItem T="string" Value="@("enabled")">Enabled</MudSelectItem>
-                <MudSelectItem T="string" Value="@("disabled")">Disabled</MudSelectItem>
+                <MudSelectItem T="string" Value="@("all")">@Localizer["Common.All"]</MudSelectItem>
+                <MudSelectItem T="string" Value="@("enabled")">@Localizer["Common.Enabled"]</MudSelectItem>
+                <MudSelectItem T="string" Value="@("disabled")">@Localizer["Common.Disabled"]</MudSelectItem>
             </MudSelect>
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.ClearAll"
                        OnClick="@ClearFilters" Class="sf-filter-bar__clear">
-                Clear
+                @Localizer["Common.Clear"]
             </MudButton>
         </div>
     </MudPaper>
@@ -92,43 +94,44 @@ else
         @if (!FilteredRealms.Any())
         {
             <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">
-                @(realms.Count == 0 ? "No authentication realms configured." : "No authentication realms match the selected filters.")
+                @(realms.Count == 0 ? Localizer["AdminLdap.Empty.None"] : Localizer["AdminLdap.Empty.Filtered"])
             </MudText>
         }
         else
         {
             <MudTable Items="@FilteredRealms" Hover="true" Striped="true">
                 <HeaderContent>
-                    <MudTh>Name</MudTh>
-                    <MudTh>Type</MudTh>
-                    <MudTh>Enabled</MudTh>
-                    <MudTh Class="sf-table-actions-cell">Actions</MudTh>
+                    <MudTh>@Localizer["Common.Name"]</MudTh>
+                    <MudTh>@Localizer["ApiDocs.Type"]</MudTh>
+                    <MudTh>@Localizer["Common.Enabled"]</MudTh>
+                    <MudTh Class="sf-table-actions-cell">@Localizer["Common.Actions"]</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="realm">
-                    <MudTd DataLabel="Name">@realm.Name</MudTd>
-                    <MudTd DataLabel="Type">
+                    <MudTd DataLabel="@Localizer["Common.Name"]">@realm.Name</MudTd>
+                    <MudTd DataLabel="@Localizer["ApiDocs.Type"]">
                         @(realm.ProviderType switch
                         {
-                            AuthRealmProviderType.Ldap => "LDAP",
-                            AuthRealmProviderType.Local => "Local",
-                            _ => "Unsupported"
+                            AuthRealmProviderType.Ldap => Localizer["AdminLdap.Ldap"].Value,
+                            AuthRealmProviderType.Local => Localizer["AdminLdap.Local"].Value,
+                            _ => Localizer["AdminLdap.Unsupported"].Value
                         })
                     </MudTd>
-                    <MudTd DataLabel="Enabled">
-                        <MudTooltip Text="Disabled realms cannot sign anyone in. The local realm cannot be disabled." Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
-                            @if (realm.Enabled) { <span style="color:var(--mud-primary-color)">Yes</span> } else { <span>No</span> }
+                    <MudTd DataLabel="@Localizer["Common.Enabled"]">
+                        <MudTooltip Text="@Localizer["AdminLdap.DisabledTooltip"]" Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
+                            @if (realm.Enabled) { <span style="color:var(--mud-primary-color)">@Localizer["ApiDocs.Yes"]</span> } else { <span>@Localizer["ApiDocs.No"]</span> }
                         </MudTooltip>
                     </MudTd>
-                    <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
+                    <MudTd DataLabel="@Localizer["Common.Actions"]" Class="sf-table-actions-cell">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
                                    OnClick="@(() => OpenDetailsDialog(realm))">
-                            Details
+                            @Localizer["Jobs.Details"]
                         </MudButton>
                     </MudTd>
                 </RowTemplate>
             <PagerContent>
-                <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
+                <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }"
+                               RowsPerPageString="@Localizer["Common.RowsPerPage"]" InfoFormat="@Localizer["Common.PagerInfo"]" />
             </PagerContent>
             </MudTable>
         }
@@ -138,13 +141,13 @@ else
 @if (showCreateDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="Add Realm">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@Localizer["AdminLdap.AddTitle"]">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">Add Realm</MudText>
+                <MudText Typo="Typo.h5">@Localizer["AdminLdap.AddTitle"]</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                Disabled="@(_createBusy || _testBusy)"
                                OnClick="@CloseCreateDialog"
-                               aria-label="Close add realm dialog" />
+                               aria-label="@Localizer["AdminLdap.CloseAddDialog"]" />
             </div>
 
             <div class="sf-modal__body">
@@ -158,18 +161,18 @@ else
             <MudForm>
                 <MudGrid Spacing="2">
                     <MudItem xs="12">
-                        <MudTextField @bind-Value="_createName" Label="Name *"
+                        <MudTextField @bind-Value="_createName" Label="@Localizer["Common.NameRequired"]"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       Error="@(_nameError is not null)" ErrorText="@_nameError" />
                     </MudItem>
                     <MudItem xs="12" md="8">
-                        <MudTextField @bind-Value="_createServer" Label="LDAP Server *"
+                        <MudTextField @bind-Value="_createServer" Label="@Localizer["AdminLdap.ServerLabel"]"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      Placeholder="ldap.example.com"
+                                      Placeholder="@Localizer["AdminLdap.ServerPlaceholder"]"
                                       Error="@(_serverError is not null)" ErrorText="@_serverError" />
                     </MudItem>
                     <MudItem xs="12" md="4">
-                        <MudTextField @bind-Value="_createPort" Label="Port *"
+                        <MudTextField @bind-Value="_createPort" Label="@Localizer["AdminLdap.PortLabel"]"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       InputType="InputType.Number"
                                       Error="@(_portError is not null)" ErrorText="@_portError" />
@@ -177,25 +180,25 @@ else
                     <MudItem xs="12">
                         <MudSelect T="LdapTransportMode" Value="@_createTransportMode"
                                    ValueChanged="OnCreateTransportModeChanged"
-                                   Label="Transport *"
+                                   Label="@Localizer["AdminLdap.TransportLabel"]"
                                    Variant="Variant.Outlined" FullWidth="true"
                                    Error="@(_createTransportModeError is not null)"
                                    ErrorText="@_createTransportModeError">
-                            <MudSelectItem T="LdapTransportMode" Value="@LdapTransportMode.Ldaps">LDAPS (recommended)</MudSelectItem>
-                            <MudSelectItem T="LdapTransportMode" Value="@LdapTransportMode.StartTls">StartTLS</MudSelectItem>
-                            <MudSelectItem T="LdapTransportMode" Value="@LdapTransportMode.Insecure">Insecure — no transport encryption</MudSelectItem>
+                            <MudSelectItem T="LdapTransportMode" Value="@LdapTransportMode.Ldaps">@Localizer["AdminLdap.TransportLdaps"]</MudSelectItem>
+                            <MudSelectItem T="LdapTransportMode" Value="@LdapTransportMode.StartTls">@Localizer["AdminLdap.TransportStartTls"]</MudSelectItem>
+                            <MudSelectItem T="LdapTransportMode" Value="@LdapTransportMode.Insecure">@Localizer["AdminLdap.TransportInsecure"]</MudSelectItem>
                         </MudSelect>
                         @if (_createTransportMode == LdapTransportMode.Insecure)
                         {
                             <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
-                                Bind identity and bind secret will travel over the network in clear text. Use only in an isolated lab network.
+                                @Localizer["AdminLdap.InsecureWarning"]
                             </MudAlert>
                         }
                     </MudItem>
                     <MudItem xs="12">
-                        <MudTextField @bind-Value="_createBaseDn" Label="Base DN *"
+                        <MudTextField @bind-Value="_createBaseDn" Label="@Localizer["AdminLdap.BaseDnLabel"]"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      Placeholder="DC=example,DC=com"
+                                      Placeholder="@Localizer["AdminLdap.BaseDnPlaceholder"]"
                                       Error="@(_baseDnError is not null)" ErrorText="@_baseDnError" />
                     </MudItem>
                     <MudItem xs="12" md="6">
@@ -208,15 +211,15 @@ else
                         <MudTextField @bind-Value="_createBindSecret" Label="@CreateBindSecretLabel"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       InputType="InputType.Password"
-                                      HelperText="Required when a bind identity is configured."
+                                      HelperText="@Localizer["AdminLdap.BindSecretHelperCreate"]"
                                       UserAttributes='PasswordManagerAttributes.Create()'
                                       Error="@(_bindSecretError is not null)" ErrorText="@_bindSecretError" />
                     </MudItem>
                     <MudItem xs="12">
-                        <MudTextField @bind-Value="_createFilter" Label="Search Filter"
+                        <MudTextField @bind-Value="_createFilter" Label="@Localizer["AdminLdap.SearchFilter"]"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      Placeholder="(sAMAccountName={0})"
-                                      HelperText="Use {0} for the username."
+                                      Placeholder="@Localizer["AdminLdap.SearchFilterPlaceholder"]"
+                                      HelperText="@Localizer["AdminLdap.SearchFilterHelper"]"
                                       MaxLength="500"
                                       Error="@(_filterError is not null)" ErrorText="@_filterError" />
                     </MudItem>
@@ -236,14 +239,14 @@ else
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Default"
                            Disabled="@(_createBusy || _testBusy)"
                            OnClick="@OpenTestCredentialModal">
-                    @(_testBusy ? "Testing…" : "Test")
+                    @(_testBusy ? Localizer["Common.Testing"] : Localizer["Common.Test"])
                 </MudButton>
                 </div>
                 <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Text" Color="Color.Default"
                            Disabled="@(_createBusy || _testBusy)"
                            OnClick="@CloseCreateDialog">
-                    Cancel
+                    @Localizer["Common.Cancel"]
                 </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary"
                            Disabled="@_createBusy"
@@ -251,11 +254,11 @@ else
                     @if (_createBusy)
                     {
                         <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
-                        <span>Creating…</span>
+                        <span>@Localizer["Common.CreatingEllipsis"]</span>
                     }
                     else
                     {
-                        <span>Create</span>
+                        <span>@Localizer["Common.Create"]</span>
                     }
                 </MudButton>
                 </div>
@@ -267,32 +270,32 @@ else
 @if (_showTestCredentialModal)
 {
     <MudOverlay Visible="true" DarkBackground="true" Class="sf-modal-overlay--top">
-        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="Test LDAP Authentication">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@Localizer["AdminLdap.TestTitle"]">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">Test LDAP Authentication</MudText>
+                <MudText Typo="Typo.h5">@Localizer["AdminLdap.TestTitle"]</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                 Disabled="@_testBusy"
                                 OnClick="@CloseTestCredentialModal"
-                                aria-label="Close test authentication dialog" />
+                                aria-label="@Localizer["AdminLdap.CloseTestDialog"]" />
             </div>
 
             <div class="sf-modal__body">
                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
                     <MudText Typo="Typo.caption">
-                        Account lockout warning: invalid credentials may lock your LDAP account.
+                        @Localizer["AdminLdap.LockoutWarning"]
                     </MudText>
                 </MudAlert>
 
                 <MudForm>
                     <MudGrid Spacing="2">
                         <MudItem xs="12">
-                            <MudTextField @bind-Value="_testUsername" Label="Username *"
+                            <MudTextField @bind-Value="_testUsername" Label="@Localizer["Common.UsernameRequired"]"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           Disabled="@_testBusy"
                                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "test-username" }' />
                         </MudItem>
                         <MudItem xs="12">
-                            <MudTextField @bind-Value="_testPassword" Label="Password *"
+                            <MudTextField @bind-Value="_testPassword" Label="@Localizer["Common.PasswordRequired"]"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           InputType="InputType.Password"
                                           Disabled="@_testBusy"
@@ -306,7 +309,7 @@ else
                     : string.IsNullOrWhiteSpace(_createBindDn) && string.IsNullOrWhiteSpace(_createBindSecret))
                 {
                     <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
-                        No service bind is configured. The supplied Username is used as a DN/UPN; Search Filter was not used.
+                        @Localizer["AdminLdap.NoServiceBindInfo"]
                     </MudAlert>
                 }
 
@@ -330,7 +333,7 @@ else
                     <MudButton Variant="Variant.Text" Color="Color.Default"
                                Disabled="@_testBusy"
                                OnClick="@CloseTestCredentialModal">
-                        Close
+                        @Localizer["Common.Close"]
                     </MudButton>
                     <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                Disabled="@_testBusy"
@@ -338,11 +341,11 @@ else
                         @if (_testBusy)
                         {
                             <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
-                            <span>Testing...</span>
+                            <span>@Localizer["Common.TestingDots"]</span>
                         }
                         else
                         {
-                            <span>Test</span>
+                            <span>@Localizer["Common.Test"]</span>
                         }
                     </MudButton>
                 </div>
@@ -359,15 +362,15 @@ else
 @if (showDetailsDialog && _selectedRealm is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@($"Realm details — {_selectedRealm.Name}")">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@Localizer["AdminLdap.DetailsAria", _selectedRealm.Name]">
             <div class="sf-modal__header">
                 <div>
-                    <MudText Typo="Typo.h5">Realm</MudText>
+                    <MudText Typo="Typo.h5">@Localizer["AdminLdap.RealmHeading"]</MudText>
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">@_selectedRealm.Name</MudText>
                 </div>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                Disabled="@_syncBusy"
-                               OnClick="@CloseDetailsDialog" aria-label="Close realm details" />
+                               OnClick="@CloseDetailsDialog" aria-label="@Localizer["AdminLdap.CloseDetails"]" />
             </div>
 
             <div class="sf-modal__body">
@@ -390,18 +393,18 @@ else
                 <MudForm>
                     <MudGrid Spacing="2">
                         <MudItem xs="12">
-                            <MudTextField @bind-Value="_editName" Label="Name *"
+                            <MudTextField @bind-Value="_editName" Label="@Localizer["Common.NameRequired"]"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           Error="@(_editNameError is not null)" ErrorText="@_editNameError" />
                         </MudItem>
                         <MudItem xs="12" md="8">
-                            <MudTextField @bind-Value="_editServer" Label="LDAP Server *"
+                            <MudTextField @bind-Value="_editServer" Label="@Localizer["AdminLdap.ServerLabel"]"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                          Placeholder="ldap.example.com"
+                                          Placeholder="@Localizer["AdminLdap.ServerPlaceholder"]"
                                           Error="@(_editServerError is not null)" ErrorText="@_editServerError" />
                         </MudItem>
                         <MudItem xs="12" md="4">
-                            <MudTextField @bind-Value="_editPort" Label="Port *"
+                            <MudTextField @bind-Value="_editPort" Label="@Localizer["AdminLdap.PortLabel"]"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           InputType="InputType.Number"
                                           Error="@(_editPortError is not null)" ErrorText="@_editPortError" />
@@ -409,23 +412,23 @@ else
                         <MudItem xs="12">
                             <MudSelect T="LdapTransportMode" Value="@_editTransportMode"
                                        ValueChanged="OnEditTransportModeChanged"
-                                       Label="Transport *"
+                                       Label="@Localizer["AdminLdap.TransportLabel"]"
                                        Variant="Variant.Outlined" FullWidth="true"
                                        Error="@(_editTransportModeError is not null)"
                                        ErrorText="@_editTransportModeError">
-                                <MudSelectItem T="LdapTransportMode" Value="@LdapTransportMode.Ldaps">LDAPS (recommended)</MudSelectItem>
-                                <MudSelectItem T="LdapTransportMode" Value="@LdapTransportMode.StartTls">StartTLS</MudSelectItem>
-                                <MudSelectItem T="LdapTransportMode" Value="@LdapTransportMode.Insecure">Insecure — no transport encryption</MudSelectItem>
+                                <MudSelectItem T="LdapTransportMode" Value="@LdapTransportMode.Ldaps">@Localizer["AdminLdap.TransportLdaps"]</MudSelectItem>
+                                <MudSelectItem T="LdapTransportMode" Value="@LdapTransportMode.StartTls">@Localizer["AdminLdap.TransportStartTls"]</MudSelectItem>
+                                <MudSelectItem T="LdapTransportMode" Value="@LdapTransportMode.Insecure">@Localizer["AdminLdap.TransportInsecure"]</MudSelectItem>
                             </MudSelect>
                             @if (_editTransportMode == LdapTransportMode.Insecure)
                             {
                                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
-                                    Bind identity and bind secret will travel over the network in clear text. Use only in an isolated lab network.
+                                    @Localizer["AdminLdap.InsecureWarning"]
                                 </MudAlert>
                             }
                         </MudItem>
                         <MudItem xs="12">
-                            <MudTextField T="string" Value="@(_selectedRealm.LdapBaseDn ?? "—")" Label="Base DN"
+                            <MudTextField T="string" Value="@(_selectedRealm.LdapBaseDn ?? "—")" Label="@Localizer["AdminLdap.BaseDn"]"
                                           Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
                         </MudItem>
                         <MudItem xs="12" md="6">
@@ -438,15 +441,15 @@ else
                             <MudTextField @bind-Value="_editBindSecret" Label="@EditBindSecretLabel"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           InputType="InputType.Password"
-                                          HelperText="Leave blank only when the server, port, transport, and bind identity stay unchanged."
+                                          HelperText="@Localizer["AdminLdap.EditBindSecretHelper"]"
                                           UserAttributes='PasswordManagerAttributes.Create()'
                                           Error="@(_editBindSecretError is not null)" ErrorText="@_editBindSecretError" />
                         </MudItem>
                         <MudItem xs="12">
-                            <MudTextField @bind-Value="_editFilter" Label="Search Filter"
+                            <MudTextField @bind-Value="_editFilter" Label="@Localizer["AdminLdap.SearchFilter"]"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                          Placeholder="(sAMAccountName={0})"
-                                          HelperText="Use {0} for the username. Examples: (sAMAccountName={0}) or (uid={0})"
+                                          Placeholder="@Localizer["AdminLdap.SearchFilterPlaceholder"]"
+                                          HelperText="@Localizer["AdminLdap.EditSearchFilterHelper"]"
                                           MaxLength="500"
                                           Error="@(_editFilterError is not null)" ErrorText="@_editFilterError" />
                         </MudItem>
@@ -456,19 +459,19 @@ else
             else
             {
                 <div class="sf-detail-grid">
-                    <DetailField Label="Name" Value="@_selectedRealm.Name" />
-                    <DetailField Label="Type" Value="@(_selectedRealm.IsLocal ? "Local" : "LDAP")" />
-                    <DetailField Label="Enabled" Value="@(_selectedRealm.Enabled ? "Yes" : "No")" />
-                    <DetailField Label="Created At" Value="@DisplayTimeZone.Format(_selectedRealm.CreatedAt)" />
+                    <DetailField Label="@Localizer["Common.Name"]" Value="@_selectedRealm.Name" />
+                    <DetailField Label="@Localizer["ApiDocs.Type"]" Value="@(_selectedRealm.IsLocal ? Localizer["AdminLdap.Local"].Value : Localizer["AdminLdap.Ldap"].Value)" />
+                    <DetailField Label="@Localizer["Common.Enabled"]" Value="@(_selectedRealm.Enabled ? Localizer["ApiDocs.Yes"].Value : Localizer["ApiDocs.No"].Value)" />
+                    <DetailField Label="@Localizer["AdminLdap.CreatedAt"]" Value="@DisplayTimeZone.Format(_selectedRealm.CreatedAt)" />
                     @if (_selectedRealm.IsLdap)
                     {
-                        <DetailField Label="LDAP Server" Value="@(_selectedRealm.LdapServer ?? "—")" />
-                        <DetailField Label="LDAP Port" Value="@(_selectedRealm.LdapPort?.ToString() ?? "—")" />
-                        <DetailField Label="LDAP Transport" Value="@_selectedRealm.LdapTransportMode.ToString()" />
-                        <DetailField Label="Base DN" Value="@(_selectedRealm.LdapBaseDn ?? "—")" />
-                        <DetailField Label="Bind identity" Value="@(_selectedRealm.LdapBindIdentity ?? "—")" />
-                        <DetailField Label="Search Filter" Value="@(_selectedRealm.LdapFilter ?? "—")" />
-                        <DetailField Label="Bind Secret" Value="@(string.IsNullOrEmpty(_selectedRealm.LdapBindSecret) ? "Not configured" : "Configured (encrypted at rest)")" />
+                        <DetailField Label="@Localizer["AdminLdap.LdapServer"]" Value="@(_selectedRealm.LdapServer ?? "—")" />
+                        <DetailField Label="@Localizer["AdminLdap.LdapPort"]" Value="@(_selectedRealm.LdapPort?.ToString() ?? "—")" />
+                        <DetailField Label="@Localizer["AdminLdap.LdapTransport"]" Value="@_selectedRealm.LdapTransportMode.ToString()" />
+                        <DetailField Label="@Localizer["AdminLdap.BaseDn"]" Value="@(_selectedRealm.LdapBaseDn ?? "—")" />
+                        <DetailField Label="@Localizer["AdminLdap.BindIdentity"]" Value="@(_selectedRealm.LdapBindIdentity ?? "—")" />
+                        <DetailField Label="@Localizer["AdminLdap.SearchFilter"]" Value="@(_selectedRealm.LdapFilter ?? "—")" />
+                        <DetailField Label="@Localizer["AdminLdap.BindSecret"]" Value="@(string.IsNullOrEmpty(_selectedRealm.LdapBindSecret) ? Localizer["AdminLdap.NotConfigured"].Value : Localizer["AdminLdap.ConfiguredEncrypted"].Value)" />
                     }
                 </div>
             }
@@ -480,7 +483,7 @@ else
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                                    Disabled="@(_syncBusy || _realmStateBusy || _testBusy)"
                                    OnClick="@OpenEditTestCredentialModal">
-                            @(_testBusy ? "Testing…" : "Test")
+                            @(_testBusy ? Localizer["Common.Testing"] : Localizer["Common.Test"])
                         </MudButton>
                     }
                     else if (_selectedRealm.IsLdap)
@@ -491,28 +494,28 @@ else
                                    Disabled="@(_syncBusy || _realmStateBusy || _createBusy)"
                                    OnClick="SyncRealmUsersAsync"
                                    Class="sf-realm-sync-users">
-                            @(_syncBusy ? "Syncing…" : "Sync")
+                            @(_syncBusy ? Localizer["AdminLdap.Syncing"] : Localizer["AdminLdap.Sync"])
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                    Color="@(_selectedRealm.Enabled ? Color.Error : Color.Success)"
                                    StartIcon="@(_selectedRealm.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
                                    Disabled="@(_syncBusy || _realmStateBusy || _createBusy)"
                                    OnClick="@ToggleRealmEnabled">
-                            @(_selectedRealm.Enabled ? "Disable" : "Enable")
+                            @(_selectedRealm.Enabled ? Localizer["Common.Disable"] : Localizer["Common.Enable"])
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                     Color="Color.Primary"
                                     StartIcon="@Icons.Material.Filled.Edit"
                                     Disabled="@(_syncBusy || _editMode)"
                                     OnClick="@OpenEditAsync">
-                            Edit
+                            @Localizer["Common.Edit"]
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                     Color="Color.Error"
                                     StartIcon="@Icons.Material.Filled.Delete"
                                     Disabled="@(_syncBusy || _realmStateBusy || _createBusy)"
                                     OnClick="@BeginDeleteAsync">
-                            Delete
+                            @Localizer["Common.Delete"]
                         </MudButton>
                     }
                 </div>
@@ -522,19 +525,19 @@ else
                         <MudButton Variant="Variant.Text" Color="Color.Default"
                                    Disabled="@_realmStateBusy"
                                    OnClick="@CancelEditAsync">
-                            Cancel
+                            @Localizer["Common.Cancel"]
                         </MudButton>
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                    Disabled="@_realmStateBusy"
                                    OnClick="@SaveRealmEditAsync">
-                            Save
+                            @Localizer["Common.Save"]
                         </MudButton>
                     }
                     else
                     {
                         <MudButton Variant="Variant.Text" Color="Color.Default"
                                    Disabled="@_syncBusy"
-                                   OnClick="CloseDetailsDialog">Close</MudButton>
+                                   OnClick="CloseDetailsDialog">@Localizer["Common.Close"]</MudButton>
                     }
                 </div>
             </div>
@@ -548,12 +551,12 @@ else
         <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card--sm sf-pin-busy-card"
                   role="status"
                   aria-live="polite"
-                  aria-label="Syncing LDAP users">
+                  aria-label="@Localizer["AdminLdap.SyncingAria"]">
             <div class="sf-modal__body d-flex flex-column align-center justify-center gap-3 text-center">
                 <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
-                <MudText Typo="Typo.body1">Syncing LDAP users…</MudText>
+                <MudText Typo="Typo.body1">@Localizer["AdminLdap.SyncingUsers"]</MudText>
                 <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                    Reading the directory and updating linked identities.
+                    @Localizer["AdminLdap.SyncingDetail"]
                 </MudText>
             </div>
         </MudPaper>
@@ -561,9 +564,9 @@ else
 }
 
 <ConfirmActionDialog Visible="@_showDeleteConfirmation"
-                     Title="Delete Realm"
-                     ConfirmText="Delete"
-                     BusyText="Deleting…"
+                     Title="@Localizer["AdminLdap.DeleteTitle"]"
+                     ConfirmText="@Localizer["Common.Delete"]"
+                     BusyText="@Localizer["Common.Deleting"]"
                      Busy="@_realmStateBusy"
                      OnConfirm="ConfirmDeleteAsync"
                      OnCancel="CancelDeleteAsync">
@@ -573,30 +576,29 @@ else
     }
     <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4"
               Icon="@Icons.Material.Filled.Warning">
-        Warning: this action cannot be undone.
+        @Localizer["AdminLdap.DeleteIrreversible"]
     </MudAlert>
     <MudText Typo="Typo.body1" Class="mb-2">
-        Remove <strong>@_deleteImpact?.AccountsToDelete</strong> SealForge accounts.
+        @Localizer["AdminLdap.DeleteAccounts", _deleteImpact?.AccountsToDelete ?? 0]
     </MudText>
     <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
-        <strong>@_deleteImpact?.AccountsLosingIdentity</strong> accounts will keep their SealForge account but will lose this sign-in method.
+        @Localizer["AdminLdap.AccountsLosingIdentity", _deleteImpact?.AccountsLosingIdentity ?? 0]
     </MudText>
     <MudText Typo="Typo.body2" Class="mud-text-secondary">
-        Directory accounts in the LDAP server are not changed.
+        @Localizer["AdminLdap.DirectoryUnchanged"]
     </MudText>
 </ConfirmActionDialog>
 
 <ConfirmActionDialog Visible="@_showDisableConfirmation"
-                     Title="Disable Realm"
-                     ConfirmText="Disable"
-                     BusyText="Disabling…"
+                     Title="@Localizer["AdminLdap.DisableTitle"]"
+                     ConfirmText="@Localizer["Common.Disable"]"
+                     BusyText="@Localizer["Common.Disabling"]"
                      Busy="@_realmStateBusy"
                      OnConfirm="ConfirmDisableRealm"
                      OnCancel="CancelDisableRealm">
-    <MudText>Disable <strong>@_selectedRealm?.Name</strong>?</MudText>
+    <MudText>@Localizer["Common.Disable"] <strong>@_selectedRealm?.Name</strong>?</MudText>
     <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
-        Users cannot sign in through this realm until it is enabled again.
-        Accounts, permissions and audit history are preserved.
+        @Localizer["AdminLdap.DisableWarning"]
     </MudAlert>
 </ConfirmActionDialog>
 
@@ -644,7 +646,7 @@ else
     private bool StatusMessageIsError;
     private bool _showMfaReVerification;
     private bool _syncBusy;
-    private string _mfaActionDescription = "creating this LDAP realm";
+    private string? _mfaActionDescription;
     private Func<Task>? _pendingCreateAction;
     private bool _editMode;
     private string _editName = string.Empty;
@@ -668,19 +670,18 @@ else
     private LdapRealmDeletionImpact? _deleteImpact;
     private string? _deleteError;
 
-    private const string BindIdentityHelperText =
-        "DN, UPN, DOMAIN\\account, or a bare account name. Bare names become name@<Base DN domain>.";
+    private string BindIdentityHelperText => Localizer["AdminLdap.BindIdentityHelper"].Value;
 
     private string CreateBindDnLabel =>
-        $"Bind identity{(string.IsNullOrEmpty(_createBindSecret) ? string.Empty : " *")}";
+        $"{Localizer["AdminLdap.BindIdentity"].Value}{(string.IsNullOrEmpty(_createBindSecret) ? string.Empty : " *")}";
 
     private string CreateBindSecretLabel =>
-        $"Bind Secret{(string.IsNullOrWhiteSpace(_createBindDn) ? string.Empty : " *")}";
+        $"{Localizer["AdminLdap.BindSecret"].Value}{(string.IsNullOrWhiteSpace(_createBindDn) ? string.Empty : " *")}";
 
     private string EditBindDnLabel =>
-        $"Bind identity{(string.IsNullOrWhiteSpace(_editBindSecret) ? string.Empty : " *")}";
+        $"{Localizer["AdminLdap.BindIdentity"].Value}{(string.IsNullOrWhiteSpace(_editBindSecret) ? string.Empty : " *")}";
 
-    private string EditBindSecretLabel => $"Bind Secret{(IsEditBindSecretRequired ? " *" : string.Empty)}";
+    private string EditBindSecretLabel => $"{Localizer["AdminLdap.BindSecret"].Value}{(IsEditBindSecretRequired ? " *" : string.Empty)}";
 
     private bool IsEditBindSecretRequired
     {
@@ -707,7 +708,9 @@ else
         (typeFilter != "all" ? 1 : 0) +
         (enabledFilter != "all" ? 1 : 0);
 
-    private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
+    private string GetFilterButtonText() => ActiveFilterCount > 0
+        ? Localizer["Notifications.Filter.WithCount", ActiveFilterCount].Value
+        : Localizer["Notifications.Filter.Button"].Value;
 
     private IEnumerable<AuthRealm> FilteredRealms
     {
@@ -778,7 +781,7 @@ else
 
         if (providerType != AuthRealmProviderType.Ldap)
         {
-            _createError = $"Provider type '{providerType}' is not supported.";
+            _createError = Localizer["AdminLdap.UnsupportedProvider", providerType].Value;
             showCreateDialog = true;
             return;
         }
@@ -850,25 +853,25 @@ else
 
         if (string.IsNullOrWhiteSpace(_createName))
         {
-            _nameError = "Realm name is required.";
+            _nameError = Localizer["AdminLdap.NameRequired"].Value;
             valid = false;
         }
 
         if (string.IsNullOrWhiteSpace(_createServer))
         {
-            _serverError = "LDAP server is required.";
+            _serverError = Localizer["AdminLdap.ServerRequired"].Value;
             valid = false;
         }
 
         if (!int.TryParse(_createPort?.Trim(), out var port) || port is < 1 or > 65535)
         {
-            _portError = "Port must be between 1 and 65535.";
+            _portError = Localizer["AdminLdap.PortRange"].Value;
             valid = false;
         }
 
         if (string.IsNullOrWhiteSpace(_createBaseDn))
         {
-            _baseDnError = "Base DN is required.";
+            _baseDnError = Localizer["AdminLdap.BaseDnRequired"].Value;
             valid = false;
         }
 
@@ -876,19 +879,19 @@ else
         var hasBindSecret = !string.IsNullOrWhiteSpace(_createBindSecret);
         if (hasBindDn && !hasBindSecret)
         {
-            _bindSecretError = "Bind secret is required when a bind identity is configured.";
+            _bindSecretError = Localizer["AdminLdap.BindSecretRequired"].Value;
             valid = false;
         }
         else if (!hasBindDn && hasBindSecret)
         {
-            _bindDnError = "Bind identity is required when a bind secret is configured.";
+            _bindDnError = Localizer["AdminLdap.BindIdentityRequired"].Value;
             valid = false;
         }
 
         if (!string.IsNullOrWhiteSpace(_createFilter)
             && !_createFilter.Contains("{0}", StringComparison.Ordinal))
         {
-            _filterError = "Search filter must contain the {0} username placeholder.";
+            _filterError = Localizer["AdminLdap.FilterPlaceholderRequired"].Value;
             valid = false;
         }
 
@@ -927,13 +930,13 @@ else
         {
             if (string.IsNullOrWhiteSpace(username))
             {
-                _testError = "Username is required.";
+                _testError = Localizer["Common.UsernameRequiredError"].Value;
                 return;
             }
 
             if (string.IsNullOrEmpty(password))
             {
-                _testError = "Password is required.";
+                _testError = Localizer["Common.PasswordRequiredError"].Value;
                 return;
             }
 
@@ -946,7 +949,7 @@ else
 
             if (!int.TryParse(portText.Trim(), out var port) || port is < 1 or > 65535)
             {
-                _testError = "Port must be between 1 and 65535.";
+                _testError = Localizer["AdminLdap.PortRange"].Value;
                 return;
             }
 
@@ -954,7 +957,7 @@ else
             var hasBindSecret = !string.IsNullOrWhiteSpace(bindSecret);
             if (hasBindDn != hasBindSecret && !(_testForEdit && hasBindDn && !hasBindSecret))
             {
-                _testError = "Bind identity and Bind Secret must both be configured.";
+                _testError = Localizer["AdminLdap.BindPairRequired"].Value;
                 return;
             }
 
@@ -966,7 +969,7 @@ else
                     || port != _selectedRealm.LdapPort
                     || !string.Equals(normalizedBindDn, _selectedRealm.LdapBindIdentity, StringComparison.Ordinal)))
             {
-                _testError = "Enter a new Bind Secret when the server, port, transport, or bind identity changes.";
+                _testError = Localizer["AdminLdap.BindSecretChanged"].Value;
                 return;
             }
 
@@ -1006,7 +1009,7 @@ else
         catch (Exception)
         {
             _testSucceeded = false;
-            _testMessage = "The LDAP authentication test failed. Please try again.";
+            _testMessage = Localizer["AdminLdap.TestFailed"].Value;
         }
         finally
         {
@@ -1035,14 +1038,14 @@ else
             var authorization = await AdminAuth.GetCurrentAsync();
             if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
             {
-                _createError = "Current administrator authentication is no longer valid.";
+                _createError = Localizer["Common.AdminSessionInvalid"].Value;
                 return;
             }
 
             if (!authorization.IsMfaFresh)
             {
                 _pendingCreateAction = CreateLdapRealmCoreAsync;
-                _mfaActionDescription = "creating this LDAP realm";
+                _mfaActionDescription = Localizer["AdminLdap.MfaAction.Create"].Value;
                 _showMfaReVerification = true;
                 return;
             }
@@ -1051,7 +1054,7 @@ else
         }
         catch (Exception)
         {
-            _createError = "LDAP realm creation failed. Please try again.";
+            _createError = Localizer["AdminLdap.CreateFailed"].Value;
         }
         finally
         {
@@ -1077,14 +1080,14 @@ else
         {
             ApplyFieldErrors(result.FieldErrors);
             if (result.FieldErrors.Count == 0)
-                _createError = result.Error ?? "LDAP realm creation failed.";
+                _createError = result.Error ?? Localizer["AdminLdap.CreateFailedShort"].Value;
             return;
         }
 
         showCreateDialog = false;
         ResetCreateForm();
         await LoadRealmsAsync();
-        StatusMessage = "LDAP realm created successfully.";
+        StatusMessage = Localizer["AdminLdap.Created"].Value;
         StatusMessageIsError = false;
     }
 
@@ -1112,7 +1115,7 @@ else
             var authorization = await AdminAuth.GetCurrentAsync();
             if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
             {
-                StatusMessage = "An MFA-authenticated administrator session is required to sync this realm.";
+                StatusMessage = Localizer["AdminLdap.SyncSessionRequired"].Value;
                 StatusMessageIsError = true;
                 _syncBusy = false;
                 return;
@@ -1121,7 +1124,7 @@ else
             if (!authorization.IsMfaFresh)
             {
                 _pendingCreateAction = () => SyncRealmUsersCoreAsync(realmId);
-                _mfaActionDescription = "syncing LDAP users";
+                _mfaActionDescription = Localizer["AdminLdap.MfaAction.Sync"].Value;
                 _showMfaReVerification = true;
                 return;
             }
@@ -1130,7 +1133,7 @@ else
         }
         catch
         {
-            StatusMessage = "LDAP synchronization failed.";
+            StatusMessage = Localizer["AdminLdap.SyncFailed"].Value;
             StatusMessageIsError = true;
             _syncBusy = false;
         }
@@ -1145,19 +1148,18 @@ else
             var result = await LdapUserSyncService.SyncRealmAsync(realmId);
             if (!result.Succeeded)
             {
-                StatusMessage = result.Error ?? "LDAP synchronization failed.";
+                StatusMessage = result.Error ?? Localizer["AdminLdap.SyncFailed"].Value;
                 StatusMessageIsError = true;
                 return;
             }
 
-            StatusMessage =
-                $"LDAP sync: {result.Updated} updated, {result.Unchanged} unchanged, " +
-                $"{result.Missing} missing, {result.Conflicts} conflict(s).";
+            StatusMessage = Localizer["AdminLdap.SyncSummary",
+                result.Updated, result.Unchanged, result.Missing, result.Conflicts].Value;
             StatusMessageIsError = result.Missing > 0 || result.Conflicts > 0;
         }
         catch
         {
-            StatusMessage = "LDAP synchronization failed.";
+            StatusMessage = Localizer["AdminLdap.SyncFailed"].Value;
             StatusMessageIsError = true;
         }
         finally
@@ -1179,7 +1181,7 @@ else
         }
         catch (Exception)
         {
-            _createError = "LDAP realm creation failed. Please try again.";
+            _createError = Localizer["AdminLdap.CreateFailed"].Value;
         }
         finally
         {
@@ -1197,7 +1199,7 @@ else
             return Task.CompletedTask;
 
         _pendingCreateAction = null;
-        _mfaActionDescription = "creating this LDAP realm";
+        _mfaActionDescription = null;
         _createBusy = false;
         _realmStateBusy = false;
         _syncBusy = false;
@@ -1273,14 +1275,14 @@ else
             var authorization = await AdminAuth.GetCurrentAsync();
             if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
             {
-                _editError = "Current administrator authentication is no longer valid.";
+                _editError = Localizer["Common.AdminSessionInvalid"].Value;
                 return;
             }
 
             if (!authorization.IsMfaFresh)
             {
                 _pendingCreateAction = () => SaveRealmEditCoreAsync(realmId, editName, editServer, editPort, editBindDn, editBindSecret, editFilter, editTransportMode);
-                _mfaActionDescription = "editing this realm";
+                _mfaActionDescription = Localizer["AdminLdap.MfaAction.Edit"].Value;
                 _showMfaReVerification = true;
                 return;
             }
@@ -1289,7 +1291,7 @@ else
         }
         catch (Exception)
         {
-            _editError = "Realm update failed. Please try again.";
+            _editError = Localizer["AdminLdap.UpdateException"].Value;
             await LoadRealmsAsync();
             _selectedRealm = realms?.FirstOrDefault(candidate => candidate.Id == realmId);
             if (_selectedRealm is null)
@@ -1331,7 +1333,7 @@ else
             _editFilterError = result.FieldErrors.GetValueOrDefault("SearchFilter");
             _editTransportModeError = result.FieldErrors.GetValueOrDefault("TransportMode");
             if (result.FieldErrors.Count == 0)
-                _editError = result.Error ?? "Realm update failed.";
+                _editError = result.Error ?? Localizer["AdminLdap.UpdateFailed"].Value;
 
             // The service cleared its tracked entity on failure; refresh the
             // selected object from stored state without closing the edit form.
@@ -1350,7 +1352,7 @@ else
             if (!showDetailsDialog)
                 showDetailsDialog = true;
         }
-        StatusMessage = "Realm updated.";
+        StatusMessage = Localizer["AdminLdap.Updated"].Value;
         StatusMessageIsError = false;
     }
 
@@ -1373,7 +1375,7 @@ else
             var authorization = await AdminAuth.GetCurrentAsync();
             if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
             {
-                StatusMessage = "Current administrator authentication is no longer valid.";
+                StatusMessage = Localizer["Common.AdminSessionInvalid"].Value;
                 StatusMessageIsError = true;
                 await LoadRealmsAsync();
                 return;
@@ -1382,7 +1384,7 @@ else
             if (!authorization.IsMfaFresh)
             {
                 _pendingCreateAction = () => ApplyRealmStateAsync(realmId, enabled);
-                _mfaActionDescription = "changing this realm's availability";
+                _mfaActionDescription = Localizer["AdminLdap.MfaAction.Toggle"].Value;
                 _showMfaReVerification = true;
                 return;
             }
@@ -1391,7 +1393,7 @@ else
         }
         catch (Exception)
         {
-            StatusMessage = "The realm could not be updated. Please try again.";
+            StatusMessage = Localizer["AdminLdap.UpdateExceptionShort"].Value;
             StatusMessageIsError = true;
         }
         finally
@@ -1421,8 +1423,8 @@ else
 
         StatusMessageIsError = !result.Succeeded;
         StatusMessage = result.Succeeded
-            ? "Realm availability updated."
-            : result.Error ?? "The realm could not be updated.";
+            ? Localizer["AdminLdap.AvailabilityUpdated"].Value
+            : result.Error ?? Localizer["AdminLdap.UpdateFailedShort"].Value;
     }
 
     private void OpenDetailsDialog(AuthRealm realm)
@@ -1503,7 +1505,7 @@ else
             var authorization = await AdminAuth.GetCurrentAsync();
             if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
             {
-                StatusMessage = "Current administrator authentication is no longer valid.";
+                StatusMessage = Localizer["Common.AdminSessionInvalid"].Value;
                 StatusMessageIsError = true;
                 await LoadRealmsAsync();
                 return;
@@ -1512,7 +1514,7 @@ else
             if (!authorization.IsMfaFresh)
             {
                 _pendingCreateAction = () => LoadDeleteImpactAsync(realmId);
-                _mfaActionDescription = "preparing this realm's deletion";
+                _mfaActionDescription = Localizer["AdminLdap.MfaAction.Delete"].Value;
                 _showMfaReVerification = true;
                 return;
             }
@@ -1521,7 +1523,7 @@ else
         }
         catch (Exception)
         {
-            StatusMessage = "Failed to load deletion impact. Please try again.";
+            StatusMessage = Localizer["AdminLdap.DeleteImpactFailed"].Value;
             StatusMessageIsError = true;
         }
         finally
@@ -1539,7 +1541,7 @@ else
 
             if (!impact.Succeeded)
             {
-                StatusMessage = impact.Error ?? "Failed to load deletion impact. Please try again.";
+                StatusMessage = impact.Error ?? Localizer["AdminLdap.DeleteImpactFailed"].Value;
                 StatusMessageIsError = true;
                 _showDeleteConfirmation = false;
                 _deleteImpact = null;
@@ -1552,7 +1554,7 @@ else
         }
         catch (Exception)
         {
-            StatusMessage = "Failed to load deletion impact. Please try again.";
+            StatusMessage = Localizer["AdminLdap.DeleteImpactFailed"].Value;
             StatusMessageIsError = true;
             _showDeleteConfirmation = false;
             _deleteImpact = null;
@@ -1588,7 +1590,7 @@ else
                 _deleteError = null;
                 _selectedRealm = null;
                 await LoadRealmsAsync();
-                StatusMessage = "Realm deleted.";
+                StatusMessage = Localizer["AdminLdap.Deleted"].Value;
                 StatusMessageIsError = false;
             }
             else
@@ -1596,7 +1598,7 @@ else
                 _showDeleteConfirmation = false;
                 _deleteImpact = null;
                 _deleteError = null;
-                StatusMessage = result.Error ?? "Realm deletion failed.";
+                StatusMessage = result.Error ?? Localizer["AdminLdap.DeleteFailedShort"].Value;
                 StatusMessageIsError = true;
                 await LoadRealmsAsync();
                 _selectedRealm = realms?.FirstOrDefault(candidate => candidate.Id == realmId);
@@ -1609,7 +1611,7 @@ else
             _showDeleteConfirmation = false;
             _deleteImpact = null;
             _deleteError = null;
-            StatusMessage = "An unexpected error occurred during realm deletion.";
+            StatusMessage = Localizer["AdminLdap.DeleteException"].Value;
             StatusMessageIsError = true;
             await LoadRealmsAsync();
             _selectedRealm = realms?.FirstOrDefault(candidate => candidate.Id == realmId);

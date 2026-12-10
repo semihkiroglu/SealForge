@@ -180,10 +180,20 @@ public sealed class NotificationService(
         {
             var rawSearch = filter.SearchText.Trim();
             var search = rawSearch.ToLower();
-            var localizedStatuses = messageFormatter?.StatusesMatching(rawSearch) ?? [];
+            var matches = messageFormatter?.MatchSearch(rawSearch) ?? [];
+            var localizedStatuses = matches
+                .Where(match => match.Detail is null)
+                .Select(match => match.Status)
+                .ToArray();
+            var detailed = matches.FirstOrDefault(match => match.Detail is not null);
+            var detailedStatus = detailed?.Status;
+            var detail = detailed?.Detail?.ToLower();
             query = query.Where(entry =>
                 entry.Message.ToLower().Contains(search) ||
-                (entry.JobStatus != null && localizedStatuses.Contains(entry.JobStatus.Value)));
+                (entry.JobStatus != null && localizedStatuses.Contains(entry.JobStatus.Value)) ||
+                (detailedStatus != null && detail != null &&
+                 entry.JobStatus == detailedStatus &&
+                 entry.Message.ToLower().Contains(detail)));
         }
         if (filter.IsRead.HasValue)
             query = query.Where(entry => (entry.ReadAt != null) == filter.IsRead.Value);

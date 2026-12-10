@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Localization;
 using SealForge.Domain.Enums;
 
@@ -36,11 +37,60 @@ public sealed class NotificationMessageFormatter(IStringLocalizer<SharedResource
         string.IsNullOrWhiteSpace(searchText)
             ? []
             : Prefixes
-                .Where(prefix => localizer[prefix.Key].Value.Contains(
-                    searchText, StringComparison.OrdinalIgnoreCase))
+                .Where(prefix => Contains(localizer[prefix.Key].Value, searchText))
                 .Select(prefix => prefix.Status)
                 .ToArray();
+
+    /// <summary>
+    /// Matches a search against the localized prefix on its own or against the
+    /// displayed "prefix: filename" form, returning the filename part.
+    /// </summary>
+    public IReadOnlyList<NotificationSearchMatch> MatchSearch(string searchText)
+    {
+        if (string.IsNullOrWhiteSpace(searchText))
+            return [];
+
+        var matches = new List<NotificationSearchMatch>();
+        foreach (var prefix in Prefixes)
+        {
+            var localized = localizer[prefix.Key].Value;
+            if (Contains(localized, searchText))
+            {
+                matches.Add(new(prefix.Status, null));
+                continue;
+            }
+
+            if (StartsWith(localized, searchText))
+                continue;
+
+            if (searchText.StartsWith(localized, StringComparison.OrdinalIgnoreCase) ||
+                StartsWithCulture(searchText, localized))
+            {
+                var detail = searchText[localized.Length..]
+                    .TrimStart(':', ' ', '–', '-', '	');
+                if (detail.Length > 0)
+                    matches.Add(new(prefix.Status, detail));
+            }
+        }
+        return matches;
+    }
+
+    private static bool Contains(string text, string search) =>
+        text.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+        CultureInfo.CurrentUICulture.CompareInfo.IndexOf(
+            text, search, CompareOptions.IgnoreCase) >= 0;
+
+    private static bool StartsWith(string text, string search) =>
+        text.StartsWith(search, StringComparison.OrdinalIgnoreCase) ||
+        CultureInfo.CurrentUICulture.CompareInfo.IndexOf(
+            text, search, CompareOptions.IgnoreCase) == 0;
+
+    private static bool StartsWithCulture(string text, string prefix) =>
+        CultureInfo.CurrentUICulture.CompareInfo.IndexOf(
+            text, prefix, CompareOptions.IgnoreCase) == 0;
 
     private static string? KeyFor(SigningJobStatus? status) =>
         Prefixes.FirstOrDefault(prefix => prefix.Status == status).Key;
 }
+
+public sealed record NotificationSearchMatch(SigningJobStatus Status, string? Detail);

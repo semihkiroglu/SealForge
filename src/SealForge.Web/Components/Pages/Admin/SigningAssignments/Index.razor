@@ -1,5 +1,6 @@
 @page "/admin/signing-permissions"
-<PageTitle>Signing Permissions — SealForge</PageTitle>
+@using Microsoft.Extensions.Localization
+<PageTitle>@Localizer["AdminPermissions.PageTitle"]</PageTitle>
 @using Microsoft.EntityFrameworkCore
 @using SealForge.Application.Interfaces
 @using SealForge.Application.Services
@@ -13,10 +14,11 @@
 @inject SealForgeDbContext Db
 @inject ISigningAssignmentManagementService AssignmentManagement
 @inject IAdminActionAuthorizationService AdminAuth
+@inject IStringLocalizer<SharedResource> Localizer
 
-<MudText Typo="Typo.h4" GutterBottom="true">Signing Permissions</MudText>
+<MudText Typo="Typo.h4" GutterBottom="true">@Localizer["Nav.SigningPermissions"]</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
-    <MudText Typo="Typo.body2" Class="mud-text-secondary">Grant a user or client access to one enrolled certificate. Multiple principals can use the same certificate.</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">@Localizer["AdminPermissions.Description"]</MudText>
     <div class="d-flex flex-wrap align-center gap-2">
         <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
                    StartIcon="@Icons.Material.Filled.FilterAlt"
@@ -27,7 +29,7 @@
         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                    StartIcon="@Icons.Material.Filled.Add"
                    OnClick="@OpenCreateDialog">
-            Create
+            @Localizer["Common.Create"]
         </MudButton>
     </div>
 </div>
@@ -37,28 +39,28 @@
     <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">
             <MudAutocomplete T="PrincipalOption" @bind-Value="_principalFilter"
-                             Label="Principal" Variant="Variant.Outlined" Class="sf-filter-field"
+                             Label="@Localizer["AdminPermissions.Principal"]" Variant="Variant.Outlined" Class="sf-filter-field"
                              SearchFunc="SearchPrincipals"
                              ToStringFunc="@(principal => principal?.Label ?? string.Empty)"
                              Clearable="true" CoerceValue="false" ResetValueOnEmptyText="true" />
-            <MudSelect T="string" @bind-Value="stateFilter" Label="State" Variant="Variant.Outlined" Class="sf-filter-field--sm">
-                <MudSelectItem T="string" Value="@StateFilterAll">All states</MudSelectItem>
-                <MudSelectItem T="string" Value="@StateFilterEnabled">Enabled only</MudSelectItem>
-                <MudSelectItem T="string" Value="@StateFilterDisabled">Disabled only</MudSelectItem>
+            <MudSelect T="string" @bind-Value="stateFilter" Label="@Localizer["AdminPermissions.State"]" Variant="Variant.Outlined" Class="sf-filter-field--sm">
+                <MudSelectItem T="string" Value="@StateFilterAll">@Localizer["AdminPermissions.AllStates"]</MudSelectItem>
+                <MudSelectItem T="string" Value="@StateFilterEnabled">@Localizer["Common.EnabledOnly"]</MudSelectItem>
+                <MudSelectItem T="string" Value="@StateFilterDisabled">@Localizer["Common.DisabledOnly"]</MudSelectItem>
             </MudSelect>
-            <MudSelect T="string" @bind-Value="approvalFilter" Label="Approval" Variant="Variant.Outlined" Class="sf-filter-field--sm">
-                <MudSelectItem T="string" Value="@ApprovalFilterAll">All approvals</MudSelectItem>
-                <MudSelectItem T="string" Value="@ApprovalFilterRequired">Required</MudSelectItem>
-                <MudSelectItem T="string" Value="@ApprovalFilterNotRequired">Not required</MudSelectItem>
+            <MudSelect T="string" @bind-Value="approvalFilter" Label="@Localizer["AdminPermissions.Approval"]" Variant="Variant.Outlined" Class="sf-filter-field--sm">
+                <MudSelectItem T="string" Value="@ApprovalFilterAll">@Localizer["AdminPermissions.AllApprovals"]</MudSelectItem>
+                <MudSelectItem T="string" Value="@ApprovalFilterRequired">@Localizer["ApiDocs.Required"]</MudSelectItem>
+                <MudSelectItem T="string" Value="@ApprovalFilterNotRequired">@Localizer["AdminPermissions.NotRequired"]</MudSelectItem>
             </MudSelect>
-            <MudSelect T="NupkgInnerLimitPolicy?" @bind-Value="_nupkgPolicyFilter" Label="NUPKG limit" Variant="Variant.Outlined" Class="sf-filter-field--sm">
-                <MudSelectItem T="NupkgInnerLimitPolicy?" Value="@((NupkgInnerLimitPolicy?)null)">All policies</MudSelectItem>
-                <MudSelectItem T="NupkgInnerLimitPolicy?" Value="@((NupkgInnerLimitPolicy?)NupkgInnerLimitPolicy.Reject)">Reject</MudSelectItem>
-                <MudSelectItem T="NupkgInnerLimitPolicy?" Value="@((NupkgInnerLimitPolicy?)NupkgInnerLimitPolicy.RequireAdminApproval)">Approval</MudSelectItem>
-                <MudSelectItem T="NupkgInnerLimitPolicy?" Value="@((NupkgInnerLimitPolicy?)NupkgInnerLimitPolicy.Allow)">Allow</MudSelectItem>
+            <MudSelect T="NupkgInnerLimitPolicy?" @bind-Value="_nupkgPolicyFilter" Label="@Localizer["AdminPermissions.NupkgLimit"]" Variant="Variant.Outlined" Class="sf-filter-field--sm">
+                <MudSelectItem T="NupkgInnerLimitPolicy?" Value="@((NupkgInnerLimitPolicy?)null)">@Localizer["AdminPermissions.AllPolicies"]</MudSelectItem>
+                <MudSelectItem T="NupkgInnerLimitPolicy?" Value="@((NupkgInnerLimitPolicy?)NupkgInnerLimitPolicy.Reject)">@Localizer["AdminJobs.Reject"]</MudSelectItem>
+                <MudSelectItem T="NupkgInnerLimitPolicy?" Value="@((NupkgInnerLimitPolicy?)NupkgInnerLimitPolicy.RequireAdminApproval)">@Localizer["AdminPermissions.Approval"]</MudSelectItem>
+                <MudSelectItem T="NupkgInnerLimitPolicy?" Value="@((NupkgInnerLimitPolicy?)NupkgInnerLimitPolicy.Allow)">@Localizer["AdminPermissions.PolicyAllow"]</MudSelectItem>
             </MudSelect>
-            <MudSelect T="Guid?" @bind-Value="certificateFilter" Label="Certificate" Variant="Variant.Outlined" Class="sf-filter-field">
-                <MudSelectItem T="Guid?" Value="@((Guid?)null)">All certificates</MudSelectItem>
+            <MudSelect T="Guid?" @bind-Value="certificateFilter" Label="@Localizer["Common.Certificate"]" Variant="Variant.Outlined" Class="sf-filter-field">
+                <MudSelectItem T="Guid?" Value="@((Guid?)null)">@Localizer["AdminPermissions.AllCertificates"]</MudSelectItem>
                 @foreach (var certificate in availableCertificates)
                 {
                     <MudSelectItem T="Guid?" Value="@((Guid?)certificate.Id)">@certificate.Label</MudSelectItem>
@@ -67,7 +69,7 @@
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.ClearAll"
                        OnClick="@ClearFilters" Class="sf-filter-bar__clear">
-                Clear
+                @Localizer["Common.Clear"]
             </MudButton>
         </div>
     </MudPaper>
@@ -85,12 +87,12 @@
 @if (_showPermissionDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@(editingAssignmentId.HasValue ? "Edit Permission" : "New Permission")">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@(editingAssignmentId.HasValue ? Localizer["AdminPermissions.EditTitle"] : Localizer["AdminPermissions.NewTitle"])">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">@(editingAssignmentId.HasValue ? "Edit Permission" : "New Permission")</MudText>
+                <MudText Typo="Typo.h5">@(editingAssignmentId.HasValue ? Localizer["AdminPermissions.EditTitle"] : Localizer["AdminPermissions.NewTitle"])</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="CloseDialog"
-                               aria-label="Close signing permission dialog"
+                               aria-label="@Localizer["AdminPermissions.CloseDialog"]"
                                Disabled="@_saving" />
             </div>
 
@@ -107,13 +109,13 @@
                 @if (editingAssignmentId.HasValue)
                 {
                     <MudItem xs="12">
-                        <MudTextField T="string" Value="@editingAssignmentId.Value.ToString()" Label="Assignment ID"
+                        <MudTextField T="string" Value="@editingAssignmentId.Value.ToString()" Label="@Localizer["AdminPermissions.AssignmentId"]"
                                       Variant="Variant.Outlined" FullWidth="true" ReadOnly="true"
                                       Class="font-monospace" />
                     </MudItem>
                 }
                 <MudItem xs="12">
-                    <MudAutocomplete T="PrincipalOption" @bind-Value="formPrincipal" Label="User or client *"
+                    <MudAutocomplete T="PrincipalOption" @bind-Value="formPrincipal" Label="@Localizer["AdminPermissions.PrincipalLabel"]"
                                      Variant="Variant.Outlined" FullWidth="true"
                                      SearchFunc="SearchPrincipals"
                                      ToStringFunc="@(principal => principal?.DisplayLabel ?? string.Empty)"
@@ -122,7 +124,7 @@
                             @if (principal.ShowGroupHeading)
                             {
                                 <MudText Typo="Typo.caption" Class="sf-principal-option__group">
-                                    @principal.GroupLabel
+                                    @(principal.IsApiClient ? Localizer["Jobs.Owner.Client"] : Localizer["Common.User"])
                                 </MudText>
                             }
                             <MudText Class="sf-principal-option__label">@principal.DisplayLabel</MudText>
@@ -130,7 +132,7 @@
                     </MudAutocomplete>
                 </MudItem>
                 <MudItem xs="12" md="6">
-                    <MudSelect T="Guid?" @bind-Value="formTokenId" Label="Token" Variant="Variant.Outlined" FullWidth="true" Disabled="true">
+                    <MudSelect T="Guid?" @bind-Value="formTokenId" Label="@Localizer["AdminPermissions.Token"]" Variant="Variant.Outlined" FullWidth="true" Disabled="true">
                         @foreach (var token in availableTokens)
                         {
                             <MudSelectItem T="Guid?" Value="@((Guid?)token.Id)">@TokenLabel(token)</MudSelectItem>
@@ -138,14 +140,14 @@
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="12" md="6">
-                    <MudSelect T="Guid?" @bind-Value="formCertificateId" ToStringFunc="CertificateLabelForId" Label="Certificate" Required="true" Variant="Variant.Outlined" FullWidth="true">
+                    <MudSelect T="Guid?" @bind-Value="formCertificateId" ToStringFunc="CertificateLabelForId" Label="@Localizer["Common.Certificate"]" Required="true" Variant="Variant.Outlined" FullWidth="true">
                         @foreach (var certificate in FormCertificates)
                         {
                             <MudSelectItem T="Guid?" Value="@((Guid?)certificate.Id)" Disabled="@(!IsEligible(certificate) && certificate.Id != formCertificateId)">
                                 <MudStack Spacing="0">
                                     <MudText Typo="Typo.body2">@certificate.Label</MudText>
                                     <MudText Typo="Typo.caption" Class="mud-text-secondary sf-permission-thumbprint">
-                                        @certificate.Thumbprint@(IsStaleCertificate(certificate) ? " (stale)" : string.Empty)
+                                        @certificate.Thumbprint@(IsStaleCertificate(certificate) ? " " + Localizer["AdminPermissions.Stale"].Value : string.Empty)
                                     </MudText>
                                 </MudStack>
                             </MudSelectItem>
@@ -154,17 +156,17 @@
                 </MudItem>
                 <MudItem xs="12">
                     <MudSelect T="bool" @bind-Value="formRequiresAdminApproval" Disabled="@_saving"
-                               Label="Administrator approval" Variant="Variant.Outlined" FullWidth="true">
-                        <MudSelectItem T="bool" Value="false">Not required</MudSelectItem>
-                        <MudSelectItem T="bool" Value="true">Required before signing</MudSelectItem>
+                               Label="@Localizer["AdminPermissions.AdministratorApproval"]" Variant="Variant.Outlined" FullWidth="true">
+                        <MudSelectItem T="bool" Value="false">@Localizer["AdminPermissions.NotRequired"]</MudSelectItem>
+                        <MudSelectItem T="bool" Value="true">@Localizer["AdminPermissions.RequiredBeforeSigning"]</MudSelectItem>
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="12">
                     <MudSelect T="NupkgInnerLimitPolicy" @bind-Value="formNupkgInnerLimitPolicy" Disabled="@_saving"
-                               Label="When NUPKG inner-signing limits are exceeded" Variant="Variant.Outlined" FullWidth="true">
-                        <MudSelectItem T="NupkgInnerLimitPolicy" Value="@NupkgInnerLimitPolicy.Reject">Reject the upload</MudSelectItem>
-                        <MudSelectItem T="NupkgInnerLimitPolicy" Value="@NupkgInnerLimitPolicy.RequireAdminApproval">Require administrator approval</MudSelectItem>
-                        <MudSelectItem T="NupkgInnerLimitPolicy" Value="@NupkgInnerLimitPolicy.Allow">Allow up to hard safety ceilings</MudSelectItem>
+                               Label="@Localizer["AdminPermissions.NupkgExceeded"]" Variant="Variant.Outlined" FullWidth="true">
+                        <MudSelectItem T="NupkgInnerLimitPolicy" Value="@NupkgInnerLimitPolicy.Reject">@Localizer["AdminPermissions.RejectUpload"]</MudSelectItem>
+                        <MudSelectItem T="NupkgInnerLimitPolicy" Value="@NupkgInnerLimitPolicy.RequireAdminApproval">@Localizer["AdminPermissions.RequireApproval"]</MudSelectItem>
+                        <MudSelectItem T="NupkgInnerLimitPolicy" Value="@NupkgInnerLimitPolicy.Allow">@Localizer["AdminPermissions.AllowCeilings"]</MudSelectItem>
                     </MudSelect>
                 </MudItem>
                 @if (!HasUsableTokenAndCertificate)
@@ -172,8 +174,8 @@
                     <MudItem xs="12">
                         <MudAlert Severity="Severity.Warning" Dense="true">
                             @(editingAssignmentId.HasValue
-                                ? "No enabled token with an eligible certificate is available. You can still disable this permission."
-                                : "No usable token or certificate is available. Enroll or enable a token before creating a signing permission.")
+                                ? Localizer["AdminPermissions.NoEligibleTokenEdit"]
+                                : Localizer["AdminPermissions.NoUsableToken"])
                         </MudAlert>
                     </MudItem>
                 }
@@ -188,21 +190,21 @@
                                    StartIcon="@(formEnabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
                                    OnClick="BeginToggleAssignmentEnabled"
                                    Disabled="@_saving">
-                            @(formEnabled ? "Disable" : "Enable")
+                            @(formEnabled ? Localizer["Common.Disable"] : Localizer["Common.Enable"])
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error"
                                    StartIcon="@Icons.Material.Filled.Delete"
                                    OnClick="BeginDeleteAssignment"
                                    Disabled="@_saving">
-                            Delete
+                            @Localizer["Common.Delete"]
                         </MudButton>
                     </div>
                 }
                 <div class="sf-modal__primary-actions">
-                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseDialog" Disabled="@_saving">Cancel</MudButton>
+                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseDialog" Disabled="@_saving">@Localizer["Common.Cancel"]</MudButton>
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@SaveAssignment"
                                Disabled="@(_saving || (!editingAssignmentId.HasValue && !HasUsableTokenAndCertificate))">
-                        @(_saving ? "Saving..." : editingAssignmentId.HasValue ? "Save" : "Create")
+                        @(_saving ? Localizer["AdminSettings.Saving"] : editingAssignmentId.HasValue ? Localizer["Common.Save"] : Localizer["Common.Create"])
                     </MudButton>
                 </div>
             </div>
@@ -211,29 +213,28 @@
 }
 
 <ConfirmActionDialog Visible="@_showDeleteConfirmation"
-                     Title="Delete Permission"
-                     ConfirmText="Delete"
-                     BusyText="Deleting…"
+                     Title="@Localizer["AdminPermissions.DeleteTitle"]"
+                     ConfirmText="@Localizer["Common.Delete"]"
+                     BusyText="@Localizer["Common.Deleting"]"
                      Busy="@_saving"
                      OnConfirm="DeleteAssignment"
                      OnCancel="CancelDeleteAssignment">
-    <MudText>Delete <strong>@formName</strong>?</MudText>
+    <MudText>@Localizer["Common.Delete"] <strong>@formName</strong>?</MudText>
     <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
-        The principal loses signing access through this permission. Audit and job history are preserved.
+        @Localizer["AdminPermissions.DeleteWarning"]
     </MudAlert>
 </ConfirmActionDialog>
 
 <ConfirmActionDialog Visible="@_showDisableConfirmation"
-                     Title="Disable Permission"
-                     ConfirmText="Disable"
-                     BusyText="Disabling…"
+                     Title="@Localizer["AdminPermissions.DisableTitle"]"
+                     ConfirmText="@Localizer["Common.Disable"]"
+                     BusyText="@Localizer["Common.Disabling"]"
                      Busy="@_saving"
                      OnConfirm="ConfirmDisableAssignment"
                      OnCancel="CancelDisableAssignment">
-    <MudText>Disable <strong>@formName</strong>?</MudText>
+    <MudText>@Localizer["Common.Disable"] <strong>@formName</strong>?</MudText>
     <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
-        Signing through this permission stops until it is enabled again.
-        The permission and its history are preserved.
+        @Localizer["AdminPermissions.DisableWarning"]
     </MudAlert>
 </ConfirmActionDialog>
 
@@ -248,46 +249,47 @@ else
         @if (!FilteredAssignments.Any())
         {
             <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">
-                @(assignments.Count == 0 ? "No signing permissions configured. Click \"Create\" to grant one." : "No signing permissions match the selected filters.")
+                @(assignments.Count == 0 ? Localizer["AdminPermissions.Empty.None"] : Localizer["AdminPermissions.Empty.Filtered"])
             </MudText>
         }
         else
         {
             <MudTable Items="@FilteredAssignments" Hover="true" Striped="true">
                 <HeaderContent>
-                    <MudTh>Principal</MudTh>
-                    <MudTh>Certificate / thumbprint</MudTh>
-                    <MudTh>Enabled</MudTh>
-                    <MudTh>Approval</MudTh>
-                    <MudTh>NUPKG limit</MudTh>
-                    <MudTh Class="sf-table-actions-cell">Actions</MudTh>
+                    <MudTh>@Localizer["AdminPermissions.Principal"]</MudTh>
+                    <MudTh>@Localizer["AdminPermissions.CertificateThumbprint"]</MudTh>
+                    <MudTh>@Localizer["Common.Enabled"]</MudTh>
+                    <MudTh>@Localizer["AdminPermissions.Approval"]</MudTh>
+                    <MudTh>@Localizer["AdminPermissions.NupkgLimit"]</MudTh>
+                    <MudTh Class="sf-table-actions-cell">@Localizer["Common.Actions"]</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="assignment">
-                    <MudTd DataLabel="Principal">
+                    <MudTd DataLabel="@Localizer["AdminPermissions.Principal"]">
                         <MudText Typo="Typo.body2">@PrincipalDisplayName(assignment)</MudText>
                         <MudText Typo="Typo.caption" Class="mud-text-secondary">
                             @PrincipalIdentity(assignment)
                         </MudText>
                     </MudTd>
-                    <MudTd DataLabel="Certificate / thumbprint">
+                    <MudTd DataLabel="@Localizer["AdminPermissions.CertificateThumbprint"]">
                         <MudText Typo="Typo.body2">@assignment.TokenCertificate.Label</MudText>
                         <MudText Typo="Typo.caption" Class="mud-text-secondary font-monospace sf-permission-thumbprint">
                             @assignment.TokenCertificate.Thumbprint
                         </MudText>
                     </MudTd>
-                    <MudTd DataLabel="Enabled">@(assignment.Enabled ? "Yes" : "No")</MudTd>
-                    <MudTd DataLabel="Approval">@(assignment.RequiresAdminApproval ? "Required" : "Not required")</MudTd>
-                    <MudTd DataLabel="NUPKG limit">@NupkgLimitPolicyLabel(assignment.NupkgInnerLimitPolicy)</MudTd>
-                    <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
+                    <MudTd DataLabel="@Localizer["Common.Enabled"]">@(assignment.Enabled ? Localizer["ApiDocs.Yes"] : Localizer["ApiDocs.No"])</MudTd>
+                    <MudTd DataLabel="@Localizer["AdminPermissions.Approval"]">@(assignment.RequiresAdminApproval ? Localizer["ApiDocs.Required"] : Localizer["AdminPermissions.NotRequired"])</MudTd>
+                    <MudTd DataLabel="@Localizer["AdminPermissions.NupkgLimit"]">@NupkgLimitPolicyLabel(assignment.NupkgInnerLimitPolicy)</MudTd>
+                    <MudTd DataLabel="@Localizer["Common.Actions"]" Class="sf-table-actions-cell">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
                                    OnClick="@(() => OpenEditDialog(assignment))">
-                            Details
+                            @Localizer["Jobs.Details"]
                         </MudButton>
                     </MudTd>
                 </RowTemplate>
             <PagerContent>
-                <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
+                <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }"
+                               RowsPerPageString="@Localizer["Common.RowsPerPage"]" InfoFormat="@Localizer["Common.PagerInfo"]" />
             </PagerContent>
             </MudTable>
         }
@@ -324,7 +326,7 @@ else
     private NupkgInnerLimitPolicy formNupkgInnerLimitPolicy = NupkgInnerLimitPolicy.Reject;
     private Guid? editingAssignmentId;
     private bool _showMfaReVerification;
-    private string _mfaActionDescription = "this action";
+    private string? _mfaActionDescription;
     private Func<Task>? _pendingMfaAction;
     private bool _showPermissionDialog;
     private bool _saving;
@@ -516,7 +518,9 @@ else
         (_nupkgPolicyFilter.HasValue ? 1 : 0) +
         (certificateFilter.HasValue ? 1 : 0);
 
-    private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
+    private string GetFilterButtonText() => ActiveFilterCount > 0
+        ? Localizer["Notifications.Filter.WithCount", ActiveFilterCount].Value
+        : Localizer["Notifications.Filter.Button"].Value;
 
     private IEnumerable<SigningAssignment> FilteredAssignments
     {
@@ -571,13 +575,13 @@ else
     private string ApiClientLabel(ApiClient client) =>
         client.OwnerUser is null
             ? client.Name
-            : $"{client.Name} (owner: {UserLabel(client.OwnerUser)})";
+            : Localizer["AdminPermissions.ApiClientOwnerFormat", client.Name, UserLabel(client.OwnerUser)].Value;
 
-    private static string NupkgLimitPolicyLabel(NupkgInnerLimitPolicy policy) => policy switch
+    private string NupkgLimitPolicyLabel(NupkgInnerLimitPolicy policy) => policy switch
     {
-        NupkgInnerLimitPolicy.Allow => "Allow",
-        NupkgInnerLimitPolicy.RequireAdminApproval => "Approval",
-        _ => "Reject"
+        NupkgInnerLimitPolicy.Allow => Localizer["AdminPermissions.PolicyAllow"].Value,
+        NupkgInnerLimitPolicy.RequireAdminApproval => Localizer["AdminPermissions.Approval"].Value,
+        _ => Localizer["AdminJobs.Reject"].Value
     };
 
     private string PrincipalDisplayName(SigningAssignment assignment)
@@ -597,17 +601,17 @@ else
         if (assignment.ApiClient is { } client)
         {
             if (client.OwnerUser is not { } owner)
-                return "Client · Owner not assigned";
+                return Localizer["AdminPermissions.ClientOwnerNotAssigned"].Value;
 
             var username = userUsernames.GetValueOrDefault(owner.Id) ?? "—";
-            return $"Client · {owner.DisplayName} ({username})";
+            return Localizer["AdminPermissions.ClientOwnerFormat", owner.DisplayName, username].Value;
         }
 
         if (assignment.ApiClientId.HasValue)
-            return "Client";
+            return Localizer["Jobs.Owner.Client"].Value;
 
         if (assignment.UserId is { } userId)
-            return $"User · {userUsernames.GetValueOrDefault(userId) ?? "—"}";
+            return Localizer["Common.UserIdentity", userUsernames.GetValueOrDefault(userId) ?? "—"].Value;
 
         return "—";
     }
@@ -683,7 +687,9 @@ else
     private Task SaveAssignment() =>
         RunPermissionMutationAsync(
             SaveAssignmentCore,
-            editingAssignmentId.HasValue ? "updating this signing permission" : "creating this signing permission");
+            editingAssignmentId.HasValue
+                ? Localizer["AdminPermissions.MfaAction.Update"].Value
+                : Localizer["AdminPermissions.MfaAction.Create"].Value);
 
     private async Task SaveAssignmentCore()
     {
@@ -694,14 +700,14 @@ else
         {
             if (!editingAssignmentId.HasValue && !HasUsableTokenAndCertificate)
             {
-                StatusMessage = "No usable token or certificate is available. Enroll or enable a token before creating a signing permission.";
+                StatusMessage = Localizer["AdminPermissions.NoUsableToken"].Value;
                 StatusMessageIsError = true;
                 return;
             }
 
             if (formPrincipal is null)
             {
-                StatusMessage = "Select a user or client.";
+                StatusMessage = Localizer["AdminPermissions.SelectPrincipal"].Value;
                 StatusMessageIsError = true;
                 return;
             }
@@ -711,7 +717,7 @@ else
                 : null;
             if (selectedCertificate is null)
             {
-                StatusMessage = "Select a certificate.";
+                StatusMessage = Localizer["AdminPermissions.SelectCertificate"].Value;
                 StatusMessageIsError = true;
                 return;
             }
@@ -719,7 +725,7 @@ else
             var name = editingAssignmentId.HasValue ? formName : BuildPermissionName(formPrincipal, selectedCertificate);
             if (string.IsNullOrWhiteSpace(name))
             {
-                StatusMessage = "Permission name is required.";
+                StatusMessage = Localizer["AdminPermissions.NameRequired"].Value;
                 StatusMessageIsError = true;
                 return;
             }
@@ -741,7 +747,9 @@ else
                 var result = await AssignmentManagement.UpdateAsync(editingAssignmentId.Value, change);
                 if (result.Succeeded)
                 {
-                    StatusMessage = result.Changed ? "Permission updated successfully." : "No changes detected.";
+                    StatusMessage = result.Changed
+                    ? Localizer["AdminPermissions.Updated"].Value
+                    : Localizer["Common.NoChanges"].Value;
                     StatusMessageIsError = false;
                     editingAssignmentId = null;
                     ClearForm();
@@ -750,7 +758,7 @@ else
                 }
                 else
                 {
-                    StatusMessage = result.Error ?? "Update failed.";
+                    StatusMessage = result.Error ?? Localizer["AdminPermissions.UpdateFailed"].Value;
                     StatusMessageIsError = true;
                 }
             }
@@ -759,7 +767,7 @@ else
                 var result = await AssignmentManagement.CreateAsync(change);
                 if (result.Succeeded)
                 {
-                    StatusMessage = "Permission granted successfully.";
+                    StatusMessage = Localizer["AdminPermissions.Created"].Value;
                     StatusMessageIsError = false;
                     ClearForm();
                     _showPermissionDialog = false;
@@ -767,7 +775,7 @@ else
                 }
                 else
                 {
-                    StatusMessage = result.Error ?? "Creation failed.";
+                    StatusMessage = result.Error ?? Localizer["AdminPermissions.CreateFailed"].Value;
                     StatusMessageIsError = true;
                 }
             }
@@ -783,7 +791,9 @@ else
         if (editingAssignmentId is not Guid assignmentId)
             return Task.CompletedTask;
 
-        var actionDescription = enabled ? "enabling this signing permission" : "disabling this signing permission";
+        var actionDescription = enabled
+            ? Localizer["AdminPermissions.MfaAction.Enable"].Value
+            : Localizer["AdminPermissions.MfaAction.Disable"].Value;
         return RunPermissionMutationAsync(
             () => SetAssignmentEnabledCore(assignmentId, enabled),
             actionDescription);
@@ -798,15 +808,17 @@ else
             var result = await AssignmentManagement.SetEnabledAsync(assignmentId, enabled);
             if (!result.Succeeded)
             {
-                StatusMessage = result.Error ?? "Permission state could not be updated.";
+                StatusMessage = result.Error ?? Localizer["AdminPermissions.StateUpdateFailed"].Value;
                 StatusMessageIsError = true;
                 return;
             }
 
             formEnabled = enabled;
             StatusMessage = result.Changed
-                ? enabled ? "Permission enabled successfully." : "Permission disabled successfully."
-                : "No changes detected.";
+                ? enabled
+                    ? Localizer["AdminPermissions.EnableSuccess"].Value
+                    : Localizer["AdminPermissions.DisableSuccess"].Value
+                : Localizer["Common.NoChanges"].Value;
             StatusMessageIsError = false;
             await LoadData();
         }
@@ -871,7 +883,7 @@ else
         _showDeleteConfirmation = false;
         return RunPermissionMutationAsync(
             () => DeleteAssignmentCore(assignmentId),
-            "deleting this signing permission");
+            Localizer["AdminPermissions.MfaAction.Delete"].Value);
     }
 
     private async Task DeleteAssignmentCore(Guid assignmentId)
@@ -883,13 +895,13 @@ else
             var result = await AssignmentManagement.DeleteAsync(assignmentId);
             if (!result.Succeeded)
             {
-                StatusMessage = result.Error ?? "Permission could not be deleted.";
+                StatusMessage = result.Error ?? Localizer["AdminPermissions.DeleteFailed"].Value;
                 StatusMessageIsError = true;
                 return;
             }
 
             var assignmentName = assignments?.FirstOrDefault(assignment => assignment.Id == assignmentId)?.Name ?? formName;
-            StatusMessage = $"Permission \"{assignmentName}\" deleted successfully.";
+            StatusMessage = Localizer["AdminPermissions.Deleted", assignmentName].Value;
             StatusMessageIsError = false;
             editingAssignmentId = null;
             _showDeleteConfirmation = false;
@@ -936,7 +948,7 @@ else
         var authorization = await AdminAuth.GetCurrentAsync();
         if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
         {
-            StatusMessage = "Current administrator authentication is no longer valid.";
+            StatusMessage = Localizer["Common.AdminSessionInvalid"].Value;
             StatusMessageIsError = true;
             return false;
         }
@@ -974,7 +986,7 @@ else
             return Task.CompletedTask;
 
         _pendingMfaAction = null;
-        _mfaActionDescription = "this action";
+        _mfaActionDescription = null;
         // The source action kept its lock while the modal was open; cancelling is a failure path.
         _saving = false;
         return Task.CompletedTask;

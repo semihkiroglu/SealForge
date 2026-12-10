@@ -262,11 +262,20 @@ public sealed class NotificationServiceTests
             System.Globalization.CultureInfo.GetCultureInfo("tr");
         try
         {
-            var history = await fixture.Service.GetHistoryAsync(
+            var prefixOnly = await fixture.Service.GetHistoryAsync(
                 0, 20, searchText: "İmzalama tamamlandı");
+            Assert.Equal("Signing completed: tamam.exe",
+                Assert.Single(prefixOnly.Items).Message);
 
-            var item = Assert.Single(history.Items);
-            Assert.Equal("Signing completed: tamam.exe", item.Message);
+            var displayed = await fixture.Service.GetHistoryAsync(
+                0, 20, searchText: "İmzalama tamamlandı: tamam.exe");
+            Assert.Equal("Signing completed: tamam.exe",
+                Assert.Single(displayed.Items).Message);
+
+            var lowerCase = await fixture.Service.GetHistoryAsync(
+                0, 20, searchText: "imzalama");
+            Assert.Equal("Signing completed: tamam.exe",
+                Assert.Single(lowerCase.Items).Message);
         }
         finally
         {

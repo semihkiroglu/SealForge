@@ -1893,4 +1893,775 @@
   <data name="Common.UserIdentity" xml:space="preserve">
     <value>Kullanıcı · {0}</value>
   </data>
+  <data name="Common.Name" xml:space="preserve">
+    <value>Ad</value>
+  </data>
+  <data name="Common.Enabled" xml:space="preserve">
+    <value>Etkin</value>
+  </data>
+  <data name="Common.Disabled" xml:space="preserve">
+    <value>Devre dışı</value>
+  </data>
+  <data name="Common.EnabledOnly" xml:space="preserve">
+    <value>Yalnızca etkin</value>
+  </data>
+  <data name="Common.DisabledOnly" xml:space="preserve">
+    <value>Yalnızca devre dışı</value>
+  </data>
+  <data name="Common.All" xml:space="preserve">
+    <value>Tümü</value>
+  </data>
+  <data name="Common.Create" xml:space="preserve">
+    <value>Oluştur</value>
+  </data>
+  <data name="Common.Add" xml:space="preserve">
+    <value>Ekle</value>
+  </data>
+  <data name="Common.Save" xml:space="preserve">
+    <value>Kaydet</value>
+  </data>
+  <data name="Common.Edit" xml:space="preserve">
+    <value>Düzenle</value>
+  </data>
+  <data name="Common.Enable" xml:space="preserve">
+    <value>Etkinleştir</value>
+  </data>
+  <data name="Common.Disable" xml:space="preserve">
+    <value>Devre dışı bırak</value>
+  </data>
+  <data name="Common.Done" xml:space="preserve">
+    <value>Tamam</value>
+  </data>
+  <data name="Common.None" xml:space="preserve">
+    <value>Yok</value>
+  </data>
+  <data name="Common.Certificate" xml:space="preserve">
+    <value>Sertifika</value>
+  </data>
+  <data name="Common.Deleting" xml:space="preserve">
+    <value>Siliniyor…</value>
+  </data>
+  <data name="Common.Disabling" xml:space="preserve">
+    <value>Devre dışı bırakılıyor…</value>
+  </data>
+  <data name="Common.Creating" xml:space="preserve">
+    <value>Oluşturuluyor...</value>
+  </data>
+  <data name="Common.CreatingEllipsis" xml:space="preserve">
+    <value>Oluşturuluyor…</value>
+  </data>
+  <data name="Common.Test" xml:space="preserve">
+    <value>Test et</value>
+  </data>
+  <data name="Common.Testing" xml:space="preserve">
+    <value>Test ediliyor…</value>
+  </data>
+  <data name="Common.TestingDots" xml:space="preserve">
+    <value>Test ediliyor...</value>
+  </data>
+  <data name="Common.NameRequired" xml:space="preserve">
+    <value>Ad *</value>
+  </data>
+  <data name="Common.UsernameRequired" xml:space="preserve">
+    <value>Kullanıcı adı *</value>
+  </data>
+  <data name="Common.PasswordRequired" xml:space="preserve">
+    <value>Parola *</value>
+  </data>
+  <data name="Common.UsernameRequiredError" xml:space="preserve">
+    <value>Kullanıcı adı gerekli.</value>
+  </data>
+  <data name="Common.PasswordRequiredError" xml:space="preserve">
+    <value>Parola gerekli.</value>
+  </data>
+  <data name="Common.NoChanges" xml:space="preserve">
+    <value>Değişiklik algılanmadı.</value>
+  </data>
+  <data name="Common.AdminSessionInvalid" xml:space="preserve">
+    <value>Geçerli yönetici kimlik doğrulaması artık geçerli değil.</value>
+  </data>
+  <data name="AdminClients.PageTitle" xml:space="preserve">
+    <value>İstemciler — SealForge</value>
+  </data>
+  <data name="AdminClients.Description" xml:space="preserve">
+    <value>SealForge'a programatik olarak erişmek için kullanılan API istemcilerini yönetin.</value>
+  </data>
+  <data name="AdminClients.SearchPlaceholder" xml:space="preserve">
+    <value>İstemci adı, sahip adı veya kullanıcı adı</value>
+  </data>
+  <data name="AdminClients.Column.KeyPrefix" xml:space="preserve">
+    <value>Anahtar öneki</value>
+  </data>
+  <data name="AdminClients.Permissions" xml:space="preserve">
+    <value>İzinler</value>
+  </data>
+  <data name="AdminClients.Expires" xml:space="preserve">
+    <value>Süre sonu</value>
+  </data>
+  <data name="AdminClients.NotAssigned" xml:space="preserve">
+    <value>Atanmamış</value>
+  </data>
+  <data name="AdminClients.DisabledOwnerFormat" xml:space="preserve">
+    <value>{0} (devre dışı)</value>
+  </data>
+  <data name="AdminClients.NoActiveUsername" xml:space="preserve">
+    <value>Etkin kullanıcı adı yok</value>
+  </data>
+  <data name="AdminClients.Empty.None" xml:space="preserve">
+    <value>Yapılandırılmış istemci yok. Eklemek için "Oluştur"a tıklayın.</value>
+  </data>
+  <data name="AdminClients.Empty.Filtered" xml:space="preserve">
+    <value>Seçilen filtrelerle eşleşen istemci yok.</value>
+  </data>
+  <data name="AdminClients.CreateTitle" xml:space="preserve">
+    <value>İstemci Oluştur</value>
+  </data>
+  <data name="AdminClients.CloseCreateDialog" xml:space="preserve">
+    <value>İstemci oluşturma penceresini kapat</value>
+  </data>
+  <data name="AdminClients.NamePlaceholder" xml:space="preserve">
+    <value>ör. CI İşlem Hattı</value>
+  </data>
+  <data name="AdminClients.OwnerHelper" xml:space="preserve">
+    <value>Bu makine kimlik bilgisinin sorumlu kullanıcısı. Sahibin devre dışı bırakılması istemciyi devre dışı bırakmaz.</value>
+  </data>
+  <data name="AdminClients.NoScopesWarning" xml:space="preserve">
+    <value>Yetki kapsamı seçilmedi — anahtar hiçbir API uç noktasına erişemez.</value>
+  </data>
+  <data name="AdminClients.ExpiryOptional" xml:space="preserve">
+    <value>Süre sonu (isteğe bağlı)</value>
+  </data>
+  <data name="AdminClients.IpAllowlistLabel" xml:space="preserve">
+    <value>IP İzin Listesi (noktalı virgülle ayrılmış, isteğe bağlı)</value>
+  </data>
+  <data name="AdminClients.IpAllowlistPlaceholder" xml:space="preserve">
+    <value>ör. 10.0.0.1;192.168.1.100</value>
+  </data>
+  <data name="AdminClients.DialogAria" xml:space="preserve">
+    <value>İstemci — {0}</value>
+  </data>
+  <data name="AdminClients.DetailsTitle" xml:space="preserve">
+    <value>İstemci Ayrıntıları</value>
+  </data>
+  <data name="AdminClients.CloseDetailsDialog" xml:space="preserve">
+    <value>İstemci ayrıntılarını kapat</value>
+  </data>
+  <data name="AdminClients.Tab.Info" xml:space="preserve">
+    <value>İstemci Bilgileri</value>
+  </data>
+  <data name="AdminClients.SigningPermissions" xml:space="preserve">
+    <value>İmzalama izinleri</value>
+  </data>
+  <data name="AdminClients.ClientId" xml:space="preserve">
+    <value>İstemci kimliği</value>
+  </data>
+  <data name="AdminClients.NoExpiry" xml:space="preserve">
+    <value>Süre sonu yok</value>
+  </data>
+  <data name="AdminClients.NoScopesDetail" xml:space="preserve">
+    <value>Yetki kapsamı yok — anahtar hiçbir API uç noktasına erişemez.</value>
+  </data>
+  <data name="AdminClients.IpAllowlistAll" xml:space="preserve">
+    <value>Tüm IP adreslerine izin verilir</value>
+  </data>
+  <data name="AdminClients.PermissionCountOne" xml:space="preserve">
+    <value>{0} sertifika izni</value>
+  </data>
+  <data name="AdminClients.PermissionCountMany" xml:space="preserve">
+    <value>{0} sertifika izni</value>
+  </data>
+  <data name="AdminClients.PermissionsHeading" xml:space="preserve">
+    <value>Bu istemcinin imzalama izinleri</value>
+  </data>
+  <data name="AdminClients.PermissionsHelper" xml:space="preserve">
+    <value>Doğrudan bu istemciye verilir. Sorumlu sahip bunları devralmaz.</value>
+  </data>
+  <data name="AdminClients.PermissionsEmpty" xml:space="preserve">
+    <value>İmzalama izni yok. Açık bir sertifika izni verilene kadar bu istemci imzalama yapamaz.</value>
+  </data>
+  <data name="AdminClients.RuntimeAccess" xml:space="preserve">
+    <value>Çalışma zamanı erişimi</value>
+  </data>
+  <data name="AdminClients.RuntimeAccessHelper" xml:space="preserve">
+    <value>Değişiklikler mevcut anahtara hemen uygulanır. Sahip yalnızca hesap verebilirlik meta verisidir ve devre dışı bırakıldığında istemciyi etkilemez. Bilinmeyen yetki kapsamları ve hatalı IP adresleri reddedilir.</value>
+  </data>
+  <data name="AdminClients.ClientName" xml:space="preserve">
+    <value>İstemci Adı</value>
+  </data>
+  <data name="AdminClients.ClientNameRequired" xml:space="preserve">
+    <value>İstemci adı gerekli.</value>
+  </data>
+  <data name="AdminClients.ClientNameHelper" xml:space="preserve">
+    <value>Listelerde, denetim kayıtlarında ve imzalama izni özetlerinde kullanılır.</value>
+  </data>
+  <data name="AdminClients.OwnerShortHelper" xml:space="preserve">
+    <value>Bu makine kimlik bilgisinin sorumlu kullanıcısı.</value>
+  </data>
+  <data name="AdminClients.SaveSettings" xml:space="preserve">
+    <value>Ayarları kaydet</value>
+  </data>
+  <data name="AdminClients.DangerZone" xml:space="preserve">
+    <value>Tehlikeli bölge</value>
+  </data>
+  <data name="AdminClients.DeleteWarning" xml:space="preserve">
+    <value>Silme işlemi anahtarı iptal eder, istemciyi devre dışı bırakır ve listeden kaldırır. Denetim, imzalama izni ve iş geçmişi korunur.</value>
+  </data>
+  <data name="AdminClients.DeleteTitle" xml:space="preserve">
+    <value>İstemciyi Sil</value>
+  </data>
+  <data name="AdminClients.DisableTitle" xml:space="preserve">
+    <value>İstemciyi Devre Dışı Bırak</value>
+  </data>
+  <data name="AdminClients.DisableWarning" xml:space="preserve">
+    <value>Anahtarı hemen çalışmayı durdurur. İstemci listede kalır ve yeniden etkinleştirilebilir. Denetim ve imzalama geçmişi korunur.</value>
+  </data>
+  <data name="AdminClients.RotateKey" xml:space="preserve">
+    <value>Anahtarı Yenile</value>
+  </data>
+  <data name="AdminClients.GeneratedKeyAria" xml:space="preserve">
+    <value>Oluşturulan istemci anahtarı</value>
+  </data>
+  <data name="AdminClients.CloseKeyDialog" xml:space="preserve">
+    <value>Oluşturulan anahtar penceresini kapat</value>
+  </data>
+  <data name="AdminClients.ClientCreated" xml:space="preserve">
+    <value>İstemci Oluşturuldu</value>
+  </data>
+  <data name="AdminClients.KeyRotated" xml:space="preserve">
+    <value>Anahtar Yenilendi</value>
+  </data>
+  <data name="AdminClients.Important" xml:space="preserve">
+    <value>Önemli:</value>
+  </data>
+  <data name="AdminClients.KeyWarning" xml:space="preserve">
+    <value>Bu anahtar yalnızca bir kez gösterilecek. Şimdi kopyalayın — daha sonra alınamaz.</value>
+  </data>
+  <data name="AdminClients.KeyFor" xml:space="preserve">
+    <value>Şunun için API anahtarı:</value>
+  </data>
+  <data name="AdminClients.KeyStorageHint" xml:space="preserve">
+    <value>Bu anahtarı güvenli bir yerde saklayın. Güvenlik için SealForge bu anahtarın yalnızca bir karmasını saklar — düz metin kurtarılamaz.</value>
+  </data>
+  <data name="AdminClients.NotFound" xml:space="preserve">
+    <value>Seçilen istemci bulunamadı.</value>
+  </data>
+  <data name="AdminClients.NameRequiredError" xml:space="preserve">
+    <value>Ad gerekli.</value>
+  </data>
+  <data name="AdminClients.OwnerRequired" xml:space="preserve">
+    <value>Sahip gerekli.</value>
+  </data>
+  <data name="AdminClients.IpAllowlistInvalid" xml:space="preserve">
+    <value>IP izin listesi girdileri noktalı virgülle ayrılmış tek tek IPv4 veya IPv6 adresleri olmalıdır.</value>
+  </data>
+  <data name="AdminClients.AuthorizationFailed" xml:space="preserve">
+    <value>Yetkilendirme başarısız — yeni MFA ile kimliği doğrulanmış bir yönetici oturumu ve etkin bir sahip gerekli.</value>
+  </data>
+  <data name="AdminClients.Created" xml:space="preserve">
+    <value>"{0}" istemcisi başarıyla oluşturuldu.</value>
+  </data>
+  <data name="AdminClients.CreateFailed" xml:space="preserve">
+    <value>İstemci oluşturulamadı: {0}</value>
+  </data>
+  <data name="AdminClients.EnableSuccess" xml:space="preserve">
+    <value>İstemci başarıyla etkinleştirildi.</value>
+  </data>
+  <data name="AdminClients.DisableSuccess" xml:space="preserve">
+    <value>İstemci başarıyla devre dışı bırakıldı.</value>
+  </data>
+  <data name="AdminClients.AlreadyEnabled" xml:space="preserve">
+    <value>İstemci bulunamadı veya zaten etkin.</value>
+  </data>
+  <data name="AdminClients.AlreadyDisabled" xml:space="preserve">
+    <value>İstemci bulunamadı veya zaten devre dışı.</value>
+  </data>
+  <data name="AdminClients.OperationFailed" xml:space="preserve">
+    <value>İşlem başarısız: {0}</value>
+  </data>
+  <data name="AdminClients.OwnerAssignFailed" xml:space="preserve">
+    <value>Sahip atanamadı. Etkin bir sahip seçip tekrar deneyin.</value>
+  </data>
+  <data name="AdminClients.SettingsUpdateFailed" xml:space="preserve">
+    <value>Ayarlar güncellenemedi.</value>
+  </data>
+  <data name="AdminClients.SettingsUpdated" xml:space="preserve">
+    <value>İstemci ayarları başarıyla güncellendi.</value>
+  </data>
+  <data name="AdminClients.SettingsUpdateException" xml:space="preserve">
+    <value>İstemci ayarları güncellenemedi: {0}</value>
+  </data>
+  <data name="AdminClients.DeleteFailed" xml:space="preserve">
+    <value>İstemci bulunamadı, zaten silinmiş veya yetkilendirme başarısız.</value>
+  </data>
+  <data name="AdminClients.Deleted" xml:space="preserve">
+    <value>"{0}" istemcisi silindi. Anahtarı iptal edildi ve geçmiş korundu.</value>
+  </data>
+  <data name="AdminClients.DeleteException" xml:space="preserve">
+    <value>İstemci silinemedi: {0}</value>
+  </data>
+  <data name="AdminClients.RotateFailedAuthorization" xml:space="preserve">
+    <value>İstemci bulunamadı veya yetkilendirme başarısız.</value>
+  </data>
+  <data name="AdminClients.KeyRotatedSuccess" xml:space="preserve">
+    <value>"{0}" için anahtar başarıyla yenilendi.</value>
+  </data>
+  <data name="AdminClients.RotateException" xml:space="preserve">
+    <value>Anahtar yenilenemedi: {0}</value>
+  </data>
+  <data name="AdminClients.KeyCopied" xml:space="preserve">
+    <value>Anahtar panoya kopyalandı.</value>
+  </data>
+  <data name="AdminClients.KeyCopyFailed" xml:space="preserve">
+    <value>Otomatik kopyalanamadı — lütfen elle kopyalayın (Ctrl+C veya Cmd+C).</value>
+  </data>
+  <data name="AdminClients.MfaAction.Create" xml:space="preserve">
+    <value>bu istemciyi oluşturma</value>
+  </data>
+  <data name="AdminClients.MfaAction.Enable" xml:space="preserve">
+    <value>bu istemciyi etkinleştirme</value>
+  </data>
+  <data name="AdminClients.MfaAction.Disable" xml:space="preserve">
+    <value>bu istemciyi devre dışı bırakma</value>
+  </data>
+  <data name="AdminClients.MfaAction.UpdateSettings" xml:space="preserve">
+    <value>bu istemcinin erişim ayarlarını güncelleme</value>
+  </data>
+  <data name="AdminClients.MfaAction.Delete" xml:space="preserve">
+    <value>bu istemciyi silme</value>
+  </data>
+  <data name="AdminClients.MfaAction.RotateKey" xml:space="preserve">
+    <value>bu istemci anahtarını yenileme</value>
+  </data>
+  <data name="AdminPermissions.PageTitle" xml:space="preserve">
+    <value>İmzalama İzinleri — SealForge</value>
+  </data>
+  <data name="AdminPermissions.Description" xml:space="preserve">
+    <value>Bir kullanıcıya veya istemciye kayıtlı bir sertifikaya erişim izni verin. Birden çok asıl aynı sertifikayı kullanabilir.</value>
+  </data>
+  <data name="AdminPermissions.Principal" xml:space="preserve">
+    <value>Asıl</value>
+  </data>
+  <data name="AdminPermissions.State" xml:space="preserve">
+    <value>Durum</value>
+  </data>
+  <data name="AdminPermissions.AllStates" xml:space="preserve">
+    <value>Tüm durumlar</value>
+  </data>
+  <data name="AdminPermissions.Approval" xml:space="preserve">
+    <value>Onay</value>
+  </data>
+  <data name="AdminPermissions.AllApprovals" xml:space="preserve">
+    <value>Tüm onaylar</value>
+  </data>
+  <data name="AdminPermissions.NotRequired" xml:space="preserve">
+    <value>Gerekli değil</value>
+  </data>
+  <data name="AdminPermissions.NupkgLimit" xml:space="preserve">
+    <value>NUPKG sınırı</value>
+  </data>
+  <data name="AdminPermissions.AllPolicies" xml:space="preserve">
+    <value>Tüm ilkeler</value>
+  </data>
+  <data name="AdminPermissions.PolicyAllow" xml:space="preserve">
+    <value>İzin ver</value>
+  </data>
+  <data name="AdminPermissions.AllCertificates" xml:space="preserve">
+    <value>Tüm sertifikalar</value>
+  </data>
+  <data name="AdminPermissions.Empty.None" xml:space="preserve">
+    <value>Yapılandırılmış imzalama izni yok. Vermek için "Oluştur"a tıklayın.</value>
+  </data>
+  <data name="AdminPermissions.Empty.Filtered" xml:space="preserve">
+    <value>Seçilen filtrelerle eşleşen imzalama izni yok.</value>
+  </data>
+  <data name="AdminPermissions.EditTitle" xml:space="preserve">
+    <value>İzni Düzenle</value>
+  </data>
+  <data name="AdminPermissions.NewTitle" xml:space="preserve">
+    <value>Yeni İzin</value>
+  </data>
+  <data name="AdminPermissions.CloseDialog" xml:space="preserve">
+    <value>İmzalama izni penceresini kapat</value>
+  </data>
+  <data name="AdminPermissions.AssignmentId" xml:space="preserve">
+    <value>Atama kimliği</value>
+  </data>
+  <data name="AdminPermissions.PrincipalLabel" xml:space="preserve">
+    <value>Kullanıcı veya istemci *</value>
+  </data>
+  <data name="AdminPermissions.Token" xml:space="preserve">
+    <value>Token</value>
+  </data>
+  <data name="AdminPermissions.Stale" xml:space="preserve">
+    <value>(eski)</value>
+  </data>
+  <data name="AdminPermissions.AdministratorApproval" xml:space="preserve">
+    <value>Yönetici onayı</value>
+  </data>
+  <data name="AdminPermissions.RequiredBeforeSigning" xml:space="preserve">
+    <value>İmzalamadan önce gerekli</value>
+  </data>
+  <data name="AdminPermissions.NupkgExceeded" xml:space="preserve">
+    <value>NUPKG iç imzalama sınırları aşıldığında</value>
+  </data>
+  <data name="AdminPermissions.RejectUpload" xml:space="preserve">
+    <value>Yüklemeyi reddet</value>
+  </data>
+  <data name="AdminPermissions.RequireApproval" xml:space="preserve">
+    <value>Yönetici onayı gerektir</value>
+  </data>
+  <data name="AdminPermissions.AllowCeilings" xml:space="preserve">
+    <value>Sabit güvenlik üst sınırlarına kadar izin ver</value>
+  </data>
+  <data name="AdminPermissions.NoEligibleTokenEdit" xml:space="preserve">
+    <value>Uygun sertifikaya sahip etkin token yok. Bu izni yine de devre dışı bırakabilirsiniz.</value>
+  </data>
+  <data name="AdminPermissions.NoUsableToken" xml:space="preserve">
+    <value>Kullanılabilir token veya sertifika yok. İmzalama izni oluşturmadan önce bir token kaydedin veya etkinleştirin.</value>
+  </data>
+  <data name="AdminPermissions.AddPermission" xml:space="preserve">
+    <value>İzin Ekle</value>
+  </data>
+  <data name="AdminPermissions.DeleteTitle" xml:space="preserve">
+    <value>İzni Sil</value>
+  </data>
+  <data name="AdminPermissions.DeleteWarning" xml:space="preserve">
+    <value>Asıl, bu izin üzerinden imzalama erişimini kaybeder. Denetim ve iş geçmişi korunur.</value>
+  </data>
+  <data name="AdminPermissions.DisableTitle" xml:space="preserve">
+    <value>İzni Devre Dışı Bırak</value>
+  </data>
+  <data name="AdminPermissions.DisableWarning" xml:space="preserve">
+    <value>Bu izin üzerinden imzalama, yeniden etkinleştirilene kadar durur. İzin ve geçmişi korunur.</value>
+  </data>
+  <data name="AdminPermissions.CertificateThumbprint" xml:space="preserve">
+    <value>Sertifika / parmak izi</value>
+  </data>
+  <data name="AdminPermissions.ApiClientOwnerFormat" xml:space="preserve">
+    <value>{0} (sahip: {1})</value>
+  </data>
+  <data name="AdminPermissions.ClientOwnerNotAssigned" xml:space="preserve">
+    <value>İstemci · Sahip atanmamış</value>
+  </data>
+  <data name="AdminPermissions.ClientOwnerFormat" xml:space="preserve">
+    <value>İstemci · {0} ({1})</value>
+  </data>
+  <data name="AdminPermissions.Updated" xml:space="preserve">
+    <value>İzin başarıyla güncellendi.</value>
+  </data>
+  <data name="AdminPermissions.UpdateFailed" xml:space="preserve">
+    <value>Güncelleme başarısız.</value>
+  </data>
+  <data name="AdminPermissions.Created" xml:space="preserve">
+    <value>İzin başarıyla verildi.</value>
+  </data>
+  <data name="AdminPermissions.CreateFailed" xml:space="preserve">
+    <value>Oluşturma başarısız.</value>
+  </data>
+  <data name="AdminPermissions.StateUpdateFailed" xml:space="preserve">
+    <value>İzin durumu güncellenemedi.</value>
+  </data>
+  <data name="AdminPermissions.EnableSuccess" xml:space="preserve">
+    <value>İzin başarıyla etkinleştirildi.</value>
+  </data>
+  <data name="AdminPermissions.DisableSuccess" xml:space="preserve">
+    <value>İzin başarıyla devre dışı bırakıldı.</value>
+  </data>
+  <data name="AdminPermissions.DeleteFailed" xml:space="preserve">
+    <value>İzin silinemedi.</value>
+  </data>
+  <data name="AdminPermissions.Deleted" xml:space="preserve">
+    <value>"{0}" izni başarıyla silindi.</value>
+  </data>
+  <data name="AdminPermissions.SelectPrincipal" xml:space="preserve">
+    <value>Bir kullanıcı veya istemci seçin.</value>
+  </data>
+  <data name="AdminPermissions.SelectCertificate" xml:space="preserve">
+    <value>Bir sertifika seçin.</value>
+  </data>
+  <data name="AdminPermissions.NameRequired" xml:space="preserve">
+    <value>İzin adı gerekli.</value>
+  </data>
+  <data name="AdminPermissions.MfaAction.Create" xml:space="preserve">
+    <value>bu imzalama iznini oluşturma</value>
+  </data>
+  <data name="AdminPermissions.MfaAction.Update" xml:space="preserve">
+    <value>bu imzalama iznini güncelleme</value>
+  </data>
+  <data name="AdminPermissions.MfaAction.Enable" xml:space="preserve">
+    <value>bu imzalama iznini etkinleştirme</value>
+  </data>
+  <data name="AdminPermissions.MfaAction.Disable" xml:space="preserve">
+    <value>bu imzalama iznini devre dışı bırakma</value>
+  </data>
+  <data name="AdminPermissions.MfaAction.Delete" xml:space="preserve">
+    <value>bu imzalama iznini silme</value>
+  </data>
+  <data name="AdminLdap.PageTitle" xml:space="preserve">
+    <value>Bölgeler — SealForge</value>
+  </data>
+  <data name="AdminLdap.Description" xml:space="preserve">
+    <value>Kimlik doğrulama bölgelerini inceleyin ve yönetin.</value>
+  </data>
+  <data name="AdminLdap.SearchPlaceholder" xml:space="preserve">
+    <value>Bölge adı</value>
+  </data>
+  <data name="AdminLdap.Ldap" xml:space="preserve">
+    <value>LDAP</value>
+  </data>
+  <data name="AdminLdap.Local" xml:space="preserve">
+    <value>Yerel</value>
+  </data>
+  <data name="AdminLdap.Unsupported" xml:space="preserve">
+    <value>Desteklenmiyor</value>
+  </data>
+  <data name="AdminLdap.Empty.None" xml:space="preserve">
+    <value>Yapılandırılmış kimlik doğrulama bölgesi yok.</value>
+  </data>
+  <data name="AdminLdap.Empty.Filtered" xml:space="preserve">
+    <value>Seçilen filtrelerle eşleşen kimlik doğrulama bölgesi yok.</value>
+  </data>
+  <data name="AdminLdap.DisabledTooltip" xml:space="preserve">
+    <value>Devre dışı bölgeler kimseyi oturum açtıramaz. Yerel bölge devre dışı bırakılamaz.</value>
+  </data>
+  <data name="AdminLdap.AddTitle" xml:space="preserve">
+    <value>Bölge Ekle</value>
+  </data>
+  <data name="AdminLdap.CloseAddDialog" xml:space="preserve">
+    <value>Bölge ekleme penceresini kapat</value>
+  </data>
+  <data name="AdminLdap.ServerLabel" xml:space="preserve">
+    <value>LDAP Sunucusu *</value>
+  </data>
+  <data name="AdminLdap.ServerPlaceholder" xml:space="preserve">
+    <value>ldap.example.com</value>
+  </data>
+  <data name="AdminLdap.PortLabel" xml:space="preserve">
+    <value>Bağlantı noktası *</value>
+  </data>
+  <data name="AdminLdap.TransportLabel" xml:space="preserve">
+    <value>Aktarım *</value>
+  </data>
+  <data name="AdminLdap.TransportLdaps" xml:space="preserve">
+    <value>LDAPS (önerilir)</value>
+  </data>
+  <data name="AdminLdap.TransportStartTls" xml:space="preserve">
+    <value>StartTLS</value>
+  </data>
+  <data name="AdminLdap.TransportInsecure" xml:space="preserve">
+    <value>Güvensiz — aktarım şifrelemesi yok</value>
+  </data>
+  <data name="AdminLdap.InsecureWarning" xml:space="preserve">
+    <value>Bağlama kimliği ve bağlama sırrı ağ üzerinde düz metin olarak iletilir. Yalnızca yalıtılmış bir laboratuvar ağında kullanın.</value>
+  </data>
+  <data name="AdminLdap.BaseDnLabel" xml:space="preserve">
+    <value>Temel DN *</value>
+  </data>
+  <data name="AdminLdap.BaseDn" xml:space="preserve">
+    <value>Temel DN</value>
+  </data>
+  <data name="AdminLdap.BaseDnPlaceholder" xml:space="preserve">
+    <value>DC=example,DC=com</value>
+  </data>
+  <data name="AdminLdap.BindIdentity" xml:space="preserve">
+    <value>Bağlama kimliği</value>
+  </data>
+  <data name="AdminLdap.BindSecret" xml:space="preserve">
+    <value>Bağlama Sırrı</value>
+  </data>
+  <data name="AdminLdap.BindIdentityHelper" xml:space="preserve">
+    <value>DN, UPN, DOMAIN\hesap veya yalın hesap adı. Yalın adlar name@&lt;Temel DN etki alanı&gt; biçimine dönüşür.</value>
+  </data>
+  <data name="AdminLdap.BindSecretHelperCreate" xml:space="preserve">
+    <value>Bir bağlama kimliği yapılandırıldığında gerekli.</value>
+  </data>
+  <data name="AdminLdap.SearchFilter" xml:space="preserve">
+    <value>Arama Filtresi</value>
+  </data>
+  <data name="AdminLdap.SearchFilterPlaceholder" xml:space="preserve">
+    <value>(sAMAccountName={0})</value>
+  </data>
+  <data name="AdminLdap.SearchFilterHelper" xml:space="preserve">
+    <value>Kullanıcı adı için {0} kullanın.</value>
+  </data>
+  <data name="AdminLdap.TestTitle" xml:space="preserve">
+    <value>LDAP Kimlik Doğrulamasını Test Et</value>
+  </data>
+  <data name="AdminLdap.CloseTestDialog" xml:space="preserve">
+    <value>Test kimlik doğrulama penceresini kapat</value>
+  </data>
+  <data name="AdminLdap.LockoutWarning" xml:space="preserve">
+    <value>Hesap kilitleme uyarısı: geçersiz kimlik bilgileri LDAP hesabınızı kilitleyebilir.</value>
+  </data>
+  <data name="AdminLdap.NoServiceBindInfo" xml:space="preserve">
+    <value>Hizmet bağlaması yapılandırılmadı. Sağlanan Kullanıcı adı DN/UPN olarak kullanılır; Arama Filtresi kullanılmadı.</value>
+  </data>
+  <data name="AdminLdap.DetailsAria" xml:space="preserve">
+    <value>Bölge ayrıntıları — {0}</value>
+  </data>
+  <data name="AdminLdap.RealmHeading" xml:space="preserve">
+    <value>Bölge</value>
+  </data>
+  <data name="AdminLdap.CloseDetails" xml:space="preserve">
+    <value>Bölge ayrıntılarını kapat</value>
+  </data>
+  <data name="AdminLdap.EditBindSecretHelper" xml:space="preserve">
+    <value>Yalnızca sunucu, bağlantı noktası, aktarım ve bağlama kimliği değişmeden kalıyorsa boş bırakın.</value>
+  </data>
+  <data name="AdminLdap.EditSearchFilterHelper" xml:space="preserve">
+    <value>Kullanıcı adı için {0} kullanın. Örnekler: (sAMAccountName={0}) veya (uid={0})</value>
+  </data>
+  <data name="AdminLdap.CreatedAt" xml:space="preserve">
+    <value>Oluşturulma zamanı</value>
+  </data>
+  <data name="AdminLdap.LdapServer" xml:space="preserve">
+    <value>LDAP Sunucusu</value>
+  </data>
+  <data name="AdminLdap.LdapPort" xml:space="preserve">
+    <value>LDAP Bağlantı Noktası</value>
+  </data>
+  <data name="AdminLdap.LdapTransport" xml:space="preserve">
+    <value>LDAP Aktarımı</value>
+  </data>
+  <data name="AdminLdap.NotConfigured" xml:space="preserve">
+    <value>Yapılandırılmadı</value>
+  </data>
+  <data name="AdminLdap.ConfiguredEncrypted" xml:space="preserve">
+    <value>Yapılandırıldı (bekleme durumunda şifrelenmiş)</value>
+  </data>
+  <data name="AdminLdap.Sync" xml:space="preserve">
+    <value>Eşitle</value>
+  </data>
+  <data name="AdminLdap.Syncing" xml:space="preserve">
+    <value>Eşitleniyor…</value>
+  </data>
+  <data name="AdminLdap.SyncingAria" xml:space="preserve">
+    <value>LDAP kullanıcıları eşitleniyor</value>
+  </data>
+  <data name="AdminLdap.SyncingUsers" xml:space="preserve">
+    <value>LDAP kullanıcıları eşitleniyor…</value>
+  </data>
+  <data name="AdminLdap.SyncingDetail" xml:space="preserve">
+    <value>Dizin okunuyor ve bağlı kimlikler güncelleniyor.</value>
+  </data>
+  <data name="AdminLdap.DeleteTitle" xml:space="preserve">
+    <value>Bölgeyi Sil</value>
+  </data>
+  <data name="AdminLdap.DeleteIrreversible" xml:space="preserve">
+    <value>Uyarı: bu işlem geri alınamaz.</value>
+  </data>
+  <data name="AdminLdap.DeleteAccounts" xml:space="preserve">
+    <value>{0} SealForge hesabını kaldır.</value>
+  </data>
+  <data name="AdminLdap.AccountsLosingIdentity" xml:space="preserve">
+    <value>{0} hesap SealForge hesabını koruyacak ancak bu oturum açma yöntemini kaybedecek.</value>
+  </data>
+  <data name="AdminLdap.DirectoryUnchanged" xml:space="preserve">
+    <value>LDAP sunucusundaki dizin hesapları değiştirilmez.</value>
+  </data>
+  <data name="AdminLdap.DisableTitle" xml:space="preserve">
+    <value>Bölgeyi Devre Dışı Bırak</value>
+  </data>
+  <data name="AdminLdap.DisableWarning" xml:space="preserve">
+    <value>Yeniden etkinleştirilene kadar kullanıcılar bu bölge üzerinden oturum açamaz. Hesaplar, izinler ve denetim geçmişi korunur.</value>
+  </data>
+  <data name="AdminLdap.MfaAction.Create" xml:space="preserve">
+    <value>bu LDAP bölgesini oluşturma</value>
+  </data>
+  <data name="AdminLdap.MfaAction.Sync" xml:space="preserve">
+    <value>LDAP kullanıcılarını eşitleme</value>
+  </data>
+  <data name="AdminLdap.MfaAction.Edit" xml:space="preserve">
+    <value>bu bölgeyi düzenleme</value>
+  </data>
+  <data name="AdminLdap.MfaAction.Toggle" xml:space="preserve">
+    <value>bu bölgenin kullanılabilirliğini değiştirme</value>
+  </data>
+  <data name="AdminLdap.MfaAction.Delete" xml:space="preserve">
+    <value>bu bölgenin silinmesini hazırlama</value>
+  </data>
+  <data name="AdminLdap.UnsupportedProvider" xml:space="preserve">
+    <value>'{0}' sağlayıcı türü desteklenmiyor.</value>
+  </data>
+  <data name="AdminLdap.NameRequired" xml:space="preserve">
+    <value>Bölge adı gerekli.</value>
+  </data>
+  <data name="AdminLdap.ServerRequired" xml:space="preserve">
+    <value>LDAP sunucusu gerekli.</value>
+  </data>
+  <data name="AdminLdap.PortRange" xml:space="preserve">
+    <value>Bağlantı noktası 1 ile 65535 arasında olmalıdır.</value>
+  </data>
+  <data name="AdminLdap.BaseDnRequired" xml:space="preserve">
+    <value>Temel DN gerekli.</value>
+  </data>
+  <data name="AdminLdap.BindSecretRequired" xml:space="preserve">
+    <value>Bir bağlama kimliği yapılandırıldığında bağlama sırrı gerekli.</value>
+  </data>
+  <data name="AdminLdap.BindIdentityRequired" xml:space="preserve">
+    <value>Bir bağlama sırrı yapılandırıldığında bağlama kimliği gerekli.</value>
+  </data>
+  <data name="AdminLdap.FilterPlaceholderRequired" xml:space="preserve">
+    <value>Arama filtresi {0} kullanıcı adı yer tutucusunu içermelidir.</value>
+  </data>
+  <data name="AdminLdap.BindPairRequired" xml:space="preserve">
+    <value>Bağlama kimliği ve Bağlama Sırrı birlikte yapılandırılmalıdır.</value>
+  </data>
+  <data name="AdminLdap.BindSecretChanged" xml:space="preserve">
+    <value>Sunucu, bağlantı noktası, aktarım veya bağlama kimliği değiştiğinde yeni bir Bağlama Sırrı girin.</value>
+  </data>
+  <data name="AdminLdap.TestFailed" xml:space="preserve">
+    <value>LDAP kimlik doğrulama testi başarısız oldu. Lütfen tekrar deneyin.</value>
+  </data>
+  <data name="AdminLdap.CreateFailed" xml:space="preserve">
+    <value>LDAP bölgesi oluşturulamadı. Lütfen tekrar deneyin.</value>
+  </data>
+  <data name="AdminLdap.Created" xml:space="preserve">
+    <value>LDAP bölgesi başarıyla oluşturuldu.</value>
+  </data>
+  <data name="AdminLdap.CreateFailedShort" xml:space="preserve">
+    <value>LDAP bölgesi oluşturulamadı.</value>
+  </data>
+  <data name="AdminLdap.SyncSessionRequired" xml:space="preserve">
+    <value>Bu bölgeyi eşitlemek için MFA ile kimliği doğrulanmış bir yönetici oturumu gerekli.</value>
+  </data>
+  <data name="AdminLdap.SyncFailed" xml:space="preserve">
+    <value>LDAP eşitlemesi başarısız oldu.</value>
+  </data>
+  <data name="AdminLdap.SyncSummary" xml:space="preserve">
+    <value>LDAP eşitleme: {0} güncellendi, {1} değişmedi, {2} eksik, {3} çakışma.</value>
+  </data>
+  <data name="AdminLdap.UpdateException" xml:space="preserve">
+    <value>Bölge güncellenemedi. Lütfen tekrar deneyin.</value>
+  </data>
+  <data name="AdminLdap.UpdateFailed" xml:space="preserve">
+    <value>Bölge güncellenemedi.</value>
+  </data>
+  <data name="AdminLdap.Updated" xml:space="preserve">
+    <value>Bölge güncellendi.</value>
+  </data>
+  <data name="AdminLdap.UpdateExceptionShort" xml:space="preserve">
+    <value>Bölge güncellenemedi. Lütfen tekrar deneyin.</value>
+  </data>
+  <data name="AdminLdap.AvailabilityUpdated" xml:space="preserve">
+    <value>Bölge kullanılabilirliği güncellendi.</value>
+  </data>
+  <data name="AdminLdap.UpdateFailedShort" xml:space="preserve">
+    <value>Bölge güncellenemedi.</value>
+  </data>
+  <data name="AdminLdap.DeleteImpactFailed" xml:space="preserve">
+    <value>Silme etkisi yüklenemedi. Lütfen tekrar deneyin.</value>
+  </data>
+  <data name="AdminLdap.Deleted" xml:space="preserve">
+    <value>Bölge silindi.</value>
+  </data>
+  <data name="AdminLdap.DeleteFailedShort" xml:space="preserve">
+    <value>Bölge silinemedi.</value>
+  </data>
+  <data name="AdminLdap.DeleteException" xml:space="preserve">
+    <value>Bölge silinirken beklenmeyen bir hata oluştu.</value>
+  </data>
+  <data name="AdminClients.IpAllowlist" xml:space="preserve">
+    <value>IP İzin Listesi</value>
+  </data>
 </root>

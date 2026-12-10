@@ -1,5 +1,6 @@
 @page "/admin/clients"
-<PageTitle>Clients — SealForge</PageTitle>
+@using Microsoft.Extensions.Localization
+<PageTitle>@Localizer["AdminClients.PageTitle"]</PageTitle>
 @using Microsoft.EntityFrameworkCore
 @using SealForge.Application.Interfaces
 @using SealForge.Domain.Entities
@@ -17,10 +18,11 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject DisplayTimeZoneFormatter DisplayTimeZone
+@inject IStringLocalizer<SharedResource> Localizer
 
-<MudText Typo="Typo.h4" GutterBottom="true">Clients</MudText>
+<MudText Typo="Typo.h4" GutterBottom="true">@Localizer["Nav.Clients"]</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
-    <MudText Typo="Typo.body2" Class="mud-text-secondary">Manage API clients used to access SealForge programmatically.</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">@Localizer["AdminClients.Description"]</MudText>
     <div class="d-flex flex-wrap align-center gap-2">
         <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
                    StartIcon="@Icons.Material.Filled.FilterAlt"
@@ -29,7 +31,7 @@
             @GetFilterButtonText()
         </MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" @onclick="@(() => OpenCreateDialog())">
-            Create
+            @Localizer["Common.Create"]
         </MudButton>
     </div>
 </div>
@@ -46,16 +48,16 @@
 {
     <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">
-            <MudTextField @bind-Value="clientSearch" Immediate="true" Label="Search"
-                          Placeholder="Client name, owner name, or username" Variant="Variant.Outlined"
+            <MudTextField @bind-Value="clientSearch" Immediate="true" Label="@Localizer["Common.Search"]"
+                          Placeholder="@Localizer["AdminClients.SearchPlaceholder"]" Variant="Variant.Outlined"
                           Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "api-client-search" }' />
-            <MudAutocomplete T="OwnerFilterOption" @bind-Value="ownerFilter" Label="Owner"
+            <MudAutocomplete T="OwnerFilterOption" @bind-Value="ownerFilter" Label="@Localizer["Jobs.Column.Owner"]"
                              Variant="Variant.Outlined" Class="sf-filter-field"
                              SearchFunc="SearchOwnerOptions"
                              ToStringFunc="@(owner => owner?.Label ?? string.Empty)"
                              Clearable="true" CoerceValue="false" />
-            <MudSelect T="ApiScope" MultiSelection="true" @bind-SelectedValues="scopeFilter" Label="Scopes"
+            <MudSelect T="ApiScope" MultiSelection="true" @bind-SelectedValues="scopeFilter" Label="@Localizer["ApiDocs.Scopes"]"
                        Variant="Variant.Outlined" Class="sf-filter-field"
                        AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter">
                 @foreach (var scope in Enum.GetValues<ApiScope>())
@@ -63,16 +65,16 @@
                     <MudSelectItem Value="scope" T="ApiScope">@scope.GetLabel()</MudSelectItem>
                 }
             </MudSelect>
-            <MudSelect T="ClientEnabledFilter" @bind-Value="enabledFilter" Label="Enabled"
+            <MudSelect T="ClientEnabledFilter" @bind-Value="enabledFilter" Label="@Localizer["Common.Enabled"]"
                        Variant="Variant.Outlined" Class="sf-filter-field--sm">
-                <MudSelectItem T="ClientEnabledFilter" Value="@ClientEnabledFilter.All">All</MudSelectItem>
-                <MudSelectItem T="ClientEnabledFilter" Value="@ClientEnabledFilter.EnabledOnly">Enabled only</MudSelectItem>
-                <MudSelectItem T="ClientEnabledFilter" Value="@ClientEnabledFilter.DisabledOnly">Disabled only</MudSelectItem>
+                <MudSelectItem T="ClientEnabledFilter" Value="@ClientEnabledFilter.All">@Localizer["Common.All"]</MudSelectItem>
+                <MudSelectItem T="ClientEnabledFilter" Value="@ClientEnabledFilter.EnabledOnly">@Localizer["Common.EnabledOnly"]</MudSelectItem>
+                <MudSelectItem T="ClientEnabledFilter" Value="@ClientEnabledFilter.DisabledOnly">@Localizer["Common.DisabledOnly"]</MudSelectItem>
             </MudSelect>
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.ClearAll"
                        @onclick="ClearFilters" Class="sf-filter-bar__clear">
-                Clear
+                @Localizer["Common.Clear"]
             </MudButton>
         </div>
     </MudPaper>
@@ -88,50 +90,51 @@ else
         @if (!FilteredClients.Any())
         {
             <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">
-                @(clients.Count == 0 ? "No clients configured. Click \"Create\" to add one." : "No clients match the selected filters.")
+                @(clients.Count == 0 ? Localizer["AdminClients.Empty.None"] : Localizer["AdminClients.Empty.Filtered"])
             </MudText>
         }
         else
         {
             <MudTable Items="@FilteredClients" Hover="true" Striped="true">
                 <HeaderContent>
-                    <MudTh>Name</MudTh>
-                    <MudTh>Owner</MudTh>
-                    <MudTh>Key Prefix</MudTh>
-                    <MudTh>Enabled</MudTh>
-                    <MudTh>Scopes</MudTh>
-                    <MudTh>Permissions</MudTh>
-                    <MudTh>Expires</MudTh>
-                    <MudTh Class="sf-table-actions-cell">Actions</MudTh>
+                    <MudTh>@Localizer["Common.Name"]</MudTh>
+                    <MudTh>@Localizer["Jobs.Column.Owner"]</MudTh>
+                    <MudTh>@Localizer["AdminClients.Column.KeyPrefix"]</MudTh>
+                    <MudTh>@Localizer["Common.Enabled"]</MudTh>
+                    <MudTh>@Localizer["ApiDocs.Scopes"]</MudTh>
+                    <MudTh>@Localizer["AdminClients.Permissions"]</MudTh>
+                    <MudTh>@Localizer["AdminClients.Expires"]</MudTh>
+                    <MudTh Class="sf-table-actions-cell">@Localizer["Common.Actions"]</MudTh>
                 </HeaderContent>
                 <RowTemplate>
-                    <MudTd DataLabel="Name">@context.Name</MudTd>
-                    <MudTd DataLabel="Owner">
+                    <MudTd DataLabel="@Localizer["Common.Name"]">@context.Name</MudTd>
+                    <MudTd DataLabel="@Localizer["Jobs.Column.Owner"]">
                         @if (context.OwnerUser is not null)
                         {
                             <MudText Typo="Typo.body2">@OwnerDisplayName(context)</MudText>
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary">User · @OwnerUsername(context)</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@Localizer["Common.UserIdentity", OwnerUsername(context)]</MudText>
                         }
                         else
                         {
-                            <span>Not assigned</span>
+                            <span>@Localizer["AdminClients.NotAssigned"]</span>
                         }
                     </MudTd>
-                    <MudTd DataLabel="Key Prefix"><code>@context.KeyPrefix...</code></MudTd>
-                    <MudTd DataLabel="Enabled">@(context.Enabled ? "Yes" : "No")</MudTd>
-                    <MudTd DataLabel="Scopes">@(context.Scopes ?? "—")</MudTd>
-                    <MudTd DataLabel="Permissions">@PermissionCountDisplay(context.Id)</MudTd>
-                    <MudTd DataLabel="Expires">@DisplayTimeZone.Format(context.ExpiresAt)</MudTd>
-                    <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
+                    <MudTd DataLabel="@Localizer["AdminClients.Column.KeyPrefix"]"><code>@context.KeyPrefix...</code></MudTd>
+                    <MudTd DataLabel="@Localizer["Common.Enabled"]">@(context.Enabled ? Localizer["ApiDocs.Yes"] : Localizer["ApiDocs.No"])</MudTd>
+                    <MudTd DataLabel="@Localizer["ApiDocs.Scopes"]">@(context.Scopes ?? "—")</MudTd>
+                    <MudTd DataLabel="@Localizer["AdminClients.Permissions"]">@PermissionCountDisplay(context.Id)</MudTd>
+                    <MudTd DataLabel="@Localizer["AdminClients.Expires"]">@DisplayTimeZone.Format(context.ExpiresAt)</MudTd>
+                    <MudTd DataLabel="@Localizer["Common.Actions"]" Class="sf-table-actions-cell">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
                                    @onclick="() => OpenManageDialog(context)">
-                            Details
+                            @Localizer["Jobs.Details"]
                         </MudButton>
                     </MudTd>
                 </RowTemplate>
             <PagerContent>
-                <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
+                <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }"
+                                   RowsPerPageString="@Localizer["Common.RowsPerPage"]" InfoFormat="@Localizer["Common.PagerInfo"]" />
             </PagerContent>
             </MudTable>
         }
@@ -142,12 +145,12 @@ else
 @if (showCreateDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="Create Client">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@Localizer["AdminClients.CreateTitle"]">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">Create Client</MudText>
+                <MudText Typo="Typo.h5">@Localizer["AdminClients.CreateTitle"]</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="CloseCreateDialog" Disabled="@isCreating"
-                               aria-label="Close create client dialog" />
+                               aria-label="@Localizer["AdminClients.CloseCreateDialog"]" />
             </div>
             <div class="sf-modal__body">
             @if (!string.IsNullOrEmpty(StatusMessage))
@@ -158,40 +161,40 @@ else
             }
 
             <div class="mb-3">
-                <MudTextField @bind-Value="createName" Variant="Variant.Outlined" FullWidth="true" Immediate="true" Label="Name *" Placeholder="e.g. CI Pipeline" />
+                <MudTextField @bind-Value="createName" Variant="Variant.Outlined" FullWidth="true" Immediate="true" Label="@Localizer["Common.NameRequired"]" Placeholder="@Localizer["AdminClients.NamePlaceholder"]" />
             </div>
             <div class="mb-3">
-                <MudAutocomplete T="Guid?" @bind-Value="createOwnerUserId" Label="Owner" Required="true"
+                <MudAutocomplete T="Guid?" @bind-Value="createOwnerUserId" Label="@Localizer["Jobs.Column.Owner"]" Required="true"
                                  Variant="Variant.Outlined" FullWidth="true"
                                  SearchFunc="SearchOwnerIds"
                                  ToStringFunc="OwnerLabelForId"
                                  Clearable="false" />
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                    The accountable user for this machine credential. Disabling the owner does not disable the client.
+                    @Localizer["AdminClients.OwnerHelper"]
                 </MudText>
             </div>
             <div class="mb-3">
                 <MudSelect T="ApiScope" MultiSelection="true" @bind-SelectedValues="createScopes" Variant="Variant.Outlined" FullWidth="true"
-                           Label="Scopes" AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Class="sf-scope-select">
+                           Label="@Localizer["ApiDocs.Scopes"]" AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Class="sf-scope-select">
                     @foreach (var scope in Enum.GetValues<ApiScope>())
                     {
                         <MudSelectItem Value="scope" T="ApiScope">@scope.GetLabel()</MudSelectItem>
                     }
                 </MudSelect>
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">No scopes selected — the key cannot access any API endpoints.</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">@Localizer["AdminClients.NoScopesWarning"]</MudText>
             </div>
             <div class="mb-3">
-                <MudDatePicker @bind-Date="createExpiry" Variant="Variant.Outlined" Label="Expiry (optional)" />
+                <MudDatePicker @bind-Date="createExpiry" Variant="Variant.Outlined" Label="@Localizer["AdminClients.ExpiryOptional"]" />
             </div>
             <div class="mb-3">
-                <MudTextField @bind-Value="createIpAllowlist" Variant="Variant.Outlined" FullWidth="true" Immediate="true" Label="IP Allowlist (semicolon-separated, optional)" Placeholder="e.g. 10.0.0.1;192.168.1.100" />
+                <MudTextField @bind-Value="createIpAllowlist" Variant="Variant.Outlined" FullWidth="true" Immediate="true" Label="@Localizer["AdminClients.IpAllowlistLabel"]" Placeholder="@Localizer["AdminClients.IpAllowlistPlaceholder"]" />
             </div>
             </div>
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
-                <MudButton Variant="Variant.Text" Color="Color.Default" @onclick="CloseCreateDialog" Disabled="@isCreating">Cancel</MudButton>
+                <MudButton Variant="Variant.Text" Color="Color.Default" @onclick="CloseCreateDialog" Disabled="@isCreating">@Localizer["Common.Cancel"]</MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="CreateClient" Disabled="@isCreating">
-                    @(isCreating ? "Creating..." : "Create")
+                    @(isCreating ? Localizer["Common.Creating"] : Localizer["Common.Create"])
                 </MudButton>
                 </div>
             </div>
@@ -203,14 +206,14 @@ else
 @if (showManageDialog && _selectedClient is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card-lg" role="dialog" aria-modal="true" aria-label="@($"Client — {_selectedClient.Name}")">
+        <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card-lg" role="dialog" aria-modal="true" aria-label="@Localizer["AdminClients.DialogAria", _selectedClient.Name]">
             <div class="sf-modal__header">
                 <div>
-                    <MudText Typo="Typo.h5">Client Details</MudText>
+                    <MudText Typo="Typo.h5">@Localizer["AdminClients.DetailsTitle"]</MudText>
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">@_selectedClient.Name</MudText>
                 </div>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
-                               OnClick="@CloseManageDialog" aria-label="Close client details"
+                               OnClick="@CloseManageDialog" aria-label="@Localizer["AdminClients.CloseDetailsDialog"]"
                                Disabled="@_manageActionBusy" />
             </div>
 
@@ -224,40 +227,40 @@ else
                 }
 
                 <MudTabs Rounded="true" Elevation="0" Class="sf-user-details-tabs">
-                    <MudTabPanel Text="Client Info">
+                    <MudTabPanel Text="@Localizer["AdminClients.Tab.Info"]">
                         <div class="sf-detail-grid">
-                            <DetailField Label="Name" Value="@_selectedClient.Name" />
-                            <DetailField Label="Owner" Value="@OwnerDisplayName(_selectedClient)" />
-                            <DetailField Label="Key Prefix" Value="@(_selectedClient.KeyPrefix + "...")" Code="true" />
-                            <DetailField Label="Account" Value="@(_selectedClient.Enabled ? "Enabled" : "Disabled")" />
-                            <DetailField Label="Created" Value="@DisplayTimeZone.Format(_selectedClient.CreatedAt)" />
-                            <DetailField Label="Expires" Value="@DisplayTimeZone.Format(_selectedClient.ExpiresAt, missingValue: "No expiry")" />
-                            <DetailField Label="Scopes" Value="@(_selectedClient.Scopes ?? "No scopes — the key cannot access any API endpoints.")" />
-                            <DetailField Label="IP Allowlist" Value="@(_selectedClient.IpAllowlist ?? "All IP addresses allowed")" />
-                            <DetailField Label="Signing permissions" Value="@SelectedPermissionSummary" />
-                            <DetailField Label="Client ID" Value="@_selectedClient.Id.ToString()" Code="true" Full="true" />
+                            <DetailField Label="@Localizer["Common.Name"]" Value="@_selectedClient.Name" />
+                            <DetailField Label="@Localizer["Jobs.Column.Owner"]" Value="@OwnerDisplayName(_selectedClient)" />
+                            <DetailField Label="@Localizer["AdminClients.Column.KeyPrefix"]" Value="@(_selectedClient.KeyPrefix + "...")" Code="true" />
+                            <DetailField Label="@Localizer["Layout.Account.Title"]" Value="@(_selectedClient.Enabled ? Localizer["Common.Enabled"].Value : Localizer["Common.Disabled"].Value)" />
+                            <DetailField Label="@Localizer["Jobs.Column.Created"]" Value="@DisplayTimeZone.Format(_selectedClient.CreatedAt)" />
+                            <DetailField Label="@Localizer["AdminClients.Expires"]" Value="@DisplayTimeZone.Format(_selectedClient.ExpiresAt, missingValue: Localizer["AdminClients.NoExpiry"].Value)" />
+                            <DetailField Label="@Localizer["ApiDocs.Scopes"]" Value="@(_selectedClient.Scopes ?? Localizer["AdminClients.NoScopesDetail"].Value)" />
+                            <DetailField Label="@Localizer["AdminClients.IpAllowlist"]" Value="@(_selectedClient.IpAllowlist ?? Localizer["AdminClients.IpAllowlistAll"].Value)" />
+                            <DetailField Label="@Localizer["AdminClients.SigningPermissions"]" Value="@SelectedPermissionSummary" />
+                            <DetailField Label="@Localizer["AdminClients.ClientId"]" Value="@_selectedClient.Id.ToString()" Code="true" Full="true" />
                         </div>
                     </MudTabPanel>
 
-                    <MudTabPanel Text="Permissions">
+                    <MudTabPanel Text="@Localizer["AdminClients.Permissions"]">
                         <div class="d-flex flex-wrap align-center justify-space-between mb-2" style="gap: 8px;">
                             <div>
-                                <MudText Typo="Typo.h6">Signing permissions for this client</MudText>
+                                <MudText Typo="Typo.h6">@Localizer["AdminClients.PermissionsHeading"]</MudText>
                                 <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                    Granted directly to this client. The accountable owner does not inherit them.
+                                    @Localizer["AdminClients.PermissionsHelper"]
                                 </MudText>
                             </div>
                             <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                                        StartIcon="@Icons.Material.Filled.Add"
                                        Disabled="@(_manageActionBusy || !IsSelectedClientEligibleForPermission)"
                                        OnClick="GrantSigningPermission">
-                                Add Permission
+                                @Localizer["AdminPermissions.AddPermission"]
                             </MudButton>
                         </div>
                         @if (selectedClientPermissions.Count == 0)
                         {
                             <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                                No signing permissions. This client cannot sign until an explicit certificate permission is granted.
+                                @Localizer["AdminClients.PermissionsEmpty"]
                             </MudText>
                         }
                         else
@@ -265,8 +268,8 @@ else
                             <MudSimpleTable Dense="true" Hover="true" Class="mb-2">
                                 <thead>
                                     <tr>
-                                        <th>Certificate</th>
-                                        <th>Enabled</th>
+                                        <th>@Localizer["Common.Certificate"]</th>
+                                        <th>@Localizer["Common.Enabled"]</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -279,7 +282,7 @@ else
                                                     @permission.TokenCertificate.Thumbprint
                                                 </MudText>
                                             </td>
-                                            <td>@(permission.Enabled ? "Yes" : "No")</td>
+                                            <td>@(permission.Enabled ? Localizer["ApiDocs.Yes"] : Localizer["ApiDocs.No"])</td>
                                         </tr>
                                     }
                                 </tbody>
@@ -287,33 +290,33 @@ else
                         }
                     </MudTabPanel>
 
-                    <MudTabPanel Text="Settings">
-                        <MudText Typo="Typo.h6">Runtime access</MudText>
+                    <MudTabPanel Text="@Localizer["Nav.Settings"]">
+                        <MudText Typo="Typo.h6">@Localizer["AdminClients.RuntimeAccess"]</MudText>
                         <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-3">
-                            Changes apply to the existing key immediately. The owner is accountability metadata only and does not affect the client when disabled. Unknown scopes and malformed IP addresses are rejected.
+                            @Localizer["AdminClients.RuntimeAccessHelper"]
                         </MudText>
                         <MudGrid Spacing="2">
                             <MudItem xs="12" md="6">
-                                <MudTextField @bind-Value="_editClientName" Label="Client Name"
+                                <MudTextField @bind-Value="_editClientName" Label="@Localizer["AdminClients.ClientName"]"
                                               Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                              Required="true" RequiredError="Client name is required." />
+                                              Required="true" RequiredError="@Localizer["AdminClients.ClientNameRequired"]" />
                                 <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-1">
-                                    Used in lists, audit records, and signing-permission summaries.
+                                    @Localizer["AdminClients.ClientNameHelper"]
                                 </MudText>
                             </MudItem>
                             <MudItem xs="12" md="6">
-                                <MudAutocomplete T="Guid?" @bind-Value="manageOwnerUserId" Label="Owner"
+                                <MudAutocomplete T="Guid?" @bind-Value="manageOwnerUserId" Label="@Localizer["Jobs.Column.Owner"]"
                                                  Variant="Variant.Outlined" FullWidth="true"
                                                  Clearable="false"
                                                  SearchFunc="SearchOwnerIds"
                                                  ToStringFunc="OwnerLabelForId" />
                                 <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-1">
-                                    The accountable user for this machine credential.
+                                    @Localizer["AdminClients.OwnerShortHelper"]
                                 </MudText>
                             </MudItem>
                             <MudItem xs="12" md="6">
                                 <MudSelect T="ApiScope" MultiSelection="true" @bind-SelectedValues="_editScopes"
-                                           Variant="Variant.Outlined" FullWidth="true" Label="Scopes"
+                                           Variant="Variant.Outlined" FullWidth="true" Label="@Localizer["ApiDocs.Scopes"]"
                                            AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter">
                                     @foreach (var scope in Enum.GetValues<ApiScope>())
                                     {
@@ -323,12 +326,12 @@ else
                             </MudItem>
                             <MudItem xs="12" md="6">
                                 <MudDatePicker @bind-Date="_editExpiry" Variant="Variant.Outlined"
-                                               Label="Expiry (optional)" Clearable="true" />
+                                               Label="@Localizer["AdminClients.ExpiryOptional"]" Clearable="true" />
                             </MudItem>
                             <MudItem xs="12">
                                 <MudTextField @bind-Value="_editIpAllowlist" Variant="Variant.Outlined" FullWidth="true"
-                                              Immediate="true" Label="IP Allowlist (semicolon-separated, optional)"
-                                              Placeholder="e.g. 10.0.0.1;192.168.1.100" />
+                                              Immediate="true" Label="@Localizer["AdminClients.IpAllowlistLabel"]"
+                                              Placeholder="@Localizer["AdminClients.IpAllowlistPlaceholder"]" />
                             </MudItem>
                         </MudGrid>
                         <div class="sf-detail-actions mt-3">
@@ -336,22 +339,21 @@ else
                                        StartIcon="@Icons.Material.Filled.Save"
                                        Disabled="@_manageActionBusy"
                                        OnClick="SaveClientSettings">
-                                Save Settings
+                                @Localizer["AdminClients.SaveSettings"]
                             </MudButton>
                         </div>
 
                         <MudDivider Class="my-4" />
-                        <MudText Typo="Typo.h6" Class="sf-warning-text">Danger zone</MudText>
+                        <MudText Typo="Typo.h6" Class="sf-warning-text">@Localizer["AdminClients.DangerZone"]</MudText>
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                            Deleting revokes the key, disables the client and removes it from the list.
-                            Audit, signing permission and job history are preserved.
+                            @Localizer["AdminClients.DeleteWarning"]
                         </MudText>
                         <div class="sf-detail-actions mt-3">
                             <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error"
                                        StartIcon="@Icons.Material.Filled.Delete"
                                        Disabled="@_manageActionBusy"
                                        OnClick="BeginDeleteClient">
-                                Delete Client
+                                @Localizer["AdminClients.DeleteTitle"]
                             </MudButton>
                         </div>
                     </MudTabPanel>
@@ -365,18 +367,18 @@ else
                                StartIcon="@(_selectedClient.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
                                Disabled="@_manageActionBusy"
                                OnClick="ToggleClientEnabled">
-                        @(_selectedClient.Enabled ? "Disable" : "Enable")
+                        @(_selectedClient.Enabled ? Localizer["Common.Disable"] : Localizer["Common.Enable"])
                     </MudButton>
                     <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
                                StartIcon="@Icons.Material.Filled.Refresh"
                                Disabled="@(_manageActionBusy || _selectedClient.IsDeleted)"
                                OnClick="@(() => RotateKey(_selectedClient.Id, _selectedClient.Name))">
-                        Rotate Key
+                        @Localizer["AdminClients.RotateKey"]
                     </MudButton>
                 </div>
                 <div class="sf-modal__primary-actions">
                     <MudButton Variant="Variant.Text" Color="Color.Default"
-                               Disabled="@_manageActionBusy" OnClick="CloseManageDialog">Close</MudButton>
+                               Disabled="@_manageActionBusy" OnClick="CloseManageDialog">@Localizer["Common.Close"]</MudButton>
                 </div>
             </div>
         </MudPaper>
@@ -384,30 +386,28 @@ else
 }
 
 <ConfirmActionDialog Visible="_showDeleteConfirmation"
-                     Title="Delete Client"
-                     ConfirmText="Delete"
-                     BusyText="Deleting…"
+                     Title="@Localizer["AdminClients.DeleteTitle"]"
+                     ConfirmText="@Localizer["Common.Delete"]"
+                     BusyText="@Localizer["Common.Deleting"]"
                      Busy="@_manageActionBusy"
                      OnConfirm="DeleteClient"
                      OnCancel="CancelDeleteClient">
-    <MudText>Delete <strong>@_selectedClient?.Name</strong>?</MudText>
+    <MudText>@Localizer["Common.Delete"] <strong>@_selectedClient?.Name</strong>?</MudText>
     <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
-        Deleting revokes the key, disables the client and removes it from the list.
-        Audit, signing permission and job history are preserved.
+        @Localizer["AdminClients.DeleteWarning"]
     </MudAlert>
 </ConfirmActionDialog>
 
 <ConfirmActionDialog Visible="_showDisableConfirmation"
-                     Title="Disable Client"
-                     ConfirmText="Disable"
-                     BusyText="Disabling…"
+                     Title="@Localizer["AdminClients.DisableTitle"]"
+                     ConfirmText="@Localizer["Common.Disable"]"
+                     BusyText="@Localizer["Common.Disabling"]"
                      Busy="@_manageActionBusy"
                      OnConfirm="ConfirmDisableClient"
                      OnCancel="CancelDisableClient">
-    <MudText>Disable <strong>@_selectedClient?.Name</strong>?</MudText>
+    <MudText>@Localizer["Common.Disable"] <strong>@_selectedClient?.Name</strong>?</MudText>
     <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
-        Its key stops working immediately. The client stays listed and can be enabled again.
-        Audit and signing history are preserved.
+        @Localizer["AdminClients.DisableWarning"]
     </MudAlert>
 </ConfirmActionDialog>
 
@@ -415,12 +415,12 @@ else
 @if (showKeyDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="Generated client key">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@Localizer["AdminClients.GeneratedKeyAria"]">
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">@keyDialogTitle</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="CloseKeyDialog"
-                               aria-label="Close generated key dialog" />
+                               aria-label="@Localizer["AdminClients.CloseKeyDialog"]" />
             </div>
             <div class="sf-modal__body">
             @if (!string.IsNullOrEmpty(StatusMessage))
@@ -431,11 +431,10 @@ else
             }
 
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
-                <strong>Important:</strong> This key will only be shown once.
-                Copy it now — it cannot be retrieved later.
+                <strong>@Localizer["AdminClients.Important"]</strong> @Localizer["AdminClients.KeyWarning"]
             </MudAlert>
             <MudText Typo="Typo.body1">
-                API key for <strong>@keyDialogClientName</strong>:
+                @Localizer["AdminClients.KeyFor"] <strong>@keyDialogClientName</strong>:
             </MudText>
             <div class="mb-3">
                 <MudTextField Variant="Variant.Outlined" FullWidth="true"
@@ -444,13 +443,12 @@ else
                               OnAdornmentClick="@((MouseEventArgs e) => CopyKeyToClipboard())" />
             </div>
             <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                Store this key securely. For security, SealForge only stores a hash
-                of this key — the plaintext cannot be recovered.
+                @Localizer["AdminClients.KeyStorageHint"]
             </MudText>
             </div>
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="CloseKeyDialog">Done</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="CloseKeyDialog">@Localizer["Common.Done"]</MudButton>
                 </div>
             </div>
         </MudPaper>
@@ -507,7 +505,7 @@ else
     private string keyDialogClientName = string.Empty;
     private string plaintextKey = string.Empty;
     private bool _showMfaReVerification;
-    private string _mfaActionDescription = "this action";
+    private string? _mfaActionDescription;
     private Func<Task>? _pendingMfaAction;
 
     private int ActiveFilterCount =>
@@ -516,16 +514,18 @@ else
         (ownerFilter is null ? 0 : 1) +
         (scopeFilter.Count == 0 ? 0 : 1);
 
-    private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
+    private string GetFilterButtonText() => ActiveFilterCount > 0
+        ? Localizer["Notifications.Filter.WithCount", ActiveFilterCount].Value
+        : Localizer["Notifications.Filter.Button"].Value;
 
-    private static string OwnerDisplayName(ApiClient client)
+    private string OwnerDisplayName(ApiClient client)
     {
         if (client.OwnerUser is null)
-            return "Not assigned";
+            return Localizer["AdminClients.NotAssigned"].Value;
 
         return client.OwnerUser.Enabled
             ? client.OwnerUser.DisplayName
-            : $"{client.OwnerUser.DisplayName} (disabled)";
+            : Localizer["AdminClients.DisabledOwnerFormat", client.OwnerUser.DisplayName].Value;
     }
 
     private string OwnerLabel(User user)
@@ -539,7 +539,7 @@ else
     private string OwnerUsername(ApiClient client) =>
         client.OwnerUserId is Guid ownerId && ownerUsernames.TryGetValue(ownerId, out var username)
             ? username
-            : "No active username";
+            : Localizer["AdminClients.NoActiveUsername"].Value;
 
     private void LoadEditState(ApiClient client)
     {
@@ -583,12 +583,14 @@ else
     private string PermissionCountDisplay(Guid clientId) =>
         permissionCounts.TryGetValue(clientId, out var count) && count > 0
             ? count.ToString()
-            : "None";
+            : Localizer["Common.None"].Value;
 
     private string SelectedPermissionSummary =>
         selectedClientPermissions.Count == 0
-            ? "None"
-            : $"{selectedClientPermissions.Count} certificate permission{(selectedClientPermissions.Count == 1 ? string.Empty : "s")}";
+            ? Localizer["Common.None"].Value
+            : Localizer[selectedClientPermissions.Count == 1
+                ? "AdminClients.PermissionCountOne"
+                : "AdminClients.PermissionCountMany", selectedClientPermissions.Count].Value;
 
     private bool IsSelectedClientEligibleForPermission =>
         _selectedClient is { Enabled: true } && !_selectedClient.IsExpired();
@@ -775,7 +777,7 @@ else
 
         if (_selectedClient is null)
         {
-            StatusMessage = "The selected client could not be found.";
+            StatusMessage = Localizer["AdminClients.NotFound"].Value;
             StatusMessageIsError = true;
             return;
         }
@@ -852,28 +854,28 @@ else
 
             if (string.IsNullOrWhiteSpace(createName))
             {
-                StatusMessage = "Name is required.";
+                StatusMessage = Localizer["AdminClients.NameRequiredError"].Value;
                 StatusMessageIsError = true;
                 return;
             }
 
             if (createOwnerUserId is not Guid ownerUserId || ownerUserId == Guid.Empty)
             {
-                StatusMessage = "Owner is required.";
+                StatusMessage = Localizer["AdminClients.OwnerRequired"].Value;
                 StatusMessageIsError = true;
                 return;
             }
 
             if (!IsValidIpAllowlist(createIpAllowlist))
             {
-                StatusMessage = "IP allowlist entries must be individual IPv4 or IPv6 addresses separated by semicolons.";
+                StatusMessage = Localizer["AdminClients.IpAllowlistInvalid"].Value;
                 StatusMessageIsError = true;
                 return;
             }
 
             if (!await EnsureFreshMfaAsync(
                     CreateClientCore,
-                    "creating this client"))
+                    Localizer["AdminClients.MfaAction.Create"].Value))
             {
                 // The MFA modal now owns the lock; its cancel handler releases it.
                 keepLocked = _showMfaReVerification;
@@ -907,7 +909,7 @@ else
             var ownerUserId = createOwnerUserId ?? Guid.Empty;
             if (ownerUserId == Guid.Empty)
             {
-                StatusMessage = "Owner is required.";
+                StatusMessage = Localizer["AdminClients.OwnerRequired"].Value;
                 StatusMessageIsError = true;
                 return;
             }
@@ -921,7 +923,7 @@ else
 
             if (result == null)
             {
-                StatusMessage = "Authorization failed — a fresh MFA-authenticated admin session and an enabled owner are required.";
+                StatusMessage = Localizer["AdminClients.AuthorizationFailed"].Value;
                 StatusMessageIsError = true;
                 return;
             }
@@ -929,18 +931,18 @@ else
             showCreateDialog = false;
 
             // Show the plaintext key once
-            keyDialogTitle = "Client Created";
+            keyDialogTitle = Localizer["AdminClients.ClientCreated"].Value;
             keyDialogClientName = result.Value.Client.Name;
             plaintextKey = result.Value.PlaintextKey;
             showKeyDialog = true;
 
-            StatusMessage = $"Client \"{result.Value.Client.Name}\" created successfully.";
+            StatusMessage = Localizer["AdminClients.Created", result.Value.Client.Name].Value;
             StatusMessageIsError = false;
             await RefreshClients();
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Failed to create client: {ex.Message}";
+            StatusMessage = Localizer["AdminClients.CreateFailed", ex.Message].Value;
             StatusMessageIsError = true;
         }
         finally
@@ -962,7 +964,9 @@ else
         {
             if (!await EnsureFreshMfaAsync(
                     () => ToggleEnableCore(clientId, enable),
-                    enable ? "enabling this client" : "disabling this client"))
+                    enable
+                        ? Localizer["AdminClients.MfaAction.Enable"].Value
+                        : Localizer["AdminClients.MfaAction.Disable"].Value))
             {
                 keepLocked = _showMfaReVerification;
                 return;
@@ -992,7 +996,9 @@ else
 
             if (changed)
             {
-                StatusMessage = $"Client {(enable ? "enabled" : "disabled")} successfully.";
+                StatusMessage = Localizer[enable
+                    ? "AdminClients.EnableSuccess"
+                    : "AdminClients.DisableSuccess"].Value;
                 StatusMessageIsError = false;
                 await RefreshClients();
                 if (_selectedClient?.Id == clientId)
@@ -1001,14 +1007,14 @@ else
             else
             {
                 StatusMessage = enable
-                    ? "Client not found or already enabled."
-                    : "Client not found or already disabled.";
+                    ? Localizer["AdminClients.AlreadyEnabled"].Value
+                    : Localizer["AdminClients.AlreadyDisabled"].Value;
                 StatusMessageIsError = true;
             }
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Operation failed: {ex.Message}";
+            StatusMessage = Localizer["AdminClients.OperationFailed", ex.Message].Value;
             StatusMessageIsError = true;
         }
         finally
@@ -1037,7 +1043,7 @@ else
         var keepLocked = false;
         try
         {
-            if (!await EnsureFreshMfaAsync(SaveClientSettingsCore, "updating this client's access settings"))
+            if (!await EnsureFreshMfaAsync(SaveClientSettingsCore, Localizer["AdminClients.MfaAction.UpdateSettings"].Value))
             {
                 keepLocked = _showMfaReVerification;
                 return;
@@ -1065,7 +1071,7 @@ else
             var clientName = _editClientName.Trim();
             if (string.IsNullOrWhiteSpace(clientName))
             {
-                StatusMessage = "Client name is required.";
+                StatusMessage = Localizer["AdminClients.ClientNameRequired"].Value;
                 StatusMessageIsError = true;
                 return;
             }
@@ -1079,7 +1085,7 @@ else
             var ipAllowlist = string.IsNullOrWhiteSpace(_editIpAllowlist) ? null : _editIpAllowlist.Trim();
             if (!IsValidIpAllowlist(ipAllowlist))
             {
-                StatusMessage = "IP allowlist entries must be individual IPv4 or IPv6 addresses separated by semicolons.";
+                StatusMessage = Localizer["AdminClients.IpAllowlistInvalid"].Value;
                 StatusMessageIsError = true;
                 return;
             }
@@ -1090,7 +1096,7 @@ else
             if (ownerChanged &&
                 !await ApiClientService.AssignOwnerAsync(_selectedClient.Id, manageOwnerUserId!.Value))
             {
-                StatusMessage = "Owner could not be assigned. Select an enabled owner and try again.";
+                StatusMessage = Localizer["AdminClients.OwnerAssignFailed"].Value;
                 StatusMessageIsError = true;
                 return;
             }
@@ -1103,20 +1109,20 @@ else
                 ipAllowlist);
             if (!result.Succeeded)
             {
-                StatusMessage = result.Error ?? "Settings could not be updated.";
+                StatusMessage = result.Error ?? Localizer["AdminClients.SettingsUpdateFailed"].Value;
                 StatusMessageIsError = true;
                 return;
             }
 
             StatusMessage = ownerChanged || result.Changed
-                ? "Client settings updated successfully."
-                : "No changes detected.";
+                ? Localizer["AdminClients.SettingsUpdated"].Value
+                : Localizer["Common.NoChanges"].Value;
             StatusMessageIsError = false;
             await RefreshClients();
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Failed to update client settings: {ex.Message}";
+            StatusMessage = Localizer["AdminClients.SettingsUpdateException", ex.Message].Value;
             StatusMessageIsError = true;
         }
         finally
@@ -1155,7 +1161,7 @@ else
         var keepLocked = false;
         try
         {
-            if (!await EnsureFreshMfaAsync(DeleteClientCore, "deleting this client"))
+            if (!await EnsureFreshMfaAsync(DeleteClientCore, Localizer["AdminClients.MfaAction.Delete"].Value))
             {
                 keepLocked = _showMfaReVerification;
                 return;
@@ -1217,7 +1223,7 @@ else
             var deleted = await ApiClientService.DeleteAsync(_selectedClient.Id);
             if (!deleted)
             {
-                StatusMessage = "Client not found, already deleted, or authorization failed.";
+                StatusMessage = Localizer["AdminClients.DeleteFailed"].Value;
                 StatusMessageIsError = true;
                 return;
             }
@@ -1227,12 +1233,12 @@ else
             _showDeleteConfirmation = false;
             selectedClientPermissions = new List<SigningAssignment>();
             await RefreshClients();
-            StatusMessage = $"Client \"{clientName}\" deleted. Its key is revoked and history is preserved.";
+            StatusMessage = Localizer["AdminClients.Deleted", clientName].Value;
             StatusMessageIsError = false;
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Failed to delete client: {ex.Message}";
+            StatusMessage = Localizer["AdminClients.DeleteException", ex.Message].Value;
             StatusMessageIsError = true;
         }
         finally
@@ -1254,7 +1260,7 @@ else
         {
             if (!await EnsureFreshMfaAsync(
                     () => RotateKeyCore(clientId, clientName),
-                    "rotating this client key"))
+                    Localizer["AdminClients.MfaAction.RotateKey"].Value))
             {
                 keepLocked = _showMfaReVerification;
                 return;
@@ -1280,18 +1286,18 @@ else
 
             if (result == null)
             {
-                StatusMessage = "Client not found or authorization failed.";
+                StatusMessage = Localizer["AdminClients.RotateFailedAuthorization"].Value;
                 StatusMessageIsError = true;
                 return;
             }
 
             // Show the new plaintext key once
-            keyDialogTitle = "Key Rotated";
+            keyDialogTitle = Localizer["AdminClients.KeyRotated"].Value;
             keyDialogClientName = clientName;
             plaintextKey = result.Value.PlaintextKey;
             showKeyDialog = true;
 
-            StatusMessage = $"Key rotated successfully for \"{clientName}\".";
+            StatusMessage = Localizer["AdminClients.KeyRotatedSuccess", clientName].Value;
             StatusMessageIsError = false;
             await RefreshClients();
             if (_selectedClient?.Id == clientId)
@@ -1299,7 +1305,7 @@ else
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Failed to rotate key: {ex.Message}";
+            StatusMessage = Localizer["AdminClients.RotateException", ex.Message].Value;
             StatusMessageIsError = true;
         }
         finally
@@ -1336,8 +1342,8 @@ else
         }
 
         StatusMessage = copied
-            ? "Key copied to clipboard."
-            : "Could not copy automatically — please copy it manually (Ctrl+C or Cmd+C).";
+            ? Localizer["AdminClients.KeyCopied"].Value
+            : Localizer["AdminClients.KeyCopyFailed"].Value;
         StatusMessageIsError = !copied;
     }
 
@@ -1348,7 +1354,7 @@ else
         var authorization = await AdminAuth.GetCurrentAsync();
         if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
         {
-            StatusMessage = "Current administrator authentication is no longer valid.";
+            StatusMessage = Localizer["Common.AdminSessionInvalid"].Value;
             StatusMessageIsError = true;
             return false;
         }
@@ -1386,7 +1392,7 @@ else
             return Task.CompletedTask;
 
         _pendingMfaAction = null;
-        _mfaActionDescription = "this action";
+        _mfaActionDescription = null;
         // The source action kept its lock while the modal was open; cancelling is a failure path.
         isCreating = false;
         _manageActionBusy = false;

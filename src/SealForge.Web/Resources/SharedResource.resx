@@ -1900,4 +1900,775 @@
   <data name="Common.UserIdentity" xml:space="preserve">
     <value>User · {0}</value>
   </data>
+  <data name="Common.Name" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="Common.Enabled" xml:space="preserve">
+    <value>Enabled</value>
+  </data>
+  <data name="Common.Disabled" xml:space="preserve">
+    <value>Disabled</value>
+  </data>
+  <data name="Common.EnabledOnly" xml:space="preserve">
+    <value>Enabled only</value>
+  </data>
+  <data name="Common.DisabledOnly" xml:space="preserve">
+    <value>Disabled only</value>
+  </data>
+  <data name="Common.All" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="Common.Create" xml:space="preserve">
+    <value>Create</value>
+  </data>
+  <data name="Common.Add" xml:space="preserve">
+    <value>Add</value>
+  </data>
+  <data name="Common.Save" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="Common.Edit" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="Common.Enable" xml:space="preserve">
+    <value>Enable</value>
+  </data>
+  <data name="Common.Disable" xml:space="preserve">
+    <value>Disable</value>
+  </data>
+  <data name="Common.Done" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="Common.None" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="Common.Certificate" xml:space="preserve">
+    <value>Certificate</value>
+  </data>
+  <data name="Common.Deleting" xml:space="preserve">
+    <value>Deleting…</value>
+  </data>
+  <data name="Common.Disabling" xml:space="preserve">
+    <value>Disabling…</value>
+  </data>
+  <data name="Common.Creating" xml:space="preserve">
+    <value>Creating...</value>
+  </data>
+  <data name="Common.CreatingEllipsis" xml:space="preserve">
+    <value>Creating…</value>
+  </data>
+  <data name="Common.Test" xml:space="preserve">
+    <value>Test</value>
+  </data>
+  <data name="Common.Testing" xml:space="preserve">
+    <value>Testing…</value>
+  </data>
+  <data name="Common.TestingDots" xml:space="preserve">
+    <value>Testing...</value>
+  </data>
+  <data name="Common.NameRequired" xml:space="preserve">
+    <value>Name *</value>
+  </data>
+  <data name="Common.UsernameRequired" xml:space="preserve">
+    <value>Username *</value>
+  </data>
+  <data name="Common.PasswordRequired" xml:space="preserve">
+    <value>Password *</value>
+  </data>
+  <data name="Common.UsernameRequiredError" xml:space="preserve">
+    <value>Username is required.</value>
+  </data>
+  <data name="Common.PasswordRequiredError" xml:space="preserve">
+    <value>Password is required.</value>
+  </data>
+  <data name="Common.NoChanges" xml:space="preserve">
+    <value>No changes detected.</value>
+  </data>
+  <data name="Common.AdminSessionInvalid" xml:space="preserve">
+    <value>Current administrator authentication is no longer valid.</value>
+  </data>
+  <data name="AdminClients.PageTitle" xml:space="preserve">
+    <value>Clients — SealForge</value>
+  </data>
+  <data name="AdminClients.Description" xml:space="preserve">
+    <value>Manage API clients used to access SealForge programmatically.</value>
+  </data>
+  <data name="AdminClients.SearchPlaceholder" xml:space="preserve">
+    <value>Client name, owner name, or username</value>
+  </data>
+  <data name="AdminClients.Column.KeyPrefix" xml:space="preserve">
+    <value>Key Prefix</value>
+  </data>
+  <data name="AdminClients.Permissions" xml:space="preserve">
+    <value>Permissions</value>
+  </data>
+  <data name="AdminClients.Expires" xml:space="preserve">
+    <value>Expires</value>
+  </data>
+  <data name="AdminClients.NotAssigned" xml:space="preserve">
+    <value>Not assigned</value>
+  </data>
+  <data name="AdminClients.DisabledOwnerFormat" xml:space="preserve">
+    <value>{0} (disabled)</value>
+  </data>
+  <data name="AdminClients.NoActiveUsername" xml:space="preserve">
+    <value>No active username</value>
+  </data>
+  <data name="AdminClients.Empty.None" xml:space="preserve">
+    <value>No clients configured. Click "Create" to add one.</value>
+  </data>
+  <data name="AdminClients.Empty.Filtered" xml:space="preserve">
+    <value>No clients match the selected filters.</value>
+  </data>
+  <data name="AdminClients.CreateTitle" xml:space="preserve">
+    <value>Create Client</value>
+  </data>
+  <data name="AdminClients.CloseCreateDialog" xml:space="preserve">
+    <value>Close create client dialog</value>
+  </data>
+  <data name="AdminClients.NamePlaceholder" xml:space="preserve">
+    <value>e.g. CI Pipeline</value>
+  </data>
+  <data name="AdminClients.OwnerHelper" xml:space="preserve">
+    <value>The accountable user for this machine credential. Disabling the owner does not disable the client.</value>
+  </data>
+  <data name="AdminClients.NoScopesWarning" xml:space="preserve">
+    <value>No scopes selected — the key cannot access any API endpoints.</value>
+  </data>
+  <data name="AdminClients.ExpiryOptional" xml:space="preserve">
+    <value>Expiry (optional)</value>
+  </data>
+  <data name="AdminClients.IpAllowlistLabel" xml:space="preserve">
+    <value>IP Allowlist (semicolon-separated, optional)</value>
+  </data>
+  <data name="AdminClients.IpAllowlistPlaceholder" xml:space="preserve">
+    <value>e.g. 10.0.0.1;192.168.1.100</value>
+  </data>
+  <data name="AdminClients.DialogAria" xml:space="preserve">
+    <value>Client — {0}</value>
+  </data>
+  <data name="AdminClients.DetailsTitle" xml:space="preserve">
+    <value>Client Details</value>
+  </data>
+  <data name="AdminClients.CloseDetailsDialog" xml:space="preserve">
+    <value>Close client details</value>
+  </data>
+  <data name="AdminClients.Tab.Info" xml:space="preserve">
+    <value>Client Info</value>
+  </data>
+  <data name="AdminClients.SigningPermissions" xml:space="preserve">
+    <value>Signing permissions</value>
+  </data>
+  <data name="AdminClients.ClientId" xml:space="preserve">
+    <value>Client ID</value>
+  </data>
+  <data name="AdminClients.NoExpiry" xml:space="preserve">
+    <value>No expiry</value>
+  </data>
+  <data name="AdminClients.NoScopesDetail" xml:space="preserve">
+    <value>No scopes — the key cannot access any API endpoints.</value>
+  </data>
+  <data name="AdminClients.IpAllowlistAll" xml:space="preserve">
+    <value>All IP addresses allowed</value>
+  </data>
+  <data name="AdminClients.PermissionCountOne" xml:space="preserve">
+    <value>{0} certificate permission</value>
+  </data>
+  <data name="AdminClients.PermissionCountMany" xml:space="preserve">
+    <value>{0} certificate permissions</value>
+  </data>
+  <data name="AdminClients.PermissionsHeading" xml:space="preserve">
+    <value>Signing permissions for this client</value>
+  </data>
+  <data name="AdminClients.PermissionsHelper" xml:space="preserve">
+    <value>Granted directly to this client. The accountable owner does not inherit them.</value>
+  </data>
+  <data name="AdminClients.PermissionsEmpty" xml:space="preserve">
+    <value>No signing permissions. This client cannot sign until an explicit certificate permission is granted.</value>
+  </data>
+  <data name="AdminClients.RuntimeAccess" xml:space="preserve">
+    <value>Runtime access</value>
+  </data>
+  <data name="AdminClients.RuntimeAccessHelper" xml:space="preserve">
+    <value>Changes apply to the existing key immediately. The owner is accountability metadata only and does not affect the client when disabled. Unknown scopes and malformed IP addresses are rejected.</value>
+  </data>
+  <data name="AdminClients.ClientName" xml:space="preserve">
+    <value>Client Name</value>
+  </data>
+  <data name="AdminClients.ClientNameRequired" xml:space="preserve">
+    <value>Client name is required.</value>
+  </data>
+  <data name="AdminClients.ClientNameHelper" xml:space="preserve">
+    <value>Used in lists, audit records, and signing-permission summaries.</value>
+  </data>
+  <data name="AdminClients.OwnerShortHelper" xml:space="preserve">
+    <value>The accountable user for this machine credential.</value>
+  </data>
+  <data name="AdminClients.SaveSettings" xml:space="preserve">
+    <value>Save Settings</value>
+  </data>
+  <data name="AdminClients.DangerZone" xml:space="preserve">
+    <value>Danger zone</value>
+  </data>
+  <data name="AdminClients.DeleteWarning" xml:space="preserve">
+    <value>Deleting revokes the key, disables the client and removes it from the list. Audit, signing permission and job history are preserved.</value>
+  </data>
+  <data name="AdminClients.DeleteTitle" xml:space="preserve">
+    <value>Delete Client</value>
+  </data>
+  <data name="AdminClients.DisableTitle" xml:space="preserve">
+    <value>Disable Client</value>
+  </data>
+  <data name="AdminClients.DisableWarning" xml:space="preserve">
+    <value>Its key stops working immediately. The client stays listed and can be enabled again. Audit and signing history are preserved.</value>
+  </data>
+  <data name="AdminClients.RotateKey" xml:space="preserve">
+    <value>Rotate Key</value>
+  </data>
+  <data name="AdminClients.GeneratedKeyAria" xml:space="preserve">
+    <value>Generated client key</value>
+  </data>
+  <data name="AdminClients.CloseKeyDialog" xml:space="preserve">
+    <value>Close generated key dialog</value>
+  </data>
+  <data name="AdminClients.ClientCreated" xml:space="preserve">
+    <value>Client Created</value>
+  </data>
+  <data name="AdminClients.KeyRotated" xml:space="preserve">
+    <value>Key Rotated</value>
+  </data>
+  <data name="AdminClients.Important" xml:space="preserve">
+    <value>Important:</value>
+  </data>
+  <data name="AdminClients.KeyWarning" xml:space="preserve">
+    <value>This key will only be shown once. Copy it now — it cannot be retrieved later.</value>
+  </data>
+  <data name="AdminClients.KeyFor" xml:space="preserve">
+    <value>API key for</value>
+  </data>
+  <data name="AdminClients.KeyStorageHint" xml:space="preserve">
+    <value>Store this key securely. For security, SealForge only stores a hash of this key — the plaintext cannot be recovered.</value>
+  </data>
+  <data name="AdminClients.NotFound" xml:space="preserve">
+    <value>The selected client could not be found.</value>
+  </data>
+  <data name="AdminClients.NameRequiredError" xml:space="preserve">
+    <value>Name is required.</value>
+  </data>
+  <data name="AdminClients.OwnerRequired" xml:space="preserve">
+    <value>Owner is required.</value>
+  </data>
+  <data name="AdminClients.IpAllowlistInvalid" xml:space="preserve">
+    <value>IP allowlist entries must be individual IPv4 or IPv6 addresses separated by semicolons.</value>
+  </data>
+  <data name="AdminClients.AuthorizationFailed" xml:space="preserve">
+    <value>Authorization failed — a fresh MFA-authenticated admin session and an enabled owner are required.</value>
+  </data>
+  <data name="AdminClients.Created" xml:space="preserve">
+    <value>Client "{0}" created successfully.</value>
+  </data>
+  <data name="AdminClients.CreateFailed" xml:space="preserve">
+    <value>Failed to create client: {0}</value>
+  </data>
+  <data name="AdminClients.EnableSuccess" xml:space="preserve">
+    <value>Client enabled successfully.</value>
+  </data>
+  <data name="AdminClients.DisableSuccess" xml:space="preserve">
+    <value>Client disabled successfully.</value>
+  </data>
+  <data name="AdminClients.AlreadyEnabled" xml:space="preserve">
+    <value>Client not found or already enabled.</value>
+  </data>
+  <data name="AdminClients.AlreadyDisabled" xml:space="preserve">
+    <value>Client not found or already disabled.</value>
+  </data>
+  <data name="AdminClients.OperationFailed" xml:space="preserve">
+    <value>Operation failed: {0}</value>
+  </data>
+  <data name="AdminClients.OwnerAssignFailed" xml:space="preserve">
+    <value>Owner could not be assigned. Select an enabled owner and try again.</value>
+  </data>
+  <data name="AdminClients.SettingsUpdateFailed" xml:space="preserve">
+    <value>Settings could not be updated.</value>
+  </data>
+  <data name="AdminClients.SettingsUpdated" xml:space="preserve">
+    <value>Client settings updated successfully.</value>
+  </data>
+  <data name="AdminClients.SettingsUpdateException" xml:space="preserve">
+    <value>Failed to update client settings: {0}</value>
+  </data>
+  <data name="AdminClients.DeleteFailed" xml:space="preserve">
+    <value>Client not found, already deleted, or authorization failed.</value>
+  </data>
+  <data name="AdminClients.Deleted" xml:space="preserve">
+    <value>Client "{0}" deleted. Its key is revoked and history is preserved.</value>
+  </data>
+  <data name="AdminClients.DeleteException" xml:space="preserve">
+    <value>Failed to delete client: {0}</value>
+  </data>
+  <data name="AdminClients.RotateFailedAuthorization" xml:space="preserve">
+    <value>Client not found or authorization failed.</value>
+  </data>
+  <data name="AdminClients.KeyRotatedSuccess" xml:space="preserve">
+    <value>Key rotated successfully for "{0}".</value>
+  </data>
+  <data name="AdminClients.RotateException" xml:space="preserve">
+    <value>Failed to rotate key: {0}</value>
+  </data>
+  <data name="AdminClients.KeyCopied" xml:space="preserve">
+    <value>Key copied to clipboard.</value>
+  </data>
+  <data name="AdminClients.KeyCopyFailed" xml:space="preserve">
+    <value>Could not copy automatically — please copy it manually (Ctrl+C or Cmd+C).</value>
+  </data>
+  <data name="AdminClients.MfaAction.Create" xml:space="preserve">
+    <value>creating this client</value>
+  </data>
+  <data name="AdminClients.MfaAction.Enable" xml:space="preserve">
+    <value>enabling this client</value>
+  </data>
+  <data name="AdminClients.MfaAction.Disable" xml:space="preserve">
+    <value>disabling this client</value>
+  </data>
+  <data name="AdminClients.MfaAction.UpdateSettings" xml:space="preserve">
+    <value>updating this client's access settings</value>
+  </data>
+  <data name="AdminClients.MfaAction.Delete" xml:space="preserve">
+    <value>deleting this client</value>
+  </data>
+  <data name="AdminClients.MfaAction.RotateKey" xml:space="preserve">
+    <value>rotating this client key</value>
+  </data>
+  <data name="AdminPermissions.PageTitle" xml:space="preserve">
+    <value>Signing Permissions — SealForge</value>
+  </data>
+  <data name="AdminPermissions.Description" xml:space="preserve">
+    <value>Grant a user or client access to one enrolled certificate. Multiple principals can use the same certificate.</value>
+  </data>
+  <data name="AdminPermissions.Principal" xml:space="preserve">
+    <value>Principal</value>
+  </data>
+  <data name="AdminPermissions.State" xml:space="preserve">
+    <value>State</value>
+  </data>
+  <data name="AdminPermissions.AllStates" xml:space="preserve">
+    <value>All states</value>
+  </data>
+  <data name="AdminPermissions.Approval" xml:space="preserve">
+    <value>Approval</value>
+  </data>
+  <data name="AdminPermissions.AllApprovals" xml:space="preserve">
+    <value>All approvals</value>
+  </data>
+  <data name="AdminPermissions.NotRequired" xml:space="preserve">
+    <value>Not required</value>
+  </data>
+  <data name="AdminPermissions.NupkgLimit" xml:space="preserve">
+    <value>NUPKG limit</value>
+  </data>
+  <data name="AdminPermissions.AllPolicies" xml:space="preserve">
+    <value>All policies</value>
+  </data>
+  <data name="AdminPermissions.PolicyAllow" xml:space="preserve">
+    <value>Allow</value>
+  </data>
+  <data name="AdminPermissions.AllCertificates" xml:space="preserve">
+    <value>All certificates</value>
+  </data>
+  <data name="AdminPermissions.Empty.None" xml:space="preserve">
+    <value>No signing permissions configured. Click "Create" to grant one.</value>
+  </data>
+  <data name="AdminPermissions.Empty.Filtered" xml:space="preserve">
+    <value>No signing permissions match the selected filters.</value>
+  </data>
+  <data name="AdminPermissions.EditTitle" xml:space="preserve">
+    <value>Edit Permission</value>
+  </data>
+  <data name="AdminPermissions.NewTitle" xml:space="preserve">
+    <value>New Permission</value>
+  </data>
+  <data name="AdminPermissions.CloseDialog" xml:space="preserve">
+    <value>Close signing permission dialog</value>
+  </data>
+  <data name="AdminPermissions.AssignmentId" xml:space="preserve">
+    <value>Assignment ID</value>
+  </data>
+  <data name="AdminPermissions.PrincipalLabel" xml:space="preserve">
+    <value>User or client *</value>
+  </data>
+  <data name="AdminPermissions.Token" xml:space="preserve">
+    <value>Token</value>
+  </data>
+  <data name="AdminPermissions.Stale" xml:space="preserve">
+    <value>(stale)</value>
+  </data>
+  <data name="AdminPermissions.AdministratorApproval" xml:space="preserve">
+    <value>Administrator approval</value>
+  </data>
+  <data name="AdminPermissions.RequiredBeforeSigning" xml:space="preserve">
+    <value>Required before signing</value>
+  </data>
+  <data name="AdminPermissions.NupkgExceeded" xml:space="preserve">
+    <value>When NUPKG inner-signing limits are exceeded</value>
+  </data>
+  <data name="AdminPermissions.RejectUpload" xml:space="preserve">
+    <value>Reject the upload</value>
+  </data>
+  <data name="AdminPermissions.RequireApproval" xml:space="preserve">
+    <value>Require administrator approval</value>
+  </data>
+  <data name="AdminPermissions.AllowCeilings" xml:space="preserve">
+    <value>Allow up to hard safety ceilings</value>
+  </data>
+  <data name="AdminPermissions.NoEligibleTokenEdit" xml:space="preserve">
+    <value>No enabled token with an eligible certificate is available. You can still disable this permission.</value>
+  </data>
+  <data name="AdminPermissions.NoUsableToken" xml:space="preserve">
+    <value>No usable token or certificate is available. Enroll or enable a token before creating a signing permission.</value>
+  </data>
+  <data name="AdminPermissions.AddPermission" xml:space="preserve">
+    <value>Add Permission</value>
+  </data>
+  <data name="AdminPermissions.DeleteTitle" xml:space="preserve">
+    <value>Delete Permission</value>
+  </data>
+  <data name="AdminPermissions.DeleteWarning" xml:space="preserve">
+    <value>The principal loses signing access through this permission. Audit and job history are preserved.</value>
+  </data>
+  <data name="AdminPermissions.DisableTitle" xml:space="preserve">
+    <value>Disable Permission</value>
+  </data>
+  <data name="AdminPermissions.DisableWarning" xml:space="preserve">
+    <value>Signing through this permission stops until it is enabled again. The permission and its history are preserved.</value>
+  </data>
+  <data name="AdminPermissions.CertificateThumbprint" xml:space="preserve">
+    <value>Certificate / thumbprint</value>
+  </data>
+  <data name="AdminPermissions.ApiClientOwnerFormat" xml:space="preserve">
+    <value>{0} (owner: {1})</value>
+  </data>
+  <data name="AdminPermissions.ClientOwnerNotAssigned" xml:space="preserve">
+    <value>Client · Owner not assigned</value>
+  </data>
+  <data name="AdminPermissions.ClientOwnerFormat" xml:space="preserve">
+    <value>Client · {0} ({1})</value>
+  </data>
+  <data name="AdminPermissions.Updated" xml:space="preserve">
+    <value>Permission updated successfully.</value>
+  </data>
+  <data name="AdminPermissions.UpdateFailed" xml:space="preserve">
+    <value>Update failed.</value>
+  </data>
+  <data name="AdminPermissions.Created" xml:space="preserve">
+    <value>Permission granted successfully.</value>
+  </data>
+  <data name="AdminPermissions.CreateFailed" xml:space="preserve">
+    <value>Creation failed.</value>
+  </data>
+  <data name="AdminPermissions.StateUpdateFailed" xml:space="preserve">
+    <value>Permission state could not be updated.</value>
+  </data>
+  <data name="AdminPermissions.EnableSuccess" xml:space="preserve">
+    <value>Permission enabled successfully.</value>
+  </data>
+  <data name="AdminPermissions.DisableSuccess" xml:space="preserve">
+    <value>Permission disabled successfully.</value>
+  </data>
+  <data name="AdminPermissions.DeleteFailed" xml:space="preserve">
+    <value>Permission could not be deleted.</value>
+  </data>
+  <data name="AdminPermissions.Deleted" xml:space="preserve">
+    <value>Permission "{0}" deleted successfully.</value>
+  </data>
+  <data name="AdminPermissions.SelectPrincipal" xml:space="preserve">
+    <value>Select a user or client.</value>
+  </data>
+  <data name="AdminPermissions.SelectCertificate" xml:space="preserve">
+    <value>Select a certificate.</value>
+  </data>
+  <data name="AdminPermissions.NameRequired" xml:space="preserve">
+    <value>Permission name is required.</value>
+  </data>
+  <data name="AdminPermissions.MfaAction.Create" xml:space="preserve">
+    <value>creating this signing permission</value>
+  </data>
+  <data name="AdminPermissions.MfaAction.Update" xml:space="preserve">
+    <value>updating this signing permission</value>
+  </data>
+  <data name="AdminPermissions.MfaAction.Enable" xml:space="preserve">
+    <value>enabling this signing permission</value>
+  </data>
+  <data name="AdminPermissions.MfaAction.Disable" xml:space="preserve">
+    <value>disabling this signing permission</value>
+  </data>
+  <data name="AdminPermissions.MfaAction.Delete" xml:space="preserve">
+    <value>deleting this signing permission</value>
+  </data>
+  <data name="AdminLdap.PageTitle" xml:space="preserve">
+    <value>Realms — SealForge</value>
+  </data>
+  <data name="AdminLdap.Description" xml:space="preserve">
+    <value>Review and manage authentication realms.</value>
+  </data>
+  <data name="AdminLdap.SearchPlaceholder" xml:space="preserve">
+    <value>Realm name</value>
+  </data>
+  <data name="AdminLdap.Ldap" xml:space="preserve">
+    <value>LDAP</value>
+  </data>
+  <data name="AdminLdap.Local" xml:space="preserve">
+    <value>Local</value>
+  </data>
+  <data name="AdminLdap.Unsupported" xml:space="preserve">
+    <value>Unsupported</value>
+  </data>
+  <data name="AdminLdap.Empty.None" xml:space="preserve">
+    <value>No authentication realms configured.</value>
+  </data>
+  <data name="AdminLdap.Empty.Filtered" xml:space="preserve">
+    <value>No authentication realms match the selected filters.</value>
+  </data>
+  <data name="AdminLdap.DisabledTooltip" xml:space="preserve">
+    <value>Disabled realms cannot sign anyone in. The local realm cannot be disabled.</value>
+  </data>
+  <data name="AdminLdap.AddTitle" xml:space="preserve">
+    <value>Add Realm</value>
+  </data>
+  <data name="AdminLdap.CloseAddDialog" xml:space="preserve">
+    <value>Close add realm dialog</value>
+  </data>
+  <data name="AdminLdap.ServerLabel" xml:space="preserve">
+    <value>LDAP Server *</value>
+  </data>
+  <data name="AdminLdap.ServerPlaceholder" xml:space="preserve">
+    <value>ldap.example.com</value>
+  </data>
+  <data name="AdminLdap.PortLabel" xml:space="preserve">
+    <value>Port *</value>
+  </data>
+  <data name="AdminLdap.TransportLabel" xml:space="preserve">
+    <value>Transport *</value>
+  </data>
+  <data name="AdminLdap.TransportLdaps" xml:space="preserve">
+    <value>LDAPS (recommended)</value>
+  </data>
+  <data name="AdminLdap.TransportStartTls" xml:space="preserve">
+    <value>StartTLS</value>
+  </data>
+  <data name="AdminLdap.TransportInsecure" xml:space="preserve">
+    <value>Insecure — no transport encryption</value>
+  </data>
+  <data name="AdminLdap.InsecureWarning" xml:space="preserve">
+    <value>Bind identity and bind secret will travel over the network in clear text. Use only in an isolated lab network.</value>
+  </data>
+  <data name="AdminLdap.BaseDnLabel" xml:space="preserve">
+    <value>Base DN *</value>
+  </data>
+  <data name="AdminLdap.BaseDn" xml:space="preserve">
+    <value>Base DN</value>
+  </data>
+  <data name="AdminLdap.BaseDnPlaceholder" xml:space="preserve">
+    <value>DC=example,DC=com</value>
+  </data>
+  <data name="AdminLdap.BindIdentity" xml:space="preserve">
+    <value>Bind identity</value>
+  </data>
+  <data name="AdminLdap.BindSecret" xml:space="preserve">
+    <value>Bind Secret</value>
+  </data>
+  <data name="AdminLdap.BindIdentityHelper" xml:space="preserve">
+    <value>DN, UPN, DOMAIN\account, or a bare account name. Bare names become name@&lt;Base DN domain&gt;.</value>
+  </data>
+  <data name="AdminLdap.BindSecretHelperCreate" xml:space="preserve">
+    <value>Required when a bind identity is configured.</value>
+  </data>
+  <data name="AdminLdap.SearchFilter" xml:space="preserve">
+    <value>Search Filter</value>
+  </data>
+  <data name="AdminLdap.SearchFilterPlaceholder" xml:space="preserve">
+    <value>(sAMAccountName={0})</value>
+  </data>
+  <data name="AdminLdap.SearchFilterHelper" xml:space="preserve">
+    <value>Use {0} for the username.</value>
+  </data>
+  <data name="AdminLdap.TestTitle" xml:space="preserve">
+    <value>Test LDAP Authentication</value>
+  </data>
+  <data name="AdminLdap.CloseTestDialog" xml:space="preserve">
+    <value>Close test authentication dialog</value>
+  </data>
+  <data name="AdminLdap.LockoutWarning" xml:space="preserve">
+    <value>Account lockout warning: invalid credentials may lock your LDAP account.</value>
+  </data>
+  <data name="AdminLdap.NoServiceBindInfo" xml:space="preserve">
+    <value>No service bind is configured. The supplied Username is used as a DN/UPN; Search Filter was not used.</value>
+  </data>
+  <data name="AdminLdap.DetailsAria" xml:space="preserve">
+    <value>Realm details — {0}</value>
+  </data>
+  <data name="AdminLdap.RealmHeading" xml:space="preserve">
+    <value>Realm</value>
+  </data>
+  <data name="AdminLdap.CloseDetails" xml:space="preserve">
+    <value>Close realm details</value>
+  </data>
+  <data name="AdminLdap.EditBindSecretHelper" xml:space="preserve">
+    <value>Leave blank only when the server, port, transport, and bind identity stay unchanged.</value>
+  </data>
+  <data name="AdminLdap.EditSearchFilterHelper" xml:space="preserve">
+    <value>Use {0} for the username. Examples: (sAMAccountName={0}) or (uid={0})</value>
+  </data>
+  <data name="AdminLdap.CreatedAt" xml:space="preserve">
+    <value>Created At</value>
+  </data>
+  <data name="AdminLdap.LdapServer" xml:space="preserve">
+    <value>LDAP Server</value>
+  </data>
+  <data name="AdminLdap.LdapPort" xml:space="preserve">
+    <value>LDAP Port</value>
+  </data>
+  <data name="AdminLdap.LdapTransport" xml:space="preserve">
+    <value>LDAP Transport</value>
+  </data>
+  <data name="AdminLdap.NotConfigured" xml:space="preserve">
+    <value>Not configured</value>
+  </data>
+  <data name="AdminLdap.ConfiguredEncrypted" xml:space="preserve">
+    <value>Configured (encrypted at rest)</value>
+  </data>
+  <data name="AdminLdap.Sync" xml:space="preserve">
+    <value>Sync</value>
+  </data>
+  <data name="AdminLdap.Syncing" xml:space="preserve">
+    <value>Syncing…</value>
+  </data>
+  <data name="AdminLdap.SyncingAria" xml:space="preserve">
+    <value>Syncing LDAP users</value>
+  </data>
+  <data name="AdminLdap.SyncingUsers" xml:space="preserve">
+    <value>Syncing LDAP users…</value>
+  </data>
+  <data name="AdminLdap.SyncingDetail" xml:space="preserve">
+    <value>Reading the directory and updating linked identities.</value>
+  </data>
+  <data name="AdminLdap.DeleteTitle" xml:space="preserve">
+    <value>Delete Realm</value>
+  </data>
+  <data name="AdminLdap.DeleteIrreversible" xml:space="preserve">
+    <value>Warning: this action cannot be undone.</value>
+  </data>
+  <data name="AdminLdap.DeleteAccounts" xml:space="preserve">
+    <value>Remove {0} SealForge accounts.</value>
+  </data>
+  <data name="AdminLdap.AccountsLosingIdentity" xml:space="preserve">
+    <value>{0} accounts will keep their SealForge account but will lose this sign-in method.</value>
+  </data>
+  <data name="AdminLdap.DirectoryUnchanged" xml:space="preserve">
+    <value>Directory accounts in the LDAP server are not changed.</value>
+  </data>
+  <data name="AdminLdap.DisableTitle" xml:space="preserve">
+    <value>Disable Realm</value>
+  </data>
+  <data name="AdminLdap.DisableWarning" xml:space="preserve">
+    <value>Users cannot sign in through this realm until it is enabled again. Accounts, permissions and audit history are preserved.</value>
+  </data>
+  <data name="AdminLdap.MfaAction.Create" xml:space="preserve">
+    <value>creating this LDAP realm</value>
+  </data>
+  <data name="AdminLdap.MfaAction.Sync" xml:space="preserve">
+    <value>syncing LDAP users</value>
+  </data>
+  <data name="AdminLdap.MfaAction.Edit" xml:space="preserve">
+    <value>editing this realm</value>
+  </data>
+  <data name="AdminLdap.MfaAction.Toggle" xml:space="preserve">
+    <value>changing this realm's availability</value>
+  </data>
+  <data name="AdminLdap.MfaAction.Delete" xml:space="preserve">
+    <value>preparing this realm's deletion</value>
+  </data>
+  <data name="AdminLdap.UnsupportedProvider" xml:space="preserve">
+    <value>Provider type '{0}' is not supported.</value>
+  </data>
+  <data name="AdminLdap.NameRequired" xml:space="preserve">
+    <value>Realm name is required.</value>
+  </data>
+  <data name="AdminLdap.ServerRequired" xml:space="preserve">
+    <value>LDAP server is required.</value>
+  </data>
+  <data name="AdminLdap.PortRange" xml:space="preserve">
+    <value>Port must be between 1 and 65535.</value>
+  </data>
+  <data name="AdminLdap.BaseDnRequired" xml:space="preserve">
+    <value>Base DN is required.</value>
+  </data>
+  <data name="AdminLdap.BindSecretRequired" xml:space="preserve">
+    <value>Bind secret is required when a bind identity is configured.</value>
+  </data>
+  <data name="AdminLdap.BindIdentityRequired" xml:space="preserve">
+    <value>Bind identity is required when a bind secret is configured.</value>
+  </data>
+  <data name="AdminLdap.FilterPlaceholderRequired" xml:space="preserve">
+    <value>Search filter must contain the {0} username placeholder.</value>
+  </data>
+  <data name="AdminLdap.BindPairRequired" xml:space="preserve">
+    <value>Bind identity and Bind Secret must both be configured.</value>
+  </data>
+  <data name="AdminLdap.BindSecretChanged" xml:space="preserve">
+    <value>Enter a new Bind Secret when the server, port, transport, or bind identity changes.</value>
+  </data>
+  <data name="AdminLdap.TestFailed" xml:space="preserve">
+    <value>The LDAP authentication test failed. Please try again.</value>
+  </data>
+  <data name="AdminLdap.CreateFailed" xml:space="preserve">
+    <value>LDAP realm creation failed. Please try again.</value>
+  </data>
+  <data name="AdminLdap.Created" xml:space="preserve">
+    <value>LDAP realm created successfully.</value>
+  </data>
+  <data name="AdminLdap.CreateFailedShort" xml:space="preserve">
+    <value>LDAP realm creation failed.</value>
+  </data>
+  <data name="AdminLdap.SyncSessionRequired" xml:space="preserve">
+    <value>An MFA-authenticated administrator session is required to sync this realm.</value>
+  </data>
+  <data name="AdminLdap.SyncFailed" xml:space="preserve">
+    <value>LDAP synchronization failed.</value>
+  </data>
+  <data name="AdminLdap.SyncSummary" xml:space="preserve">
+    <value>LDAP sync: {0} updated, {1} unchanged, {2} missing, {3} conflict(s).</value>
+  </data>
+  <data name="AdminLdap.UpdateException" xml:space="preserve">
+    <value>Realm update failed. Please try again.</value>
+  </data>
+  <data name="AdminLdap.UpdateFailed" xml:space="preserve">
+    <value>Realm update failed.</value>
+  </data>
+  <data name="AdminLdap.Updated" xml:space="preserve">
+    <value>Realm updated.</value>
+  </data>
+  <data name="AdminLdap.UpdateExceptionShort" xml:space="preserve">
+    <value>The realm could not be updated. Please try again.</value>
+  </data>
+  <data name="AdminLdap.AvailabilityUpdated" xml:space="preserve">
+    <value>Realm availability updated.</value>
+  </data>
+  <data name="AdminLdap.UpdateFailedShort" xml:space="preserve">
+    <value>The realm could not be updated.</value>
+  </data>
+  <data name="AdminLdap.DeleteImpactFailed" xml:space="preserve">
+    <value>Failed to load deletion impact. Please try again.</value>
+  </data>
+  <data name="AdminLdap.Deleted" xml:space="preserve">
+    <value>Realm deleted.</value>
+  </data>
+  <data name="AdminLdap.DeleteFailedShort" xml:space="preserve">
+    <value>Realm deletion failed.</value>
+  </data>
+  <data name="AdminLdap.DeleteException" xml:space="preserve">
+    <value>An unexpected error occurred during realm deletion.</value>
+  </data>
+  <data name="AdminClients.IpAllowlist" xml:space="preserve">
+    <value>IP Allowlist</value>
+  </data>
 </root>
