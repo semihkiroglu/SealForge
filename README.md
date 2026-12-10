@@ -5,6 +5,8 @@
 
 # Sign code, keep your keys.
 
+[![Test (full Docker-backed validation)](https://github.com/semihkiroglu/SealForge/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/semihkiroglu/SealForge/actions/workflows/test.yml)
+
 [Website](https://getsealforge.com) · [Technical docs](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 **SealForge** is an open-source, self-hosted code-signing platform for teams and CI/CD pipelines. It uses PKCS#11-compatible USB tokens, smart cards, HSMs, or software providers without exporting private keys. A separate signing worker handles signing, timestamping, and verification; the web UI and REST API manage permissions, jobs, and audit records.

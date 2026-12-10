@@ -9,7 +9,7 @@ IFS=$'\n\t'
 # digest recorded in the protected release register before Compose uses it.
 
 VERSION="${SEALFORGE_IMAGE_VERSION:?SEALFORGE_IMAGE_VERSION is required from the protected release register}"
-REGISTRY="docker.io/sealforge"
+REGISTRY="${SEALFORGE_REGISTRY:-docker.io/sealforge}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 source "$ROOT/deploy/scripts/version-grammar.sh"
@@ -18,6 +18,9 @@ fail() {
     printf 'ERROR: %s\n' "$*" >&2
     exit 1
 }
+
+[[ "$REGISTRY" =~ ^[A-Za-z0-9._:/-]+$ ]] \
+    || fail "SEALFORGE_REGISTRY contains invalid characters."
 
 pass() {
     printf 'PASS: %s\n' "$*"

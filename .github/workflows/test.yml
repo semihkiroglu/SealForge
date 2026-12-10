@@ -20,6 +20,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: sealforge-test-${{ github.ref }}
+  cancel-in-progress: true
+
 # Keep in sync with JSIGN_VERSION/JSIGN_SHA256 in deploy/docker/worker/Dockerfile
 env:
   JSIGN_VERSION: 7.5
