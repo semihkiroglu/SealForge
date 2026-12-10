@@ -45,7 +45,7 @@
             <MudText Class="mb-4">
                 @Localizer["Mfa.Reenroll.AlreadyConfiguredDetail"]
             </MudText>
-            <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="Logout" Disabled="@_navigationPending" FullWidth="true">
+            <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="Logout" Disabled="@_navigationPending" FullWidth="true" Class="sf-mfa-logout">
                 @Localizer["Mfa.Reenroll.LogoutAndReturn"]
             </MudButton>
         }
@@ -69,7 +69,7 @@
         <MudText Class="mb-4">
             @Localizer["Mfa.Reenroll.AccessRestrictedDetail"]
         </MudText>
-        <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="Logout" Disabled="@_navigationPending" FullWidth="true">
+        <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="Logout" Disabled="@_navigationPending" FullWidth="true" Class="sf-mfa-logout">
             @Localizer["Mfa.Reenroll.LogoutAndReturn"]
         </MudButton>
     }

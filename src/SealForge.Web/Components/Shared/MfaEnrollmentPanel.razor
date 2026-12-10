@@ -21,10 +21,10 @@
                   Margin="Margin.Dense" Class="mb-4 font-monospace" />
 
     <MudButton Variant="Variant.Outlined" Color="Color.Secondary"
-               OnClick="OnCopyRecoveryCodes" Disabled="@IsVerifying" Class="mb-4" FullWidth="true">
+               OnClick="OnCopyRecoveryCodes" Disabled="@IsVerifying" Class="mb-4 sf-mfa-copy-recovery" FullWidth="true">
         @Localizer["Mfa.Enrollment.CopyRecoveryCode"]
     </MudButton>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OnProceed" Disabled="@IsVerifying" FullWidth="true">
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OnProceed" Disabled="@IsVerifying" FullWidth="true" Class="sf-mfa-proceed">
         @(ContinueButtonText ?? Localizer["Mfa.Enrollment.Continue"])
     </MudButton>
 }
@@ -58,7 +58,7 @@ else
             <MudText Class="font-monospace user-select-all">@Secret</MudText>
         </MudPaper>
         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Secondary"
-                   OnClick="OnCopySecret" Disabled="@IsVerifying" Class="mb-4">
+                   OnClick="OnCopySecret" Disabled="@IsVerifying" Class="mb-4 sf-mfa-copy-secret">
             @Localizer["Mfa.Enrollment.CopySecret"]
         </MudButton>
         <MudLink OnClick="ToggleSecret" Disabled="@IsVerifying" Typo="Typo.body2" Underline="Underline.None"
@@ -82,12 +82,12 @@ else
 
     <div class="d-flex gap-2">
         <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                   OnClick="OnVerify" Disabled="@IsVerifying" FullWidth="true">
+                   OnClick="OnVerify" Disabled="@IsVerifying" FullWidth="true" Class="sf-mfa-verify">
             @(IsVerifying ? Localizer["Common.Verifying"] : Localizer["Mfa.Enrollment.VerifyAndComplete"])
         </MudButton>
         @if (OnStartOver.HasDelegate)
         {
-            <MudButton Variant="Variant.Text" Color="Color.Secondary" OnClick="OnStartOver" Disabled="@IsVerifying" FullWidth="true">
+            <MudButton Variant="Variant.Text" Color="Color.Secondary" OnClick="OnStartOver" Disabled="@IsVerifying" FullWidth="true" Class="sf-mfa-start-over">
                 @Localizer["Mfa.Enrollment.StartOver"]
             </MudButton>
         }

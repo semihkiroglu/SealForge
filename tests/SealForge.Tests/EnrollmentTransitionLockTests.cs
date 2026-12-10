@@ -28,11 +28,11 @@ public sealed class EnrollmentTransitionLockTests
         await using var context = CreateContext();
         var cut = context.Render<MfaReenroll>();
         await Update(cut, "verificationCode", "123456");
-        var oldVerify = FindButton(cut, "Verify & Complete");
+        var oldVerify = FindButton(cut, "sf-mfa-verify");
         await Click(cut, oldVerify);
 
         Assert.Contains("MFA Setup Complete", cut.Markup);
-        var proceed = FindButton(cut, "Sign in again");
+        var proceed = FindButton(cut, "sf-mfa-proceed");
         Assert.False(proceed.Disabled);
         var db = context.Services.GetRequiredService<SealForgeDbContext>();
         var recoveryIds = await db.RecoveryCodes.Select(code => code.Id).ToArrayAsync();
@@ -60,7 +60,7 @@ public sealed class EnrollmentTransitionLockTests
         state.MarkEnrolled(protectedData);
         await db.SaveChangesAsync();
 
-        await Click(cut, FindButton(cut, "Verify & Complete"));
+        await Click(cut, FindButton(cut, "sf-mfa-verify"));
 
         Assert.Contains("MFA is already configured", cut.Markup);
         Assert.Empty(await db.RecoveryCodes.ToListAsync());
@@ -73,9 +73,9 @@ public sealed class EnrollmentTransitionLockTests
     {
         await using var context = CreateContext(enrolled: true);
         var cut = context.Render<MfaReenroll>();
-        var logout = FindButton(cut, "Log Out and Return to Login");
+        var logout = FindButton(cut, "sf-mfa-logout");
         await Click(cut, logout);
-        Assert.True(FindButton(cut, "Log Out and Return to Login").Disabled);
+        Assert.True(FindButton(cut, "sf-mfa-logout").Disabled);
         await Click(cut, logout);
         Assert.Equal(new[] { "/auth/signout" },
             ((PendingNavigation)context.Services.GetRequiredService<NavigationManager>()).Requests);
@@ -88,14 +88,14 @@ public sealed class EnrollmentTransitionLockTests
         var navigation = (PendingNavigation)context.Services.GetRequiredService<NavigationManager>();
         var cut = context.Render<MfaReenroll>();
         await Update(cut, "verificationCode", "123456");
-        await Click(cut, FindButton(cut, "Verify & Complete"));
+        await Click(cut, FindButton(cut, "sf-mfa-verify"));
         navigation.Fail = true;
-        await Click(cut, FindButton(cut, "Sign in again"));
+        await Click(cut, FindButton(cut, "sf-mfa-proceed"));
 
         Assert.Contains("Unable to start navigation", cut.Markup);
-        Assert.False(FindButton(cut, "Sign in again").Disabled);
+        Assert.False(FindButton(cut, "sf-mfa-proceed").Disabled);
         navigation.Fail = false;
-        await Click(cut, FindButton(cut, "Sign in again"));
+        await Click(cut, FindButton(cut, "sf-mfa-proceed"));
         Assert.Single(navigation.Requests);
     }
 
@@ -106,12 +106,13 @@ public sealed class EnrollmentTransitionLockTests
         var cut = context.Render<MfaEnrollmentPanel>(parameters => parameters
             .Add(panel => panel.IsVerifying, true)
             .Add(panel => panel.OnStartOver, () => { }));
-        Assert.True(FindButton(cut, "Start Over").Disabled);
+        Assert.True(FindButton(cut, "sf-mfa-start-over").Disabled);
     }
 
-    private static MudButton FindButton<T>(IRenderedComponent<T> cut, string text) where T : ComponentBase
+    private static MudButton FindButton<T>(IRenderedComponent<T> cut, string cssClass) where T : ComponentBase
         => cut.FindComponents<MudButton>().Single(button =>
-            button.Find("span.mud-button-label").TextContent.Trim() == text).Instance;
+            (button.Instance.Class ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Contains(cssClass, StringComparer.Ordinal)).Instance;
 
     private static Task Click<T>(IRenderedComponent<T> cut, MudButton button) where T : ComponentBase
         => cut.InvokeAsync(() => button.OnClick.InvokeAsync());
