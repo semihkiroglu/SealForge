@@ -51,7 +51,7 @@
             <MudAutocomplete T="LimitKindOption" @bind-Value="kindFilter" Label="@Localizer["AdminLoginLimit.LimitKind"]"
                              Variant="Variant.Outlined" Class="sf-filter-field"
                              SearchFunc="SearchLimitKinds"
-                             ToStringFunc="@(option => option?.Label ?? string.Empty)"
+                             ToStringFunc="@(option => option is null ? string.Empty : KindLabel(option.Kind))"
                              Clearable="true" CoerceValue="false" ResetValueOnEmptyText="true"
                              OpenOnFocus="true" />
             <MudButton Variant="Variant.Text" Color="Color.Default"
@@ -89,7 +89,7 @@ else
                 </HeaderContent>
                 <RowTemplate Context="entry">
                     <MudTd DataLabel="@Localizer["AdminLoginLimit.RateLimitType"]">@GetKindLabel(entry.Kind)</MudTd>
-                    <MudTd DataLabel="@Localizer["AdminLoginLimit.LimitKind"]">@LimitKindOption.LabelFor(entry.Kind)</MudTd>
+                    <MudTd DataLabel="@Localizer["AdminLoginLimit.LimitKind"]">@KindLabel(entry.Kind)</MudTd>
                     <MudTd DataLabel="@Localizer["AdminLoginLimit.Column.Key"]"><MudText Typo="Typo.body2"><code>@entry.Key</code></MudText></MudTd>
                     <MudTd DataLabel="@Localizer["AdminLoginLimit.Column.Count"]">@entry.FailureCount</MudTd>
                     <MudTd DataLabel="@Localizer["AdminLoginLimit.Column.BlockedUntil"]">@DisplayTimeZone.Format(entry.BlockedUntil)</MudTd>
@@ -190,13 +190,16 @@ else
             _ => true,
         };
 
+    private string KindLabel(RateLimitKind? kind) =>
+        Localizer[LimitKindOption.LabelKeyFor(kind)].Value;
+
     private Task<IEnumerable<LimitKindOption>> SearchLimitKinds(
         string value, CancellationToken cancellationToken)
     {
         var term = value?.Trim() ?? string.Empty;
         IEnumerable<LimitKindOption> matches = LimitKindOption.Options
             .Where(option => option.Kind is null || TypeMatches(option.Kind.Value))
-            .Where(option => option.Label.Contains(term, StringComparison.OrdinalIgnoreCase));
+            .Where(option => KindLabel(option.Kind).Contains(term, StringComparison.OrdinalIgnoreCase));
         return Task.FromResult(matches);
     }
 

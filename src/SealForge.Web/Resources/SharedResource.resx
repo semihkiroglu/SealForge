@@ -4156,4 +4156,19 @@
   <data name="Profile.Language.Description" xml:space="preserve">
     <value>Choose the language for the admin interface. The preference is stored in this browser.</value>
   </data>
+  <data name="AdminLoginLimit.Kind.AllKinds" xml:space="preserve">
+    <value>All kinds</value>
+  </data>
+  <data name="AdminLoginLimit.Kind.LoginIp" xml:space="preserve">
+    <value>Login · IP</value>
+  </data>
+  <data name="AdminLoginLimit.Kind.LoginUsername" xml:space="preserve">
+    <value>Login · Username</value>
+  </data>
+  <data name="AdminLoginLimit.Kind.PasswordResetConsume" xml:space="preserve">
+    <value>Password Reset · Code use</value>
+  </data>
+  <data name="AdminLoginLimit.Kind.PasswordResetGenerate" xml:space="preserve">
+    <value>Password Reset · Code creation</value>
+  </data>
 </root>

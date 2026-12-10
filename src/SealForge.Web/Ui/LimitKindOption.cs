@@ -19,6 +19,13 @@ public sealed record LimitKindOption(RateLimitKind? Kind, string Label)
         new(RateLimitKind.PasswordResetGenerate, "Password Reset · Code creation"),
     ];
 
-    public static string LabelFor(RateLimitKind kind) =>
-        Options.FirstOrDefault(option => option.Kind == kind)?.Label ?? kind.ToString();
+    public static string LabelKeyFor(RateLimitKind? kind) => kind switch
+    {
+        null => "AdminLoginLimit.Kind.AllKinds",
+        RateLimitKind.LoginIp => "AdminLoginLimit.Kind.LoginIp",
+        RateLimitKind.LoginUsername => "AdminLoginLimit.Kind.LoginUsername",
+        RateLimitKind.PasswordResetConsume => "AdminLoginLimit.Kind.PasswordResetConsume",
+        RateLimitKind.PasswordResetGenerate => "AdminLoginLimit.Kind.PasswordResetGenerate",
+        _ => "Common.Unknown"
+    };
 }

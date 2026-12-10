@@ -4149,4 +4149,19 @@
   <data name="Profile.Language.Description" xml:space="preserve">
     <value>Yönetici arayüzü için dili seçin. Tercih bu tarayıcıda saklanır.</value>
   </data>
+  <data name="AdminLoginLimit.Kind.AllKinds" xml:space="preserve">
+    <value>Tüm türler</value>
+  </data>
+  <data name="AdminLoginLimit.Kind.LoginIp" xml:space="preserve">
+    <value>Giriş · IP</value>
+  </data>
+  <data name="AdminLoginLimit.Kind.LoginUsername" xml:space="preserve">
+    <value>Giriş · Kullanıcı adı</value>
+  </data>
+  <data name="AdminLoginLimit.Kind.PasswordResetConsume" xml:space="preserve">
+    <value>Parola Sıfırlama · Kod kullanımı</value>
+  </data>
+  <data name="AdminLoginLimit.Kind.PasswordResetGenerate" xml:space="preserve">
+    <value>Parola Sıfırlama · Kod oluşturma</value>
+  </data>
 </root>
