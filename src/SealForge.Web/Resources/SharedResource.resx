@@ -2671,4 +2671,379 @@
   <data name="AdminClients.IpAllowlist" xml:space="preserve">
     <value>IP Allowlist</value>
   </data>
+  <data name="AdminUsers.AdminAlreadyInState" xml:space="preserve">
+    <value>Admin role was already in the requested state.</value>
+  </data>
+  <data name="AdminUsers.AdminGranted" xml:space="preserve">
+    <value>Admin role granted successfully.</value>
+  </data>
+  <data name="AdminUsers.AdminIdentityUnknown" xml:space="preserve">
+    <value>Could not determine your admin identity.</value>
+  </data>
+  <data name="AdminUsers.AdminRevoked" xml:space="preserve">
+    <value>Admin role revoked successfully.</value>
+  </data>
+  <data name="AdminUsers.Administrator" xml:space="preserve">
+    <value>Administrator</value>
+  </data>
+  <data name="AdminUsers.AdministratorRole" xml:space="preserve">
+    <value>Administrator role</value>
+  </data>
+  <data name="AdminUsers.AllRealms" xml:space="preserve">
+    <value>All realms</value>
+  </data>
+  <data name="AdminUsers.AlreadyInState" xml:space="preserve">
+    <value>User was already in the requested state.</value>
+  </data>
+  <data name="AdminUsers.AuthenticationRealm" xml:space="preserve">
+    <value>Authentication Realm</value>
+  </data>
+  <data name="AdminUsers.CloseConfirmationDialog" xml:space="preserve">
+    <value>Close confirmation dialog</value>
+  </data>
+  <data name="AdminUsers.CloseCreateDialog" xml:space="preserve">
+    <value>Close create user dialog</value>
+  </data>
+  <data name="AdminUsers.CloseDeleteDialog" xml:space="preserve">
+    <value>Close delete user dialog</value>
+  </data>
+  <data name="AdminUsers.CloseDetails" xml:space="preserve">
+    <value>Close user details</value>
+  </data>
+  <data name="AdminUsers.CloseEditDialog" xml:space="preserve">
+    <value>Close edit user dialog</value>
+  </data>
+  <data name="AdminUsers.CloseGeneratedPasswordDialog" xml:space="preserve">
+    <value>Close generated password dialog</value>
+  </data>
+  <data name="AdminUsers.CloseResetCodeDialog" xml:space="preserve">
+    <value>Close reset code dialog</value>
+  </data>
+  <data name="AdminUsers.CodeCopied" xml:space="preserve">
+    <value>Code copied to clipboard.</value>
+  </data>
+  <data name="AdminUsers.CodeCopyFailed" xml:space="preserve">
+    <value>Could not copy automatically — please copy it manually.</value>
+  </data>
+  <data name="AdminUsers.ConfirmMfaPrompt" xml:space="preserve">
+    <value>Are you sure you want to reset MFA for {0}?</value>
+  </data>
+  <data name="AdminUsers.ConfirmPasswordRequired" xml:space="preserve">
+    <value>Confirm Password *</value>
+  </data>
+  <data name="AdminUsers.ConfirmPasswordWithoutPassword" xml:space="preserve">
+    <value>Enter the initial password first or leave confirmation blank.</value>
+  </data>
+  <data name="AdminUsers.ConfirmTitle" xml:space="preserve">
+    <value>Confirm {0}</value>
+  </data>
+  <data name="AdminUsers.CreateFailed" xml:space="preserve">
+    <value>User creation failed.</value>
+  </data>
+  <data name="AdminUsers.CreateFailedFormat" xml:space="preserve">
+    <value>User creation failed: {0}</value>
+  </data>
+  <data name="AdminUsers.CreateTitle" xml:space="preserve">
+    <value>Create User</value>
+  </data>
+  <data name="AdminUsers.Created" xml:space="preserve">
+    <value>User created successfully.</value>
+  </data>
+  <data name="AdminUsers.CreatedTitle" xml:space="preserve">
+    <value>User Created</value>
+  </data>
+  <data name="AdminUsers.DeleteFailed" xml:space="preserve">
+    <value>The user could not be deleted.</value>
+  </data>
+  <data name="AdminUsers.DeleteTitle" xml:space="preserve">
+    <value>Delete User</value>
+  </data>
+  <data name="AdminUsers.DeleteWarning" xml:space="preserve">
+    <value>Access and existing sessions will be revoked. Audit and signing history will be preserved. The username can be added again as a new account with no previous permissions or MFA enrollment. Owned clients will not be revoked or transferred to the new account.</value>
+  </data>
+  <data name="AdminUsers.Deleted" xml:space="preserve">
+    <value>User deleted successfully.</value>
+  </data>
+  <data name="AdminUsers.Description" xml:space="preserve">
+    <value>Manage user access, roles, and MFA enrollment.</value>
+  </data>
+  <data name="AdminUsers.DetailsTitle" xml:space="preserve">
+    <value>User Details</value>
+  </data>
+  <data name="AdminUsers.DirectPermissionsHelper" xml:space="preserve">
+    <value>Granted directly to this user. Permissions held by clients they own are separate and appear in each client's details.</value>
+  </data>
+  <data name="AdminUsers.DirectSigningPermissions" xml:space="preserve">
+    <value>Direct signing permissions</value>
+  </data>
+  <data name="AdminUsers.DirectoryLookupRequired" xml:space="preserve">
+    <value>Look up the directory account before creating this user.</value>
+  </data>
+  <data name="AdminUsers.DisableUser" xml:space="preserve">
+    <value>Disable User</value>
+  </data>
+  <data name="AdminUsers.DisabledSuccess" xml:space="preserve">
+    <value>User disabled successfully.</value>
+  </data>
+  <data name="AdminUsers.DisplayNameDirectoryHelper" xml:space="preserve">
+    <value>Filled from the directory lookup.</value>
+  </data>
+  <data name="AdminUsers.DisplayNameRequired" xml:space="preserve">
+    <value>Display name is required.</value>
+  </data>
+  <data name="AdminUsers.DisplayNameTooLong" xml:space="preserve">
+    <value>Display name must not exceed 255 characters.</value>
+  </data>
+  <data name="AdminUsers.DistinguishedName" xml:space="preserve">
+    <value>Distinguished Name</value>
+  </data>
+  <data name="AdminUsers.DistinguishedNameHelper" xml:space="preserve">
+    <value>Filled from the directory lookup. A DN that does not match the directory account blocks sign-in.</value>
+  </data>
+  <data name="AdminUsers.EditTitle" xml:space="preserve">
+    <value>Edit User</value>
+  </data>
+  <data name="AdminUsers.Empty.Filtered" xml:space="preserve">
+    <value>No users match the selected filters.</value>
+  </data>
+  <data name="AdminUsers.Empty.None" xml:space="preserve">
+    <value>No users found.</value>
+  </data>
+  <data name="AdminUsers.EnableUser" xml:space="preserve">
+    <value>Enable User</value>
+  </data>
+  <data name="AdminUsers.EnabledSuccess" xml:space="preserve">
+    <value>User enabled successfully.</value>
+  </data>
+  <data name="AdminUsers.Enrolled" xml:space="preserve">
+    <value>Enrolled</value>
+  </data>
+  <data name="AdminUsers.FreshMfaRequired" xml:space="preserve">
+    <value>Fresh MFA verification is required before this operation.</value>
+  </data>
+  <data name="AdminUsers.InitialPassword" xml:space="preserve">
+    <value>Initial Password</value>
+  </data>
+  <data name="AdminUsers.InitialPasswordFor" xml:space="preserve">
+    <value>Initial password for {0}:</value>
+  </data>
+  <data name="AdminUsers.InitialPasswordHelper" xml:space="preserve">
+    <value>At least 12 characters. Leave blank to generate a password that is shown once for you to hand over.</value>
+  </data>
+  <data name="AdminUsers.InitialPasswordHint" xml:space="preserve">
+    <value>The user signs in with this password, then enrolls MFA.</value>
+  </data>
+  <data name="AdminUsers.InitialPasswordWarning" xml:space="preserve">
+    <value>This password is shown once. Give it to the user now — it cannot be retrieved later.</value>
+  </data>
+  <data name="AdminUsers.LastActivityUpdated" xml:space="preserve">
+    <value>Last activity / updated</value>
+  </data>
+  <data name="AdminUsers.LastUpdated" xml:space="preserve">
+    <value>Last Updated</value>
+  </data>
+  <data name="AdminUsers.LdapLookupFailed" xml:space="preserve">
+    <value>The LDAP directory lookup failed. Please try again.</value>
+  </data>
+  <data name="AdminUsers.LdapResolveFailed" xml:space="preserve">
+    <value>The LDAP directory account could not be resolved.</value>
+  </data>
+  <data name="AdminUsers.LocalUsernameHelper" xml:space="preserve">
+    <value>This is the local realm login name.</value>
+  </data>
+  <data name="AdminUsers.LookupDirectoryAccount" xml:space="preserve">
+    <value>Look up directory account</value>
+  </data>
+  <data name="AdminUsers.MakeAdmin" xml:space="preserve">
+    <value>Make Admin</value>
+  </data>
+  <data name="AdminUsers.MfaAction" xml:space="preserve">
+    <value>MFA action</value>
+  </data>
+  <data name="AdminUsers.MfaAction.Create" xml:space="preserve">
+    <value>creating this user</value>
+  </data>
+  <data name="AdminUsers.MfaAction.Delete" xml:space="preserve">
+    <value>deleting this user</value>
+  </data>
+  <data name="AdminUsers.MfaAction.Disable" xml:space="preserve">
+    <value>disabling this user</value>
+  </data>
+  <data name="AdminUsers.MfaAction.Enable" xml:space="preserve">
+    <value>enabling this user</value>
+  </data>
+  <data name="AdminUsers.MfaAction.GrantAdmin" xml:space="preserve">
+    <value>granting administrator access</value>
+  </data>
+  <data name="AdminUsers.MfaAction.ResetPassword" xml:space="preserve">
+    <value>generating a password reset code</value>
+  </data>
+  <data name="AdminUsers.MfaAction.RevokeAdmin" xml:space="preserve">
+    <value>revoking administrator access</value>
+  </data>
+  <data name="AdminUsers.MfaAction.Sync" xml:space="preserve">
+    <value>syncing this LDAP user</value>
+  </data>
+  <data name="AdminUsers.MfaAction.Update" xml:space="preserve">
+    <value>updating this user</value>
+  </data>
+  <data name="AdminUsers.MfaEnrolled" xml:space="preserve">
+    <value>MFA Enrolled</value>
+  </data>
+  <data name="AdminUsers.MfaOperationFailed" xml:space="preserve">
+    <value>The MFA management operation could not be completed.</value>
+  </data>
+  <data name="AdminUsers.MfaRequiredNotice" xml:space="preserve">
+    <value>MFA enrollment is required on first login.</value>
+  </data>
+  <data name="AdminUsers.MfaResetSuccess" xml:space="preserve">
+    <value>MFA was reset successfully. The user must re-enroll TOTP and receive a new recovery code after signing in with their password.</value>
+  </data>
+  <data name="AdminUsers.MfaTitle" xml:space="preserve">
+    <value>MFA</value>
+  </data>
+  <data name="AdminUsers.MfaUnavailable" xml:space="preserve">
+    <value>MFA state is not available for this user.</value>
+  </data>
+  <data name="AdminUsers.NoDirectPermissions" xml:space="preserve">
+    <value>No direct signing permissions. Access is granted only through an explicit certificate permission.</value>
+  </data>
+  <data name="AdminUsers.NoOwnedClients" xml:space="preserve">
+    <value>This user does not own any clients.</value>
+  </data>
+  <data name="AdminUsers.NotAvailable" xml:space="preserve">
+    <value>Not available</value>
+  </data>
+  <data name="AdminUsers.NotFound" xml:space="preserve">
+    <value>The selected user could not be found.</value>
+  </data>
+  <data name="AdminUsers.OperationFailed" xml:space="preserve">
+    <value>Operation failed.</value>
+  </data>
+  <data name="AdminUsers.OwnedClients" xml:space="preserve">
+    <value>Owned clients</value>
+  </data>
+  <data name="AdminUsers.OwnedClientsHelper" xml:space="preserve">
+    <value>Ownership is accountability metadata. It grants no signing authority and does not affect these clients when the user is disabled.</value>
+  </data>
+  <data name="AdminUsers.PageTitle" xml:space="preserve">
+    <value>Users — SealForge</value>
+  </data>
+  <data name="AdminUsers.PasswordDirectoryOwned" xml:space="preserve">
+    <value>SealForge does not manage this password. The directory for this realm owns it.</value>
+  </data>
+  <data name="AdminUsers.PasswordManagedDirectory" xml:space="preserve">
+    <value>Managed by the directory for this realm.</value>
+  </data>
+  <data name="AdminUsers.PasswordManagedLocal" xml:space="preserve">
+    <value>Managed by SealForge.</value>
+  </data>
+  <data name="AdminUsers.PasswordManagement" xml:space="preserve">
+    <value>Password Management</value>
+  </data>
+  <data name="AdminUsers.PasswordResetPage" xml:space="preserve">
+    <value>Password Reset page</value>
+  </data>
+  <data name="AdminUsers.RecoveryReenrollRequired" xml:space="preserve">
+    <value>Recovery Re-enroll Required</value>
+  </data>
+  <data name="AdminUsers.ResetCodeDescription" xml:space="preserve">
+    <value>Issue a one-time code so this user can choose a new password. The code is shown once and expires after 30 minutes.</value>
+  </data>
+  <data name="AdminUsers.ResetCodeExpiry" xml:space="preserve">
+    <value>This code expires in 30 minutes and can only be used once. Share it with the user through a secure channel.</value>
+  </data>
+  <data name="AdminUsers.ResetCodeFailedFormat" xml:space="preserve">
+    <value>Failed to generate reset code: {0}</value>
+  </data>
+  <data name="AdminUsers.ResetCodeFor" xml:space="preserve">
+    <value>Reset code for {0}:</value>
+  </data>
+  <data name="AdminUsers.ResetCodeInstructionPrefix" xml:space="preserve">
+    <value>The user opens the</value>
+  </data>
+  <data name="AdminUsers.ResetCodeInstructionSuffix" xml:space="preserve">
+    <value>, enters this code, and chooses a new password.</value>
+  </data>
+  <data name="AdminUsers.ResetCodeTitle" xml:space="preserve">
+    <value>Password Reset Code Generated</value>
+  </data>
+  <data name="AdminUsers.ResetCodeWarning" xml:space="preserve">
+    <value>This code will only be shown once. Copy it now — it cannot be retrieved later.</value>
+  </data>
+  <data name="AdminUsers.ResetMfa" xml:space="preserve">
+    <value>Reset MFA</value>
+  </data>
+  <data name="AdminUsers.ResetMfaImpact" xml:space="preserve">
+    <value>This deletes the TOTP secret and the recovery code. The user must re-enroll TOTP and receive a new recovery code after signing in with their password.</value>
+  </data>
+  <data name="AdminUsers.ResetRequired" xml:space="preserve">
+    <value>Reset Required</value>
+  </data>
+  <data name="AdminUsers.RevokeAdmin" xml:space="preserve">
+    <value>Revoke Admin</value>
+  </data>
+  <data name="AdminUsers.Role" xml:space="preserve">
+    <value>Role</value>
+  </data>
+  <data name="AdminUsers.SearchPlaceholder" xml:space="preserve">
+    <value>Display name or username</value>
+  </data>
+  <data name="AdminUsers.SelectLdapRealm" xml:space="preserve">
+    <value>Select an LDAP realm first.</value>
+  </data>
+  <data name="AdminUsers.SelfMfaWarning" xml:space="preserve">
+    <value>This action applies to your own administrator account. You will be signed out immediately after it completes and must sign in again.</value>
+  </data>
+  <data name="AdminUsers.SyncFromRealm" xml:space="preserve">
+    <value>Sync from realm</value>
+  </data>
+  <data name="AdminUsers.SyncingLdap" xml:space="preserve">
+    <value>Syncing LDAP user…</value>
+  </data>
+  <data name="AdminUsers.SyncingLdapAria" xml:space="preserve">
+    <value>Syncing LDAP user</value>
+  </data>
+  <data name="AdminUsers.SyncingLdapDetail" xml:space="preserve">
+    <value>Reading the directory and updating this identity.</value>
+  </data>
+  <data name="AdminUsers.Tab.ClientsPermissions" xml:space="preserve">
+    <value>Clients &amp; Permissions</value>
+  </data>
+  <data name="AdminUsers.Tab.Info" xml:space="preserve">
+    <value>User Info</value>
+  </data>
+  <data name="AdminUsers.Tab.PasswordMfa" xml:space="preserve">
+    <value>Password &amp; MFA</value>
+  </data>
+  <data name="AdminUsers.UpdateFailed" xml:space="preserve">
+    <value>User details could not be updated.</value>
+  </data>
+  <data name="AdminUsers.Updated" xml:space="preserve">
+    <value>User details updated successfully.</value>
+  </data>
+  <data name="AdminUsers.UsernameChangeWarning" xml:space="preserve">
+    <value>Changing your own username signs you out and requires a new sign-in.</value>
+  </data>
+  <data name="AdminUsers.UsernameTooLong" xml:space="preserve">
+    <value>Username must not exceed 255 characters.</value>
+  </data>
+  <data name="Common.CloseDialogAria" xml:space="preserve">
+    <value>Close {0} dialog</value>
+  </data>
+  <data name="Common.Confirm" xml:space="preserve">
+    <value>Confirm</value>
+  </data>
+  <data name="Common.ConfirmActionTitle" xml:space="preserve">
+    <value>Confirm action</value>
+  </data>
+  <data name="Common.Saving" xml:space="preserve">
+    <value>Saving…</value>
+  </data>
+  <data name="Common.Working" xml:space="preserve">
+    <value>Working…</value>
+  </data>
+  <data name="AdminUsers.AuthenticationRealmRequired" xml:space="preserve">
+    <value>Authentication Realm *</value>
+  </data>
 </root>

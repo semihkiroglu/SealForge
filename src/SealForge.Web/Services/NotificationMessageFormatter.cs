@@ -68,8 +68,8 @@ public sealed class NotificationMessageFormatter(IStringLocalizer<SharedResource
             {
                 var detail = searchText[localized.Length..]
                     .TrimStart(':', ' ', '–', '-', '	');
-                if (detail.Length > 0)
-                    matches.Add(new(prefix.Status, detail));
+                // "prefix:" with no filename still selects that status.
+                matches.Add(new(prefix.Status, detail.Length > 0 ? detail : null));
             }
         }
         return matches;

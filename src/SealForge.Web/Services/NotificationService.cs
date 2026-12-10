@@ -193,7 +193,7 @@ public sealed class NotificationService(
                 (entry.JobStatus != null && localizedStatuses.Contains(entry.JobStatus.Value)) ||
                 (detailedStatus != null && detail != null &&
                  entry.JobStatus == detailedStatus &&
-                 entry.Message.ToLower().Contains(detail)));
+                 entry.Message.ToLower().Contains(": " + detail)));
         }
         if (filter.IsRead.HasValue)
             query = query.Where(entry => (entry.ReadAt != null) == filter.IsRead.Value);

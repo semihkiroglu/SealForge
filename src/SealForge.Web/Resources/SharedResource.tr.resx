@@ -2664,4 +2664,379 @@
   <data name="AdminClients.IpAllowlist" xml:space="preserve">
     <value>IP İzin Listesi</value>
   </data>
+  <data name="AdminUsers.AdminAlreadyInState" xml:space="preserve">
+    <value>Yönetici rolü istenen durumdaydı.</value>
+  </data>
+  <data name="AdminUsers.AdminGranted" xml:space="preserve">
+    <value>Yönetici rolü başarıyla verildi.</value>
+  </data>
+  <data name="AdminUsers.AdminIdentityUnknown" xml:space="preserve">
+    <value>Yönetici kimliğiniz belirlenemedi.</value>
+  </data>
+  <data name="AdminUsers.AdminRevoked" xml:space="preserve">
+    <value>Yönetici rolü başarıyla kaldırıldı.</value>
+  </data>
+  <data name="AdminUsers.Administrator" xml:space="preserve">
+    <value>Yönetici</value>
+  </data>
+  <data name="AdminUsers.AdministratorRole" xml:space="preserve">
+    <value>Yönetici rolü</value>
+  </data>
+  <data name="AdminUsers.AllRealms" xml:space="preserve">
+    <value>Tüm bölgeler</value>
+  </data>
+  <data name="AdminUsers.AlreadyInState" xml:space="preserve">
+    <value>Kullanıcı istenen durumdaydı.</value>
+  </data>
+  <data name="AdminUsers.AuthenticationRealm" xml:space="preserve">
+    <value>Kimlik Doğrulama Bölgesi</value>
+  </data>
+  <data name="AdminUsers.CloseConfirmationDialog" xml:space="preserve">
+    <value>Onay iletişim kutusunu kapat</value>
+  </data>
+  <data name="AdminUsers.CloseCreateDialog" xml:space="preserve">
+    <value>Kullanıcı oluşturma iletişim kutusunu kapat</value>
+  </data>
+  <data name="AdminUsers.CloseDeleteDialog" xml:space="preserve">
+    <value>Kullanıcı silme iletişim kutusunu kapat</value>
+  </data>
+  <data name="AdminUsers.CloseDetails" xml:space="preserve">
+    <value>Kullanıcı ayrıntılarını kapat</value>
+  </data>
+  <data name="AdminUsers.CloseEditDialog" xml:space="preserve">
+    <value>Kullanıcı düzenleme iletişim kutusunu kapat</value>
+  </data>
+  <data name="AdminUsers.CloseGeneratedPasswordDialog" xml:space="preserve">
+    <value>Oluşturulan parola iletişim kutusunu kapat</value>
+  </data>
+  <data name="AdminUsers.CloseResetCodeDialog" xml:space="preserve">
+    <value>Sıfırlama kodu iletişim kutusunu kapat</value>
+  </data>
+  <data name="AdminUsers.CodeCopied" xml:space="preserve">
+    <value>Kod panoya kopyalandı.</value>
+  </data>
+  <data name="AdminUsers.CodeCopyFailed" xml:space="preserve">
+    <value>Otomatik kopyalanamadı — lütfen elle kopyalayın.</value>
+  </data>
+  <data name="AdminUsers.ConfirmMfaPrompt" xml:space="preserve">
+    <value>{0} için MFA'yı sıfırlamak istediğinizden emin misiniz?</value>
+  </data>
+  <data name="AdminUsers.ConfirmPasswordRequired" xml:space="preserve">
+    <value>Parolayı Onayla *</value>
+  </data>
+  <data name="AdminUsers.ConfirmPasswordWithoutPassword" xml:space="preserve">
+    <value>Önce ilk parolayı girin veya onay alanını boş bırakın.</value>
+  </data>
+  <data name="AdminUsers.ConfirmTitle" xml:space="preserve">
+    <value>{0} işlemini onayla</value>
+  </data>
+  <data name="AdminUsers.CreateFailed" xml:space="preserve">
+    <value>Kullanıcı oluşturma başarısız oldu.</value>
+  </data>
+  <data name="AdminUsers.CreateFailedFormat" xml:space="preserve">
+    <value>Kullanıcı oluşturma başarısız oldu: {0}</value>
+  </data>
+  <data name="AdminUsers.CreateTitle" xml:space="preserve">
+    <value>Kullanıcı Oluştur</value>
+  </data>
+  <data name="AdminUsers.Created" xml:space="preserve">
+    <value>Kullanıcı başarıyla oluşturuldu.</value>
+  </data>
+  <data name="AdminUsers.CreatedTitle" xml:space="preserve">
+    <value>Kullanıcı Oluşturuldu</value>
+  </data>
+  <data name="AdminUsers.DeleteFailed" xml:space="preserve">
+    <value>Kullanıcı silinemedi.</value>
+  </data>
+  <data name="AdminUsers.DeleteTitle" xml:space="preserve">
+    <value>Kullanıcıyı Sil</value>
+  </data>
+  <data name="AdminUsers.DeleteWarning" xml:space="preserve">
+    <value>Erişim ve mevcut oturumlar iptal edilir. Denetim ve imzalama geçmişi korunur. Kullanıcı adı, önceki izinler ve MFA kaydı olmadan yeni bir hesap olarak yeniden eklenebilir. Sahip olunan istemciler iptal edilmez veya yeni hesaba aktarılmaz.</value>
+  </data>
+  <data name="AdminUsers.Deleted" xml:space="preserve">
+    <value>Kullanıcı başarıyla silindi.</value>
+  </data>
+  <data name="AdminUsers.Description" xml:space="preserve">
+    <value>Kullanıcı erişimini, rolleri ve MFA kaydını yönetin.</value>
+  </data>
+  <data name="AdminUsers.DetailsTitle" xml:space="preserve">
+    <value>Kullanıcı Ayrıntıları</value>
+  </data>
+  <data name="AdminUsers.DirectPermissionsHelper" xml:space="preserve">
+    <value>Doğrudan bu kullanıcıya verilir. Sahip olduğu istemcilerde bulunan izinler ayrıdır ve her istemcinin ayrıntılarında görünür.</value>
+  </data>
+  <data name="AdminUsers.DirectSigningPermissions" xml:space="preserve">
+    <value>Doğrudan imzalama izinleri</value>
+  </data>
+  <data name="AdminUsers.DirectoryLookupRequired" xml:space="preserve">
+    <value>Bu kullanıcıyı oluşturmadan önce dizin hesabını arayın.</value>
+  </data>
+  <data name="AdminUsers.DisableUser" xml:space="preserve">
+    <value>Kullanıcıyı Devre Dışı Bırak</value>
+  </data>
+  <data name="AdminUsers.DisabledSuccess" xml:space="preserve">
+    <value>Kullanıcı başarıyla devre dışı bırakıldı.</value>
+  </data>
+  <data name="AdminUsers.DisplayNameDirectoryHelper" xml:space="preserve">
+    <value>Dizin aramasından doldurulur.</value>
+  </data>
+  <data name="AdminUsers.DisplayNameRequired" xml:space="preserve">
+    <value>Görünen ad gerekli.</value>
+  </data>
+  <data name="AdminUsers.DisplayNameTooLong" xml:space="preserve">
+    <value>Görünen ad 255 karakteri aşmamalıdır.</value>
+  </data>
+  <data name="AdminUsers.DistinguishedName" xml:space="preserve">
+    <value>Ayırt Edici Ad</value>
+  </data>
+  <data name="AdminUsers.DistinguishedNameHelper" xml:space="preserve">
+    <value>Dizin aramasından doldurulur. Dizin hesabıyla eşleşmeyen bir DN oturum açmayı engeller.</value>
+  </data>
+  <data name="AdminUsers.EditTitle" xml:space="preserve">
+    <value>Kullanıcıyı Düzenle</value>
+  </data>
+  <data name="AdminUsers.Empty.Filtered" xml:space="preserve">
+    <value>Seçili filtrelerle eşleşen kullanıcı yok.</value>
+  </data>
+  <data name="AdminUsers.Empty.None" xml:space="preserve">
+    <value>Kullanıcı bulunamadı.</value>
+  </data>
+  <data name="AdminUsers.EnableUser" xml:space="preserve">
+    <value>Kullanıcıyı Etkinleştir</value>
+  </data>
+  <data name="AdminUsers.EnabledSuccess" xml:space="preserve">
+    <value>Kullanıcı başarıyla etkinleştirildi.</value>
+  </data>
+  <data name="AdminUsers.Enrolled" xml:space="preserve">
+    <value>Kayıtlı</value>
+  </data>
+  <data name="AdminUsers.FreshMfaRequired" xml:space="preserve">
+    <value>Bu işlemden önce güncel MFA doğrulaması gerekli.</value>
+  </data>
+  <data name="AdminUsers.InitialPassword" xml:space="preserve">
+    <value>İlk Parola</value>
+  </data>
+  <data name="AdminUsers.InitialPasswordFor" xml:space="preserve">
+    <value>{0} için ilk parola:</value>
+  </data>
+  <data name="AdminUsers.InitialPasswordHelper" xml:space="preserve">
+    <value>En az 12 karakter. Devretmek üzere size bir kez gösterilecek bir parola oluşturmak için boş bırakın.</value>
+  </data>
+  <data name="AdminUsers.InitialPasswordHint" xml:space="preserve">
+    <value>Kullanıcı bu parolayla oturum açar ve ardından MFA kaydını yapar.</value>
+  </data>
+  <data name="AdminUsers.InitialPasswordWarning" xml:space="preserve">
+    <value>Bu parola bir kez gösterilir. Şimdi kullanıcıya verin — daha sonra alınamaz.</value>
+  </data>
+  <data name="AdminUsers.LastActivityUpdated" xml:space="preserve">
+    <value>Son etkinlik / güncelleme</value>
+  </data>
+  <data name="AdminUsers.LastUpdated" xml:space="preserve">
+    <value>Son Güncelleme</value>
+  </data>
+  <data name="AdminUsers.LdapLookupFailed" xml:space="preserve">
+    <value>LDAP dizin araması başarısız oldu. Lütfen tekrar deneyin.</value>
+  </data>
+  <data name="AdminUsers.LdapResolveFailed" xml:space="preserve">
+    <value>LDAP dizin hesabı çözümlenemedi.</value>
+  </data>
+  <data name="AdminUsers.LocalUsernameHelper" xml:space="preserve">
+    <value>Bu, yerel bölgenin oturum açma adıdır.</value>
+  </data>
+  <data name="AdminUsers.LookupDirectoryAccount" xml:space="preserve">
+    <value>Dizin hesabını ara</value>
+  </data>
+  <data name="AdminUsers.MakeAdmin" xml:space="preserve">
+    <value>Yönetici Yap</value>
+  </data>
+  <data name="AdminUsers.MfaAction" xml:space="preserve">
+    <value>MFA işlemi</value>
+  </data>
+  <data name="AdminUsers.MfaAction.Create" xml:space="preserve">
+    <value>bu kullanıcıyı oluşturma</value>
+  </data>
+  <data name="AdminUsers.MfaAction.Delete" xml:space="preserve">
+    <value>bu kullanıcıyı silme</value>
+  </data>
+  <data name="AdminUsers.MfaAction.Disable" xml:space="preserve">
+    <value>bu kullanıcıyı devre dışı bırakma</value>
+  </data>
+  <data name="AdminUsers.MfaAction.Enable" xml:space="preserve">
+    <value>bu kullanıcıyı etkinleştirme</value>
+  </data>
+  <data name="AdminUsers.MfaAction.GrantAdmin" xml:space="preserve">
+    <value>yönetici erişimi verme</value>
+  </data>
+  <data name="AdminUsers.MfaAction.ResetPassword" xml:space="preserve">
+    <value>parola sıfırlama kodu oluşturma</value>
+  </data>
+  <data name="AdminUsers.MfaAction.RevokeAdmin" xml:space="preserve">
+    <value>yönetici erişimini kaldırma</value>
+  </data>
+  <data name="AdminUsers.MfaAction.Sync" xml:space="preserve">
+    <value>bu LDAP kullanıcısını eşitleme</value>
+  </data>
+  <data name="AdminUsers.MfaAction.Update" xml:space="preserve">
+    <value>bu kullanıcıyı güncelleme</value>
+  </data>
+  <data name="AdminUsers.MfaEnrolled" xml:space="preserve">
+    <value>MFA Kayıtlı</value>
+  </data>
+  <data name="AdminUsers.MfaOperationFailed" xml:space="preserve">
+    <value>MFA yönetim işlemi tamamlanamadı.</value>
+  </data>
+  <data name="AdminUsers.MfaRequiredNotice" xml:space="preserve">
+    <value>İlk oturum açılışında MFA kaydı zorunludur.</value>
+  </data>
+  <data name="AdminUsers.MfaResetSuccess" xml:space="preserve">
+    <value>MFA başarıyla sıfırlandı. Kullanıcı, parolasıyla oturum açtıktan sonra TOTP'yi yeniden kaydetmeli ve yeni bir kurtarma kodu almalıdır.</value>
+  </data>
+  <data name="AdminUsers.MfaTitle" xml:space="preserve">
+    <value>MFA</value>
+  </data>
+  <data name="AdminUsers.MfaUnavailable" xml:space="preserve">
+    <value>Bu kullanıcı için MFA durumu kullanılamıyor.</value>
+  </data>
+  <data name="AdminUsers.NoDirectPermissions" xml:space="preserve">
+    <value>Doğrudan imzalama izni yok. Erişim yalnızca açık bir sertifika izniyle verilir.</value>
+  </data>
+  <data name="AdminUsers.NoOwnedClients" xml:space="preserve">
+    <value>Bu kullanıcı hiçbir istemciye sahip değil.</value>
+  </data>
+  <data name="AdminUsers.NotAvailable" xml:space="preserve">
+    <value>Kullanılamıyor</value>
+  </data>
+  <data name="AdminUsers.NotFound" xml:space="preserve">
+    <value>Seçili kullanıcı bulunamadı.</value>
+  </data>
+  <data name="AdminUsers.OperationFailed" xml:space="preserve">
+    <value>İşlem başarısız oldu.</value>
+  </data>
+  <data name="AdminUsers.OwnedClients" xml:space="preserve">
+    <value>Sahip olunan istemciler</value>
+  </data>
+  <data name="AdminUsers.OwnedClientsHelper" xml:space="preserve">
+    <value>Sahiplik, hesap verebilirlik üst verisidir. İmzalama yetkisi vermez ve kullanıcı devre dışı bırakıldığında bu istemcileri etkilemez.</value>
+  </data>
+  <data name="AdminUsers.PageTitle" xml:space="preserve">
+    <value>Kullanıcılar — SealForge</value>
+  </data>
+  <data name="AdminUsers.PasswordDirectoryOwned" xml:space="preserve">
+    <value>SealForge bu parolayı yönetmez. Parola, bu bölgedeki dizine aittir.</value>
+  </data>
+  <data name="AdminUsers.PasswordManagedDirectory" xml:space="preserve">
+    <value>Bu bölgedeki dizin tarafından yönetilir.</value>
+  </data>
+  <data name="AdminUsers.PasswordManagedLocal" xml:space="preserve">
+    <value>SealForge tarafından yönetilir.</value>
+  </data>
+  <data name="AdminUsers.PasswordManagement" xml:space="preserve">
+    <value>Parola Yönetimi</value>
+  </data>
+  <data name="AdminUsers.PasswordResetPage" xml:space="preserve">
+    <value>Parola Sıfırlama sayfasını açar</value>
+  </data>
+  <data name="AdminUsers.RecoveryReenrollRequired" xml:space="preserve">
+    <value>Kurtarma Kodu Yeniden Kaydı Gerekli</value>
+  </data>
+  <data name="AdminUsers.ResetCodeDescription" xml:space="preserve">
+    <value>Bu kullanıcının yeni bir parola seçebilmesi için tek kullanımlık bir kod oluşturun. Kod bir kez gösterilir ve 30 dakika sonra süresi dolar.</value>
+  </data>
+  <data name="AdminUsers.ResetCodeExpiry" xml:space="preserve">
+    <value>Bu kodun süresi 30 dakika sonra dolar ve yalnızca bir kez kullanılabilir. Kodu güvenli bir kanaldan kullanıcıyla paylaşın.</value>
+  </data>
+  <data name="AdminUsers.ResetCodeFailedFormat" xml:space="preserve">
+    <value>Sıfırlama kodu oluşturulamadı: {0}</value>
+  </data>
+  <data name="AdminUsers.ResetCodeFor" xml:space="preserve">
+    <value>{0} için sıfırlama kodu:</value>
+  </data>
+  <data name="AdminUsers.ResetCodeInstructionPrefix" xml:space="preserve">
+    <value>Kullanıcı bu kodu girip yeni bir parola seçmek için</value>
+  </data>
+  <data name="AdminUsers.ResetCodeInstructionSuffix" xml:space="preserve">
+    <value>.</value>
+  </data>
+  <data name="AdminUsers.ResetCodeTitle" xml:space="preserve">
+    <value>Parola Sıfırlama Kodu Oluşturuldu</value>
+  </data>
+  <data name="AdminUsers.ResetCodeWarning" xml:space="preserve">
+    <value>Bu kod yalnızca bir kez gösterilecek. Şimdi kopyalayın — daha sonra alınamaz.</value>
+  </data>
+  <data name="AdminUsers.ResetMfa" xml:space="preserve">
+    <value>MFA'yı Sıfırla</value>
+  </data>
+  <data name="AdminUsers.ResetMfaImpact" xml:space="preserve">
+    <value>Bu işlem TOTP gizli anahtarını ve kurtarma kodunu siler. Kullanıcı, parolasıyla oturum açtıktan sonra TOTP'yi yeniden kaydetmeli ve yeni bir kurtarma kodu almalıdır.</value>
+  </data>
+  <data name="AdminUsers.ResetRequired" xml:space="preserve">
+    <value>Sıfırlama Gerekli</value>
+  </data>
+  <data name="AdminUsers.RevokeAdmin" xml:space="preserve">
+    <value>Yöneticiliği Kaldır</value>
+  </data>
+  <data name="AdminUsers.Role" xml:space="preserve">
+    <value>Rol</value>
+  </data>
+  <data name="AdminUsers.SearchPlaceholder" xml:space="preserve">
+    <value>Görünen ad veya kullanıcı adı</value>
+  </data>
+  <data name="AdminUsers.SelectLdapRealm" xml:space="preserve">
+    <value>Önce bir LDAP bölgesi seçin.</value>
+  </data>
+  <data name="AdminUsers.SelfMfaWarning" xml:space="preserve">
+    <value>Bu işlem kendi yönetici hesabınız için geçerlidir. İşlem tamamlandıktan hemen sonra oturumunuz kapatılır ve yeniden oturum açmanız gerekir.</value>
+  </data>
+  <data name="AdminUsers.SyncFromRealm" xml:space="preserve">
+    <value>Bölgeden eşitle</value>
+  </data>
+  <data name="AdminUsers.SyncingLdap" xml:space="preserve">
+    <value>LDAP kullanıcısı eşitleniyor…</value>
+  </data>
+  <data name="AdminUsers.SyncingLdapAria" xml:space="preserve">
+    <value>LDAP kullanıcısı eşitleniyor</value>
+  </data>
+  <data name="AdminUsers.SyncingLdapDetail" xml:space="preserve">
+    <value>Dizin okunuyor ve bu kimlik güncelleniyor.</value>
+  </data>
+  <data name="AdminUsers.Tab.ClientsPermissions" xml:space="preserve">
+    <value>İstemciler ve İzinler</value>
+  </data>
+  <data name="AdminUsers.Tab.Info" xml:space="preserve">
+    <value>Kullanıcı Bilgileri</value>
+  </data>
+  <data name="AdminUsers.Tab.PasswordMfa" xml:space="preserve">
+    <value>Parola ve MFA</value>
+  </data>
+  <data name="AdminUsers.UpdateFailed" xml:space="preserve">
+    <value>Kullanıcı ayrıntıları güncellenemedi.</value>
+  </data>
+  <data name="AdminUsers.Updated" xml:space="preserve">
+    <value>Kullanıcı ayrıntıları başarıyla güncellendi.</value>
+  </data>
+  <data name="AdminUsers.UsernameChangeWarning" xml:space="preserve">
+    <value>Kendi kullanıcı adınızı değiştirmek oturumunuzu kapatır ve yeniden oturum açmanızı gerektirir.</value>
+  </data>
+  <data name="AdminUsers.UsernameTooLong" xml:space="preserve">
+    <value>Kullanıcı adı 255 karakteri aşmamalıdır.</value>
+  </data>
+  <data name="Common.CloseDialogAria" xml:space="preserve">
+    <value>{0} iletişim kutusunu kapat</value>
+  </data>
+  <data name="Common.Confirm" xml:space="preserve">
+    <value>Onayla</value>
+  </data>
+  <data name="Common.ConfirmActionTitle" xml:space="preserve">
+    <value>Eylemi onayla</value>
+  </data>
+  <data name="Common.Saving" xml:space="preserve">
+    <value>Kaydediliyor…</value>
+  </data>
+  <data name="Common.Working" xml:space="preserve">
+    <value>İşleniyor…</value>
+  </data>
+  <data name="AdminUsers.AuthenticationRealmRequired" xml:space="preserve">
+    <value>Kimlik Doğrulama Bölgesi *</value>
+  </data>
 </root>

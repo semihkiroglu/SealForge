@@ -1,5 +1,6 @@
 @page "/admin/users"
-<PageTitle>Users — SealForge</PageTitle>
+@using Microsoft.Extensions.Localization
+<PageTitle>@Localizer["AdminUsers.PageTitle"]</PageTitle>
 @using SealForge.Application.Interfaces
 @using Microsoft.EntityFrameworkCore
 @using SealForge.Domain.Enums
@@ -21,11 +22,12 @@
 @inject ILdapDirectoryService LdapDirectoryService
 @inject IJSRuntime JS
 @inject DisplayTimeZoneFormatter DisplayTimeZone
+@inject IStringLocalizer<SharedResource> Localizer
 
-<MudText Typo="Typo.h4" GutterBottom="true">Users</MudText>
+<MudText Typo="Typo.h4" GutterBottom="true">@Localizer["Nav.Users"]</MudText>
 
 <div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-4">
-    <MudText Typo="Typo.body2" Class="mud-text-secondary">Manage user access, roles, and MFA enrollment.</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">@Localizer["AdminUsers.Description"]</MudText>
     <div class="d-flex flex-wrap align-center gap-2">
         <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
                    StartIcon="@Icons.Material.Filled.FilterAlt"
@@ -36,7 +38,7 @@
         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                    StartIcon="@Icons.Material.Filled.Add"
                    OnClick="@OpenCreateUserDialog">
-            Create
+            @Localizer["Common.Create"]
         </MudButton>
     </div>
 </div>
@@ -57,13 +59,13 @@
 @if (showCreateUserDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="Create User">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@Localizer["AdminUsers.CreateTitle"]">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">Create User</MudText>
+                <MudText Typo="Typo.h5">@Localizer["AdminUsers.CreateTitle"]</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                Disabled="@_createUserBusy"
                                OnClick="@CloseCreateUserDialog"
-                               aria-label="Close create user dialog" />
+                               aria-label="@Localizer["AdminUsers.CloseCreateDialog"]" />
             </div>
 
             <div class="sf-modal__body">
@@ -78,12 +80,12 @@
                 <MudGrid Spacing="2">
                     <MudItem xs="12">
                         <MudAlert Severity="Severity.Info" Dense="true">
-                            MFA enrollment is required on first login.
+                            @Localizer["AdminUsers.MfaRequiredNotice"]
                         </MudAlert>
                     </MudItem>
                     <MudItem xs="12">
                         <MudSelect T="Guid" @bind-Value="_createRealmId" @bind-Value:after="OnCreateRealmChanged"
-                                    Label="Authentication Realm *"
+                                    Label="@Localizer["AdminUsers.AuthenticationRealmRequired"]"
                                    Variant="Variant.Outlined" FullWidth="true"
                                    Disabled="@_createUserBusy">
                             @foreach (var realm in _createRealms)
@@ -95,9 +97,9 @@
                     <MudItem xs="12">
                         <div class="sf-input-action-group">
                             <MudTextField @bind-Value="_createUsername" @bind-Value:after="OnCreateUsernameChanged"
-                                          Label="Username"
+                                          Label="@Localizer["Common.Username"]"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                          Required="true" RequiredError="Username is required."
+                                          Required="true" RequiredError="@Localizer["Common.UsernameRequiredError"]"
                                           Error="@(_createUsernameError is not null)"
                                           ErrorText="@_createUsernameError"
                                           OnKeyDown="OnCreateUsernameKeyDown" />
@@ -107,7 +109,7 @@
                                            Class="flex-shrink-0 sf-field-icon-button"
                                            Disabled="@(_createUserBusy || _createLdapLookupBusy)"
                                            OnClick="@LookUpDistinguishedNameAsync"
-                                           aria-label="Look up directory account">
+                                           aria-label="@Localizer["AdminUsers.LookupDirectoryAccount"]">
                                     @if (_createLdapLookupBusy)
                                     {
                                         <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" />
@@ -121,21 +123,21 @@
                         </div>
                     </MudItem>
                     <MudItem xs="12">
-                        <MudTextField @bind-Value="_createDisplayName" Label="Display Name"
+                        <MudTextField @bind-Value="_createDisplayName" Label="@Localizer["Profile.DisplayName"]"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       Disabled="@(!CanEditCreateDirectoryFields)"
-                                      Required="true" RequiredError="Display name is required."
+                                      Required="true" RequiredError="@Localizer["AdminUsers.DisplayNameRequired"]"
                                       Error="@(_createDisplayNameError is not null)"
                                       ErrorText="@_createDisplayNameError"
-                                      HelperText='@(IsCreateLdapRealm ? "Filled from the directory lookup." : null)' />
+                                      HelperText='@(IsCreateLdapRealm ? Localizer["AdminUsers.DisplayNameDirectoryHelper"].Value : null)' />
                     </MudItem>
                     @if (IsCreateLdapRealm)
                     {
                         <MudItem xs="12">
-                            <MudTextField @bind-Value="_createDistinguishedName" Label="Distinguished Name"
+                            <MudTextField @bind-Value="_createDistinguishedName" Label="@Localizer["AdminUsers.DistinguishedName"]"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           ReadOnly="true"
-                                          HelperText="Filled from the directory lookup. A DN that does not match the directory account blocks sign-in."
+                                          HelperText="@Localizer["AdminUsers.DistinguishedNameHelper"]"
                                           Error="@(_createDistinguishedNameError is not null)"
                                           ErrorText="@_createDistinguishedNameError" />
                         </MudItem>
@@ -143,18 +145,18 @@
                     else
                     {
                         <MudItem xs="12">
-                            <MudTextField @bind-Value="_createPassword" Label="Initial Password"
+                            <MudTextField @bind-Value="_createPassword" Label="@Localizer["AdminUsers.InitialPassword"]"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           InputType="InputType.Password"
                                           UserAttributes='PasswordManagerAttributes.Create()'
-                                          HelperText="At least 12 characters. Leave blank to generate a password that is shown once for you to hand over."
+                                          HelperText="@Localizer["AdminUsers.InitialPasswordHelper"]"
                                           Error="@(_createPasswordError is not null)"
                                           ErrorText="@_createPasswordError" />
                         </MudItem>
                         @if (!string.IsNullOrWhiteSpace(_createPassword))
                         {
                             <MudItem xs="12">
-                                 <MudTextField @bind-Value="_createConfirmPassword" Label="Confirm Password *"
+                                 <MudTextField @bind-Value="_createConfirmPassword" Label="@Localizer["AdminUsers.ConfirmPasswordRequired"]"
                                               Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                               InputType="InputType.Password"
                                               UserAttributes='PasswordManagerAttributes.Create()'
@@ -166,7 +168,7 @@
                     <MudItem xs="12">
                         <MudSwitch @bind-Value="_createIsAdmin" Color="Color.Primary"
                                    Disabled="@(_createUserBusy || !CanEditCreateDirectoryFields)">
-                            Administrator role
+                            @Localizer["AdminUsers.AdministratorRole"]
                         </MudSwitch>
                     </MudItem>
                 </MudGrid>
@@ -178,7 +180,7 @@
                 <MudButton Variant="Variant.Text" Color="Color.Default"
                            Disabled="@_createUserBusy"
                            OnClick="@CloseCreateUserDialog">
-                    Cancel
+                    @Localizer["Common.Cancel"]
                 </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary"
                            Disabled="@_createUserBusy"
@@ -186,11 +188,11 @@
                     @if (_createUserBusy)
                     {
                         <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
-                        <span>Creating…</span>
+                        <span>@Localizer["Common.CreatingEllipsis"]</span>
                     }
                     else
                     {
-                        <span>Create</span>
+                        <span>@Localizer["Common.Create"]</span>
                     }
                 </MudButton>
                 </div>
@@ -203,40 +205,40 @@
 {
     <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">
-            <MudTextField @bind-Value="searchText" Immediate="true" Label="Search"
-                          Placeholder="Display name or username" Variant="Variant.Outlined"
+            <MudTextField @bind-Value="searchText" Immediate="true" Label="@Localizer["Common.Search"]"
+                          Placeholder="@Localizer["AdminUsers.SearchPlaceholder"]" Variant="Variant.Outlined"
                           Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "user-search" }' />
-            <MudSelect T="string" @bind-Value="realmFilter" Label="Realm"
+            <MudSelect T="string" @bind-Value="realmFilter" Label="@Localizer["AdminLdap.RealmHeading"]"
                        Variant="Variant.Outlined" Class="sf-filter-field--sm">
-                <MudSelectItem T="string" Value="@string.Empty">All realms</MudSelectItem>
+                <MudSelectItem T="string" Value="@string.Empty">@Localizer["AdminUsers.AllRealms"]</MudSelectItem>
                 @foreach (var realm in AvailableRealms)
                 {
                     <MudSelectItem T="string" Value="@realm">@realm</MudSelectItem>
                 }
             </MudSelect>
-            <MudSelect T="UserFlagFilter" @bind-Value="enabledFilter" Label="Enabled"
+            <MudSelect T="UserFlagFilter" @bind-Value="enabledFilter" Label="@Localizer["Common.Enabled"]"
                        Variant="Variant.Outlined" Class="sf-filter-field--sm">
-                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.All">All</MudSelectItem>
-                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">Yes</MudSelectItem>
-                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">No</MudSelectItem>
+                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.All">@Localizer["Common.All"]</MudSelectItem>
+                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">@Localizer["ApiDocs.Yes"]</MudSelectItem>
+                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">@Localizer["ApiDocs.No"]</MudSelectItem>
             </MudSelect>
-            <MudSelect T="UserFlagFilter" @bind-Value="adminFilter" Label="Admin"
+            <MudSelect T="UserFlagFilter" @bind-Value="adminFilter" Label="@Localizer["Common.Admin"]"
                        Variant="Variant.Outlined" Class="sf-filter-field--sm">
-                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.All">All</MudSelectItem>
-                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">Yes</MudSelectItem>
-                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">No</MudSelectItem>
+                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.All">@Localizer["Common.All"]</MudSelectItem>
+                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">@Localizer["ApiDocs.Yes"]</MudSelectItem>
+                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">@Localizer["ApiDocs.No"]</MudSelectItem>
             </MudSelect>
-            <MudSelect T="UserFlagFilter" @bind-Value="mfaFilter" Label="MFA Enrolled"
+            <MudSelect T="UserFlagFilter" @bind-Value="mfaFilter" Label="@Localizer["AdminUsers.MfaEnrolled"]"
                        Variant="Variant.Outlined" Class="sf-filter-field--sm">
-                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.All">All</MudSelectItem>
-                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">Yes</MudSelectItem>
-                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">No</MudSelectItem>
+                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.All">@Localizer["Common.All"]</MudSelectItem>
+                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">@Localizer["ApiDocs.Yes"]</MudSelectItem>
+                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">@Localizer["ApiDocs.No"]</MudSelectItem>
             </MudSelect>
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.ClearAll"
                        OnClick="@ClearFilters" Class="sf-filter-bar__clear">
-                Clear
+                @Localizer["Common.Clear"]
             </MudButton>
         </div>
     </MudPaper>
@@ -252,41 +254,42 @@ else
         @if (!FilteredUsers.Any())
         {
             <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">
-                @(users.Count == 0 ? "No users found." : "No users match the selected filters.")
+                @(users.Count == 0 ? Localizer["AdminUsers.Empty.None"] : Localizer["AdminUsers.Empty.Filtered"])
             </MudText>
         }
         else
         {
             <MudTable Items="@FilteredUsers" Hover="true" Striped="true">
                 <HeaderContent>
-                    <MudTh>User</MudTh>
-                    <MudTh>Realm</MudTh>
-                    <MudTh>Enabled</MudTh>
-                    <MudTh>Admin</MudTh>
-                    <MudTh>MFA Enrolled</MudTh>
-                    <MudTh>Created</MudTh>
-                    <MudTh Class="sf-table-actions-cell">Actions</MudTh>
+                    <MudTh>@Localizer["Common.User"]</MudTh>
+                    <MudTh>@Localizer["AdminLdap.RealmHeading"]</MudTh>
+                    <MudTh>@Localizer["Common.Enabled"]</MudTh>
+                    <MudTh>@Localizer["Common.Admin"]</MudTh>
+                    <MudTh>@Localizer["AdminUsers.MfaEnrolled"]</MudTh>
+                    <MudTh>@Localizer["Jobs.Column.Created"]</MudTh>
+                    <MudTh Class="sf-table-actions-cell">@Localizer["Common.Actions"]</MudTh>
                 </HeaderContent>
                 <RowTemplate>
-                    <MudTd DataLabel="User">
+                    <MudTd DataLabel="@Localizer["Common.User"]">
                         <MudText Typo="Typo.body2">@context.DisplayName</MudText>
-                        <MudText Typo="Typo.caption" Class="mud-text-secondary">User · @context.Username</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">@Localizer["Common.UserIdentity", context.Username]</MudText>
                     </MudTd>
-                    <MudTd DataLabel="Realm">@context.Realm</MudTd>
-                    <MudTd DataLabel="Enabled">@(context.Enabled ? "Yes" : "No")</MudTd>
-                    <MudTd DataLabel="Admin">@(context.IsAdmin ? "Yes" : "No")</MudTd>
-                    <MudTd DataLabel="MFA Enrolled">@(context.MfaEnrolled ? "Yes" : "No")</MudTd>
-                    <MudTd DataLabel="Created">@DisplayTimeZone.Format(context.CreatedAt)</MudTd>
-                    <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
+                    <MudTd DataLabel="@Localizer["AdminLdap.RealmHeading"]">@context.Realm</MudTd>
+                    <MudTd DataLabel="@Localizer["Common.Enabled"]">@(context.Enabled ? Localizer["ApiDocs.Yes"] : Localizer["ApiDocs.No"])</MudTd>
+                    <MudTd DataLabel="@Localizer["Common.Admin"]">@(context.IsAdmin ? Localizer["ApiDocs.Yes"] : Localizer["ApiDocs.No"])</MudTd>
+                    <MudTd DataLabel="@Localizer["AdminUsers.MfaEnrolled"]">@(context.MfaEnrolled ? Localizer["ApiDocs.Yes"] : Localizer["ApiDocs.No"])</MudTd>
+                    <MudTd DataLabel="@Localizer["Jobs.Column.Created"]">@DisplayTimeZone.Format(context.CreatedAt)</MudTd>
+                    <MudTd DataLabel="@Localizer["Common.Actions"]" Class="sf-table-actions-cell">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
                                    OnClick="@(() => ShowDetailAsync(context))">
-                            Details
+                            @Localizer["Jobs.Details"]
                         </MudButton>
                     </MudTd>
                 </RowTemplate>
             <PagerContent>
-                <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
+                <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }"
+                               RowsPerPageString="@Localizer["Common.RowsPerPage"]" InfoFormat="@Localizer["Common.PagerInfo"]" />
             </PagerContent>
             </MudTable>
         }
@@ -296,21 +299,21 @@ else
 @if (showDetailDialog && _selectedUser is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card-xl sf-user-details-dialog" role="dialog" aria-modal="true" aria-label="User Details">
+        <MudPaper Class="sf-modal sf-dialog-card-xl sf-user-details-dialog" role="dialog" aria-modal="true" aria-label="@Localizer["AdminUsers.DetailsTitle"]">
             <div class="sf-modal__header">
                 <div>
-                    <MudText Typo="Typo.h5">User Details</MudText>
+                    <MudText Typo="Typo.h5">@Localizer["AdminUsers.DetailsTitle"]</MudText>
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">@_selectedUser.DisplayName</MudText>
                 </div>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                Disabled="@_userActionBusy"
-                               OnClick="CloseDetail" aria-label="Close user details" />
+                               OnClick="CloseDetail" aria-label="@Localizer["AdminUsers.CloseDetails"]" />
             </div>
 
             <div class="sf-modal__body sf-modal__body--tabs">
             @* Actions taken inside this modal report in the tab that owns them. *@
             <MudTabs @bind-ActivePanelIndex="_userDetailsTabIndex" Rounded="true" Elevation="0" Class="sf-user-details-tabs">
-                <MudTabPanel Text="User Info">
+                <MudTabPanel Text="@Localizer["AdminUsers.Tab.Info"]">
                     @if (!string.IsNullOrEmpty(StatusMessage) && !showEditUserDialog && !showResetCodeDialog && !showDeleteUserConfirmationDialog && !showMfaConfirmationDialog)
                     {
                         <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
@@ -318,23 +321,23 @@ else
                         </MudAlert>
                     }
                     <div class="sf-detail-grid">
-                        <DetailField Label="Display Name" Value="@_selectedUser.DisplayName" />
-                        <DetailField Label="Username" Value="@_selectedUsername" />
-                        <DetailField Label="Authentication Realm" Value="@_selectedRealm" />
-                        <DetailField Label="Created" Value="@DisplayTimeZone.Format(_selectedUser.CreatedAt)" />
-                        <DetailField Label="Account" Value="@(_selectedUser.Enabled ? "Enabled" : "Disabled")" />
-                        <DetailField Label="Role" Value="@(_selectedUser.IsAdmin ? "Administrator" : "User")" />
-                        <DetailField Label="Last activity / updated" Value="@GetLastActivityDisplay()" />
-                        <DetailField Label="User ID" Value="@_selectedUser.Id.ToString()" Code="true" Full="true" />
+                        <DetailField Label="@Localizer["Profile.DisplayName"]" Value="@_selectedUser.DisplayName" />
+                        <DetailField Label="@Localizer["Common.Username"]" Value="@_selectedUsername" />
+                        <DetailField Label="@Localizer["AdminUsers.AuthenticationRealm"]" Value="@_selectedRealm" />
+                        <DetailField Label="@Localizer["Jobs.Column.Created"]" Value="@DisplayTimeZone.Format(_selectedUser.CreatedAt)" />
+                        <DetailField Label="@Localizer["Layout.Account.Title"]" Value="@(_selectedUser.Enabled ? Localizer["Common.Enabled"].Value : Localizer["Common.Disabled"].Value)" />
+                        <DetailField Label="@Localizer["AdminUsers.Role"]" Value="@(_selectedUser.IsAdmin ? Localizer["AdminUsers.Administrator"].Value : Localizer["Common.User"].Value)" />
+                        <DetailField Label="@Localizer["AdminUsers.LastActivityUpdated"]" Value="@GetLastActivityDisplay()" />
+                        <DetailField Label="@Localizer["AdminAudit.Field.UserId"]" Value="@_selectedUser.Id.ToString()" Code="true" Full="true" />
                         @if (_selectedDistinguishedName is not null)
                         {
-                            <DetailField Label="Distinguished Name" Value="@_selectedDistinguishedName" Code="true" Full="true" />
+                            <DetailField Label="@Localizer["AdminUsers.DistinguishedName"]" Value="@_selectedDistinguishedName" Code="true" Full="true" />
                         }
                     </div>
 
                 </MudTabPanel>
 
-                <MudTabPanel Text="Password &amp; MFA">
+                <MudTabPanel Text="@Localizer["AdminUsers.Tab.PasswordMfa"]">
                     @if (!string.IsNullOrEmpty(StatusMessage) && !showEditUserDialog && !showResetCodeDialog && !showDeleteUserConfirmationDialog && !showMfaConfirmationDialog)
                     {
                         <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
@@ -342,14 +345,14 @@ else
                         </MudAlert>
                     }
 
-                    <MudText Typo="Typo.h6">Password</MudText>
+                    <MudText Typo="Typo.h6">@Localizer["Login.Credentials.Password"]</MudText>
                     <div class="sf-detail-grid">
-                        <DetailField Label="Password Management" Value="@(_selectedHasLocalIdentity ? "Managed by SealForge." : "Managed by the directory for this realm.")" />
+                        <DetailField Label="@Localizer["AdminUsers.PasswordManagement"]" Value="@(_selectedHasLocalIdentity ? Localizer["AdminUsers.PasswordManagedLocal"].Value : Localizer["AdminUsers.PasswordManagedDirectory"].Value)" />
                     </div>
                     @if (_selectedHasLocalIdentity)
                     {
                         <MudText Typo="Typo.body2" Class="mud-text-secondary mt-2 mb-3">
-                            Issue a one-time code so this user can choose a new password. The code is shown once and expires after 30 minutes.
+                            @Localizer["AdminUsers.ResetCodeDescription"]
                         </MudText>
                         @* Keep permission-blocked actions visible but disabled; hiding them makes the action undiscoverable. *@
                         <div class="sf-detail-actions mb-4">
@@ -357,32 +360,32 @@ else
                                        StartIcon="@Icons.Material.Filled.Key"
                                        Disabled="@_userActionBusy"
                                        OnClick="@(() => GenerateResetCode(_selectedUser.Id, _selectedUser.DisplayName))">
-                                Reset Password
+                                @Localizer["PasswordReset.Submit"]
                             </MudButton>
                         </div>
                     }
                     else
                     {
                         <MudText Typo="Typo.body2" Class="mud-text-secondary my-3">
-                            SealForge does not manage this password. The directory for this realm owns it.
+                            @Localizer["AdminUsers.PasswordDirectoryOwned"]
                         </MudText>
                     }
 
                     <MudDivider Class="my-4" />
-                    <MudText Typo="Typo.h6">MFA</MudText>
+                    <MudText Typo="Typo.h6">@Localizer["AdminUsers.MfaTitle"]</MudText>
                     @if (_selectedMfaState is null)
                     {
                         <MudAlert Severity="Severity.Warning" Dense="true">
-                            MFA state is not available for this user.
+                            @Localizer["AdminUsers.MfaUnavailable"]
                         </MudAlert>
                     }
                     else
                     {
                         <div class="sf-detail-grid">
-                            <DetailField Label="Enrolled" Value="@GetYesNo(_selectedMfaState.Enrolled)" />
-                            <DetailField Label="Reset Required" Value="@GetYesNo(_selectedMfaState.ResetRequired)" />
-                            <DetailField Label="Recovery Re-enroll Required" Value="@GetYesNo(_selectedMfaState.RecoveryCodeReenrollRequired)" />
-                            <DetailField Label="Last Updated" Value="@DisplayTimeZone.Format(_selectedMfaState.UpdatedAt)" />
+                            <DetailField Label="@Localizer["AdminUsers.Enrolled"]" Value="@GetYesNo(_selectedMfaState.Enrolled)" />
+                            <DetailField Label="@Localizer["AdminUsers.ResetRequired"]" Value="@GetYesNo(_selectedMfaState.ResetRequired)" />
+                            <DetailField Label="@Localizer["AdminUsers.RecoveryReenrollRequired"]" Value="@GetYesNo(_selectedMfaState.RecoveryCodeReenrollRequired)" />
+                            <DetailField Label="@Localizer["AdminUsers.LastUpdated"]" Value="@DisplayTimeZone.Format(_selectedMfaState.UpdatedAt)" />
                         </div>
                     }
                     <div class="sf-detail-actions mt-3">
@@ -390,30 +393,30 @@ else
                                    StartIcon="@Icons.Material.Filled.SecurityUpdateWarning"
                                    Disabled="@(_userActionBusy || _selectedUser is null)"
                                    OnClick="@(() => BeginMfaAction(MfaAction.ResetMfa))">
-                            Reset MFA
+                            @Localizer["AdminUsers.ResetMfa"]
                         </MudButton>
                     </div>
                 </MudTabPanel>
 
-                <MudTabPanel Text="Clients &amp; Permissions">
+                <MudTabPanel Text="@Localizer["AdminUsers.Tab.ClientsPermissions"]">
                     <div class="d-flex flex-wrap align-center justify-space-between mb-2" style="gap: 8px;">
                         <div>
-                            <MudText Typo="Typo.h6">Owned clients</MudText>
+                            <MudText Typo="Typo.h6">@Localizer["AdminUsers.OwnedClients"]</MudText>
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                Ownership is accountability metadata. It grants no signing authority and does not affect these clients when the user is disabled.
+                                @Localizer["AdminUsers.OwnedClientsHelper"]
                             </MudText>
                         </div>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Add"
                                    Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
                                    OnClick="CreateApiClientForUser">
-                            Create Client
+                            @Localizer["AdminClients.CreateTitle"]
                         </MudButton>
                     </div>
                     @if (_selectedOwnedClients.Count == 0)
                     {
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                            This user does not own any clients.
+                            @Localizer["AdminUsers.NoOwnedClients"]
                         </MudText>
                     }
                     else
@@ -421,11 +424,11 @@ else
                         <MudSimpleTable Dense="true" Hover="true" Class="mb-2">
                             <thead>
                                 <tr>
-                                    <th>Name</th>
-                                    <th>Key Prefix</th>
-                                    <th>Enabled</th>
-                                    <th>Permissions</th>
-                                    <th>Expires</th>
+                                    <th>@Localizer["Common.Name"]</th>
+                                    <th>@Localizer["AdminClients.Column.KeyPrefix"]</th>
+                                    <th>@Localizer["Common.Enabled"]</th>
+                                    <th>@Localizer["AdminClients.Permissions"]</th>
+                                    <th>@Localizer["AdminClients.Expires"]</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -434,9 +437,9 @@ else
                                     <tr>
                                         <td>@client.Name</td>
                                         <td><code>@client.KeyPrefix...</code></td>
-                                        <td>@(client.Enabled ? "Yes" : "No")</td>
+                                        <td>@(client.Enabled ? Localizer["ApiDocs.Yes"] : Localizer["ApiDocs.No"])</td>
                                         <td>@OwnedClientPermissionCount(client.Id)</td>
-                                        <td>@DisplayTimeZone.Format(client.ExpiresAt, missingValue: "No expiry")</td>
+                                        <td>@DisplayTimeZone.Format(client.ExpiresAt, missingValue: Localizer["AdminClients.NoExpiry"].Value)</td>
                                     </tr>
                                 }
                             </tbody>
@@ -446,22 +449,22 @@ else
                     <MudDivider Class="my-4" />
                     <div class="d-flex flex-wrap align-center justify-space-between mb-2" style="gap: 8px;">
                         <div>
-                            <MudText Typo="Typo.h6">Direct signing permissions</MudText>
+                            <MudText Typo="Typo.h6">@Localizer["AdminUsers.DirectSigningPermissions"]</MudText>
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                Granted directly to this user. Permissions held by clients they own are separate and appear in each client's details.
+                                @Localizer["AdminUsers.DirectPermissionsHelper"]
                             </MudText>
                         </div>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Add"
                                    Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
                                    OnClick="AddSigningPermission">
-                            Add Permission
+                            @Localizer["AdminPermissions.AddPermission"]
                         </MudButton>
                     </div>
                     @if (_selectedUserPermissions.Count == 0)
                     {
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                            No direct signing permissions. Access is granted only through an explicit certificate permission.
+                            @Localizer["AdminUsers.NoDirectPermissions"]
                         </MudText>
                     }
                     else
@@ -469,8 +472,8 @@ else
                         <MudSimpleTable Dense="true" Hover="true" Class="mb-2">
                             <thead>
                                 <tr>
-                                    <th>Certificate</th>
-                                    <th>Enabled</th>
+                                    <th>@Localizer["Common.Certificate"]</th>
+                                    <th>@Localizer["Common.Enabled"]</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -483,7 +486,7 @@ else
                                                 @permission.TokenCertificate.Thumbprint
                                             </MudText>
                                         </td>
-                                        <td>@(permission.Enabled ? "Yes" : "No")</td>
+                                        <td>@(permission.Enabled ? Localizer["ApiDocs.Yes"] : Localizer["ApiDocs.No"])</td>
                                     </tr>
                                 }
                             </tbody>
@@ -502,7 +505,7 @@ else
                                        StartIcon="@Icons.Material.Filled.Edit"
                                        Disabled="@_userActionBusy"
                                        OnClick="OpenEditUserDialog">
-                                Edit User
+                                @Localizer["AdminUsers.EditTitle"]
                             </MudButton>
                         }
                         else
@@ -512,7 +515,7 @@ else
                                        Disabled="@_userActionBusy"
                                        OnClick="SyncSelectedLdapUserAsync"
                                        Class="sf-user-ldap-sync">
-                                Sync from realm
+                                @Localizer["AdminUsers.SyncFromRealm"]
                             </MudButton>
                         }
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
@@ -520,25 +523,25 @@ else
                                    StartIcon="@(_selectedUser.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
                                    Disabled="@(_userActionBusy || IsSelectedUserSelf)"
                                    OnClick="@(() => ToggleEnable(_selectedUser.Id, !_selectedUser.Enabled))">
-                            @(_selectedUser.Enabled ? "Disable User" : "Enable User")
+                            @(_selectedUser.Enabled ? Localizer["AdminUsers.DisableUser"] : Localizer["AdminUsers.EnableUser"])
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
                                    StartIcon="@Icons.Material.Filled.AdminPanelSettings"
                                    Disabled="@(_userActionBusy || IsSelectedUserSelf)"
                                    OnClick="@(() => ToggleAdmin(_selectedUser.Id, !_selectedUser.IsAdmin))">
-                            @(_selectedUser.IsAdmin ? "Revoke Admin" : "Make Admin")
+                            @(_selectedUser.IsAdmin ? Localizer["AdminUsers.RevokeAdmin"] : Localizer["AdminUsers.MakeAdmin"])
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error"
                                    StartIcon="@Icons.Material.Filled.Delete"
                                    Disabled="@(_userActionBusy || IsSelectedUserSelf)"
                                    OnClick="BeginDeleteUser">
-                            Delete User
+                            @Localizer["AdminUsers.DeleteTitle"]
                         </MudButton>
                     }
                 </div>
                 <div class="sf-modal__primary-actions">
                     <MudButton Variant="Variant.Text" Color="Color.Default"
-                               Disabled="@_userActionBusy" OnClick="CloseDetail">Close</MudButton>
+                               Disabled="@_userActionBusy" OnClick="CloseDetail">@Localizer["Common.Close"]</MudButton>
                 </div>
             </div>
         </MudPaper>
@@ -548,13 +551,13 @@ else
 @if (showEditUserDialog && _selectedUser is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="Edit User">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@Localizer["AdminUsers.EditTitle"]">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">Edit User</MudText>
+                <MudText Typo="Typo.h5">@Localizer["AdminUsers.EditTitle"]</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                Disabled="@_userActionBusy"
                                OnClick="CloseEditUserDialog"
-                               aria-label="Close edit user dialog" />
+                               aria-label="@Localizer["AdminUsers.CloseEditDialog"]" />
             </div>
 
             <div class="sf-modal__body">
@@ -567,22 +570,22 @@ else
 
             <MudGrid Spacing="2">
                 <MudItem xs="12">
-                    <MudTextField @bind-Value="_editDisplayName" Label="Display Name"
+                    <MudTextField @bind-Value="_editDisplayName" Label="@Localizer["Profile.DisplayName"]"
                                   Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                   Disabled="@_userActionBusy"
-                                  Required="true" RequiredError="Display name is required."
+                                  Required="true" RequiredError="@Localizer["AdminUsers.DisplayNameRequired"]"
                                   Error="@(_editDisplayNameError is not null)"
                                   ErrorText="@_editDisplayNameError" />
                 </MudItem>
                 <MudItem xs="12">
-                    <MudTextField @bind-Value="_editUsername" Label="Username"
+                    <MudTextField @bind-Value="_editUsername" Label="@Localizer["Common.Username"]"
                                   Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                   Disabled="@(_userActionBusy || !_selectedHasLocalIdentity)"
                                   Required="@_selectedHasLocalIdentity"
-                                  RequiredError="Username is required."
+                                  RequiredError="@Localizer["Common.UsernameRequiredError"]"
                                   HelperText="@(_selectedHasLocalIdentity
-                                      ? "This is the local realm login name."
-                                      : "Managed by the directory for this realm.")"
+                                      ? Localizer["AdminUsers.LocalUsernameHelper"].Value
+                                      : Localizer["AdminUsers.PasswordManagedDirectory"].Value)"
                                   Error="@(_editUsernameError is not null)"
                                   ErrorText="@_editUsernameError" />
                 </MudItem>
@@ -590,7 +593,7 @@ else
             @if (IsSelectedUserSelf && _editUsername.Trim() != _selectedUsername)
             {
                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
-                    Changing your own username signs you out and requires a new sign-in.
+                    @Localizer["AdminUsers.UsernameChangeWarning"]
                 </MudAlert>
             }
             </div>
@@ -600,7 +603,7 @@ else
                 <MudButton Variant="Variant.Text" Color="Color.Default"
                            Disabled="@_userActionBusy"
                            OnClick="CloseEditUserDialog">
-                    Cancel
+                    @Localizer["Common.Cancel"]
                 </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary"
                            Disabled="@_userActionBusy"
@@ -608,11 +611,11 @@ else
                     @if (_userActionBusy)
                     {
                         <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
-                        <span>Saving…</span>
+                        <span>@Localizer["Common.Saving"]</span>
                     }
                     else
                     {
-                        <span>Save</span>
+                        <span>@Localizer["Common.Save"]</span>
                     }
                 </MudButton>
                 </div>
@@ -624,28 +627,26 @@ else
 @if (showDeleteUserConfirmationDialog && _selectedUser is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="Delete User">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@Localizer["AdminUsers.DeleteTitle"]">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">Delete User</MudText>
+                <MudText Typo="Typo.h5">@Localizer["AdminUsers.DeleteTitle"]</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                Disabled="@_userActionBusy"
                                OnClick="@(() => showDeleteUserConfirmationDialog = false)"
-                               aria-label="Close delete user dialog" />
+                               aria-label="@Localizer["AdminUsers.CloseDeleteDialog"]" />
             </div>
             <div class="sf-modal__body">
-                <MudText>Delete <strong>@_selectedUser.DisplayName</strong>?</MudText>
+                <MudText>@Localizer["Common.Delete"] <strong>@_selectedUser.DisplayName</strong>?</MudText>
                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
-                    Access and existing sessions will be revoked. Audit and signing history will be preserved.
-                    The username can be added again as a new account with no previous permissions or MFA enrollment.
-                    Owned clients will not be revoked or transferred to the new account.
+                    @Localizer["AdminUsers.DeleteWarning"]
                 </MudAlert>
             </div>
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
                     <MudButton Variant="Variant.Text" Disabled="@_userActionBusy"
-                               OnClick="@(() => showDeleteUserConfirmationDialog = false)">Cancel</MudButton>
+                               OnClick="@(() => showDeleteUserConfirmationDialog = false)">@Localizer["Common.Cancel"]</MudButton>
                     <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="@_userActionBusy"
-                               OnClick="ConfirmDeleteUserAsync">Delete</MudButton>
+                               OnClick="ConfirmDeleteUserAsync">@Localizer["Common.Delete"]</MudButton>
                 </div>
             </div>
         </MudPaper>
@@ -655,18 +656,17 @@ else
 @if (showMfaConfirmationDialog && _selectedUser is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@($"Confirm {GetPendingMfaActionDescription()}")">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@Localizer["AdminUsers.ConfirmTitle", GetPendingMfaActionDescription()]">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">Confirm @GetPendingMfaActionDescription()</MudText>
+                <MudText Typo="Typo.h5">@Localizer["AdminUsers.ConfirmTitle", GetPendingMfaActionDescription()]</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                Disabled="@_userActionBusy"
                                OnClick="CancelMfaConfirmation"
-                               aria-label="Close confirmation dialog" />
+                               aria-label="@Localizer["AdminUsers.CloseConfirmationDialog"]" />
             </div>
             <div class="sf-modal__body">
             <MudText Typo="Typo.body1" Class="mt-3">
-                Are you sure you want to reset MFA for
-                <strong>@_selectedUser.DisplayName</strong>?
+                @Localizer["AdminUsers.ConfirmMfaPrompt", _selectedUser.DisplayName]
             </MudText>
             <MudText Typo="Typo.body2" Class="mt-2">
                 @GetPendingMfaActionImpact()
@@ -674,7 +674,7 @@ else
             @if (IsSelectedUserSelf)
             {
                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
-                    This action applies to your own administrator account. You will be signed out immediately after it completes and must sign in again.
+                    @Localizer["AdminUsers.SelfMfaWarning"]
                 </MudAlert>
             }
             </div>
@@ -682,11 +682,11 @@ else
                 <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Text" Color="Color.Default" Disabled="@_userActionBusy"
                            OnClick="CancelMfaConfirmation">
-                    Cancel
+                    @Localizer["Common.Cancel"]
                 </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Warning" Disabled="@_userActionBusy"
                            OnClick="ConfirmMfaActionAsync">
-                    Confirm
+                    @Localizer["Common.Confirm"]
                 </MudButton>
                 </div>
             </div>
@@ -700,12 +700,12 @@ else
         <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card--sm sf-pin-busy-card"
                   role="status"
                   aria-live="polite"
-                  aria-label="Syncing LDAP user">
+                  aria-label="@Localizer["AdminUsers.SyncingLdapAria"]">
             <div class="sf-modal__body d-flex flex-column align-center justify-center gap-3 text-center">
                 <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
-                <MudText Typo="Typo.body1">Syncing LDAP user…</MudText>
+                <MudText Typo="Typo.body1">@Localizer["AdminUsers.SyncingLdap"]</MudText>
                 <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                    Reading the directory and updating this identity.
+                    @Localizer["AdminUsers.SyncingLdapDetail"]
                 </MudText>
             </div>
         </MudPaper>
@@ -720,12 +720,12 @@ else
 @if (showResetCodeDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="Password Reset Code Generated">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@Localizer["AdminUsers.ResetCodeTitle"]">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">Password Reset Code Generated</MudText>
+                <MudText Typo="Typo.h5">@Localizer["AdminUsers.ResetCodeTitle"]</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="DismissResetCodeDialog"
-                               aria-label="Close reset code dialog" />
+                               aria-label="@Localizer["AdminUsers.CloseResetCodeDialog"]" />
             </div>
             <div class="sf-modal__body">
             @if (!string.IsNullOrEmpty(StatusMessage))
@@ -736,11 +736,10 @@ else
             }
 
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
-                <strong>Important:</strong> This code will only be shown once.
-                Copy it now — it cannot be retrieved later.
+                <strong>@Localizer["AdminClients.Important"]</strong> @Localizer["AdminUsers.ResetCodeWarning"]
             </MudAlert>
             <MudText Typo="Typo.body1">
-                Reset code for <strong>@resetCodeTargetUser</strong>:
+                @Localizer["AdminUsers.ResetCodeFor", resetCodeTargetUser ?? string.Empty]
             </MudText>
             <div class="mb-3">
                 <MudTextField Variant="Variant.Outlined" FullWidth="true"
@@ -749,18 +748,16 @@ else
                               OnAdornmentClick="@((MouseEventArgs e) => CopyCodeToClipboard())" />
             </div>
             <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                This code expires in 30 minutes and can only be used once.
-                Share it with the user through a secure channel.
+                @Localizer["AdminUsers.ResetCodeExpiry"]
             </MudText>
             <MudText Typo="Typo.body2" Class="mt-3">
-                The user opens the
-                <a href="/password-reset" target="_blank" rel="noopener">Password Reset page</a>,
-                enters this code, and chooses a new password.
+                @Localizer["AdminUsers.ResetCodeInstructionPrefix"]
+                <a href="/password-reset" target="_blank" rel="noopener">@Localizer["AdminUsers.PasswordResetPage"]</a>@Localizer["AdminUsers.ResetCodeInstructionSuffix"]
             </MudText>
             </div>
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="DismissResetCodeDialog">Done</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="DismissResetCodeDialog">@Localizer["Common.Done"]</MudButton>
                 </div>
             </div>
         </MudPaper>
@@ -770,12 +767,12 @@ else
 @if (generatedInitialPassword is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="User Created">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@Localizer["AdminUsers.CreatedTitle"]">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">User Created</MudText>
+                <MudText Typo="Typo.h5">@Localizer["AdminUsers.CreatedTitle"]</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="DismissGeneratedPasswordDialog"
-                               aria-label="Close generated password dialog" />
+                               aria-label="@Localizer["AdminUsers.CloseGeneratedPasswordDialog"]" />
             </div>
             <div class="sf-modal__body">
             @if (!string.IsNullOrEmpty(StatusMessage))
@@ -786,23 +783,22 @@ else
             }
 
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
-                <strong>Important:</strong> This password is shown once.
-                Give it to the user now — it cannot be retrieved later.
+                <strong>@Localizer["AdminClients.Important"]</strong> @Localizer["AdminUsers.InitialPasswordWarning"]
             </MudAlert>
             <MudText Typo="Typo.body1" Class="mb-2">
-                Initial password for <strong>@generatedPasswordUsername</strong>:
+                @Localizer["AdminUsers.InitialPasswordFor", generatedPasswordUsername ?? string.Empty]
             </MudText>
             <div class="mb-3">
                 <MudTextField Variant="Variant.Outlined" FullWidth="true"
                               Value="@generatedInitialPassword" ReadOnly="true" Class="font-monospace" />
             </div>
             <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                The user signs in with this password, then enrolls MFA.
+                @Localizer["AdminUsers.InitialPasswordHint"]
             </MudText>
             </div>
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="DismissGeneratedPasswordDialog">Done</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="DismissGeneratedPasswordDialog">@Localizer["Common.Done"]</MudButton>
                 </div>
             </div>
         </MudPaper>
@@ -865,7 +861,7 @@ else
     private bool showDeleteUserConfirmationDialog;
     private bool showMfaConfirmationDialog;
     private bool _showMfaReVerification;
-    private string _mfaActionDescription = "this action";
+    private string _mfaActionDescription = string.Empty;
     private Func<Task>? _pendingReVerificationAction;
     private bool _userActionBusy;
     private bool _ldapSyncBusy;
@@ -919,7 +915,9 @@ else
         (adminFilter != UserFlagFilter.All ? 1 : 0) +
         (mfaFilter != UserFlagFilter.All ? 1 : 0);
 
-    private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
+    private string GetFilterButtonText() => ActiveFilterCount > 0
+        ? Localizer["Notifications.Filter.WithCount", ActiveFilterCount].Value
+        : Localizer["Notifications.Filter.Button"].Value;
 
     private void ClearFilters()
     {
@@ -932,6 +930,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        _mfaActionDescription = Localizer["Mfa.Reverify.DefaultAction"].Value;
         _currentAdminUserId = await GetAdminUserIdAsync();
         users = await LoadUsersAsync();
         await LoadCreateRealmsAsync();
@@ -1034,7 +1033,7 @@ else
 
         if (!await EnsureFreshMfaAsync(
                 CreateUserCoreAsync,
-                "creating this user"))
+                Localizer["AdminUsers.MfaAction.Create"].Value))
         {
             return;
         }
@@ -1062,7 +1061,7 @@ else
 
             if (!result.Succeeded)
             {
-                _createUserError = result.Error ?? "User creation failed.";
+                _createUserError = result.Error ?? Localizer["AdminUsers.CreateFailed"].Value;
                 return;
             }
 
@@ -1076,12 +1075,12 @@ else
                 generatedPasswordUsername = createdUsername;
             }
 
-            StatusMessage = "User created successfully.";
+            StatusMessage = Localizer["AdminUsers.Created"].Value;
             StatusMessageIsError = false;
         }
         catch (Exception ex)
         {
-            _createUserError = $"User creation failed: {ex.Message}";
+            _createUserError = Localizer["AdminUsers.CreateFailedFormat", ex.Message].Value;
         }
         finally
         {
@@ -1098,13 +1097,13 @@ else
         _createDistinguishedNameError = null;
 
         if (string.IsNullOrWhiteSpace(_createDisplayName))
-            _createDisplayNameError = "Display name is required.";
+            _createDisplayNameError = Localizer["AdminUsers.DisplayNameRequired"].Value;
 
         if (string.IsNullOrWhiteSpace(_createUsername))
-            _createUsernameError = "Username is required.";
+            _createUsernameError = Localizer["Common.UsernameRequiredError"].Value;
 
         if (_createRealmId == Guid.Empty)
-            _createUserError = "Select an authentication realm.";
+            _createUserError = Localizer["Login.Validation.RealmRequired"].Value;
 
         if (!IsCreateLdapRealm)
         {
@@ -1112,17 +1111,17 @@ else
             {
                 _createPasswordError = PasswordPolicy.ValidateNewPassword(_createPassword);
                 if (!string.Equals(_createPassword, _createConfirmPassword, StringComparison.Ordinal))
-                    _createConfirmPasswordError = "Passwords do not match.";
+                    _createConfirmPasswordError = Localizer["Common.PasswordMismatch"].Value;
             }
             else if (!string.IsNullOrWhiteSpace(_createConfirmPassword))
             {
-                _createConfirmPasswordError = "Enter the initial password first or leave confirmation blank.";
+                _createConfirmPasswordError = Localizer["AdminUsers.ConfirmPasswordWithoutPassword"].Value;
             }
         }
         else if (!_createLdapResolved)
         {
             _createDistinguishedNameError =
-                "Look up the directory account before creating this user.";
+                Localizer["AdminUsers.DirectoryLookupRequired"].Value;
         }
 
         return _createDisplayNameError is null &&
@@ -1168,13 +1167,13 @@ else
         var realm = _createRealms.FirstOrDefault(candidate => candidate.Id == _createRealmId);
         if (realm is null || !realm.IsLdap)
         {
-            _createDistinguishedNameError = "Select an LDAP realm first.";
+            _createDistinguishedNameError = Localizer["AdminUsers.SelectLdapRealm"].Value;
             return;
         }
 
         if (string.IsNullOrWhiteSpace(_createUsername))
         {
-            _createUsernameError = "Username is required.";
+            _createUsernameError = Localizer["Common.UsernameRequiredError"].Value;
             return;
         }
 
@@ -1187,7 +1186,7 @@ else
             if (!result.Succeeded)
             {
                 _createDistinguishedNameError =
-                    result.FailureReason ?? "The LDAP directory account could not be resolved.";
+                    result.FailureReason ?? Localizer["AdminUsers.LdapResolveFailed"].Value;
                 _createDistinguishedName = string.Empty;
                 return;
             }
@@ -1199,7 +1198,7 @@ else
         }
         catch (Exception)
         {
-            _createDistinguishedNameError = "The LDAP directory lookup failed. Please try again.";
+            _createDistinguishedNameError = Localizer["AdminUsers.LdapLookupFailed"].Value;
             _createDistinguishedName = string.Empty;
         }
         finally
@@ -1218,7 +1217,9 @@ else
         {
             if (await EnsureFreshMfaAsync(
                     () => ToggleEnableCore(userId, enable),
-                    enable ? "enabling this user" : "disabling this user"))
+                    enable
+                        ? Localizer["AdminUsers.MfaAction.Enable"].Value
+                        : Localizer["AdminUsers.MfaAction.Disable"].Value))
             {
                 await ToggleEnableCore(userId, enable);
             }
@@ -1237,15 +1238,15 @@ else
         if (result.Succeeded)
         {
             StatusMessage = result.Changed
-                ? $"User {(enable ? "enabled" : "disabled")} successfully."
-                : "User was already in the requested state.";
+                ? Localizer[enable ? "AdminUsers.EnabledSuccess" : "AdminUsers.DisabledSuccess"].Value
+                : Localizer["AdminUsers.AlreadyInState"].Value;
             StatusMessageIsError = false;
             await RefreshUsers();
             await RefreshSelectedDetailsAsync(userId);
         }
         else
         {
-            StatusMessage = result.Error ?? "Operation failed.";
+            StatusMessage = result.Error ?? Localizer["AdminUsers.OperationFailed"].Value;
             StatusMessageIsError = true;
         }
     }
@@ -1260,7 +1261,9 @@ else
         {
             if (await EnsureFreshMfaAsync(
                     () => ToggleAdminCore(userId, makeAdmin),
-                    makeAdmin ? "granting administrator access" : "revoking administrator access"))
+                    makeAdmin
+                        ? Localizer["AdminUsers.MfaAction.GrantAdmin"].Value
+                        : Localizer["AdminUsers.MfaAction.RevokeAdmin"].Value))
             {
                 await ToggleAdminCore(userId, makeAdmin);
             }
@@ -1279,15 +1282,15 @@ else
         if (result.Succeeded)
         {
             StatusMessage = result.Changed
-                ? $"Admin role {(makeAdmin ? "granted" : "revoked")} successfully."
-                : "Admin role was already in the requested state.";
+                ? Localizer[makeAdmin ? "AdminUsers.AdminGranted" : "AdminUsers.AdminRevoked"].Value
+                : Localizer["AdminUsers.AdminAlreadyInState"].Value;
             StatusMessageIsError = false;
             await RefreshUsers();
             await RefreshSelectedDetailsAsync(userId);
         }
         else
         {
-            StatusMessage = result.Error ?? "Operation failed.";
+            StatusMessage = result.Error ?? Localizer["AdminUsers.OperationFailed"].Value;
             StatusMessageIsError = true;
         }
     }
@@ -1302,7 +1305,7 @@ else
         {
             if (await EnsureFreshMfaAsync(
                     () => GenerateResetCodeCore(userId, displayName),
-                    "generating a password reset code"))
+                    Localizer["AdminUsers.MfaAction.ResetPassword"].Value))
             {
                 await GenerateResetCodeCore(userId, displayName);
             }
@@ -1352,7 +1355,7 @@ else
         {
             if (await EnsureFreshMfaAsync(
                     () => SyncSelectedLdapUserCoreAsync(targetUserId),
-                    "syncing this LDAP user"))
+                    Localizer["AdminUsers.MfaAction.Sync"].Value))
             {
                 await SyncSelectedLdapUserCoreAsync(targetUserId);
             }
@@ -1375,7 +1378,7 @@ else
             var result = await LdapUserSyncService.SyncUserAsync(targetUserId);
             if (!result.Succeeded)
             {
-                SetStatus(result.Error ?? "LDAP synchronization failed.", true);
+                SetStatus(result.Error ?? Localizer["AdminLdap.SyncFailed"].Value, true);
                 return;
             }
 
@@ -1383,13 +1386,13 @@ else
             await RefreshSelectedDetailsAsync(targetUserId);
             var warning = result.Missing > 0 || result.Conflicts > 0;
             SetStatus(
-                $"LDAP sync: {result.Updated} updated, {result.Unchanged} unchanged, " +
-                $"{result.Missing} missing, {result.Conflicts} conflict(s).",
+                Localizer["AdminLdap.SyncSummary", result.Updated, result.Unchanged,
+                    result.Missing, result.Conflicts].Value,
                 warning);
         }
         catch
         {
-            SetStatus("LDAP synchronization failed.", true);
+            SetStatus(Localizer["AdminLdap.SyncFailed"].Value, true);
         }
         finally
         {
@@ -1412,15 +1415,15 @@ else
 
         var displayName = _editDisplayName.Trim();
         if (string.IsNullOrWhiteSpace(displayName))
-            _editDisplayNameError = "Display name is required.";
+            _editDisplayNameError = Localizer["AdminUsers.DisplayNameRequired"].Value;
         else if (displayName.Length > 255)
-            _editDisplayNameError = "Display name must not exceed 255 characters.";
+            _editDisplayNameError = Localizer["AdminUsers.DisplayNameTooLong"].Value;
 
         var username = _selectedHasLocalIdentity ? _editUsername.Trim() : null;
         if (_selectedHasLocalIdentity && string.IsNullOrWhiteSpace(username))
-            _editUsernameError = "Username is required.";
+            _editUsernameError = Localizer["Common.UsernameRequiredError"].Value;
         else if (username is { Length: > 255 })
-            _editUsernameError = "Username must not exceed 255 characters.";
+            _editUsernameError = Localizer["AdminUsers.UsernameTooLong"].Value;
 
         if (_editDisplayNameError is not null || _editUsernameError is not null)
             return;
@@ -1437,7 +1440,7 @@ else
             if (await EnsureFreshMfaAsync(
                     () => SaveUserEditsCoreAsync(
                         targetUserId, displayName, username, usernameChanged, refreshLdapIdentity),
-                    "updating this user"))
+                    Localizer["AdminUsers.MfaAction.Update"].Value))
             {
                 await SaveUserEditsCoreAsync(
                     targetUserId, displayName, username, usernameChanged, refreshLdapIdentity);
@@ -1463,7 +1466,7 @@ else
                 targetUserId, displayName, username, refreshLdapIdentity);
             if (!result.Succeeded)
             {
-                _editUserError = result.Error ?? "User details could not be updated.";
+                _editUserError = result.Error ?? Localizer["AdminUsers.UpdateFailed"].Value;
                 return;
             }
 
@@ -1476,11 +1479,11 @@ else
 
             await RefreshUsers();
             await RefreshSelectedDetailsAsync(targetUserId);
-            SetStatus("User details updated successfully.", false);
+            SetStatus(Localizer["AdminUsers.Updated"].Value, false);
         }
         catch (Exception)
         {
-            _editUserError = "User details could not be updated.";
+            _editUserError = Localizer["AdminUsers.UpdateFailed"].Value;
         }
     }
 
@@ -1502,7 +1505,7 @@ else
         _userActionBusy = true;
         try
         {
-            if (await EnsureFreshMfaAsync(() => DeleteUserCoreAsync(targetUserId), "deleting this user"))
+            if (await EnsureFreshMfaAsync(() => DeleteUserCoreAsync(targetUserId), Localizer["AdminUsers.MfaAction.Delete"].Value))
                 await DeleteUserCoreAsync(targetUserId);
         }
         finally
@@ -1518,18 +1521,18 @@ else
             var result = await UserManagementService.DeleteAsync(targetUserId);
             if (!result.Succeeded)
             {
-                SetStatus(result.Error ?? "The user could not be deleted.", true);
+                SetStatus(result.Error ?? Localizer["AdminUsers.DeleteFailed"].Value, true);
                 return;
             }
 
             showDetailDialog = false;
             _selectedUser = null;
             await RefreshUsers();
-            SetStatus("User deleted successfully.", false);
+            SetStatus(Localizer["AdminUsers.Deleted"].Value, false);
         }
         catch (Exception)
         {
-            SetStatus("The user could not be deleted.", true);
+            SetStatus(Localizer["AdminUsers.DeleteFailed"].Value, true);
         }
     }
 
@@ -1549,7 +1552,7 @@ else
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Failed to generate reset code: {ex.Message}";
+            StatusMessage = Localizer["AdminUsers.ResetCodeFailedFormat", ex.Message].Value;
             StatusMessageIsError = true;
         }
     }
@@ -1561,7 +1564,7 @@ else
         var authorization = await AdminAuth.GetCurrentAsync();
         if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
         {
-            const string message = "Current administrator authentication is no longer valid.";
+            var message = Localizer["Common.AdminSessionInvalid"].Value;
             if (showCreateUserDialog)
             {
                 _createUserError = message;
@@ -1617,7 +1620,7 @@ else
     private void ClearPendingReVerification()
     {
         _pendingReVerificationAction = null;
-        _mfaActionDescription = "this action";
+        _mfaActionDescription = Localizer["Mfa.Reverify.DefaultAction"].Value;
     }
 
     private async Task RefreshUsers()
@@ -1640,7 +1643,7 @@ else
 
         if (selectedUser is null)
         {
-            SetStatus("The selected user could not be found.", true);
+            SetStatus(Localizer["AdminUsers.NotFound"].Value, true);
             return;
         }
 
@@ -1730,7 +1733,7 @@ else
     private string OwnedClientPermissionCount(Guid clientId) =>
         _selectedOwnedClientPermissionCounts.TryGetValue(clientId, out var count) && count > 0
             ? count.ToString()
-            : "None";
+            : Localizer["Common.None"].Value;
 
     private void CreateApiClientForUser()
     {
@@ -1801,7 +1804,7 @@ else
             !authorization.IsMfaAuthenticated ||
             !authorization.IsMfaFresh)
         {
-            SetStatus("Fresh MFA verification is required before this operation.", true);
+            SetStatus(Localizer["AdminUsers.FreshMfaRequired"].Value, true);
             return;
         }
 
@@ -1809,14 +1812,14 @@ else
         {
             if (!Guid.TryParse(authorization.AdminUserId, out var adminUserId))
             {
-                SetStatus("Could not determine your admin identity.", true);
+                SetStatus(Localizer["AdminUsers.AdminIdentityUnknown"].Value, true);
                 return;
             }
 
             var result = await UserManagementService.ResetMfaAsync(targetUserId);
             if (!result.Succeeded)
             {
-                SetStatus(result.Error ?? "The MFA management operation could not be completed.", true);
+                SetStatus(result.Error ?? Localizer["AdminUsers.MfaOperationFailed"].Value, true);
                 return;
             }
 
@@ -1831,12 +1834,12 @@ else
             await RefreshUsers();
             await RefreshSelectedDetailsAsync(targetUserId);
             SetStatus(
-                "MFA was reset successfully. The user must re-enroll TOTP and receive a new recovery code after signing in with their password.",
+                Localizer["AdminUsers.MfaResetSuccess"].Value,
                 false);
         }
         catch (Exception)
         {
-            SetStatus("The MFA management operation could not be completed.", true);
+            SetStatus(Localizer["AdminUsers.MfaOperationFailed"].Value, true);
         }
     }
 
@@ -1863,14 +1866,14 @@ else
 
     private string GetPendingMfaActionDescription() => _pendingMfaAction switch
     {
-        MfaAction.ResetMfa => "Reset MFA",
-        _ => "MFA action"
+        MfaAction.ResetMfa => Localizer["AdminUsers.ResetMfa"].Value,
+        _ => Localizer["AdminUsers.MfaAction"].Value
     };
 
     private string GetPendingMfaActionImpact() => _pendingMfaAction switch
     {
         MfaAction.ResetMfa =>
-            "This deletes the TOTP secret and the recovery code. The user must re-enroll TOTP and receive a new recovery code after signing in with their password.",
+            Localizer["AdminUsers.ResetMfaImpact"].Value,
         _ => string.Empty
     };
 
@@ -1879,15 +1882,15 @@ else
         return _userActionBusy || _selectedUser is null;
     }
 
-    private static string GetYesNo(bool? value) => value switch
+    private string GetYesNo(bool? value) => value switch
     {
-        true => "Yes",
-        false => "No",
-        _ => "Not available"
+        true => Localizer["ApiDocs.Yes"].Value,
+        false => Localizer["ApiDocs.No"].Value,
+        _ => Localizer["AdminUsers.NotAvailable"].Value
     };
 
     private string GetLastActivityDisplay() => _selectedMfaState is null
-        ? "Not available"
+        ? Localizer["AdminUsers.NotAvailable"].Value
         : DisplayTimeZone.Format(_selectedMfaState.UpdatedAt);
 
     private void SetStatus(string message, bool isError)
@@ -1937,8 +1940,8 @@ else
         }
 
         StatusMessage = copied
-            ? "Code copied to clipboard."
-            : "Could not copy automatically — please copy it manually.";
+            ? Localizer["AdminUsers.CodeCopied"].Value
+            : Localizer["AdminUsers.CodeCopyFailed"].Value;
         StatusMessageIsError = !copied;
     }
 
