@@ -199,7 +199,8 @@ Release signing and publication are deliberately outside GitHub Actions. No
 repository workflow receives a signing-key secret, checks out a tag-controlled
 release workflow, or publishes signed assets. `release.yml` runs on `v*` tags
 and manual dispatches, calls the reusable CI workflow, then builds an unsigned
-source artifact with `contents: read`; it never signs or publishes. The
+source artifact with `contents: read`; it never signs or publishes. It is
+triggered only by `v*` tags; there is no manual release dispatch. The
 operator keeps the minisign private key and the tag-signing key in an offline
 or separately controlled environment.
 

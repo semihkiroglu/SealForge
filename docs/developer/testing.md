@@ -148,9 +148,9 @@ Full verification runs through `.github/workflows/ci.yml`:
 - **Triggers:** every branch `push`, `pull_request`, `workflow_dispatch`, and
   `workflow_call`.
 
-`.github/workflows/release.yml` runs for `v*` tags and manual dispatches. It
-calls the reusable CI workflow first, then builds an unsigned release artifact
-for installer/deployment testing. It never signs or publishes. Signed release
+`.github/workflows/release.yml` runs automatically for `v*` tags. It calls the
+reusable CI workflow first, then builds an unsigned release artifact for
+installer/deployment testing. It never signs or publishes. Signed release
 publication remains the offline operator process in
 `docs/operator/release-signing.md`.
 
