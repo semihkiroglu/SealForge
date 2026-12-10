@@ -66,9 +66,11 @@ public sealed class NotificationMessageFormatter(IStringLocalizer<SharedResource
             if (searchText.StartsWith(localized, StringComparison.OrdinalIgnoreCase) ||
                 StartsWithCulture(searchText, localized))
             {
-                var detail = searchText[localized.Length..]
-                    .TrimStart(':', ' ', '–', '-', '	');
-                // "prefix:" with no filename still selects that status.
+                var detail = searchText[localized.Length..].TrimStart(' ', '	');
+                if (detail.StartsWith(':'))
+                    detail = detail[1..].TrimStart(' ', '	');
+                // "prefix:" with no filename still selects that status. Only the
+                // separator is consumed; a leading '-' belongs to the filename.
                 matches.Add(new(prefix.Status, detail.Length > 0 ? detail : null));
             }
         }

@@ -254,10 +254,13 @@ public sealed class NotificationServiceTests
             messageFormatter: new NotificationMessageFormatter(localizer));
         var job = CreateReadyJob(userId, "tamam.exe");
         var otherJob = CreateReadyJob(userId, "other.exe");
+        var dashedJob = CreateReadyJob(userId, "-app.exe");
         fixture.Database.Notifications.Add(NotificationEntry.ForSigning(
             userId, job, "Signing completed: tamam.exe"));
         fixture.Database.Notifications.Add(NotificationEntry.ForSigning(
             userId, otherJob, "Signing completed: other.exe"));
+        fixture.Database.Notifications.Add(NotificationEntry.ForSigning(
+            userId, dashedJob, "Signing completed: -app.exe"));
         await fixture.Database.SaveChangesAsync();
 
         var previous = System.Globalization.CultureInfo.CurrentUICulture;
@@ -267,7 +270,7 @@ public sealed class NotificationServiceTests
         {
             var prefixOnly = await fixture.Service.GetHistoryAsync(
                 0, 20, searchText: "İmzalama tamamlandı");
-            Assert.Equal(2, prefixOnly.Total);
+            Assert.Equal(3, prefixOnly.Total);
 
             var displayed = await fixture.Service.GetHistoryAsync(
                 0, 20, searchText: "İmzalama tamamlandı: tamam.exe");
@@ -276,7 +279,7 @@ public sealed class NotificationServiceTests
 
             var lowerCase = await fixture.Service.GetHistoryAsync(
                 0, 20, searchText: "imzalama");
-            Assert.Equal(2, lowerCase.Total);
+            Assert.Equal(3, lowerCase.Total);
 
             var filename = await fixture.Service.GetHistoryAsync(
                 0, 20, searchText: "İmzalama tamamlandı: tamam.exe");
@@ -290,11 +293,16 @@ public sealed class NotificationServiceTests
 
             var colonOnly = await fixture.Service.GetHistoryAsync(
                 0, 20, searchText: "İmzalama tamamlandı:");
-            Assert.Equal(2, colonOnly.Total);
+            Assert.Equal(3, colonOnly.Total);
 
             var wrongFile = await fixture.Service.GetHistoryAsync(
                 0, 20, searchText: "İmzalama tamamlandı: signing");
             Assert.Empty(wrongFile.Items);
+
+            var dashed = await fixture.Service.GetHistoryAsync(
+                0, 20, searchText: "İmzalama tamamlandı: -app.exe");
+            Assert.Equal("Signing completed: -app.exe",
+                Assert.Single(dashed.Items).Message);
         }
         finally
         {
