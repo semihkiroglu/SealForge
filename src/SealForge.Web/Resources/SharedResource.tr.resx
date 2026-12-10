@@ -3039,4 +3039,466 @@
   <data name="AdminUsers.AuthenticationRealmRequired" xml:space="preserve">
     <value>Kimlik Doğrulama Bölgesi *</value>
   </data>
+  <data name="AdminTokens.PageTitle" xml:space="preserve">
+    <value>Tokenlar — SealForge</value>
+  </data>
+  <data name="AdminTokens.Description" xml:space="preserve">
+    <value>İmzalama Worker'ının kullandığı PKCS#11 tokenını yönetin.</value>
+  </data>
+  <data name="AdminTokens.Migrate" xml:space="preserve">
+    <value>Taşı</value>
+  </data>
+  <data name="AdminTokens.MultipleTokensUnsupported" xml:space="preserve">
+    <value>Bu sürümde birden fazla kayıtlı token desteklenmez; başka bir token eklemek için kayıtlı tokenı kaldırın.</value>
+  </data>
+  <data name="AdminTokens.CheckingRegistration" xml:space="preserve">
+    <value>Token kayıtlı mı diye denetleniyor</value>
+  </data>
+  <data name="AdminTokens.ViewTokenHealth" xml:space="preserve">
+    <value>Token Durumunu Görüntüle</value>
+  </data>
+  <data name="AdminTokens.LoadingRegisteredToken" xml:space="preserve">
+    <value>Kayıtlı token durumu yükleniyor...</value>
+  </data>
+  <data name="AdminTokens.CheckingForToken" xml:space="preserve">
+    <value>Kayıtlı token aranıyor...</value>
+  </data>
+  <data name="AdminTokens.Empty.NoToken" xml:space="preserve">
+    <value>Kayıtlı imzalama tokenı yok. Bir token bağlamak ve kaydetmek için Token Ekle'yi kullanın.</value>
+  </data>
+  <data name="AdminTokens.Column.TokenCertificate" xml:space="preserve">
+    <value>Token / sertifika</value>
+  </data>
+  <data name="AdminTokens.Column.Slot" xml:space="preserve">
+    <value>Yuva</value>
+  </data>
+  <data name="AdminTokens.SourceLibrary" xml:space="preserve">
+    <value>Kaynak kitaplık</value>
+  </data>
+  <data name="AdminTokens.Pin" xml:space="preserve">
+    <value>PIN</value>
+  </data>
+  <data name="AdminTokens.KeyAccess" xml:space="preserve">
+    <value>Anahtar erişimi</value>
+  </data>
+  <data name="AdminTokens.OpenSigningDetailsAria" xml:space="preserve">
+    <value>İmzalama ayrıntılarını aç: {0}</value>
+  </data>
+  <data name="AdminTokens.OpenSecurityDetailsAria" xml:space="preserve">
+    <value>Güvenlik ayrıntılarını aç: {0}</value>
+  </data>
+  <data name="AdminTokens.AddTokenTitle" xml:space="preserve">
+    <value>Token Ekle</value>
+  </data>
+  <data name="AdminTokens.CloseAddTokenWizard" xml:space="preserve">
+    <value>Token ekleme sihirbazını kapat</value>
+  </data>
+  <data name="AdminTokens.Step.ScanSelect" xml:space="preserve">
+    <value>Tara ve Seç</value>
+  </data>
+  <data name="AdminTokens.ScanTitle" xml:space="preserve">
+    <value>Token tara</value>
+  </data>
+  <data name="AdminTokens.ScanDescription" xml:space="preserve">
+    <value>Tokenı Worker ana bilgisayarına takın. SealForge Worker envanterini izler ve bu listeyi otomatik olarak günceller.</value>
+  </data>
+  <data name="AdminTokens.Listening" xml:space="preserve">
+    <value>Dinleniyor...</value>
+  </data>
+  <data name="AdminTokens.VendorTokenHintPrefix" xml:space="preserve">
+    <value>Satıcı tokenı mı kullanıyorsunuz? PKCS#11 modülünü şuradan seçin:</value>
+  </data>
+  <data name="AdminTokens.VendorTokenHintSuffix" xml:space="preserve">
+    <value>, ardından yeniden tarayın.</value>
+  </data>
+  <data name="AdminTokens.WaitingFirstScan" xml:space="preserve">
+    <value>İlk token taraması bekleniyor.</value>
+  </data>
+  <data name="AdminTokens.TokenLabel" xml:space="preserve">
+    <value>Token Etiketi</value>
+  </data>
+  <data name="AdminTokens.SerialNumber" xml:space="preserve">
+    <value>Seri numarası</value>
+  </data>
+  <data name="AdminTokens.DetectedCertificates" xml:space="preserve">
+    <value>Algılanan sertifikalar ({0})</value>
+  </data>
+  <data name="AdminTokens.NoPublicCertificates" xml:space="preserve">
+    <value>Herkese açık sertifika algılanmadı. Token bunları bir PIN arkasında saklıyorsa PIN adımından sonra okunur; aksi durumda kayıt işlemi sürdürülemez.</value>
+  </data>
+  <data name="AdminTokens.ProvisionPinTitle" xml:space="preserve">
+    <value>Token PIN'ini tanımlayın</value>
+  </data>
+  <data name="AdminTokens.ProvisionPinDescription" xml:space="preserve">
+    <value>Worker, tam sertifika envanterini okumak için token'ın PKCS#11 kullanıcı PIN'ini kullanır. Tarayıcınız PIN'i incelemeden önce şifreler. Kaydet sırasında Worker'a yalnızca şifrelenmiş PIN gönderilir.</value>
+  </data>
+  <data name="AdminTokens.TimestampAuthorityOptional" xml:space="preserve">
+    <value>Zaman damgası otoritesi URL'si (isteğe bağlı)</value>
+  </data>
+  <data name="AdminTokens.TimestampUrlHelper" xml:space="preserve">
+    <value>Mutlak bir HTTP veya HTTPS URL'si kullanın. Yapılandırılana kadar imzalamayı engellemek için boş bırakın.</value>
+  </data>
+  <data name="AdminTokens.TokenPinRequired" xml:space="preserve">
+    <value>Token PIN'i *</value>
+  </data>
+  <data name="AdminTokens.TokenPin" xml:space="preserve">
+    <value>Token PIN'i</value>
+  </data>
+  <data name="AdminTokens.TokenPinHelper" xml:space="preserve">
+    <value>Yönetici veya MFA kodunuzu değil, seçili token'ın kullanıcı PIN'ini girin.</value>
+  </data>
+  <data name="AdminTokens.PinLifetime" xml:space="preserve">
+    <value>PIN ömrü</value>
+  </data>
+  <data name="AdminTokens.PersistedKeyInvalid" xml:space="preserve">
+    <value>Kalıcı anahtar geçersiz veya kullanılamıyor. PIN tanımlandığında yeni bir anahtar oluşturulur.</value>
+  </data>
+  <data name="AdminTokens.HostSwapWarning" xml:space="preserve">
+    <value>Host swap etkin — PIN kirası RAM'de tutulur, ancak host swap süreç belleğini diske sayfalayabilir. Devam etmeden önce dağıtım belgelerini inceleyin.</value>
+  </data>
+  <data name="AdminTokens.Step.VerifySave" xml:space="preserve">
+    <value>Doğrula ve Kaydet</value>
+  </data>
+  <data name="AdminTokens.VerifySaveTitle" xml:space="preserve">
+    <value>Doğrula ve kaydet</value>
+  </data>
+  <data name="AdminTokens.VerifySaveDescription" xml:space="preserve">
+    <value>Token ayrıntılarını ve PIN kalıcılığı seçimini onaylayın. Kaydet, tam sertifika envanterini okumadan önce şifrelenmiş PIN'i Worker'a gönderir.</value>
+  </data>
+  <data name="AdminTokens.SelectTokenBeforeSaving" xml:space="preserve">
+    <value>Kaydetmeden önce bir token seçin.</value>
+  </data>
+  <data name="AdminTokens.ReEnterPin" xml:space="preserve">
+    <value>Geri dönün ve yeniden denemeden önce token PIN'ini tekrar girin.</value>
+  </data>
+  <data name="AdminTokens.CertificatesBeforeLogin" xml:space="preserve">
+    <value>Oturum açmadan önce görünen sertifikalar</value>
+  </data>
+  <data name="AdminTokens.CertificateCount" xml:space="preserve">
+    <value>{0} sertifika</value>
+  </data>
+  <data name="AdminTokens.TimestampAuthority" xml:space="preserve">
+    <value>Zaman damgası otoritesi</value>
+  </data>
+  <data name="AdminTokens.NoTimestampWarning" xml:space="preserve">
+    <value>Zaman damgası otoritesi yapılandırılmadı. Kaydettikten sonra Token Ayrıntıları'nda bir otorite ayarlanana kadar imzalama engellenir.</value>
+  </data>
+  <data name="AdminTokens.Encrypting" xml:space="preserve">
+    <value>Şifreleniyor...</value>
+  </data>
+  <data name="AdminTokens.SavingTokenAria" xml:space="preserve">
+    <value>Token kaydediliyor</value>
+  </data>
+  <data name="AdminTokens.EncryptingPin" xml:space="preserve">
+    <value>PIN şifreleniyor…</value>
+  </data>
+  <data name="AdminTokens.SavingToken" xml:space="preserve">
+    <value>Token kaydediliyor…</value>
+  </data>
+  <data name="AdminTokens.KeepWindowOpen" xml:space="preserve">
+    <value>Worker işlemi onaylayana kadar bu pencereyi açık tutun.</value>
+  </data>
+  <data name="AdminTokens.DetailsTitle" xml:space="preserve">
+    <value>Token Ayrıntıları</value>
+  </data>
+  <data name="AdminTokens.CloseDetails" xml:space="preserve">
+    <value>Token ayrıntılarını kapat</value>
+  </data>
+  <data name="AdminTokens.Tab.General" xml:space="preserve">
+    <value>Genel</value>
+  </data>
+  <data name="AdminTokens.Tab.Signing" xml:space="preserve">
+    <value>İmzalama</value>
+  </data>
+  <data name="AdminTokens.Tab.Security" xml:space="preserve">
+    <value>Güvenlik</value>
+  </data>
+  <data name="AdminTokens.WorkerUnavailable" xml:space="preserve">
+    <value>Worker durumu kullanılamıyor. Operasyonel durum fail-closed gösterilir ve asla sağlıklı kabul edilmez.</value>
+  </data>
+  <data name="AdminTokens.LastSeenSlot" xml:space="preserve">
+    <value>Son görülen yuva</value>
+  </data>
+  <data name="AdminTokens.TokenLabelField" xml:space="preserve">
+    <value>Token etiketi</value>
+  </data>
+  <data name="AdminTokens.Manufacturer" xml:space="preserve">
+    <value>Üretici</value>
+  </data>
+  <data name="AdminTokens.PinState" xml:space="preserve">
+    <value>PIN durumu</value>
+  </data>
+  <data name="AdminTokens.LastStatus" xml:space="preserve">
+    <value>Son durum</value>
+  </data>
+  <data name="AdminTokens.CertificatesCount" xml:space="preserve">
+    <value>Sertifikalar ({0})</value>
+  </data>
+  <data name="AdminTokens.NoCertificates" xml:space="preserve">
+    <value>Envantere alınmış sertifika yok.</value>
+  </data>
+  <data name="AdminTokens.TimestampAuthorityUrl" xml:space="preserve">
+    <value>Zaman damgası otoritesi URL'si</value>
+  </data>
+  <data name="AdminTokens.SaveTimestampAuthority" xml:space="preserve">
+    <value>Zaman damgası otoritesini kaydet</value>
+  </data>
+  <data name="AdminTokens.SavePin" xml:space="preserve">
+    <value>PIN'i kaydet</value>
+  </data>
+  <data name="AdminTokens.EditPin" xml:space="preserve">
+    <value>PIN'i düzenle</value>
+  </data>
+  <data name="AdminTokens.PinFieldHelp" xml:space="preserve">
+    <value>PIN alanı kilitli. Anahtar düğmesiyle kilidini açın, yeni bir PIN girin, ardından kaydedin. Kaydederken boş bırakmak mevcut PIN'i korur. Yeni PIN tarayıcıda şifrelenir ve yalnızca kaydetme sırasında gönderilir; düz metin PostgreSQL'e asla ulaşmaz.</value>
+  </data>
+  <data name="AdminTokens.SavingConfiguration" xml:space="preserve">
+    <value>Yapılandırma kaydediliyor…</value>
+  </data>
+  <data name="AdminTokens.NoKeyStates" xml:space="preserve">
+    <value>Token anahtar erişimi durumu bulunamadı.</value>
+  </data>
+  <data name="AdminTokens.Column.KeyInstance" xml:space="preserve">
+    <value>Anahtar örneği</value>
+  </data>
+  <data name="AdminTokens.Column.SanitizedSummary" xml:space="preserve">
+    <value>Arındırılmış özet</value>
+  </data>
+  <data name="AdminTokens.Column.LockedAt" xml:space="preserve">
+    <value>Kilitlenme zamanı</value>
+  </data>
+  <data name="AdminTokens.Column.ReEnabledBy" xml:space="preserve">
+    <value>Yeniden etkinleştiren</value>
+  </data>
+  <data name="AdminTokens.Column.Action" xml:space="preserve">
+    <value>Eylem</value>
+  </data>
+  <data name="AdminTokens.Review" xml:space="preserve">
+    <value>İncele</value>
+  </data>
+  <data name="AdminTokens.ReEnableToken" xml:space="preserve">
+    <value>Token'ı Yeniden Etkinleştir</value>
+  </data>
+  <data name="AdminTokens.CloseReEnableDialog" xml:space="preserve">
+    <value>Token'ı yeniden etkinleştirme iletişim kutusunu kapat</value>
+  </data>
+  <data name="AdminTokens.AuthenticationRequired" xml:space="preserve">
+    <value>Kimlik doğrulama gerekli.</value>
+  </data>
+  <data name="AdminTokens.ReEnableAuthBody" xml:space="preserve">
+    <value>Token'ı yeniden etkinleştirmek için güncel, MFA ile kimliği doğrulanmış bir yönetici oturumu gerekir. Kimliği doğrulanmış bir yönetici oturumu kurulana kadar yeniden etkinleştirme eylemi kullanılamaz.</value>
+  </data>
+  <data name="AdminTokens.ConfirmationPhraseRequired" xml:space="preserve">
+    <value>Onay ifadesi *</value>
+  </data>
+  <data name="AdminTokens.ConfirmationPhrasePlaceholder" xml:space="preserve">
+    <value>Yeniden etkinleştirmek için gerekli onay ifadesini girin...</value>
+  </data>
+  <data name="AdminTokens.RequiredPhrase" xml:space="preserve">
+    <value>Gerekli ifade:</value>
+  </data>
+  <data name="AdminTokens.RemoveWarning" xml:space="preserve">
+    <value>Kaldırma işlemi kayıtlı tokenı temizler ve Worker PIN'ini sıfırlar. Bu eylem taze MFA ile kimliği doğrulanmış bir yönetici oturumu gerektirir.</value>
+  </data>
+  <data name="AdminTokens.RemoveTokenButton" xml:space="preserve">
+    <value>Token'ı kaldır</value>
+  </data>
+  <data name="AdminTokens.RemoveToken" xml:space="preserve">
+    <value>Token'ı Kaldır</value>
+  </data>
+  <data name="AdminTokens.RemoveConfirmQuestion" xml:space="preserve">
+    <value>Kayıtlı token yapılandırması kaldırılsın mı?</value>
+  </data>
+  <data name="AdminTokens.RemoveConfirmWarning" xml:space="preserve">
+    <value>Bu işlem kayıtlı tokenı temizler, anahtar erişimini iptal eder ve Worker PIN'ini sıfırlar. Yeniden bir token kaydedilene kadar imzalama durur.</value>
+  </data>
+  <data name="AdminTokens.SavingPinAria" xml:space="preserve">
+    <value>PIN kaydediliyor</value>
+  </data>
+  <data name="AdminTokens.SavingPin" xml:space="preserve">
+    <value>PIN kaydediliyor…</value>
+  </data>
+  <data name="AdminTokens.SavingPinDetail" xml:space="preserve">
+    <value>PIN tarayıcıda şifreleniyor ve imzalama Worker'ına teslim ediliyor.</value>
+  </data>
+  <data name="AdminTokens.TimestampNotConfigured" xml:space="preserve">
+    <value>Yapılandırılmadı — imzalama engellendi</value>
+  </data>
+  <data name="AdminTokens.WorkerStatusEndpointUnavailable" xml:space="preserve">
+    <value>Worker durum uç noktası kullanılamıyor.</value>
+  </data>
+  <data name="AdminTokens.CertificateCountAvailable" xml:space="preserve">
+    <value>{0} sertifika kullanılabilir</value>
+  </data>
+  <data name="AdminTokens.NoCertificateInventory" xml:space="preserve">
+    <value>Sertifika envanteri yok</value>
+  </data>
+  <data name="AdminTokens.ValidationTimestampUrl" xml:space="preserve">
+    <value>Kullanıcı bilgisi içermeyen mutlak bir HTTP veya HTTPS zaman damgası otoritesi URL'si girin.</value>
+  </data>
+  <data name="AdminTokens.MfaSessionSaveRequired" xml:space="preserve">
+    <value>Token yapılandırmasını kaydetmek için MFA ile kimliği doğrulanmış bir yönetici oturumu gerekir.</value>
+  </data>
+  <data name="AdminTokens.FreshMfaSaveRequired" xml:space="preserve">
+    <value>Token yapılandırmasını kaydetmek için taze MFA doğrulaması gerekir.</value>
+  </data>
+  <data name="AdminTokens.SaveFailed" xml:space="preserve">
+    <value>Token yapılandırması kaydedilemedi.</value>
+  </data>
+  <data name="AdminTokens.Saved" xml:space="preserve">
+    <value>Token yapılandırması kaydedildi.</value>
+  </data>
+  <data name="AdminTokens.MfaAction.ReEnable" xml:space="preserve">
+    <value>bu token yeniden etkinleştiriliyor</value>
+  </data>
+  <data name="AdminTokens.FreshMfaReEnableRequired" xml:space="preserve">
+    <value>Bu token'ı yeniden etkinleştirmek için taze MFA doğrulaması gerekir.</value>
+  </data>
+  <data name="AdminTokens.ReEnableFailed" xml:space="preserve">
+    <value>Token yeniden etkinleştirilemedi.</value>
+  </data>
+  <data name="AdminTokens.ReEnabledSuccess" xml:space="preserve">
+    <value>"{0}" token'ı yeniden etkinleştirildi.</value>
+  </data>
+  <data name="AdminTokens.ErrorFormat" xml:space="preserve">
+    <value>Hata: {0}</value>
+  </data>
+  <data name="AdminTokens.MfaAction.Save" xml:space="preserve">
+    <value>token yapılandırması kaydediliyor</value>
+  </data>
+  <data name="AdminTokens.InventoryLoadFailed" xml:space="preserve">
+    <value>Token envanteri yüklenemedi.</value>
+  </data>
+  <data name="AdminTokens.NoOperableToken" xml:space="preserve">
+    <value>Bir token bulundu, ancak kullanılabilir token yok. Devam etmeden önce token durumunu inceleyin.</value>
+  </data>
+  <data name="AdminTokens.ShowingLastInventory" xml:space="preserve">
+    <value>{0} Worker yanıt verene kadar bilinen son envanter gösteriliyor.</value>
+  </data>
+  <data name="AdminTokens.ScanFailed" xml:space="preserve">
+    <value>Token taraması başarısız oldu. USB bağlantısını, sürücüyü ve PKCS#11 modülünü doğrulayın.</value>
+  </data>
+  <data name="AdminTokens.MfaSessionRemoveRequired" xml:space="preserve">
+    <value>Token yapılandırmasını kaldırmak için MFA ile kimliği doğrulanmış bir yönetici oturumu gerekir.</value>
+  </data>
+  <data name="AdminTokens.MfaAction.Remove" xml:space="preserve">
+    <value>token yapılandırması kaldırılıyor</value>
+  </data>
+  <data name="AdminTokens.FreshMfaRemoveRequired" xml:space="preserve">
+    <value>Token yapılandırmasını kaldırmak için taze MFA doğrulaması gerekir.</value>
+  </data>
+  <data name="AdminTokens.RemoveFailed" xml:space="preserve">
+    <value>Token yapılandırması kaldırılamadı.</value>
+  </data>
+  <data name="AdminTokens.Removed" xml:space="preserve">
+    <value>Token yapılandırması kaldırıldı.</value>
+  </data>
+  <data name="AdminTokens.ValidationTimestampUrlOptional" xml:space="preserve">
+    <value>Kullanıcı bilgisi içermeyen mutlak bir HTTP veya HTTPS zaman damgası otoritesi URL'si girin veya boş bırakın.</value>
+  </data>
+  <data name="AdminTokens.EnterPinToContinue" xml:space="preserve">
+    <value>Devam etmek için PKCS#11 kullanıcı PIN'ini girin.</value>
+  </data>
+  <data name="AdminTokens.PinKeyUnavailable" xml:space="preserve">
+    <value>Worker PIN şifreleme anahtarı kullanılamıyor.</value>
+  </data>
+  <data name="AdminTokens.PinEncryptFailed" xml:space="preserve">
+    <value>Tarayıcı token PIN'ini şifrelemedi.</value>
+  </data>
+  <data name="AdminTokens.SelectedTokenGone" xml:space="preserve">
+    <value>Seçili token artık kullanılamıyor. Geri dönün ve yeniden tarayın.</value>
+  </data>
+  <data name="AdminTokens.PinEncryptHttpsFailed" xml:space="preserve">
+    <value>Tarayıcı token PIN'ini şifreleyemedi. HTTPS kullanıp yeniden deneyin.</value>
+  </data>
+  <data name="AdminTokens.SelectionSaveFailed" xml:space="preserve">
+    <value>Token seçimi kaydedilemedi.</value>
+  </data>
+  <data name="AdminTokens.SavedAndProvisioned" xml:space="preserve">
+    <value>Token kaydedildi ve PIN, şifrelenmiş Worker akışıyla tanımlandı.</value>
+  </data>
+  <data name="AdminTokens.NoTimestampSavedWarning" xml:space="preserve">
+    <value>Zaman damgası otoritesi yapılandırılmadı; Token Ayrıntıları'nda bir otorite ayarlanana kadar imzalama engellenir.</value>
+  </data>
+  <data name="AdminTokens.MfaPinReEntry" xml:space="preserve">
+    <value>MFA doğrulaması başarılı. Token PIN'ini tekrar girin, ardından Doğrula ve Kaydet'e geçin.</value>
+  </data>
+  <data name="AdminTokens.FreshMfaBeforeAction" xml:space="preserve">
+    <value>{0} öncesinde taze MFA doğrulaması gerekir.</value>
+  </data>
+  <data name="AdminTokens.NoTokenUsb" xml:space="preserve">
+    <value>Token algılanmadı. Fiziksel USB dağıtımları docker-compose.usb.yml geçersiz kılmasını ve pcscd soket bağlamasını gerektirir. USB bağlantısını ve dağıtım yapılandırmasını denetleyin.</value>
+  </data>
+  <data name="AdminTokens.NoTokenPcscd" xml:space="preserve">
+    <value>Token algılanmadı. pcscd çalışmıyor, yeniden başlatılıyor veya yanlış yapılandırılmış olabilir. Yeniden taramadan önce Worker ve pcscd yardımcı kapsayıcısının durumunu denetleyin.</value>
+  </data>
+  <data name="AdminTokens.NoReader" xml:space="preserve">
+    <value>PC/SC arka plan programına ulaşılabiliyor, ancak Worker tarafından görülen bir okuyucu yok. Token USB geçişiyle bağlıysa USB aygıt filtresini denetleyin; ana bilgisayardaki pcscd hizmeti okuyucuyu tutuyor olabilir.</value>
+  </data>
+  <data name="AdminTokens.NoUsableSlot" xml:space="preserve">
+    <value>PC/SC arka plan programına ulaşılabiliyor, ancak kullanılabilir token yuvası veya sertifika bulunamadı. Token'ı, okuyucuyu ve sertifika içeriğini denetleyin.</value>
+  </data>
+  <data name="AdminTokens.NoTokenModule" xml:space="preserve">
+    <value>Token algılanmadı. Token okuyucu bağlantısını, pcscd durumunu ve PKCS#11 modül yapılandırmasını doğrulayın, ardından Sistem Durumu'nu inceleyin.</value>
+  </data>
+  <data name="AdminTokens.ModuleLoadedNoToken" xml:space="preserve">
+    <value>PKCS#11 modülü yüklendi ancak token algılanmadı — token okuyucu bağlantısını ve pcscd durumunu doğrulayın.</value>
+  </data>
+  <data name="AdminTokens.NoTokenPath" xml:space="preserve">
+    <value>Token algılanmadı. PKCS#11 modül yolunu, token okuyucu bağlantısını ve pcscd durumunu doğrulayın.</value>
+  </data>
+  <data name="AdminTokens.WorkerStatusLoading" xml:space="preserve">
+    <value>Worker durumu yükleniyor.</value>
+  </data>
+  <data name="AdminTokens.WorkerTokenAvailable" xml:space="preserve">
+    <value>Worker, yapılandırılmış token'ın kullanılabilir olduğunu bildiriyor.</value>
+  </data>
+  <data name="AdminTokens.WorkerTokenStatusFormat" xml:space="preserve">
+    <value>Worker token durumu: {0}.</value>
+  </data>
+  <data name="AdminTokens.PinInputUnavailable" xml:space="preserve">
+    <value>Tarayıcı PIN girişi kullanılamıyor.</value>
+  </data>
+  <data name="AdminTokens.MfaSessionPinRequired" xml:space="preserve">
+    <value>Token PIN'ini tanımlamak için MFA ile kimliği doğrulanmış bir yönetici oturumu gerekir.</value>
+  </data>
+  <data name="AdminTokens.MfaAction.ReplacePin" xml:space="preserve">
+    <value>token PIN'i değiştiriliyor</value>
+  </data>
+  <data name="AdminTokens.StaleRegistration" xml:space="preserve">
+    <value>Token kaydı eski. Sayfayı yenileyip yeniden deneyin.</value>
+  </data>
+  <data name="AdminTokens.FreshMfaPinRequired" xml:space="preserve">
+    <value>Token PIN'ini tanımlamak için taze MFA doğrulaması gerekir.</value>
+  </data>
+  <data name="AdminTokens.EnterPinBeforeProvisioning" xml:space="preserve">
+    <value>Worker'ı tanımlamadan önce bir PIN girin.</value>
+  </data>
+  <data name="AdminTokens.WebCryptoFailed" xml:space="preserve">
+    <value>WebCrypto PIN'i şifreleyemedi.</value>
+  </data>
+  <data name="AdminTokens.PinInputEmpty" xml:space="preserve">
+    <value>PIN girişi boştu.</value>
+  </data>
+  <data name="AdminTokens.PinDeliveryFailed" xml:space="preserve">
+    <value>Şifrelenmiş PIN Worker'a teslim edilemedi.</value>
+  </data>
+  <data name="AdminTokens.PinReplaced" xml:space="preserve">
+    <value>PIN, şifrelenmiş Worker akışıyla değiştirildi.</value>
+  </data>
+  <data name="AdminTokens.PinOperationFailed" xml:space="preserve">
+    <value>Tarayıcı PIN işlemi tamamlanamadı.</value>
+  </data>
+  <data name="Common.Back" xml:space="preserve">
+    <value>Geri</value>
+  </data>
+  <data name="Common.Next" xml:space="preserve">
+    <value>İleri</value>
+  </data>
+  <data name="Common.Remove" xml:space="preserve">
+    <value>Kaldır</value>
+  </data>
+  <data name="Common.Removing" xml:space="preserve">
+    <value>Kaldırılıyor…</value>
+  </data>
 </root>

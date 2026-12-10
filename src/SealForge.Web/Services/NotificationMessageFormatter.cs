@@ -60,6 +60,20 @@ public sealed class NotificationMessageFormatter(IStringLocalizer<SharedResource
                 continue;
             }
 
+            var separator = searchText.IndexOf(':');
+            if (separator > 0)
+            {
+                var prefixPart = searchText[..separator].Trim();
+                var detail = searchText[(separator + 1)..].TrimStart(' ', '	');
+                if (prefixPart.Length > 0 && Contains(localized, prefixPart))
+                {
+                    // A suffix of the prefix plus ": filename" matches its
+                    // displayed form; the detail keeps the filename verbatim.
+                    matches.Add(new(prefix.Status, detail.Length > 0 ? detail : null));
+                    continue;
+                }
+            }
+
             if (StartsWith(localized, searchText))
                 continue;
 
@@ -69,8 +83,6 @@ public sealed class NotificationMessageFormatter(IStringLocalizer<SharedResource
                 var detail = searchText[localized.Length..].TrimStart(' ', '	');
                 if (detail.StartsWith(':'))
                     detail = detail[1..].TrimStart(' ', '	');
-                // "prefix:" with no filename still selects that status. Only the
-                // separator is consumed; a leading '-' belongs to the filename.
                 matches.Add(new(prefix.Status, detail.Length > 0 ? detail : null));
             }
         }

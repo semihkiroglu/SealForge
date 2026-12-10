@@ -303,6 +303,11 @@ public sealed class NotificationServiceTests
                 0, 20, searchText: "İmzalama tamamlandı: -app.exe");
             Assert.Equal("Signing completed: -app.exe",
                 Assert.Single(dashed.Items).Message);
+
+            var suffix = await fixture.Service.GetHistoryAsync(
+                0, 20, searchText: "tamamlandı: -app.exe");
+            Assert.Equal("Signing completed: -app.exe",
+                Assert.Single(suffix.Items).Message);
         }
         finally
         {

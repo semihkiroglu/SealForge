@@ -2,6 +2,7 @@
 @using SealForge.Application
 @using System.Globalization
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.Extensions.Localization
 @using Microsoft.EntityFrameworkCore
 @using Microsoft.JSInterop
 @using SealForge.Application.Dtos
@@ -24,14 +25,15 @@
 @inject IJSRuntime JSRuntime
 @inject IPagePollingTimerFactory PagePollingTimerFactory
 @inject DisplayTimeZoneFormatter DisplayTimeZone
+@inject IStringLocalizer<SharedResource> Localizer
 
-<PageTitle>Tokens — SealForge</PageTitle>
+<PageTitle>@Localizer["AdminTokens.PageTitle"]</PageTitle>
 
 <div class="sf-token-page">
-    <MudText Typo="Typo.h4" GutterBottom="true">Tokens</MudText>
+    <MudText Typo="Typo.h4" GutterBottom="true">@Localizer["Nav.Tokens"]</MudText>
     <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
         <MudText Typo="Typo.body2" Class="mud-text-secondary">
-            Manage the PKCS#11 token used by the signing worker.
+            @Localizer["AdminTokens.Description"]
         </MudText>
         <div class="d-flex flex-wrap align-center gap-2">
             @if (HasConfiguredToken)
@@ -42,19 +44,19 @@
                            OnClick="OpenTokenMigration"
                            Disabled="@IsTokenDetailsBusy"
                            Class="sf-token-migrate">
-                    Migrate
+                    @Localizer["AdminTokens.Migrate"]
                 </MudButton>
             }
             <MudTooltip Text="@(_registrationLoaded
-                                   ? "Multiple registered tokens are not supported in this version; remove the registered token to add another"
-                                   : "Checking whether a token is registered")"
+                                   ? Localizer["AdminTokens.MultipleTokensUnsupported"].Value
+                                   : Localizer["AdminTokens.CheckingRegistration"].Value)"
                         Disabled="@(_registrationLoaded && !HasConfiguredToken)">
                 <MudButton Variant="Variant.Filled"
                            Color="Color.Primary"
                            StartIcon="@Icons.Material.Filled.Add"
                            OnClick="AddTokenAsync"
                            Disabled="@(!_registrationLoaded || HasConfiguredToken)">
-                    Add
+                    @Localizer["Common.Add"]
                 </MudButton>
             </MudTooltip>
         </div>
@@ -69,7 +71,7 @@
             @if (_messageHasHardwareTokenLink)
             {
                 <MudLink Href="/admin/health#hardware-token-status" Class="d-block mt-2">
-                    View Token Health
+                    @Localizer["AdminTokens.ViewTokenHealth"]
                 </MudLink>
             }
         </MudAlert>
@@ -83,7 +85,7 @@
                  aria-live="polite">
                 <MudProgressCircular Color="Color.Primary" Size="Size.Small" Indeterminate="true" />
                 <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                    @(HasConfiguredToken ? "Loading registered token status..." : "Checking for a registered token...")
+                    @(HasConfiguredToken ? Localizer["AdminTokens.LoadingRegisteredToken"].Value : Localizer["AdminTokens.CheckingForToken"].Value)
                 </MudText>
             </div>
         </MudPaper>
@@ -93,7 +95,7 @@
         <MudPaper Class="mb-8 sf-token-empty" Elevation="1">
             <MudText Typo="Typo.body2"
                      Class="mud-text-secondary pa-4 sf-empty-state text-center">
-                No signing token is registered. Use Add Token to connect and enroll one.
+                @Localizer["AdminTokens.Empty.NoToken"]
             </MudText>
         </MudPaper>
     }
@@ -102,55 +104,57 @@
         <MudPaper Class="mb-8 sf-token-table" Elevation="1">
             <MudTable Items="@_tokenRows" Hover="true" Striped="true">
                 <HeaderContent>
-                    <MudTh>Token / certificate</MudTh>
-                    <MudTh>Slot</MudTh>
-                    <MudTh>Source library</MudTh>
-                    <MudTh>PIN</MudTh>
-                    <MudTh>Key access</MudTh>
-                    <MudTh Class="sf-table-actions-cell">Actions</MudTh>
+                    <MudTh>@Localizer["AdminTokens.Column.TokenCertificate"]</MudTh>
+                    <MudTh>@Localizer["AdminTokens.Column.Slot"]</MudTh>
+                    <MudTh>@Localizer["AdminTokens.SourceLibrary"]</MudTh>
+                    <MudTh>@Localizer["AdminTokens.Pin"]</MudTh>
+                    <MudTh>@Localizer["AdminTokens.KeyAccess"]</MudTh>
+                    <MudTh Class="sf-table-actions-cell">@Localizer["Common.Actions"]</MudTh>
                 </HeaderContent>
                 <RowTemplate>
-                    <MudTd DataLabel="Token / certificate">
+                    <MudTd DataLabel="@Localizer["AdminTokens.Column.TokenCertificate"]">
                         <div class="sf-token-row">
                             <MudText Typo="Typo.body1">@context.PrimaryLabel</MudText>
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">@context.SecondaryLabel</MudText>
                         </div>
                     </MudTd>
-                    <MudTd DataLabel="Last seen slot">
+                    <MudTd DataLabel="@Localizer["AdminTokens.LastSeenSlot"]">
                         @context.SlotId.ToString(CultureInfo.InvariantCulture)
                     </MudTd>
-                    <MudTd DataLabel="Source library">
+                    <MudTd DataLabel="@Localizer["AdminTokens.SourceLibrary"]">
                         <code class="sf-token-code">@context.SourceLib</code>
                     </MudTd>
-                    <MudTd DataLabel="PIN">
+                    <MudTd DataLabel="@Localizer["AdminTokens.Pin"]">
                         <MudChip T="string" Color="@context.PinColor" Size="Size.Small" Class="sf-token-pin-state"
                                  OnClick="@(() => ShowTokenDetails(context, 1))"
                                  Disabled="@IsTokenDetailsBusy"
-                                 aria-label="@($"Open Signing details: {context.PinState}")">
+                                 aria-label="@Localizer["AdminTokens.OpenSigningDetailsAria", context.PinState]">
                             @context.PinState
                         </MudChip>
                     </MudTd>
-                    <MudTd DataLabel="Key access">
+                    <MudTd DataLabel="@Localizer["AdminTokens.KeyAccess"]">
                         <MudChip T="string" Color="@context.KeyAccessColor" Size="Size.Small" Class="sf-token-key-access-state"
                                  OnClick="@(() => ShowTokenDetails(context, 2))"
                                  Disabled="@IsTokenDetailsBusy"
-                                 aria-label="@($"Open Security details: {context.KeyAccessState}")">
+                                 aria-label="@Localizer["AdminTokens.OpenSecurityDetailsAria", context.KeyAccessState]">
                             @context.KeyAccessState
                         </MudChip>
                     </MudTd>
-                    <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
+                    <MudTd DataLabel="@Localizer["Common.Actions"]" Class="sf-table-actions-cell">
                         <MudButton Size="Size.Small"
                                    Variant="Variant.Outlined"
                                    Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
                                    OnClick="@(() => ShowTokenDetails(context))"
                                    Disabled="@IsTokenDetailsBusy">
-                            Details
+                            @Localizer["Jobs.Details"]
                         </MudButton>
                     </MudTd>
                 </RowTemplate>
                 <PagerContent>
-                    <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
+                    <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }"
+                                    RowsPerPageString="@Localizer["Common.RowsPerPage"]"
+                                    InfoFormat="@Localizer["Common.PagerInfo"]" />
                 </PagerContent>
             </MudTable>
         </MudPaper>
@@ -159,14 +163,14 @@
     @if (_showAddTokenWizard)
     {
         <MudOverlay Visible="true" Class="sf-token-wizard-overlay">
-            <MudPaper Class="sf-modal sf-token-wizard-dialog" role="dialog" aria-modal="true" aria-label="Add Token">
+            <MudPaper Class="sf-modal sf-token-wizard-dialog" role="dialog" aria-modal="true" aria-label="@Localizer["AdminTokens.AddTokenTitle"]">
                 <div class="sf-modal__header">
-                    <MudText Typo="Typo.h5">Add Token</MudText>
+                    <MudText Typo="Typo.h5">@Localizer["AdminTokens.AddTokenTitle"]</MudText>
                     <MudIconButton Icon="@Icons.Material.Filled.Close"
                                    Color="Color.Default"
                                    OnClick="CloseAddTokenWizardAsync"
                                    Disabled="@_wizardBusy"
-                                   aria-label="Close add token wizard" />
+                                   aria-label="@Localizer["AdminTokens.CloseAddTokenWizard"]" />
                 </div>
 
             <div class="sf-modal__body">
@@ -182,17 +186,17 @@
                             ShowSkip="false">
                     <ActionContent />
                     <ChildContent>
-                        <MudStep Title="Scan &amp; Select" Disabled="@_wizardBusy">
-                            <MudText Typo="Typo.h6" GutterBottom="true">Scan for a token</MudText>
+                        <MudStep Title="@Localizer["AdminTokens.Step.ScanSelect"]" Disabled="@_wizardBusy">
+                            <MudText Typo="Typo.h6" GutterBottom="true">@Localizer["AdminTokens.ScanTitle"]</MudText>
                             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                                Plug the token into the worker host. SealForge watches the worker inventory and updates this list automatically.
+                                @Localizer["AdminTokens.ScanDescription"]
                             </MudText>
 
                             @if (_lastWizardScanAt is not null)
                             {
                                 <div class="d-flex align-center flex-wrap gap-2 mb-2 sf-token-wizard-scan-status">
                                     <span class="sf-wizard-live-dot sf-wizard-live-dot--listening" />
-                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Listening...</MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@Localizer["AdminTokens.Listening"]</MudText>
                                 </div>
                             }
 
@@ -205,9 +209,8 @@
                                     @if (_response?.Tokens.Count == 0)
                                     {
                                         <MudText Typo="Typo.caption" Class="d-block mt-2">
-                                            Using a vendor token? Select its PKCS#11 module under
-                                            <MudLink Href="/admin/settings?section=modules">Settings → PKCS#11 Modules</MudLink>,
-                                            then scan again.
+                                            @Localizer["AdminTokens.VendorTokenHintPrefix"]
+                                            <MudLink Href="/admin/settings?section=modules">@Localizer["Nav.Settings"] → @Localizer["AdminSettings.Category.Pkcs11Modules"]</MudLink>@Localizer["AdminTokens.VendorTokenHintSuffix"]
                                         </MudText>
                                     }
                                 </MudAlert>
@@ -218,7 +221,7 @@
                                 {
                                     <div class="sf-first-scan-alert">
                                         <MudAlert Severity="Severity.Info" Dense="true">
-                                            Waiting for the first token scan.
+                                            @Localizer["AdminTokens.WaitingFirstScan"]
                                         </MudAlert>
                                         <MudProgressCircular Color="Color.Info" Size="Size.Small" Indeterminate="true"
                                                              Class="sf-first-scan-alert__spinner" />
@@ -250,21 +253,21 @@
                                 <MudPaper Class="pa-4 mt-4 sf-token-wizard-selection" Outlined="true">
                                     <MudGrid>
                                         <MudItem xs="12" sm="6">
-                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Token Label</MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@Localizer["AdminTokens.TokenLabel"]</MudText>
                                             <MudText Typo="Typo.body2">@DisplayValue(_wizardSelectedToken.Label)</MudText>
                                         </MudItem>
                                         <MudItem xs="12" sm="6">
-                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Serial number</MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@Localizer["AdminTokens.SerialNumber"]</MudText>
                                             <MudText Typo="Typo.body2"><code>@DisplayValue(_wizardSelectedToken.Serial)</code></MudText>
                                         </MudItem>
                                         <MudItem xs="12">
                                             <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                                Detected certificates (@selectedCertificates.Count)
+                                                @Localizer["AdminTokens.DetectedCertificates", selectedCertificates.Count]
                                             </MudText>
                                             @if (selectedCertificates.Count == 0)
                                             {
                                                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
-                                                    No public certificates detected. If this token stores them behind a PIN, they are read after the PIN step; otherwise enrollment cannot continue.
+                                                    @Localizer["AdminTokens.NoPublicCertificates"]
                                                 </MudAlert>
                                             }
                                             else
@@ -288,11 +291,10 @@
 
                         </MudStep>
 
-                        <MudStep Title="PIN" Disabled="@_wizardBusy">
-                            <MudText Typo="Typo.h6" GutterBottom="true">Provision the token PIN</MudText>
+                        <MudStep Title="@Localizer["AdminTokens.Pin"]" Disabled="@_wizardBusy">
+                            <MudText Typo="Typo.h6" GutterBottom="true">@Localizer["AdminTokens.ProvisionPinTitle"]</MudText>
                             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                                The worker uses the token's PKCS#11 user PIN to read the full certificate inventory.
-                                Your browser encrypts the PIN before review. Only the encrypted PIN is sent to the worker on Save.
+                                @Localizer["AdminTokens.ProvisionPinDescription"]
                             </MudText>
 
                             @if (_wizardMessage is not null)
@@ -303,7 +305,7 @@
                             }
 
                             <MudPaper Class="pa-4 mt-4 sf-token-wizard-pin-settings" Outlined="true">
-                                <MudTextField Label="Timestamp authority URL (optional)"
+                                <MudTextField Label="@Localizer["AdminTokens.TimestampAuthorityOptional"]"
                                               @bind-Value="_wizardTimestampUrl"
                                               Variant="Variant.Outlined"
                                               FullWidth="true"
@@ -311,9 +313,9 @@
                                               Adornment="Adornment.Start"
                                               AdornmentIcon="@Icons.Material.Filled.Public"
                                               UserAttributes='PasswordManagerAttributes.Create()'
-                                              HelperText="Use an absolute HTTP or HTTPS URL. Leave empty to block signing until configured." />
+                                              HelperText="@Localizer["AdminTokens.TimestampUrlHelper"]" />
                                 <MudDivider Class="my-4" />
-                                <MudField Label="Token PIN *"
+                                <MudField Label="@Localizer["AdminTokens.TokenPinRequired"]"
                                           Variant="Variant.Outlined"
                                           FullWidth="true"
                                           Disabled="@_wizardBusy"
@@ -325,18 +327,18 @@
                                            type="password"
                                            autocomplete="off"
                                            class="mud-input-slot sf-token-wizard-pin-input"
-                                           aria-label="Token PIN"
+                                           aria-label="@Localizer["AdminTokens.TokenPin"]"
                                            aria-describedby="token-wizard-pin-help"
                                            disabled="@_wizardBusy"
                                            required />
                                 </MudField>
                                 <MudText id="token-wizard-pin-help" Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
-                                    Enter the user PIN for the selected token, not your administrator or MFA code.
+                                    @Localizer["AdminTokens.TokenPinHelper"]
                                 </MudText>
                                 <MudDivider Class="my-4" />
                                 <MudSelect T="PinPersistenceMode"
                                            @bind-Value="_wizardPinMode"
-                                           Label="PIN lifetime"
+                                           Label="@Localizer["AdminTokens.PinLifetime"]"
                                            Variant="Variant.Outlined"
                                            FullWidth="true"
                                            Disabled="@_wizardBusy">
@@ -355,23 +357,23 @@
                             @if (PersistedKeyNeedsRecreation)
                             {
                                 <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
-                                    The persisted key is invalid or unavailable. A new key will be created when the PIN is provisioned.
+                                    @Localizer["AdminTokens.PersistedKeyInvalid"]
                                 </MudAlert>
                             }
 
                             @if (_wizardHealth?.SwapActive == true)
                             {
                                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
-                                    Host swap is active — the PIN lease is kept in RAM, but host swap can page process memory to disk. Review the deployment documentation before continuing.
+                                    @Localizer["AdminTokens.HostSwapWarning"]
                                 </MudAlert>
                             }
 
                         </MudStep>
 
-                        <MudStep Title="Verify &amp; Save" Disabled="@_wizardBusy">
-                            <MudText Typo="Typo.h6" GutterBottom="true">Verify and save</MudText>
+                        <MudStep Title="@Localizer["AdminTokens.Step.VerifySave"]" Disabled="@_wizardBusy">
+                            <MudText Typo="Typo.h6" GutterBottom="true">@Localizer["AdminTokens.VerifySaveTitle"]</MudText>
                             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                                Confirm the token details and PIN persistence choice. Save sends the encrypted PIN to the worker before reading the full certificate inventory.
+                                @Localizer["AdminTokens.VerifySaveDescription"]
                             </MudText>
 
                             @if (_wizardMessage is not null)
@@ -385,41 +387,41 @@
 
                             @if (_wizardSelectedToken is null)
                             {
-                                <MudAlert Severity="Severity.Warning" Dense="true">Select a token before saving.</MudAlert>
+                                <MudAlert Severity="Severity.Warning" Dense="true">@Localizer["AdminTokens.SelectTokenBeforeSaving"]</MudAlert>
                             }
                             else
                             {
                                 @if (_wizardEncryptedPin is null && !_wizardBusy)
                                 {
                                     <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                                        Go back and re-enter the token PIN before retrying.
+                                        @Localizer["AdminTokens.ReEnterPin"]
                                     </MudText>
                                 }
 
                                 <MudPaper Class="pa-4 sf-token-wizard-summary" Outlined="true">
                                     <MudGrid Spacing="3">
                                         <MudItem xs="12" sm="6" md="4">
-                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Token Label</MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@Localizer["AdminTokens.TokenLabel"]</MudText>
                                             <MudText Typo="Typo.body2">@DisplayValue(_wizardSelectedToken.Label)</MudText>
                                         </MudItem>
                                         <MudItem xs="12" sm="6" md="4">
-                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Serial number</MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@Localizer["AdminTokens.SerialNumber"]</MudText>
                                             <MudText Typo="Typo.body2"><code>@DisplayValue(_wizardSelectedToken.Serial)</code></MudText>
                                         </MudItem>
                                         <MudItem xs="12" sm="6" md="4">
-                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Certificates visible before login</MudText>
-                                            <MudText Typo="Typo.body2">@GetTokenCertificates(_wizardSelectedToken).Count certificate(s)</MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@Localizer["AdminTokens.CertificatesBeforeLogin"]</MudText>
+                                            <MudText Typo="Typo.body2">@Localizer["AdminTokens.CertificateCount", GetTokenCertificates(_wizardSelectedToken).Count]</MudText>
                                         </MudItem>
                                         <MudItem xs="12" sm="6" md="4">
-                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Source library</MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@Localizer["AdminTokens.SourceLibrary"]</MudText>
                                             <MudText Typo="Typo.body2"><code>@_wizardSelectedToken.SourceLib</code></MudText>
                                         </MudItem>
                                         <MudItem xs="12" sm="6" md="4">
-                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Timestamp authority</MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@Localizer["AdminTokens.TimestampAuthority"]</MudText>
                                             <MudText Typo="Typo.body2">@TimestampAuthorityLabel(_wizardTimestampUrl)</MudText>
                                         </MudItem>
                                         <MudItem xs="12" sm="6" md="4">
-                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">PIN lifetime</MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@Localizer["AdminTokens.PinLifetime"]</MudText>
                                             <MudText Typo="Typo.body2">@PinPersistenceModeText.Label(_wizardPinMode)</MudText>
                                         </MudItem>
                                     </MudGrid>
@@ -428,7 +430,7 @@
                                 @if (string.IsNullOrWhiteSpace(_wizardTimestampUrl))
                                 {
                                     <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
-                                        No timestamp authority is configured. Signing stays blocked until one is set in Token Details after saving.
+                                        @Localizer["AdminTokens.NoTimestampWarning"]
                                     </MudAlert>
                                 }
                             }
@@ -443,32 +445,32 @@
                     <div class="sf-modal__secondary-actions">
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Default"
                                    OnClick="@(() => GoToWizardStep(_wizardStep - 1))"
-                                   Disabled="@_wizardBusy">Back</MudButton>
+                                   Disabled="@_wizardBusy">@Localizer["Common.Back"]</MudButton>
                     </div>
                 }
                 <div class="sf-modal__primary-actions">
                     <MudButton Variant="Variant.Text" Color="Color.Default"
-                               OnClick="CloseAddTokenWizardAsync" Disabled="@_wizardBusy">Cancel</MudButton>
+                               OnClick="CloseAddTokenWizardAsync" Disabled="@_wizardBusy">@Localizer["Common.Cancel"]</MudButton>
                     @if (_wizardStep == 0)
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                    OnClick="@(() => GoToWizardStep(1))"
                                    Disabled="@(_wizardBusy || !CanAdvanceFromScan())"
-                                   Class="sf-token-wizard-scan-next">Next</MudButton>
+                                   Class="sf-token-wizard-scan-next">@Localizer["Common.Next"]</MudButton>
                     }
                     else if (_wizardStep == 1)
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                    OnClick="PrepareWizardPinAsync"
                                    Disabled="@(_wizardBusy || !CanAdvanceFromScan())"
-                                   Class="sf-token-wizard-pin-next">@(_wizardBusy ? "Encrypting..." : "Next")</MudButton>
+                                   Class="sf-token-wizard-pin-next">@(_wizardBusy ? Localizer["AdminTokens.Encrypting"].Value : Localizer["Common.Next"].Value)</MudButton>
                     }
                     else
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                    OnClick="SaveWizardAsync"
                                    Disabled="@(_wizardBusy || !CanAdvanceFromScan() || _wizardEncryptedPin is null)"
-                                   Class="sf-token-wizard-save">@(_wizardBusy ? "Saving..." : "Save")</MudButton>
+                                   Class="sf-token-wizard-save">@(_wizardBusy ? Localizer["AdminSettings.Saving"].Value : Localizer["Common.Save"].Value)</MudButton>
                     }
                 </div>
             </div>
@@ -482,10 +484,10 @@
             <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card--sm sf-pin-busy-card"
                       role="status"
                       aria-live="polite"
-                      aria-label="Saving token">
+                      aria-label="@Localizer["AdminTokens.SavingTokenAria"]">
                 <div class="sf-modal__body d-flex flex-column align-center justify-center gap-3 text-center">
                     <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
-                    <MudText Typo="Typo.body1">@(_wizardStep == 1 ? "Encrypting PIN…" : "Saving token…")</MudText>
+                    <MudText Typo="Typo.body1">@(_wizardStep == 1 ? Localizer["AdminTokens.EncryptingPin"].Value : Localizer["AdminTokens.SavingToken"].Value)</MudText>
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">
                         Keep this window open until the worker confirms the operation.
                     </MudText>
@@ -502,17 +504,17 @@
         <MudPaper Class="sf-modal sf-token-details-dialog"
                   role="dialog"
                   aria-modal="true"
-                  aria-label="Token Details">
+                  aria-label="@Localizer["AdminTokens.DetailsTitle"]">
             <div class="sf-modal__header">
                 <div>
-                    <MudText Typo="Typo.h5">Token Details</MudText>
+                    <MudText Typo="Typo.h5">@Localizer["AdminTokens.DetailsTitle"]</MudText>
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">@SelectedTokenDisplayName</MudText>
                 </div>
                 <MudIconButton Icon="@Icons.Material.Filled.Close"
                                Color="Color.Default"
                                OnClick="CloseTokenDetailsAsync"
                                Disabled="@IsTokenDetailsBusy"
-                               aria-label="Close token details" />
+                               aria-label="@Localizer["AdminTokens.CloseDetails"]" />
             </div>
 
             <div class="sf-modal__body sf-modal__body--tabs">
@@ -520,12 +522,12 @@
                      Rounded="true"
                      Elevation="0"
                      Class="sf-token-details-tabs">
-                <MudTabPanel Text="General">
+                <MudTabPanel Text="@Localizer["AdminTokens.Tab.General"]">
                     <div class="sf-token-details-general">
                         @if (IsTokenWorkerUnavailable)
                         {
                             <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
-                                Worker status is unavailable. Operational status is shown fail-closed and is never treated as healthy.
+                                @Localizer["AdminTokens.WorkerUnavailable"]
                             </MudAlert>
                         }
 
@@ -535,25 +537,25 @@
                                 <MudLink Href="/admin/health#hardware-token-status"
                                          Typo="Typo.subtitle2"
                                          Class="sf-token-health-link">
-                                    View Token Health
+                                    @Localizer["AdminTokens.ViewTokenHealth"]
                                 </MudLink>
                             </div>
                         </MudAlert>
 
                         <div class="sf-detail-grid">
-                            <DetailField Label="Last seen slot" Value="@_selectedTokenRow.SlotId.ToString(CultureInfo.InvariantCulture)" />
-                            <DetailField Label="Token label" Value="@DisplayValue(_selectedTokenRow.TokenLabel)" />
-                            <DetailField Label="Serial number" Value="@DisplayValue(_selectedTokenRow.TokenSerial)" Code="true" />
-                            <DetailField Label="Manufacturer" Value="@DisplayValue(_selectedTokenRow.TokenManufacturer)" />
-                            <DetailField Label="PIN state" Value="@_selectedTokenRow.PinState" ValueClass="@GetDetailValueClass(_selectedTokenRow.PinColor)" />
-                            <DetailField Label="Last status" Value="@GetLastStatusLabel()" />
-                            <DetailField Label="Source library" Value="@_selectedTokenRow.SourceLib" Code="true" Full="true" />
+                            <DetailField Label="@Localizer["AdminTokens.LastSeenSlot"]" Value="@_selectedTokenRow.SlotId.ToString(CultureInfo.InvariantCulture)" />
+                            <DetailField Label="@Localizer["AdminTokens.TokenLabelField"]" Value="@DisplayValue(_selectedTokenRow.TokenLabel)" />
+                            <DetailField Label="@Localizer["AdminTokens.SerialNumber"]" Value="@DisplayValue(_selectedTokenRow.TokenSerial)" Code="true" />
+                            <DetailField Label="@Localizer["AdminTokens.Manufacturer"]" Value="@DisplayValue(_selectedTokenRow.TokenManufacturer)" />
+                            <DetailField Label="@Localizer["AdminTokens.PinState"]" Value="@_selectedTokenRow.PinState" ValueClass="@GetDetailValueClass(_selectedTokenRow.PinColor)" />
+                            <DetailField Label="@Localizer["AdminTokens.LastStatus"]" Value="@GetLastStatusLabel()" />
+                            <DetailField Label="@Localizer["AdminTokens.SourceLibrary"]" Value="@_selectedTokenRow.SourceLib" Code="true" Full="true" />
                         </div>
 
                         @if (_persistedSelection?.Certificates is { Count: > 0 } certificates)
                         {
                             <div class="sf-token-inventory mt-4">
-                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Certificates (@certificates.Count)</MudText>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@Localizer["AdminTokens.CertificatesCount", certificates.Count]</MudText>
                                 <div class="mt-1">
                                     @foreach (var certificate in certificates)
                                     {
@@ -570,13 +572,13 @@
                         else
                         {
                             <MudText Typo="Typo.body2" Class="mud-text-secondary sf-empty-state mt-4">
-                                No certificates inventoried.
+                                @Localizer["AdminTokens.NoCertificates"]
                             </MudText>
                         }
                     </div>
                 </MudTabPanel>
 
-                <MudTabPanel Text="Signing">
+                <MudTabPanel Text="@Localizer["AdminTokens.Tab.Signing"]">
                     <div class="sf-token-details-signing">
                         @if (_detailsMessageTabIndex == 1)
                         {
@@ -585,7 +587,7 @@
                         }
                         <div class="sf-input-action-group">
                             <div class="sf-setting-field__control">
-                                <MudTextField Label="Timestamp authority URL"
+                                <MudTextField Label="@Localizer["AdminTokens.TimestampAuthorityUrl"]"
                                               @bind-Value="_editTimestampUrl"
                                               Variant="Variant.Outlined"
                                               FullWidth="true"
@@ -595,12 +597,12 @@
                                               UserAttributes='PasswordManagerAttributes.Create()'
                                               Required="true" />
                             </div>
-                            <MudTooltip Text="Save timestamp authority">
+                            <MudTooltip Text="@Localizer["AdminTokens.SaveTimestampAuthority"]">
                                 <MudButton Variant="Variant.Outlined" Color="Color.Primary"
                                            Class="flex-shrink-0 sf-field-icon-button"
                                            OnClick="SaveTimestampAsync"
                                            Disabled="@(IsTokenDetailsBusy || !HasTimestampDraftChanged)"
-                                           aria-label="Save timestamp authority">
+                                           aria-label="@Localizer["AdminTokens.SaveTimestampAuthority"]">
                                     <MudIcon Icon="@Icons.Material.Filled.Save" Size="Size.Small" />
                                 </MudButton>
                             </MudTooltip>
@@ -608,7 +610,7 @@
                         <MudDivider Class="my-4" />
                         <div class="sf-input-action-group">
                             <div class="sf-setting-field__control">
-                                <MudField Label="Token PIN"
+                                <MudField Label="@Localizer["AdminTokens.TokenPin"]"
                                           Variant="Variant.Outlined"
                                           FullWidth="true"
                                           Disabled="@IsTokenDetailsBusy"
@@ -620,31 +622,30 @@
                                            type="password"
                                            autocomplete="off"
                                            class="mud-input-slot sf-token-wizard-pin-input"
-                                           aria-label="Token PIN"
+                                           aria-label="@Localizer["AdminTokens.TokenPin"]"
                                            aria-describedby="token-pin-help"
                                            disabled="@(!_pinEditing || IsTokenDetailsBusy)" />
                                 </MudField>
                             </div>
-                            <MudTooltip Text="@(_pinEditing ? "Save PIN" : "Edit PIN")">
+                            <MudTooltip Text="@(_pinEditing ? Localizer["AdminTokens.SavePin"].Value : Localizer["AdminTokens.EditPin"].Value)">
                                 <MudButton Variant="Variant.Outlined"
                                            Color="@(_pinEditing ? Color.Primary : Color.Warning)"
                                            Class="flex-shrink-0 sf-field-icon-button sf-token-pin-provision"
                                            OnClick="TogglePinEditAsync"
                                            Disabled="@IsTokenDetailsBusy"
-                                           aria-label="@(_pinEditing ? "Save PIN" : "Edit PIN")">
+                                           aria-label="@(_pinEditing ? Localizer["AdminTokens.SavePin"].Value : Localizer["AdminTokens.EditPin"].Value)">
                                     <MudIcon Icon="@(_pinEditing ? Icons.Material.Filled.Save : Icons.Material.Filled.Key)" Size="Size.Small" />
                                 </MudButton>
                             </MudTooltip>
                         </div>
                         <MudText id="token-pin-help" Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
-                            PIN field is locked. Unlock it with the key button, enter a new PIN, then save. Leaving it empty when you save keeps the current PIN.
-                            A new PIN is encrypted in-browser and sent only on save; plaintext never reaches PostgreSQL.
+                            @Localizer["AdminTokens.PinFieldHelp"]
                         </MudText>
                         <div class="mt-3">
                             <MudSelect T="PinPersistenceMode"
                                        Value="@_editPinMode"
                                        ValueChanged="OnEditPinModeChanged"
-                                       Label="PIN lifetime"
+                                       Label="@Localizer["AdminTokens.PinLifetime"]"
                                        Variant="Variant.Outlined"
                                        FullWidth="true"
                                        Disabled="@IsTokenDetailsBusy">
@@ -661,7 +662,7 @@
                             @if (_settingsSaving)
                             {
                                 <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
-                                    Saving configuration…
+                                    @Localizer["AdminTokens.SavingConfiguration"]
                                 </MudText>
                             }
                         </div>
@@ -669,7 +670,7 @@
                     </div>
                 </MudTabPanel>
 
-                <MudTabPanel Text="Security">
+                <MudTabPanel Text="@Localizer["AdminTokens.Tab.Security"]">
                     <div class="sf-token-details-key-access">
                         @if (_detailsMessageTabIndex == 2)
                         {
@@ -677,7 +678,7 @@
                                                 IsError="@_detailsMessageIsError" />
                         }
                         <div class="d-flex align-center justify-space-between gap-3 mb-3">
-                            <MudText Typo="Typo.h6">Key access</MudText>
+                            <MudText Typo="Typo.h6">@Localizer["AdminTokens.KeyAccess"]</MudText>
                             <MudChip T="string" Color="@GetKeyAccessSummaryColor()" Size="Size.Small"
                                      Class="sf-token-key-summary">
                                 @GetKeyAccessSummary()
@@ -691,27 +692,27 @@
                         else if (!_keyStates.Any())
                         {
                             <MudText Typo="Typo.body2" Class="mud-text-secondary sf-empty-state">
-                                No token key access states found.
+                                @Localizer["AdminTokens.NoKeyStates"]
                             </MudText>
                         }
                         else
                         {
                             <MudTable Items="@_keyStates" Hover="true" Striped="true" Class="sf-token-key-states">
                                 <HeaderContent>
-                                    <MudTh>Key Instance</MudTh>
-                                    <MudTh>Sanitized Summary</MudTh>
-                                    <MudTh>Locked At</MudTh>
-                                    <MudTh>Re-enabled By</MudTh>
-                                    <MudTh>Action</MudTh>
+                                    <MudTh>@Localizer["AdminTokens.Column.KeyInstance"]</MudTh>
+                                    <MudTh>@Localizer["AdminTokens.Column.SanitizedSummary"]</MudTh>
+                                    <MudTh>@Localizer["AdminTokens.Column.LockedAt"]</MudTh>
+                                    <MudTh>@Localizer["AdminTokens.Column.ReEnabledBy"]</MudTh>
+                                    <MudTh>@Localizer["AdminTokens.Column.Action"]</MudTh>
                                 </HeaderContent>
                                 <RowTemplate>
-                                    <MudTd DataLabel="Key Instance">
+                                    <MudTd DataLabel="@Localizer["AdminTokens.Column.KeyInstance"]">
                                         <code class="sf-token-code sf-key-instance" title="@context.KeyInstanceId">@context.KeyInstanceId</code>
                                     </MudTd>
-                                    <MudTd DataLabel="Sanitized Summary">@(context.SanitizedSummary ?? "—")</MudTd>
-                                    <MudTd DataLabel="Locked At">@DisplayTimeZone.Format(context.LockedAt)</MudTd>
-                                    <MudTd DataLabel="Re-enabled By">@DisplayReEnabledBy(context.ReEnabledBy)</MudTd>
-                                    <MudTd DataLabel="Action">
+                                    <MudTd DataLabel="@Localizer["AdminTokens.Column.SanitizedSummary"]">@(context.SanitizedSummary ?? "—")</MudTd>
+                                    <MudTd DataLabel="@Localizer["AdminTokens.Column.LockedAt"]">@DisplayTimeZone.Format(context.LockedAt)</MudTd>
+                                    <MudTd DataLabel="@Localizer["AdminTokens.Column.ReEnabledBy"]">@DisplayReEnabledBy(context.ReEnabledBy)</MudTd>
+                                    <MudTd DataLabel="@Localizer["AdminTokens.Column.Action"]">
                                         @if (context.IsLocked)
                                         {
                                             <MudButton Size="Size.Small"
@@ -720,7 +721,7 @@
                                                        OnClick="@(() => SelectLockedToken(context))"
                                                        Disabled="@IsTokenDetailsBusy"
                                                        Class="sf-token-key-review">
-                                                Review
+                                                @Localizer["AdminTokens.Review"]
                                             </MudButton>
                                         }
                                         else
@@ -730,7 +731,9 @@
                                     </MudTd>
                                 </RowTemplate>
                                 <PagerContent>
-                                    <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
+                                    <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }"
+                                    RowsPerPageString="@Localizer["Common.RowsPerPage"]"
+                                    InfoFormat="@Localizer["Common.PagerInfo"]" />
                                 </PagerContent>
                             </MudTable>
                         }
@@ -741,32 +744,31 @@
                                 <MudPaper Class="sf-modal sf-dialog-card sf-token-reenable-card"
                                           role="dialog"
                                           aria-modal="true"
-                                          aria-label="Re-enable Token">
+                                          aria-label="@Localizer["AdminTokens.ReEnableToken"]">
                                     <div class="sf-modal__header">
-                                        <MudText Typo="Typo.h5">Re-enable Token</MudText>
+                                        <MudText Typo="Typo.h5">@Localizer["AdminTokens.ReEnableToken"]</MudText>
                                         <MudIconButton Icon="@Icons.Material.Filled.Close"
                                                        Color="Color.Default"
                                                        OnClick="CloseReEnableTokenDialog"
                                                        Disabled="@IsTokenDetailsBusy"
-                                                       aria-label="Close re-enable token dialog" />
+                                                       aria-label="@Localizer["AdminTokens.CloseReEnableDialog"]" />
                                     </div>
                                     <div class="sf-modal__body">
                                     @if (!_keyAdminAuthorization.IsMfaAuthenticated)
                                     {
                                         <MudAlert Severity="Severity.Warning" Class="mb-4">
-                                            <strong>Authentication required.</strong>
-                                            Token re-enable requires a current MFA-authenticated admin session.
-                                            The re-enable action is unavailable until an authenticated admin session is established.
+                                            <strong>@Localizer["AdminTokens.AuthenticationRequired"]</strong>
+                                            @Localizer["AdminTokens.ReEnableAuthBody"]
                                         </MudAlert>
                                     }
 
                                     <div class="mb-3">
-                                        <MudTextField @bind-Value="ConfirmationPhrase" Label="Confirmation Phrase *"
+                                        <MudTextField @bind-Value="ConfirmationPhrase" Label="@Localizer["AdminTokens.ConfirmationPhraseRequired"]"
                                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                                       Disabled="@IsTokenDetailsBusy"
-                                                      Placeholder="Enter the required confirmation phrase to re-enable..." />
+                                                      Placeholder="@Localizer["AdminTokens.ConfirmationPhrasePlaceholder"]" />
                                         <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                            Required phrase: <code>@KeyAccessState.ReEnableConfirmationPhrase</code>
+                                            @Localizer["AdminTokens.RequiredPhrase"] <code>@KeyAccessState.ReEnableConfirmationPhrase</code>
                                         </MudText>
                                     </div>
 
@@ -784,14 +786,14 @@
                                                        OnClick="CloseReEnableTokenDialog"
                                                        Disabled="@IsTokenDetailsBusy"
                                                        Class="sf-token-reenable-cancel">
-                                                Cancel
+                                                @Localizer["Common.Cancel"]
                                             </MudButton>
                                             <MudButton Variant="Variant.Filled"
                                                        Color="Color.Warning"
                                                        OnClick="ReEnableTokenAsync"
                                                        Disabled="@(!CanReEnableToken() || IsTokenDetailsBusy)"
                                                        Class="sf-token-reenable-submit">
-                                                Re-enable Token
+                                                @Localizer["AdminTokens.ReEnableToken"]
                                             </MudButton>
                                         </div>
                                     </div>
@@ -800,9 +802,9 @@
                         }
 
                         <MudDivider Class="my-6" />
-                        <MudText Typo="Typo.h6" Class="sf-warning-text">Danger zone</MudText>
+                        <MudText Typo="Typo.h6" Class="sf-warning-text">@Localizer["AdminClients.DangerZone"]</MudText>
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                            Removing clears the registered token and zeroizes the worker PIN. This action requires a fresh MFA-authenticated administrator session.
+                            @Localizer["AdminTokens.RemoveWarning"]
                         </MudText>
                         <div class="sf-detail-actions mt-3">
                             <MudButton Variant="Variant.Outlined" Size="Size.Small"
@@ -811,7 +813,7 @@
                                        OnClick="BeginRemoveToken"
                                        Disabled="@IsTokenDetailsBusy"
                                        Class="sf-token-remove">
-                                Remove token
+                                @Localizer["AdminTokens.RemoveTokenButton"]
                             </MudButton>
                         </div>
                     </div>
@@ -821,7 +823,7 @@
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
                     <MudButton Variant="Variant.Text" Color="Color.Default"
-                               OnClick="CloseTokenDetailsAsync" Disabled="@IsTokenDetailsBusy">Close</MudButton>
+                               OnClick="CloseTokenDetailsAsync" Disabled="@IsTokenDetailsBusy">@Localizer["Common.Close"]</MudButton>
                 </div>
             </div>
         </MudPaper>
@@ -829,16 +831,15 @@
 }
 
 <ConfirmActionDialog Visible="@_showRemoveConfirmation"
-                     Title="Remove Token"
-                     ConfirmText="Remove"
-                     BusyText="Removing…"
+                     Title="@Localizer["AdminTokens.RemoveToken"]"
+                     ConfirmText="@Localizer["Common.Remove"]"
+                     BusyText="@Localizer["Common.Removing"]"
                      Busy="@_removing"
                      OnConfirm="RemoveTokenAsync"
                      OnCancel="CancelRemoveToken">
-    <MudText>Remove the registered token configuration?</MudText>
+    <MudText>@Localizer["AdminTokens.RemoveConfirmQuestion"]</MudText>
     <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
-        This clears the registered token, revokes its key access and zeroizes the worker PIN.
-        Signing stops until a token is enrolled again.
+        @Localizer["AdminTokens.RemoveConfirmWarning"]
     </MudAlert>
 </ConfirmActionDialog>
 
@@ -848,12 +849,12 @@
         <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card--sm sf-pin-busy-card"
                   role="status"
                   aria-live="polite"
-                  aria-label="Saving PIN">
+                  aria-label="@Localizer["AdminTokens.SavingPinAria"]">
             <div class="sf-modal__body d-flex flex-column align-center justify-center gap-3 text-center">
                 <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
-                <MudText Typo="Typo.body1">Saving PIN…</MudText>
+                <MudText Typo="Typo.body1">@Localizer["AdminTokens.SavingPin"]</MudText>
                 <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                    Encrypting the PIN in the browser and delivering it to the signing worker.
+                    @Localizer["AdminTokens.SavingPinDetail"]
                 </MudText>
             </div>
         </MudPaper>
@@ -924,7 +925,7 @@
     private bool _disposed;
     private int _detailsTabIndex;
     private bool _showMfaReVerification;
-    private string _mfaActionDescription = "saving the token configuration";
+    private string _mfaActionDescription = string.Empty;
     private Func<Task>? _pendingMfaAction;
     private bool _pendingKeyReEnable;
     private bool _pendingTokenRemoval;
@@ -964,7 +965,7 @@
 
     private static string TimestampAuthorityLabel(string? timestampUrl)
         => string.IsNullOrWhiteSpace(timestampUrl)
-            ? "Not configured — signing blocked"
+            ? Localizer["AdminTokens.TimestampNotConfigured"].Value
             : timestampUrl;
 
     private static string GetDetailValueClass(Color color) => color switch
@@ -977,6 +978,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        _mfaActionDescription = Localizer["AdminTokens.MfaAction.Save"].Value;
         _persistedSelection = await TokenConfigurationService.GetRegistrationAsync();
         _registrationLoaded = true;
         await InvokeAsync(StateHasChanged);
@@ -1066,7 +1068,7 @@
         catch
         {
             nextStatus = HardwareTokenStatusResponse.TransportUnavailable(
-                "Worker status endpoint is unavailable.");
+                Localizer["AdminTokens.WorkerStatusEndpointUnavailable"].Value);
         }
 
         if (PagePollingSemanticComparer.HardwareTokenStatusEqual(_tokenStatus, nextStatus))
@@ -1144,8 +1146,8 @@
         var primaryLabel = DisplayValue(selection.TokenLabel);
         var certificateCount = selection.Certificates?.Count ?? 0;
         var secondaryLabel = certificateCount > 0
-            ? $"{certificateCount} certificate(s) available"
-            : "No certificate inventory available";
+            ? Localizer["AdminTokens.CertificateCountAvailable", certificateCount].Value
+            : Localizer["AdminTokens.NoCertificateInventory"].Value;
 
         var row = new TokenRow(
             RowKey: BuildRowKey(selection),
@@ -1262,7 +1264,7 @@
         if (!TimestampAuthorityUrl.TryNormalize(_editTimestampUrl, out var normalizedUrl, out _) ||
             string.IsNullOrWhiteSpace(normalizedUrl))
         {
-            _detailsMessage = "Enter an absolute HTTP or HTTPS timestamp authority URL without user information.";
+            _detailsMessage = Localizer["AdminTokens.ValidationTimestampUrl"].Value;
             _detailsMessageIsError = true;
             return;
         }
@@ -1278,7 +1280,7 @@
             var authorization = await AdminAuth.GetCurrentAsync();
             if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
             {
-                _detailsMessage = "An MFA-authenticated administrator session is required to save the token configuration.";
+                _detailsMessage = Localizer["AdminTokens.MfaSessionSaveRequired"].Value;
                 _detailsMessageIsError = true;
                 return;
             }
@@ -1286,7 +1288,7 @@
             if (!authorization.IsMfaFresh)
             {
                 _pendingSettingsSave = true;
-                RequestWizardMfa("saving the token configuration",
+                RequestWizardMfa(Localizer["AdminTokens.MfaAction.Save"].Value,
                     () => SaveTokenSettingsCoreAsync(expectedRegistrationId, original, desired));
                 return;
             }
@@ -1331,7 +1333,7 @@
             var authorization = await AdminAuth.GetCurrentAsync();
             if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
             {
-                _detailsMessage = "An MFA-authenticated administrator session is required to save the token configuration.";
+                _detailsMessage = Localizer["AdminTokens.MfaSessionSaveRequired"].Value;
                 _detailsMessageIsError = true;
                 return;
             }
@@ -1339,7 +1341,7 @@
             if (!authorization.IsMfaFresh)
             {
                 _pendingSettingsSave = true;
-                RequestWizardMfa("saving the token configuration",
+                RequestWizardMfa(Localizer["AdminTokens.MfaAction.Save"].Value,
                     () => SaveTokenSettingsCoreAsync(expectedRegistrationId, original, desired));
                 return;
             }
@@ -1374,7 +1376,7 @@
                 !authorization.IsMfaFresh ||
                 string.IsNullOrEmpty(authorization.AdminUserId))
             {
-                _detailsMessage = "Fresh MFA verification is required to save the token configuration.";
+                _detailsMessage = Localizer["AdminTokens.FreshMfaSaveRequired"].Value;
                 _detailsMessageIsError = true;
                 RevertPinPersistDraft(original, desired);
                 return false;
@@ -1387,12 +1389,12 @@
                 if (IsMfaFailure(result.Error))
                 {
                     _pendingSettingsSave = true;
-                    RequestWizardMfa("saving the token configuration",
+                    RequestWizardMfa(Localizer["AdminTokens.MfaAction.Save"].Value,
                         () => SaveTokenSettingsCoreAsync(expectedRegistrationId, original, desired));
                     return true;
                 }
 
-                _detailsMessage = result.Error ?? "The token configuration could not be saved.";
+                _detailsMessage = result.Error ?? Localizer["AdminTokens.SaveFailed"].Value;
                 _detailsMessageIsError = true;
                 RevertPinPersistDraft(original, desired);
                 return false;
@@ -1406,13 +1408,13 @@
                 _persistedSelection?.PinSingleUse ?? false);
             if (!string.Equals(desired.TimestampUrl, original.TimestampUrl, StringComparison.Ordinal))
                 _editTimestampUrl = _persistedSelection?.TimestampUrl ?? string.Empty;
-            _detailsMessage = result.Warning ?? "Token configuration saved.";
+            _detailsMessage = result.Warning ?? Localizer["AdminTokens.Saved"].Value;
             _detailsMessageIsError = false;
             return true;
         }
         catch
         {
-            _detailsMessage = "The token configuration could not be saved.";
+            _detailsMessage = Localizer["AdminTokens.SaveFailed"].Value;
             _detailsMessageIsError = true;
             RevertPinPersistDraft(original, desired);
             return false;
@@ -1461,7 +1463,7 @@
                 !currentAuthorization.IsMfaAuthenticated ||
                 string.IsNullOrEmpty(currentAuthorization.AdminUserId))
             {
-                _keyMessage = "Current administrator authentication is no longer valid.";
+                _keyMessage = Localizer["Common.AdminSessionInvalid"].Value;
                 _keyMessageIsError = true;
                 return;
             }
@@ -1472,7 +1474,7 @@
                 _isKeyMfaFresh = false;
                 _pendingMfaAction = ReEnableTokenCoreAsync;
                 _pendingKeyReEnable = true;
-                _mfaActionDescription = "re-enabling this token";
+                _mfaActionDescription = Localizer["AdminTokens.MfaAction.ReEnable"].Value;
                 _showMfaReVerification = true;
                 return;
             }
@@ -1507,7 +1509,7 @@
                 string.IsNullOrEmpty(currentAuthorization.AdminUserId))
             {
                 _isKeyMfaFresh = false;
-                _keyMessage = "Fresh MFA verification is required to re-enable this token.";
+                _keyMessage = Localizer["AdminTokens.FreshMfaReEnableRequired"].Value;
                 _keyMessageIsError = true;
                 return;
             }
@@ -1521,12 +1523,12 @@
 
             if (!reEnableResult.Succeeded)
             {
-                _keyMessage = reEnableResult.Error ?? "The token could not be re-enabled.";
+                _keyMessage = reEnableResult.Error ?? Localizer["AdminTokens.ReEnableFailed"].Value;
                 _keyMessageIsError = true;
                 return;
             }
 
-            _keyMessage = $"Token \"{selectedKeyState.DisplayName}\" re-enabled successfully." +
+            _keyMessage = Localizer["AdminTokens.ReEnabledSuccess", selectedKeyState.DisplayName].Value +
                 (string.IsNullOrWhiteSpace(reEnableResult.Warning) ? string.Empty : $" {reEnableResult.Warning}");
             _keyMessageIsError = false;
 
@@ -1538,7 +1540,7 @@
         }
         catch (Exception ex)
         {
-            _keyMessage = $"Error: {ex.Message}";
+            _keyMessage = Localizer["AdminTokens.ErrorFormat", ex.Message].Value;
             _keyMessageIsError = true;
         }
         finally
@@ -1645,15 +1647,15 @@
             var healthChanged = !PagePollingSemanticComparer.HardwareTokenStatusEqual(_wizardHealth, effectiveHealth);
             var nextMessage = inventory.Succeeded
                 ? nextResponse is null
-                    ? "Token inventory could not be loaded."
+                    ? Localizer["AdminTokens.InventoryLoadFailed"].Value
                     : nextResponse.Tokens.Count == 0
                         ? GetNoTokenGuidance(nextResponse, effectiveHealth)
                         : nextResponse.Tokens.Any(CanEnrollToken)
                             ? null
-                            : "A token was found, but no operable token is available. Review the token status before continuing."
+                            : Localizer["AdminTokens.NoOperableToken"].Value
                 : _response is null
-                    ? inventory.Error ?? "Token inventory could not be loaded."
-                    : $"{inventory.Error} Showing the last known inventory until the worker responds.";
+                    ? inventory.Error ?? Localizer["AdminTokens.InventoryLoadFailed"].Value
+                    : Localizer["AdminTokens.ShowingLastInventory", inventory.Error].Value;
             var nextMessageIsError = !inventory.Succeeded || nextResponse is null;
             var messageChanged = _wizardStep == 0 &&
                 (!string.Equals(_wizardMessage, nextMessage, StringComparison.Ordinal) ||
@@ -1686,7 +1688,7 @@
         }
         catch
         {
-            var nextMessage = "Token scan failed. Verify the USB connection, driver, and PKCS#11 module.";
+            var nextMessage = Localizer["AdminTokens.ScanFailed"].Value;
             var changed = _wizardStep == 0 &&
                 (!string.Equals(_wizardMessage, nextMessage, StringComparison.Ordinal) || !_wizardMessageIsError);
             _lastWizardScanAt = DateTimeOffset.UtcNow;
@@ -1759,7 +1761,7 @@
             var authorization = await AdminAuth.GetCurrentAsync();
             if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
             {
-                _detailsMessage = "An MFA-authenticated administrator session is required to remove the token configuration.";
+                _detailsMessage = Localizer["AdminTokens.MfaSessionRemoveRequired"].Value;
                 _detailsMessageIsError = true;
                 return;
             }
@@ -1767,7 +1769,7 @@
             if (!authorization.IsMfaFresh)
             {
                 _pendingTokenRemoval = true;
-                RequestWizardMfa("removing the token configuration", () => RemoveTokenCoreAsync(registrationId));
+                RequestWizardMfa(Localizer["AdminTokens.MfaAction.Remove"].Value, () => RemoveTokenCoreAsync(registrationId));
                 return;
             }
 
@@ -1778,7 +1780,7 @@
                 !authorization.IsMfaFresh ||
                 string.IsNullOrEmpty(authorization.AdminUserId))
             {
-                _detailsMessage = "Fresh MFA verification is required to remove the token configuration.";
+                _detailsMessage = Localizer["AdminTokens.FreshMfaRemoveRequired"].Value;
                 _detailsMessageIsError = true;
                 return;
             }
@@ -1787,14 +1789,14 @@
             var clearResult = await TokenConfigurationService.RemoveAsync(registrationId);
             if (!clearResult.Succeeded)
             {
-                _detailsMessage = clearResult.Error ?? "The token configuration could not be removed.";
+                _detailsMessage = clearResult.Error ?? Localizer["AdminTokens.RemoveFailed"].Value;
                 _detailsMessageIsError = true;
                 return;
             }
 
             _persistedSelection = null;
             RefreshTokenRows();
-            _message = "Token configuration removed.";
+            _message = Localizer["AdminTokens.Removed"].Value;
             _messageIsError = false;
             _messageIsWarning = clearResult.Warning is not null;
             if (clearResult.Warning is not null)
@@ -1804,7 +1806,7 @@
         }
         catch
         {
-            _detailsMessage = "The token configuration could not be removed.";
+            _detailsMessage = Localizer["AdminTokens.RemoveFailed"].Value;
             _detailsMessageIsError = true;
         }
         finally
@@ -1939,7 +1941,7 @@
         {
             if (!TimestampAuthorityUrl.TryNormalize(_wizardTimestampUrl, out var normalizedTimestampUrl, out _))
             {
-                _wizardMessage = "Enter an absolute HTTP or HTTPS timestamp authority URL without user information, or leave it empty.";
+                _wizardMessage = Localizer["AdminTokens.ValidationTimestampUrlOptional"].Value;
                 return;
             }
 
@@ -1947,14 +1949,14 @@
 
             if (!await JSRuntime.InvokeAsync<bool>("SealForge.tokenPinHasInput", "token-wizard-pin-input"))
             {
-                _wizardMessage = "Enter the PKCS#11 user PIN to continue.";
+                _wizardMessage = Localizer["AdminTokens.EnterPinToContinue"].Value;
                 return;
             }
 
             var encryptionKey = await WorkerPinSecretService.GetPublicKeyAsync();
             if (encryptionKey is null)
             {
-                _wizardMessage = "The worker PIN encryption key is unavailable.";
+                _wizardMessage = Localizer["AdminTokens.PinKeyUnavailable"].Value;
                 return;
             }
 
@@ -1965,13 +1967,13 @@
                 "token-wizard-pin-input");
             if (encryptedPin is null || string.IsNullOrWhiteSpace(encryptedPin.Ciphertext))
             {
-                _wizardMessage = "The browser did not encrypt the token PIN.";
+                _wizardMessage = Localizer["AdminTokens.PinEncryptFailed"].Value;
                 return;
             }
 
             if (!IsWizardSelected(token))
             {
-                _wizardMessage = "The selected token is no longer available. Go back and scan again.";
+                _wizardMessage = Localizer["AdminTokens.SelectedTokenGone"].Value;
                 return;
             }
 
@@ -1982,7 +1984,7 @@
         }
         catch (JSException)
         {
-            _wizardMessage = "The browser could not encrypt the token PIN. Use HTTPS and try again.";
+            _wizardMessage = Localizer["AdminTokens.PinEncryptHttpsFailed"].Value;
         }
         finally
         {
@@ -2013,14 +2015,14 @@
             var authorization = await AdminAuth.GetCurrentAsync();
             if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
             {
-                _wizardMessage = "An MFA-authenticated administrator session is required to save the token configuration.";
+                _wizardMessage = Localizer["AdminTokens.MfaSessionSaveRequired"].Value;
                 _wizardMessageIsError = true;
                 return;
             }
 
             if (!authorization.IsMfaFresh)
             {
-                RequestWizardMfa("saving the token configuration", SaveWizardAsync);
+                RequestWizardMfa(Localizer["AdminTokens.MfaAction.Save"].Value, SaveWizardAsync);
                 return;
             }
 
@@ -2038,11 +2040,11 @@
                 if (IsMfaFailure(selectionResult.Error))
                 {
                     _wizardStep = 1;
-                    RequestWizardMfa("saving the token configuration", ResumeWizardAfterMfaAsync);
+                    RequestWizardMfa(Localizer["AdminTokens.MfaAction.Save"].Value, ResumeWizardAfterMfaAsync);
                     return;
                 }
 
-                var enrollmentError = selectionResult.Error ?? "Token selection could not be saved.";
+                var enrollmentError = selectionResult.Error ?? Localizer["AdminTokens.SelectionSaveFailed"].Value;
                 _wizardMessage = enrollmentError;
                 // A certificate-less token is a policy warning, not a transport error.
                 _wizardMessageIsError = !enrollmentError.Contains(
@@ -2054,10 +2056,10 @@
             _persistedSelection = await TokenConfigurationService.GetRegistrationAsync();
             await LoadTokenStatusAsync();
             RefreshTokenRows();
-            _message = "Token saved and PIN provisioned through the encrypted worker flow.";
+            _message = Localizer["AdminTokens.SavedAndProvisioned"].Value;
             if (string.IsNullOrWhiteSpace(_persistedSelection?.TimestampUrl))
             {
-                _message += " No timestamp authority is configured; signing remains blocked until one is set in Token Details.";
+                _message += " " + Localizer["AdminTokens.NoTimestampSavedWarning"].Value;
             }
 
             _messageIsError = false;
@@ -2070,7 +2072,7 @@
         }
         catch
         {
-            _wizardMessage = "The token configuration could not be saved.";
+            _wizardMessage = Localizer["AdminTokens.SaveFailed"].Value;
             _wizardMessageIsError = true;
         }
         finally
@@ -2102,7 +2104,7 @@
     private Task ResumeWizardAfterMfaAsync()
     {
         _wizardStep = 1;
-        _wizardMessage = "MFA verification succeeded. Re-enter the token PIN, then continue to Verify & Save.";
+        _wizardMessage = Localizer["AdminTokens.MfaPinReEntry"].Value;
         _wizardMessageIsError = false;
         return Task.CompletedTask;
     }
@@ -2140,7 +2142,7 @@
         if (pendingKeyReEnable)
         {
             _reEnabling = false;
-            _mfaActionDescription = "this action";
+            _mfaActionDescription = Localizer["Mfa.Reverify.DefaultAction"].Value;
             return;
         }
 
@@ -2169,12 +2171,12 @@
 
         if (_showAddTokenWizard)
         {
-            _wizardMessage = $"Fresh MFA verification is required before {actionDescription}.";
+            _wizardMessage = Localizer["AdminTokens.FreshMfaBeforeAction", actionDescription].Value;
             _wizardMessageIsError = true;
         }
         else
         {
-            _detailsMessage = $"Fresh MFA verification is required before {actionDescription}.";
+            _detailsMessage = Localizer["AdminTokens.FreshMfaBeforeAction", actionDescription].Value;
             _detailsMessageTabIndex = _detailsTabIndex;
             _detailsMessageIsError = true;
         }
@@ -2230,27 +2232,27 @@
         {
             case PcscDiagnosticStatus.NotConfigured:
             case PcscDiagnosticStatus.SocketMissing:
-                return "No token was detected. Physical USB deployments require the docker-compose.usb.yml override and the pcscd socket mount. Check the USB connection and deployment configuration.";
+                return Localizer["AdminTokens.NoTokenUsb"].Value;
             case PcscDiagnosticStatus.ConnectionFailed:
-                return "No token was detected. pcscd may be down, restarting, or misconfigured. Check the worker and pcscd sidecar health before scanning again.";
+                return Localizer["AdminTokens.NoTokenPcscd"].Value;
             case PcscDiagnosticStatus.Reachable when response?.PcscReaderCount is 0:
-                return "The PC/SC daemon is reachable, but no reader is visible to the worker. If the token is attached through USB passthrough, check the USB device filter; the host pcscd service may hold the reader.";
+                return Localizer["AdminTokens.NoReader"].Value;
             case PcscDiagnosticStatus.Reachable:
-                return "The PC/SC daemon is reachable, but no usable token slot or certificate was found. Check the token, reader, and certificate contents.";
+                return Localizer["AdminTokens.NoUsableSlot"].Value;
         }
 
         if (health is null || !IsModuleConfigured(health))
         {
-            return "No token was detected. Verify the token reader connection, pcscd status, and PKCS#11 module configuration, then review Health.";
+            return Localizer["AdminTokens.NoTokenModule"].Value;
         }
 
         if (health.ModuleAvailable ||
             response?.LoadedLibraries.Any(library => library.Status == Pkcs11LibraryLoadStatus.Loaded) == true)
         {
-            return "The PKCS#11 module loaded but no token was detected — verify the token reader connection and pcscd status.";
+            return Localizer["AdminTokens.ModuleLoadedNoToken"].Value;
         }
 
-        return "No token was detected. Verify the PKCS#11 module path, token reader connection, and pcscd status.";
+        return Localizer["AdminTokens.NoTokenPath"].Value;
     }
 
     private (string State, Color Color, int LockedCount) GetKeyAccessState()
@@ -2333,15 +2335,15 @@
     private string GetTokenStatusMessage()
     {
         if (_tokenStatus is null)
-            return "Worker status is loading.";
+            return Localizer["AdminTokens.WorkerStatusLoading"].Value;
 
         if (_tokenStatus.IsTransportFailure)
-            return _tokenStatus.Message ?? "Worker status endpoint is unavailable.";
+            return _tokenStatus.Message ?? Localizer["AdminTokens.WorkerStatusEndpointUnavailable"].Value;
 
         if (_tokenStatus.Status == HardwareTokenStatus.Detected && _tokenStatus.TokenDetected)
-            return "Worker reports the configured token is available.";
+            return Localizer["AdminTokens.WorkerTokenAvailable"].Value;
 
-        return _tokenStatus.Message ?? $"Worker token status: {_tokenStatus.Status}.";
+        return _tokenStatus.Message ?? Localizer["AdminTokens.WorkerTokenStatusFormat", _tokenStatus.Status].Value;
     }
 
     private string GetLastStatusLabel()
@@ -2405,7 +2407,7 @@
             }
             catch (JSException)
             {
-                _detailsMessage = "The browser PIN input is unavailable.";
+                _detailsMessage = Localizer["AdminTokens.PinInputUnavailable"].Value;
                 _detailsMessageIsError = true;
                 return;
             }
@@ -2437,7 +2439,7 @@
             var authorization = await AdminAuth.GetCurrentAsync();
             if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
             {
-                _detailsMessage = "An MFA-authenticated administrator session is required to provision the token PIN.";
+                _detailsMessage = Localizer["AdminTokens.MfaSessionPinRequired"].Value;
                 _detailsMessageIsError = true;
                 return;
             }
@@ -2446,7 +2448,7 @@
             {
                 _pendingPinProvision = true;
                 var expectedId = _persistedSelection.Id;
-                RequestWizardMfa("replacing the token PIN", () => ReplaceTokenPinCoreAsync(expectedId));
+                RequestWizardMfa(Localizer["AdminTokens.MfaAction.ReplacePin"].Value, () => ReplaceTokenPinCoreAsync(expectedId));
                 return;
             }
 
@@ -2468,7 +2470,7 @@
         {
             if (_selectedTokenRow is null || _persistedSelection?.Id != expectedRegistrationId)
             {
-                _detailsMessage = "Token registration is stale. Reload and retry.";
+                _detailsMessage = Localizer["AdminTokens.StaleRegistration"].Value;
                 _detailsMessageIsError = true;
                 return;
             }
@@ -2478,7 +2480,7 @@
                 !authorization.IsMfaFresh ||
                 string.IsNullOrWhiteSpace(authorization.AdminUserId))
             {
-                _detailsMessage = "Fresh MFA verification is required to provision the token PIN.";
+                _detailsMessage = Localizer["AdminTokens.FreshMfaPinRequired"].Value;
                 _detailsMessageIsError = true;
                 return;
             }
@@ -2492,14 +2494,14 @@
             }
             catch (JSException)
             {
-                _detailsMessage = "The browser PIN input is unavailable.";
+                _detailsMessage = Localizer["AdminTokens.PinInputUnavailable"].Value;
                 _detailsMessageIsError = true;
                 return;
             }
 
             if (!pinRequested)
             {
-                _detailsMessage = "Enter a PIN before provisioning the worker.";
+                _detailsMessage = Localizer["AdminTokens.EnterPinBeforeProvisioning"].Value;
                 _detailsMessageIsError = true;
                 return;
             }
@@ -2507,7 +2509,7 @@
             var encryptionKey = await WorkerPinSecretService.GetPublicKeyAsync();
             if (encryptionKey is null)
             {
-                _detailsMessage = "The worker PIN encryption key is unavailable.";
+                _detailsMessage = Localizer["AdminTokens.PinKeyUnavailable"].Value;
                 _detailsMessageIsError = true;
                 return;
             }
@@ -2523,14 +2525,14 @@
             }
             catch (JSException)
             {
-                _detailsMessage = "WebCrypto could not encrypt the PIN.";
+                _detailsMessage = Localizer["AdminTokens.WebCryptoFailed"].Value;
                 _detailsMessageIsError = true;
                 return;
             }
 
             if (string.IsNullOrWhiteSpace(encryptedPin.Ciphertext))
             {
-                _detailsMessage = "The PIN input was empty.";
+                _detailsMessage = Localizer["AdminTokens.PinInputEmpty"].Value;
                 _detailsMessageIsError = true;
                 return;
             }
@@ -2541,27 +2543,27 @@
                 if (await IsMfaFailureAfterPinRequestAsync(pinResult.Error))
                 {
                     _pendingPinProvision = true;
-                    RequestWizardMfa("replacing the token PIN", () => ReplaceTokenPinCoreAsync(expectedRegistrationId));
+                    RequestWizardMfa(Localizer["AdminTokens.MfaAction.ReplacePin"].Value, () => ReplaceTokenPinCoreAsync(expectedRegistrationId));
                     return;
                 }
 
-                _detailsMessage = pinResult.Error ?? "The encrypted PIN could not be delivered to the worker.";
+                _detailsMessage = pinResult.Error ?? Localizer["AdminTokens.PinDeliveryFailed"].Value;
                 _detailsMessageIsError = true;
                 return;
             }
 
             await LoadTokenStatusAsync();
-            _detailsMessage = "PIN replaced through the encrypted worker flow.";
+            _detailsMessage = Localizer["AdminTokens.PinReplaced"].Value;
             _detailsMessageIsError = false;
         }
         catch (JSException)
         {
-            _detailsMessage = "The browser PIN operation could not be completed.";
+            _detailsMessage = Localizer["AdminTokens.PinOperationFailed"].Value;
             _detailsMessageIsError = true;
         }
         catch
         {
-            _detailsMessage = "The encrypted PIN could not be delivered to the worker.";
+            _detailsMessage = Localizer["AdminTokens.PinDeliveryFailed"].Value;
             _detailsMessageIsError = true;
         }
         finally

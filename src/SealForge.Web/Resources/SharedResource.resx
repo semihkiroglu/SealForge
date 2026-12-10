@@ -3046,4 +3046,466 @@
   <data name="AdminUsers.AuthenticationRealmRequired" xml:space="preserve">
     <value>Authentication Realm *</value>
   </data>
+  <data name="AdminTokens.PageTitle" xml:space="preserve">
+    <value>Tokens — SealForge</value>
+  </data>
+  <data name="AdminTokens.Description" xml:space="preserve">
+    <value>Manage the PKCS#11 token used by the signing worker.</value>
+  </data>
+  <data name="AdminTokens.Migrate" xml:space="preserve">
+    <value>Migrate</value>
+  </data>
+  <data name="AdminTokens.MultipleTokensUnsupported" xml:space="preserve">
+    <value>Multiple registered tokens are not supported in this version; remove the registered token to add another</value>
+  </data>
+  <data name="AdminTokens.CheckingRegistration" xml:space="preserve">
+    <value>Checking whether a token is registered</value>
+  </data>
+  <data name="AdminTokens.ViewTokenHealth" xml:space="preserve">
+    <value>View Token Health</value>
+  </data>
+  <data name="AdminTokens.LoadingRegisteredToken" xml:space="preserve">
+    <value>Loading registered token status...</value>
+  </data>
+  <data name="AdminTokens.CheckingForToken" xml:space="preserve">
+    <value>Checking for a registered token...</value>
+  </data>
+  <data name="AdminTokens.Empty.NoToken" xml:space="preserve">
+    <value>No signing token is registered. Use Add Token to connect and enroll one.</value>
+  </data>
+  <data name="AdminTokens.Column.TokenCertificate" xml:space="preserve">
+    <value>Token / certificate</value>
+  </data>
+  <data name="AdminTokens.Column.Slot" xml:space="preserve">
+    <value>Slot</value>
+  </data>
+  <data name="AdminTokens.SourceLibrary" xml:space="preserve">
+    <value>Source library</value>
+  </data>
+  <data name="AdminTokens.Pin" xml:space="preserve">
+    <value>PIN</value>
+  </data>
+  <data name="AdminTokens.KeyAccess" xml:space="preserve">
+    <value>Key access</value>
+  </data>
+  <data name="AdminTokens.OpenSigningDetailsAria" xml:space="preserve">
+    <value>Open Signing details: {0}</value>
+  </data>
+  <data name="AdminTokens.OpenSecurityDetailsAria" xml:space="preserve">
+    <value>Open Security details: {0}</value>
+  </data>
+  <data name="AdminTokens.AddTokenTitle" xml:space="preserve">
+    <value>Add Token</value>
+  </data>
+  <data name="AdminTokens.CloseAddTokenWizard" xml:space="preserve">
+    <value>Close add token wizard</value>
+  </data>
+  <data name="AdminTokens.Step.ScanSelect" xml:space="preserve">
+    <value>Scan &amp; Select</value>
+  </data>
+  <data name="AdminTokens.ScanTitle" xml:space="preserve">
+    <value>Scan for a token</value>
+  </data>
+  <data name="AdminTokens.ScanDescription" xml:space="preserve">
+    <value>Plug the token into the worker host. SealForge watches the worker inventory and updates this list automatically.</value>
+  </data>
+  <data name="AdminTokens.Listening" xml:space="preserve">
+    <value>Listening...</value>
+  </data>
+  <data name="AdminTokens.VendorTokenHintPrefix" xml:space="preserve">
+    <value>Using a vendor token? Select its PKCS#11 module under</value>
+  </data>
+  <data name="AdminTokens.VendorTokenHintSuffix" xml:space="preserve">
+    <value>, then scan again.</value>
+  </data>
+  <data name="AdminTokens.WaitingFirstScan" xml:space="preserve">
+    <value>Waiting for the first token scan.</value>
+  </data>
+  <data name="AdminTokens.TokenLabel" xml:space="preserve">
+    <value>Token Label</value>
+  </data>
+  <data name="AdminTokens.SerialNumber" xml:space="preserve">
+    <value>Serial number</value>
+  </data>
+  <data name="AdminTokens.DetectedCertificates" xml:space="preserve">
+    <value>Detected certificates ({0})</value>
+  </data>
+  <data name="AdminTokens.NoPublicCertificates" xml:space="preserve">
+    <value>No public certificates detected. If this token stores them behind a PIN, they are read after the PIN step; otherwise enrollment cannot continue.</value>
+  </data>
+  <data name="AdminTokens.ProvisionPinTitle" xml:space="preserve">
+    <value>Provision the token PIN</value>
+  </data>
+  <data name="AdminTokens.ProvisionPinDescription" xml:space="preserve">
+    <value>The worker uses the token's PKCS#11 user PIN to read the full certificate inventory. Your browser encrypts the PIN before review. Only the encrypted PIN is sent to the worker on Save.</value>
+  </data>
+  <data name="AdminTokens.TimestampAuthorityOptional" xml:space="preserve">
+    <value>Timestamp authority URL (optional)</value>
+  </data>
+  <data name="AdminTokens.TimestampUrlHelper" xml:space="preserve">
+    <value>Use an absolute HTTP or HTTPS URL. Leave empty to block signing until configured.</value>
+  </data>
+  <data name="AdminTokens.TokenPinRequired" xml:space="preserve">
+    <value>Token PIN *</value>
+  </data>
+  <data name="AdminTokens.TokenPin" xml:space="preserve">
+    <value>Token PIN</value>
+  </data>
+  <data name="AdminTokens.TokenPinHelper" xml:space="preserve">
+    <value>Enter the user PIN for the selected token, not your administrator or MFA code.</value>
+  </data>
+  <data name="AdminTokens.PinLifetime" xml:space="preserve">
+    <value>PIN lifetime</value>
+  </data>
+  <data name="AdminTokens.PersistedKeyInvalid" xml:space="preserve">
+    <value>The persisted key is invalid or unavailable. A new key will be created when the PIN is provisioned.</value>
+  </data>
+  <data name="AdminTokens.HostSwapWarning" xml:space="preserve">
+    <value>Host swap is active — the PIN lease is kept in RAM, but host swap can page process memory to disk. Review the deployment documentation before continuing.</value>
+  </data>
+  <data name="AdminTokens.Step.VerifySave" xml:space="preserve">
+    <value>Verify &amp; Save</value>
+  </data>
+  <data name="AdminTokens.VerifySaveTitle" xml:space="preserve">
+    <value>Verify and save</value>
+  </data>
+  <data name="AdminTokens.VerifySaveDescription" xml:space="preserve">
+    <value>Confirm the token details and PIN persistence choice. Save sends the encrypted PIN to the worker before reading the full certificate inventory.</value>
+  </data>
+  <data name="AdminTokens.SelectTokenBeforeSaving" xml:space="preserve">
+    <value>Select a token before saving.</value>
+  </data>
+  <data name="AdminTokens.ReEnterPin" xml:space="preserve">
+    <value>Go back and re-enter the token PIN before retrying.</value>
+  </data>
+  <data name="AdminTokens.CertificatesBeforeLogin" xml:space="preserve">
+    <value>Certificates visible before login</value>
+  </data>
+  <data name="AdminTokens.CertificateCount" xml:space="preserve">
+    <value>{0} certificate(s)</value>
+  </data>
+  <data name="AdminTokens.TimestampAuthority" xml:space="preserve">
+    <value>Timestamp authority</value>
+  </data>
+  <data name="AdminTokens.NoTimestampWarning" xml:space="preserve">
+    <value>No timestamp authority is configured. Signing stays blocked until one is set in Token Details after saving.</value>
+  </data>
+  <data name="AdminTokens.Encrypting" xml:space="preserve">
+    <value>Encrypting...</value>
+  </data>
+  <data name="AdminTokens.SavingTokenAria" xml:space="preserve">
+    <value>Saving token</value>
+  </data>
+  <data name="AdminTokens.EncryptingPin" xml:space="preserve">
+    <value>Encrypting PIN…</value>
+  </data>
+  <data name="AdminTokens.SavingToken" xml:space="preserve">
+    <value>Saving token…</value>
+  </data>
+  <data name="AdminTokens.KeepWindowOpen" xml:space="preserve">
+    <value>Keep this window open until the worker confirms the operation.</value>
+  </data>
+  <data name="AdminTokens.DetailsTitle" xml:space="preserve">
+    <value>Token Details</value>
+  </data>
+  <data name="AdminTokens.CloseDetails" xml:space="preserve">
+    <value>Close token details</value>
+  </data>
+  <data name="AdminTokens.Tab.General" xml:space="preserve">
+    <value>General</value>
+  </data>
+  <data name="AdminTokens.Tab.Signing" xml:space="preserve">
+    <value>Signing</value>
+  </data>
+  <data name="AdminTokens.Tab.Security" xml:space="preserve">
+    <value>Security</value>
+  </data>
+  <data name="AdminTokens.WorkerUnavailable" xml:space="preserve">
+    <value>Worker status is unavailable. Operational status is shown fail-closed and is never treated as healthy.</value>
+  </data>
+  <data name="AdminTokens.LastSeenSlot" xml:space="preserve">
+    <value>Last seen slot</value>
+  </data>
+  <data name="AdminTokens.TokenLabelField" xml:space="preserve">
+    <value>Token label</value>
+  </data>
+  <data name="AdminTokens.Manufacturer" xml:space="preserve">
+    <value>Manufacturer</value>
+  </data>
+  <data name="AdminTokens.PinState" xml:space="preserve">
+    <value>PIN state</value>
+  </data>
+  <data name="AdminTokens.LastStatus" xml:space="preserve">
+    <value>Last status</value>
+  </data>
+  <data name="AdminTokens.CertificatesCount" xml:space="preserve">
+    <value>Certificates ({0})</value>
+  </data>
+  <data name="AdminTokens.NoCertificates" xml:space="preserve">
+    <value>No certificates inventoried.</value>
+  </data>
+  <data name="AdminTokens.TimestampAuthorityUrl" xml:space="preserve">
+    <value>Timestamp authority URL</value>
+  </data>
+  <data name="AdminTokens.SaveTimestampAuthority" xml:space="preserve">
+    <value>Save timestamp authority</value>
+  </data>
+  <data name="AdminTokens.SavePin" xml:space="preserve">
+    <value>Save PIN</value>
+  </data>
+  <data name="AdminTokens.EditPin" xml:space="preserve">
+    <value>Edit PIN</value>
+  </data>
+  <data name="AdminTokens.PinFieldHelp" xml:space="preserve">
+    <value>PIN field is locked. Unlock it with the key button, enter a new PIN, then save. Leaving it empty when you save keeps the current PIN. A new PIN is encrypted in-browser and sent only on save; plaintext never reaches PostgreSQL.</value>
+  </data>
+  <data name="AdminTokens.SavingConfiguration" xml:space="preserve">
+    <value>Saving configuration…</value>
+  </data>
+  <data name="AdminTokens.NoKeyStates" xml:space="preserve">
+    <value>No token key access states found.</value>
+  </data>
+  <data name="AdminTokens.Column.KeyInstance" xml:space="preserve">
+    <value>Key Instance</value>
+  </data>
+  <data name="AdminTokens.Column.SanitizedSummary" xml:space="preserve">
+    <value>Sanitized Summary</value>
+  </data>
+  <data name="AdminTokens.Column.LockedAt" xml:space="preserve">
+    <value>Locked At</value>
+  </data>
+  <data name="AdminTokens.Column.ReEnabledBy" xml:space="preserve">
+    <value>Re-enabled By</value>
+  </data>
+  <data name="AdminTokens.Column.Action" xml:space="preserve">
+    <value>Action</value>
+  </data>
+  <data name="AdminTokens.Review" xml:space="preserve">
+    <value>Review</value>
+  </data>
+  <data name="AdminTokens.ReEnableToken" xml:space="preserve">
+    <value>Re-enable Token</value>
+  </data>
+  <data name="AdminTokens.CloseReEnableDialog" xml:space="preserve">
+    <value>Close re-enable token dialog</value>
+  </data>
+  <data name="AdminTokens.AuthenticationRequired" xml:space="preserve">
+    <value>Authentication required.</value>
+  </data>
+  <data name="AdminTokens.ReEnableAuthBody" xml:space="preserve">
+    <value>Token re-enable requires a current MFA-authenticated admin session. The re-enable action is unavailable until an authenticated admin session is established.</value>
+  </data>
+  <data name="AdminTokens.ConfirmationPhraseRequired" xml:space="preserve">
+    <value>Confirmation Phrase *</value>
+  </data>
+  <data name="AdminTokens.ConfirmationPhrasePlaceholder" xml:space="preserve">
+    <value>Enter the required confirmation phrase to re-enable...</value>
+  </data>
+  <data name="AdminTokens.RequiredPhrase" xml:space="preserve">
+    <value>Required phrase:</value>
+  </data>
+  <data name="AdminTokens.RemoveWarning" xml:space="preserve">
+    <value>Removing clears the registered token and zeroizes the worker PIN. This action requires a fresh MFA-authenticated administrator session.</value>
+  </data>
+  <data name="AdminTokens.RemoveTokenButton" xml:space="preserve">
+    <value>Remove token</value>
+  </data>
+  <data name="AdminTokens.RemoveToken" xml:space="preserve">
+    <value>Remove Token</value>
+  </data>
+  <data name="AdminTokens.RemoveConfirmQuestion" xml:space="preserve">
+    <value>Remove the registered token configuration?</value>
+  </data>
+  <data name="AdminTokens.RemoveConfirmWarning" xml:space="preserve">
+    <value>This clears the registered token, revokes its key access and zeroizes the worker PIN. Signing stops until a token is enrolled again.</value>
+  </data>
+  <data name="AdminTokens.SavingPinAria" xml:space="preserve">
+    <value>Saving PIN</value>
+  </data>
+  <data name="AdminTokens.SavingPin" xml:space="preserve">
+    <value>Saving PIN…</value>
+  </data>
+  <data name="AdminTokens.SavingPinDetail" xml:space="preserve">
+    <value>Encrypting the PIN in the browser and delivering it to the signing worker.</value>
+  </data>
+  <data name="AdminTokens.TimestampNotConfigured" xml:space="preserve">
+    <value>Not configured — signing blocked</value>
+  </data>
+  <data name="AdminTokens.WorkerStatusEndpointUnavailable" xml:space="preserve">
+    <value>Worker status endpoint is unavailable.</value>
+  </data>
+  <data name="AdminTokens.CertificateCountAvailable" xml:space="preserve">
+    <value>{0} certificate(s) available</value>
+  </data>
+  <data name="AdminTokens.NoCertificateInventory" xml:space="preserve">
+    <value>No certificate inventory available</value>
+  </data>
+  <data name="AdminTokens.ValidationTimestampUrl" xml:space="preserve">
+    <value>Enter an absolute HTTP or HTTPS timestamp authority URL without user information.</value>
+  </data>
+  <data name="AdminTokens.MfaSessionSaveRequired" xml:space="preserve">
+    <value>An MFA-authenticated administrator session is required to save the token configuration.</value>
+  </data>
+  <data name="AdminTokens.FreshMfaSaveRequired" xml:space="preserve">
+    <value>Fresh MFA verification is required to save the token configuration.</value>
+  </data>
+  <data name="AdminTokens.SaveFailed" xml:space="preserve">
+    <value>The token configuration could not be saved.</value>
+  </data>
+  <data name="AdminTokens.Saved" xml:space="preserve">
+    <value>Token configuration saved.</value>
+  </data>
+  <data name="AdminTokens.MfaAction.ReEnable" xml:space="preserve">
+    <value>re-enabling this token</value>
+  </data>
+  <data name="AdminTokens.FreshMfaReEnableRequired" xml:space="preserve">
+    <value>Fresh MFA verification is required to re-enable this token.</value>
+  </data>
+  <data name="AdminTokens.ReEnableFailed" xml:space="preserve">
+    <value>The token could not be re-enabled.</value>
+  </data>
+  <data name="AdminTokens.ReEnabledSuccess" xml:space="preserve">
+    <value>Token "{0}" re-enabled successfully.</value>
+  </data>
+  <data name="AdminTokens.ErrorFormat" xml:space="preserve">
+    <value>Error: {0}</value>
+  </data>
+  <data name="AdminTokens.MfaAction.Save" xml:space="preserve">
+    <value>saving the token configuration</value>
+  </data>
+  <data name="AdminTokens.InventoryLoadFailed" xml:space="preserve">
+    <value>Token inventory could not be loaded.</value>
+  </data>
+  <data name="AdminTokens.NoOperableToken" xml:space="preserve">
+    <value>A token was found, but no operable token is available. Review the token status before continuing.</value>
+  </data>
+  <data name="AdminTokens.ShowingLastInventory" xml:space="preserve">
+    <value>{0} Showing the last known inventory until the worker responds.</value>
+  </data>
+  <data name="AdminTokens.ScanFailed" xml:space="preserve">
+    <value>Token scan failed. Verify the USB connection, driver, and PKCS#11 module.</value>
+  </data>
+  <data name="AdminTokens.MfaSessionRemoveRequired" xml:space="preserve">
+    <value>An MFA-authenticated administrator session is required to remove the token configuration.</value>
+  </data>
+  <data name="AdminTokens.MfaAction.Remove" xml:space="preserve">
+    <value>removing the token configuration</value>
+  </data>
+  <data name="AdminTokens.FreshMfaRemoveRequired" xml:space="preserve">
+    <value>Fresh MFA verification is required to remove the token configuration.</value>
+  </data>
+  <data name="AdminTokens.RemoveFailed" xml:space="preserve">
+    <value>The token configuration could not be removed.</value>
+  </data>
+  <data name="AdminTokens.Removed" xml:space="preserve">
+    <value>Token configuration removed.</value>
+  </data>
+  <data name="AdminTokens.ValidationTimestampUrlOptional" xml:space="preserve">
+    <value>Enter an absolute HTTP or HTTPS timestamp authority URL without user information, or leave it empty.</value>
+  </data>
+  <data name="AdminTokens.EnterPinToContinue" xml:space="preserve">
+    <value>Enter the PKCS#11 user PIN to continue.</value>
+  </data>
+  <data name="AdminTokens.PinKeyUnavailable" xml:space="preserve">
+    <value>The worker PIN encryption key is unavailable.</value>
+  </data>
+  <data name="AdminTokens.PinEncryptFailed" xml:space="preserve">
+    <value>The browser did not encrypt the token PIN.</value>
+  </data>
+  <data name="AdminTokens.SelectedTokenGone" xml:space="preserve">
+    <value>The selected token is no longer available. Go back and scan again.</value>
+  </data>
+  <data name="AdminTokens.PinEncryptHttpsFailed" xml:space="preserve">
+    <value>The browser could not encrypt the token PIN. Use HTTPS and try again.</value>
+  </data>
+  <data name="AdminTokens.SelectionSaveFailed" xml:space="preserve">
+    <value>Token selection could not be saved.</value>
+  </data>
+  <data name="AdminTokens.SavedAndProvisioned" xml:space="preserve">
+    <value>Token saved and PIN provisioned through the encrypted worker flow.</value>
+  </data>
+  <data name="AdminTokens.NoTimestampSavedWarning" xml:space="preserve">
+    <value>No timestamp authority is configured; signing remains blocked until one is set in Token Details.</value>
+  </data>
+  <data name="AdminTokens.MfaPinReEntry" xml:space="preserve">
+    <value>MFA verification succeeded. Re-enter the token PIN, then continue to Verify &amp; Save.</value>
+  </data>
+  <data name="AdminTokens.FreshMfaBeforeAction" xml:space="preserve">
+    <value>Fresh MFA verification is required before {0}.</value>
+  </data>
+  <data name="AdminTokens.NoTokenUsb" xml:space="preserve">
+    <value>No token was detected. Physical USB deployments require the docker-compose.usb.yml override and the pcscd socket mount. Check the USB connection and deployment configuration.</value>
+  </data>
+  <data name="AdminTokens.NoTokenPcscd" xml:space="preserve">
+    <value>No token was detected. pcscd may be down, restarting, or misconfigured. Check the worker and pcscd sidecar health before scanning again.</value>
+  </data>
+  <data name="AdminTokens.NoReader" xml:space="preserve">
+    <value>The PC/SC daemon is reachable, but no reader is visible to the worker. If the token is attached through USB passthrough, check the USB device filter; the host pcscd service may hold the reader.</value>
+  </data>
+  <data name="AdminTokens.NoUsableSlot" xml:space="preserve">
+    <value>The PC/SC daemon is reachable, but no usable token slot or certificate was found. Check the token, reader, and certificate contents.</value>
+  </data>
+  <data name="AdminTokens.NoTokenModule" xml:space="preserve">
+    <value>No token was detected. Verify the token reader connection, pcscd status, and PKCS#11 module configuration, then review Health.</value>
+  </data>
+  <data name="AdminTokens.ModuleLoadedNoToken" xml:space="preserve">
+    <value>The PKCS#11 module loaded but no token was detected — verify the token reader connection and pcscd status.</value>
+  </data>
+  <data name="AdminTokens.NoTokenPath" xml:space="preserve">
+    <value>No token was detected. Verify the PKCS#11 module path, token reader connection, and pcscd status.</value>
+  </data>
+  <data name="AdminTokens.WorkerStatusLoading" xml:space="preserve">
+    <value>Worker status is loading.</value>
+  </data>
+  <data name="AdminTokens.WorkerTokenAvailable" xml:space="preserve">
+    <value>Worker reports the configured token is available.</value>
+  </data>
+  <data name="AdminTokens.WorkerTokenStatusFormat" xml:space="preserve">
+    <value>Worker token status: {0}.</value>
+  </data>
+  <data name="AdminTokens.PinInputUnavailable" xml:space="preserve">
+    <value>The browser PIN input is unavailable.</value>
+  </data>
+  <data name="AdminTokens.MfaSessionPinRequired" xml:space="preserve">
+    <value>An MFA-authenticated administrator session is required to provision the token PIN.</value>
+  </data>
+  <data name="AdminTokens.MfaAction.ReplacePin" xml:space="preserve">
+    <value>replacing the token PIN</value>
+  </data>
+  <data name="AdminTokens.StaleRegistration" xml:space="preserve">
+    <value>Token registration is stale. Reload and retry.</value>
+  </data>
+  <data name="AdminTokens.FreshMfaPinRequired" xml:space="preserve">
+    <value>Fresh MFA verification is required to provision the token PIN.</value>
+  </data>
+  <data name="AdminTokens.EnterPinBeforeProvisioning" xml:space="preserve">
+    <value>Enter a PIN before provisioning the worker.</value>
+  </data>
+  <data name="AdminTokens.WebCryptoFailed" xml:space="preserve">
+    <value>WebCrypto could not encrypt the PIN.</value>
+  </data>
+  <data name="AdminTokens.PinInputEmpty" xml:space="preserve">
+    <value>The PIN input was empty.</value>
+  </data>
+  <data name="AdminTokens.PinDeliveryFailed" xml:space="preserve">
+    <value>The encrypted PIN could not be delivered to the worker.</value>
+  </data>
+  <data name="AdminTokens.PinReplaced" xml:space="preserve">
+    <value>PIN replaced through the encrypted worker flow.</value>
+  </data>
+  <data name="AdminTokens.PinOperationFailed" xml:space="preserve">
+    <value>The browser PIN operation could not be completed.</value>
+  </data>
+  <data name="Common.Back" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="Common.Next" xml:space="preserve">
+    <value>Next</value>
+  </data>
+  <data name="Common.Remove" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="Common.Removing" xml:space="preserve">
+    <value>Removing…</value>
+  </data>
 </root>
