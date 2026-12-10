@@ -388,6 +388,32 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         }
     }
 
+    /// <summary>
+    /// Removes the active PIN blob while keeping the encryption key. A prepared
+    /// blob encrypted under that key can still be activated; until then leases
+    /// fail closed instead of returning the previous token's PIN.
+    /// </summary>
+    public async Task InvalidateActiveBlobAsync(
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        cancellationToken.ThrowIfCancellationRequested();
+        await _stateGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (IsSymlink(_blobPath))
+                throw new InvalidOperationException(
+                    "The active PIN blob symlink is not allowed.");
+            if (!TryDeleteFileStrict(_blobPath))
+                throw new InvalidOperationException(
+                    "The active PIN blob could not be removed.");
+        }
+        finally
+        {
+            _stateGate.Release();
+        }
+    }
+
     public async Task<SecretFileLease> MaterializeEncryptedBlobAsync(
         EncryptedPinBlob blob,
         string purpose,

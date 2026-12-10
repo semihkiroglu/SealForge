@@ -268,6 +268,44 @@ public sealed class AdminTokenMigrationServiceTests
     }
 
     [Fact]
+    public async Task CommitCurrentToken_ChainedMappingFailsBeforeWriting()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var token = SigningTestInventory.Token();
+        var first = SigningTestInventory.Certificate(token, "Release");
+        var second = SigningTestInventory.Certificate(token, "Backup");
+        token.Certificates.Add(first);
+        token.Certificates.Add(second);
+        var user = new User("Alice");
+        var firstAssignment = Assignment("Alice Release", user.Id, first, enabled: true);
+        var secondAssignment = Assignment("Alice Backup", user.Id, second, enabled: true);
+        db.AddRange(token, user, firstAssignment, secondAssignment);
+        await db.SaveChangesAsync();
+        var combined = SigningTestInventory.Certificate(
+            SigningTestInventory.Token(), "Combined");
+        var service = CreateService(db, FreshAdmin(admin.Id), Slot(token, second, combined));
+        var preview = await service.PreviewCurrentTokenAsync(token.Id);
+        Assert.True(preview.Succeeded, preview.Error);
+
+        var result = await service.CommitCurrentTokenAsync(new TokenCurrentCertificateCommitRequest(
+            token.Id,
+            [
+                new TokenCertificateMapping(first.Id, second.Fingerprint),
+                new TokenCertificateMapping(second.Id, combined.Fingerprint)
+            ],
+            ReactivateFingerprints: [],
+            preview.Preview!.Snapshot));
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("being replaced", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.False(first.IsRetired);
+        Assert.False(second.IsRetired);
+        Assert.Equal(first.Id, firstAssignment.TokenCertificateId);
+        Assert.Equal(second.Id, secondAssignment.TokenCertificateId);
+    }
+
+    [Fact]
     public async Task CommitCurrentToken_SnapshotMismatchFailsBeforeWriting()
     {
         await using var db = CreateDbContext();
@@ -364,6 +402,28 @@ public sealed class AdminTokenMigrationServiceTests
         Assert.Equal(retired.Id, assignment.TokenCertificateId);
         Assert.True(assignment.Enabled);
         Assert.NotEqual(oldRevision, assignment.Revision);
+    }
+
+    [Fact]
+    public async Task PreviewCurrentToken_ReactivatableCertificateWithoutAssignmentsIsListed()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var token = SigningTestInventory.Token();
+        var retired = SigningTestInventory.Certificate(token, "Old");
+        retired.Retire();
+        token.Certificates.Add(retired);
+        db.RegisteredTokens.Add(token);
+        await db.SaveChangesAsync();
+        var service = CreateService(db, FreshAdmin(admin.Id), Slot(token, retired));
+
+        var preview = await service.PreviewCurrentTokenAsync(token.Id);
+
+        Assert.True(preview.Succeeded, preview.Error);
+        Assert.Contains(retired.Fingerprint, preview.Preview!.ReactivatableFingerprints);
+        Assert.Contains(
+            preview.Preview.OldCertificates,
+            certificate => certificate.Fingerprint == retired.Fingerprint);
     }
 
     [Fact]
@@ -478,6 +538,52 @@ public sealed class AdminTokenMigrationServiceTests
             FreshAdmin(admin.Id),
             targetSlot,
             pinHandler: request => request.RequestUri?.AbsolutePath == "/api/v1/pin/blob/prepare"
+                ? new HttpResponseMessage(HttpStatusCode.BadRequest)
+                : new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new PinStoreOperationResponse(true))
+                });
+        var targetIdentity = TargetOf(targetSlot);
+        var pin = new EncryptedPinBlob("key", "wrapped", "nonce", "cipher");
+        var preview = await service.PreviewNewTokenAsync(source.Id, targetIdentity, pin);
+        Assert.True(preview.Succeeded, preview.Error);
+
+        var result = await service.CommitNewTokenAsync(new TokenNewTokenCommitRequest(
+            source.Id,
+            targetIdentity,
+            new TokenMigrationSettings(string.Empty, false),
+            pin,
+            [new TokenCertificateMapping(oldCertificate.Id, renewed.Fingerprint)],
+            preview.Preview!.Snapshot));
+
+        Assert.False(result.Succeeded);
+        Assert.True(source.Enabled);
+        Assert.False(oldCertificate.IsRetired);
+        Assert.DoesNotContain(db.RegisteredTokens, token => token.Enabled && token.Serial == "NEW-SERIAL");
+    }
+
+    [Fact]
+    public async Task CommitNewToken_WhenPinInvalidationFails_DoesNotChangeDatabase()
+    {
+        await using var db = CreateDbContext();
+        var admin = await AddAdminAsync(db);
+        var source = SigningTestInventory.Token();
+        var oldCertificate = SigningTestInventory.Certificate(source, "Release");
+        source.Certificates.Add(oldCertificate);
+        var user = new User("Alice");
+        var assignment = Assignment("Alice Release", user.Id, oldCertificate, enabled: true);
+        db.AddRange(source, user, assignment);
+        await db.SaveChangesAsync();
+        var target = new RegisteredToken(
+            9, "/usr/lib/pkcs11/libeToken.so", "New Token", "NEW-SERIAL", "SafeNet");
+        var renewed = SigningTestInventory.Certificate(
+            SigningTestInventory.Token(), "Release 2027");
+        var targetSlot = Slot(target, renewed);
+        var service = CreateService(
+            db,
+            FreshAdmin(admin.Id),
+            targetSlot,
+            pinHandler: request => request.RequestUri?.AbsolutePath == "/api/v1/pin/blob/invalidate"
                 ? new HttpResponseMessage(HttpStatusCode.BadRequest)
                 : new HttpResponseMessage(HttpStatusCode.OK)
                 {

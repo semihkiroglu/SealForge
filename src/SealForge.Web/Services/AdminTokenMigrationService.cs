@@ -80,7 +80,7 @@ public sealed class AdminTokenMigrationService(
             .Select(certificate => certificate.Fingerprint)
             .ToArray();
 
-        var oldCertificates = BuildOldCertificates(registration, summaries);
+        var oldCertificates = BuildOldCertificates(registration, summaries, reactivatable);
 
         var target = new TokenMigrationTarget(
             observed.SlotId,
@@ -381,6 +381,13 @@ public sealed class AdminTokenMigrationService(
                 return TokenConfigurationResult.Failure(
                     $"The target certificate '{targetInfo.Label}' did not pass live private-key validation.");
         }
+
+        var replacedFingerprints = new HashSet<string>(
+            mappingByOld.Keys.Select(id => oldById[id].Fingerprint),
+            StringComparer.Ordinal);
+        if (mappings.Any(mapping => replacedFingerprints.Contains(mapping.NewCertificateFingerprint)))
+            return TokenConfigurationResult.Failure(
+                "A certificate that is being replaced cannot be a mapping target. Choose a certificate that remains active.");
 
         foreach (var fingerprint in reactivate)
         {
@@ -863,6 +870,7 @@ public sealed class AdminTokenMigrationService(
 
         var added = parsed.Certificates.Count;
         var updated = 0;
+        var activePinInvalidated = false;
         try
         {
             await using var transaction = commandDb.Database.IsRelational()
@@ -895,6 +903,19 @@ public sealed class AdminTokenMigrationService(
                     return TokenConfigurationResult.Failure(
                         "Administrator authorization changed during token migration. No changes were saved.");
                 }
+
+                // Clear the old active PIN before the database points at the
+                // new token. If activation never runs, signing fails closed
+                // instead of trying the previous token's PIN.
+                var cleared = await pinSecretService.InvalidateActiveBlobAsync(cancellationToken);
+                if (!cleared.Success)
+                {
+                    await DiscardPreparedPinAsync(migrationId);
+                    return TokenConfigurationResult.Failure(
+                        cleared.Message ??
+                        "The stored PIN could not be cleared safely. Migration was not applied.");
+                }
+                activePinInvalidated = true;
 
                 source.Retire();
                 foreach (var certificate in source.Certificates)
@@ -949,7 +970,9 @@ public sealed class AdminTokenMigrationService(
                     await transaction.RollbackAsync(CancellationToken.None);
                 await DiscardPreparedPinAsync(migrationId);
                 return TokenConfigurationResult.Failure(
-                    "The token migration conflicted with another operation. Migration was not applied.");
+                    activePinInvalidated
+                        ? "The token migration conflicted with another operation. The stored PIN was cleared; re-enter it before signing."
+                        : "The token migration conflicted with another operation. Migration was not applied.");
             }
             catch
             {
@@ -963,7 +986,9 @@ public sealed class AdminTokenMigrationService(
         {
             await DiscardPreparedPinAsync(migrationId);
             return TokenConfigurationResult.Failure(
-                "The token migration could not be completed. Migration was not applied.");
+                activePinInvalidated
+                    ? "The token migration could not be completed. The stored PIN was cleared; re-enter it before signing."
+                    : "The token migration could not be completed. Migration was not applied.");
         }
 
         var activation = await pinSecretService.ActivatePreparedBlobAsync(
@@ -1068,10 +1093,12 @@ public sealed class AdminTokenMigrationService(
 
     private static TokenMigrationOldCertificate[] BuildOldCertificates(
         RegisteredToken registration,
-        IReadOnlyDictionary<Guid, TokenMigrationAssignmentSummary> summaries) =>
+        IReadOnlyDictionary<Guid, TokenMigrationAssignmentSummary> summaries,
+        IEnumerable<string>? reactivatableFingerprints = null) =>
         registration.Certificates
             .Where(certificate => !certificate.IsRetired ||
-                summaries.ContainsKey(certificate.Id))
+                summaries.ContainsKey(certificate.Id) ||
+                reactivatableFingerprints?.Contains(certificate.Fingerprint, StringComparer.Ordinal) == true)
             .OrderBy(certificate => certificate.Label, StringComparer.Ordinal)
             .Select(certificate => new TokenMigrationOldCertificate(
                 certificate.Id,

@@ -108,6 +108,44 @@ public sealed class EncryptedPinStoreTests
     }
 
     [Fact]
+    public async Task InvalidateActiveBlob_BlocksLeasesButKeepsPreparedBlobActivatable()
+    {
+        var root = Directory.CreateTempSubdirectory("sealforge-pin-invalidate-");
+        try
+        {
+            var blobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob");
+            using var store = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = blobPath,
+                LeaseDirectory = Path.Combine(root.FullName, "leases")
+            });
+            await store.StoreEncryptedBlobAsync(
+                Encrypt(store.PublicKey, Convert.ToHexString(RandomNumberGenerator.GetBytes(16))));
+            var migrationId = Guid.NewGuid();
+            var preparedPin = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            await store.PrepareEncryptedBlobAsync(
+                Encrypt(store.PublicKey, preparedPin),
+                migrationId);
+
+            await store.InvalidateActiveBlobAsync();
+
+            Assert.False(File.Exists(blobPath));
+            Assert.Null(await store.AcquireLeaseAsync("token_pin"));
+
+            await store.ActivatePreparedBlobAsync(migrationId);
+
+            var lease = await store.AcquireLeaseAsync("token_pin");
+            Assert.NotNull(lease);
+            Assert.Equal(preparedPin, await File.ReadAllTextAsync(lease!.FilePath));
+            await lease.DisposeAsync();
+        }
+        finally
+        {
+            TryDeleteDirectory(root.FullName);
+        }
+    }
+
+    [Fact]
     public async Task DiscardPreparedBlob_LeavesActivePinUnchanged()
     {
         var root = Directory.CreateTempSubdirectory("sealforge-pin-discard-");

@@ -35,6 +35,21 @@ public sealed class WorkerPinSecretServiceTests
     }
 
     [Fact]
+    public async Task Invalidate_PostsToInvalidateRoute()
+    {
+        var handler = new RouteHandler(
+            HttpMethod.Post,
+            "/api/v1/pin/blob/invalidate",
+            expectMigrationQuery: false);
+        var service = CreateService(handler);
+
+        var result = await service.InvalidateActiveBlobAsync();
+
+        Assert.True(result.Success);
+        Assert.True(handler.Called);
+    }
+
+    [Fact]
     public async Task Discard_DeletesPrepareRoute()
     {
         var handler = new RouteHandler(HttpMethod.Delete, "/api/v1/pin/blob/prepare");
@@ -60,7 +75,10 @@ public sealed class WorkerPinSecretServiceTests
                 AdminUserId = Guid.NewGuid().ToString()
             }));
 
-    private sealed class RouteHandler(HttpMethod method, string path) : HttpMessageHandler
+    private sealed class RouteHandler(
+        HttpMethod method,
+        string path,
+        bool expectMigrationQuery = true) : HttpMessageHandler
     {
         public bool Called { get; private set; }
 
@@ -70,7 +88,8 @@ public sealed class WorkerPinSecretServiceTests
         {
             Assert.Equal(method, request.Method);
             Assert.Equal(path, request.RequestUri?.AbsolutePath);
-            Assert.Contains("migrationId=", request.RequestUri?.Query);
+            if (expectMigrationQuery)
+                Assert.Contains("migrationId=", request.RequestUri?.Query);
             Called = true;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {

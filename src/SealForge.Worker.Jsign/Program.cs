@@ -842,6 +842,26 @@ app.MapDelete(
     })
     .WithName("WorkerPinBlobDiscard");
 
+app.MapPost(
+    "/api/v1/pin/blob/invalidate",
+    async (IEncryptedPinStore store, CancellationToken cancellationToken) =>
+    {
+        try
+        {
+            await store.InvalidateActiveBlobAsync(cancellationToken);
+            return Results.Ok(new PinStoreOperationResponse(true));
+        }
+        catch (InvalidOperationException)
+        {
+            return Results.Json(
+                new PinStoreOperationResponse(
+                    false,
+                    "The active PIN blob could not be removed."),
+                statusCode: StatusCodes.Status500InternalServerError);
+        }
+    })
+    .WithName("WorkerPinBlobInvalidate");
+
 app.MapDelete(
     "/api/v1/pin/blob",
     async (IEncryptedPinStore store, CancellationToken cancellationToken) =>

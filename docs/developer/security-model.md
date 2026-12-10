@@ -181,7 +181,9 @@ exists.
   permission creation on a per-source transaction advisory lock, revalidate the
   preview snapshot including certificate retirement state, and take exclusive
   assignment locks plus the worker's principal, certificate and token locks
-  before changing permissions, certificates or token state.
+  before changing permissions, certificates or token state. A token replacement
+  clears the worker's active PIN blob before the database commit, so a missing
+  or failed activation cannot fall back to the previous token's PIN.
 - Migration retires missing or superseded certificates instead of deleting them.
   Authorization denies a retired certificate even when its permission row is
   still enabled. Mapping is explicit by SHA-256 DER fingerprint, transactional

@@ -38,4 +38,12 @@ public interface IEncryptedPinStore : ISecretFileLeaseProvider
     Task DiscardPreparedBlobAsync(
         Guid migrationId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Removes the active PIN blob without destroying the encryption key, so a
+    /// staged blob for the same key can still be activated. Signing stays
+    /// blocked until activation or a new PIN is stored.
+    /// </summary>
+    Task InvalidateActiveBlobAsync(
+        CancellationToken cancellationToken = default);
 }
