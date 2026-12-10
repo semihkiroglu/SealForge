@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-b39df871cbd83bd6f9934f3f899d8ac5a3bcf4ead4c05c3d675f619ba80e68e7  0640  a  sealforge-v1.0.0.tar.gz
+1c89b58539ac9f3d681e9b711cd53ce7d9e7f8116275068b4b2ea191f6f2588e  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -509,7 +509,7 @@ b454b0b5deae0ebc135c4814ae7803f8b099d28c36923a6d9af0c089664ae3b2  0640  f  tests
 5c650fa6446adad1846701032edc23dd55ad8362479f0e5dd9f1846f9ac18a66  0640  f  tests/SealForge.Tests/AuditLogExportTests.cs
 b9995ccac3ac0029c12020a26cb076aafab24080be2945ac1fe39a1eb113790d  0640  f  tests/SealForge.Tests/AuditLogUiTests.cs
 553dca453189a8c9c45570b75736bcebdfd11e66f2db293f4253b62c5e5afd4b  0640  f  tests/SealForge.Tests/AuditSourceIpTests.cs
-9aa4c2a87c9a0a86c651687523f57aa1275cadd579edaf7dfec74692a1cd548e  0640  f  tests/SealForge.Tests/AuthenticatedTokenInventoryTests.cs
+f4a273b97f21fb048bf02fecd5f12d6aebe02e556c3078ebd1a2c3379aec1e60  0640  f  tests/SealForge.Tests/AuthenticatedTokenInventoryTests.cs
 c9e14bca9b9bf8b792421fa1149d935bf212b12365427cc1c82f9cac5ca0a234  0640  f  tests/SealForge.Tests/AuthenticodeVerificationToolTests.cs
 7e637d2118903ecc31a54d1327e1b7bc6a4c05325972eb10da9e296f34caa72f  0640  f  tests/SealForge.Tests/AuthorizedSignerVerificationTests.cs
 1d8c6af59863559e9704d3e4251855e19e44f7cea6b8d3612ea3aa86003f1b31  0640  f  tests/SealForge.Tests/BootstrapRedirectMiddlewareTests.cs
@@ -575,7 +575,7 @@ daa819a23ae525dfbfb8c31a8f5a5cc8dcd35a4b3a8db6d30056b80f51ef7f3c  0640  f  tests
 fc5fb377446fe9ee2dd0d0fdbe10fd2f2a7f82f98c37a07b232c5de819e5cebb  0640  f  tests/SealForge.Tests/PcscReachabilityProbeTests.cs
 f0f879a040181a98d88c93a116bf1fb5518673d6dbc16e0aeebfe975c4f21729  0640  f  tests/SealForge.Tests/PermissionPersistenceIntegrationTests.cs
 2c140d11419d0d184e197b1f9ba41152540a97f5eac57c582b1a31f4d9eec417  0640  f  tests/SealForge.Tests/PersistenceDomainTests.cs
-d5e11f8b10d7e7011d5ab1a80010bb6dc4ecb531fb1ad8304ae71f2cd76f1b42  0640  f  tests/SealForge.Tests/Pkcs11ExactTargetValidationTests.cs
+f8a12270a39c215176fa936d246410f50acfd5feada2ae91d1e21689fa5dbdf6  0640  f  tests/SealForge.Tests/Pkcs11ExactTargetValidationTests.cs
 8af038a568c11ac36a2ed9a7f9b337a19d7c1814716d51ba2b0434b9d3fa2a5e  0640  f  tests/SealForge.Tests/Pkcs11ModuleCandidatesServiceTests.cs
 4a094f48a9f4a9bbd8d165023e7fde72d2e7ceeb625c8efc157865ed26f3734b  0640  f  tests/SealForge.Tests/Pkcs11ModuleCatalogTests.cs
 055c2bcd786805398c8af4910c69d27aeb547e96d140bf799665a41d30b2ed58  0640  f  tests/SealForge.Tests/Pkcs11StatusProbeIntegrationTests.cs
