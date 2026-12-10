@@ -1,0 +1,48 @@
+# Build an unsigned release candidate for installer and deployment testing.
+# Signing and publication remain offline operator actions; this workflow never
+# receives signing keys or registry credentials.
+
+name: Release candidate (unsigned)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Strict SemVer release version (for example v1.0.0)
+        required: true
+        default: v1.0.0
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sealforge-release-candidate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build unsigned release candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build canonical release artifacts
+        run: |
+          set -euo pipefail
+          bash tests/ci/build-release.sh \
+            --version "${{ inputs.version }}" \
+            --check \
+            --output-dir "$RUNNER_TEMP/sealforge-release"
+
+      - name: Upload unsigned candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: sealforge-unsigned-${{ inputs.version }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/sealforge-release/sealforge-${{ inputs.version }}.tar.gz
+            ${{ runner.temp }}/sealforge-release/install-manifest.sha256
+            ${{ runner.temp }}/sealforge-release/bootstrap.sh
+            ${{ runner.temp }}/sealforge-release/bootstrap.sh.sha256
