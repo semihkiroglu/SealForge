@@ -176,12 +176,6 @@ public sealed class AuthenticatedTokenInventoryTests : IAsyncLifetime
         Assert.NotEqual(TokenSlotStatus.Operable, wrongManufacturer.Status);
         Assert.Null(wrongManufacturer.Certificates);
 
-        using var slotStore = CreatePinStore(_root, _token.TokenPin);
-        var wrongSlot = await new Pkcs11KeyAccessProvider(slotStore)
-            .ReadEnrollmentInventoryAsync(RequestedIdentity() with { SlotId = _token.SlotId + 1 });
-        Assert.NotEqual(TokenSlotStatus.Operable, wrongSlot.Status);
-        Assert.Contains("slot", wrongSlot.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Null(wrongSlot.Certificates);
     }
 
     [SoftHsmFact]

@@ -193,10 +193,19 @@ jobs:
 
       - name: Hardened runtime — zero capabilities + read-only rootfs
         run: |
+          mkdir -p /tmp/sf-hardened-trust
+          printf '%s\n' '-----BEGIN CERTIFICATE-----' 'fixture' '-----END CERTIFICATE-----' \
+            > /tmp/sf-hardened-trust/objsign-ca-bundle.pem
+          cp /tmp/sf-hardened-trust/objsign-ca-bundle.pem \
+            /tmp/sf-hardened-trust/timestamp-ca-bundle.pem
           docker run -d --name sf-hardened \
             --cap-drop=ALL --security-opt no-new-privileges:true \
             --read-only --tmpfs /tmp \
-            -e Worker__StatusApiPort=8081 sf-worker
+            -v /tmp/sf-hardened-trust:/var/lib/sealforge/code-signing:ro \
+            -e Worker__StatusApiPort=8081 \
+            -e Worker__VerificationTrustStorePath=/var/lib/sealforge/code-signing/objsign-ca-bundle.pem \
+            -e Worker__TimestampTrustStorePath=/var/lib/sealforge/code-signing/timestamp-ca-bundle.pem \
+            sf-worker
           sleep 12
           uid=$(docker exec sf-hardened sh -c 'id -u')
           capeff=$(docker exec sf-hardened sh -c 'grep CapEff /proc/1/status | awk "{print \$2}"')
