@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-9151a857ac7c9d8d8230fd88b7776b722e66bb144295ad7dfe0f002ad240169e  0640  a  sealforge-v1.0.0.tar.gz
+b39df871cbd83bd6f9934f3f899d8ac5a3bcf4ead4c05c3d675f619ba80e68e7  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -11,7 +11,7 @@ f237ca63b1ce9bcfa99b2d0d5b192f56152cdd68b4affc4a1ba65dea10f85a1e  0640  f  .gith
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .github/workflows
 5c70fe167a6bf8e0636dba51f4ea14d11203bc7b7e844a814bf4d36ead0945f6  0640  f  .github/workflows/docker-hub-publish.yml
 af93c8e6f5a5a8c5e65d655316d35a0bcd0842d01201eee3afae79ac8d6c3230  0640  f  .github/workflows/release.yml
-d63b3c0958131c74311e4d7fa2113b3bed166266da1accfb74586620c7646fbe  0640  f  .github/workflows/test.yml
+4359d611ecb191c5320da28099f656d71969ab7bd153816f245380d110e252f8  0640  f  .github/workflows/test.yml
 327f18501973bf05dabf5a55b1c775a08e603facf5703b86e15e141c9849f689  0640  f  .gitignore
 5a29f0023791766ca40743a7c5d7a60cffee2ff12ff52cf2e05cf4c43fc6c7bd  0640  f  CONTRIBUTING.md
 2d09a4a7955e08928ceff86a7d04634c48a674199a4a57c2e8328c20aaf45e89  0640  f  Directory.Build.props
@@ -71,7 +71,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs/
 fca31dbf82237709869ca0514d6f86e0f4f0459606fecf53dd2a3a072ea37505  0640  f  docs/operator/trust-store.md
 149a68f717b9287ddaca4fc78da2db7501861d018b5c3b652c970bc0b3882eed  0640  f  docs/operator/tui-installer.md
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  scripts
-b464680131c2980754da6f93ada576c2ac81be2fcb7814d9225b2af41b2217f3  0750  f  scripts/bootstrap.sh
+9adb36fb2c6256deb7731d91c4d2e0ff4f061c025c1ca3f8bb7d7741d8a7b1ce  0750  f  scripts/bootstrap.sh
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Application
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Application/Dtos
@@ -659,8 +659,8 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  tests
 c293ae884a4606b681593839581fd22b4ac275fc1a9c20ce7756dd23b63f8f7f  0750  f  tests/ci/smoke-test-usb-token.sh
 e88097de65b084bbda4bda558d06e7caad18cc640f94c7acc027d7903f27a51c  0640  f  tests/ci/test-system-backup.py
 66ec3575940ab70f58fe42bfaafaa67f876cb23936c3cb6415b66ad5438e9a22  0640  f  tests/ci/test-tls-store.py
-34a287f0456a45731a063195450a1bc4b3ba5be248e4e8d80ea3264520a443b0  0750  f  tests/ci/verify-bootstrap-contracts.sh
-d7b613caf1bd845c48a02146a07a970dbb16652b22ef0ce3fa8d3362927f3515  0750  f  tests/ci/verify-ca-import.sh
+d93062a078196de900f09e93b9e76385c3412b5851ba3522cd496f4752c8e826  0750  f  tests/ci/verify-bootstrap-contracts.sh
+3af1aa7d1cc7dc5f31453a69de9953a98a673076bbe34955c9f1dd9388ce7d4e  0750  f  tests/ci/verify-ca-import.sh
 d81b6286f51036868076c7803664c550f665396367d740a04c94224b23279fdf  0640  f  tests/ci/verify-compose-usb.py
 bf9def738e2255da5681354bc4893adec8fff8a71642ac7f9616af6716cf9226  0750  f  tests/ci/verify-hotplug-contracts.sh
 63ca6274919cba82f4b5278ce39e036e8b25cf792f094b6b0b4325e88174c262  0750  f  tests/ci/verify-nginx-runtime.sh
@@ -673,4 +673,4 @@ f1a752d2891e93065ffac32f52de08ecefa061fbd5e68dc4f295200656bbbf7f  0750  f  tests
 6438bde58cc924d6cf3546e6a304fc7a7d66c8d8cfb32209fc1fd5e718267f52  0640  f  tests/ci/verify_nginx_runtime.py
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  tui
 072edcbfc31287a9506ee10c4659d2d3a4335fb9d62cf7c593665b08946bd097  0640  f  tui/sealforge-backup.py
-5ba162c52a77fbadf2025edc0a35c1bcf409f2ae5ff4774f9d5b560fc1bf1fe7  0750  f  tui/sealforge-tui.sh
+e3f736ab25ba491a50e934cc52e60446d3a6382f3aa5819119751ffac1fc85f6  0750  f  tui/sealforge-tui.sh
