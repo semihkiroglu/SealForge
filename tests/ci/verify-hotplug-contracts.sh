@@ -816,7 +816,7 @@ else
     run_installer_func check_source "$SYMLINK_SOURCE" \
         "symlinked source artifact" "true"
 
-    run_installer_func check_source "/usr/bin/stat" \
+    run_installer_func check_source "/etc/hostname" \
         "root-owned source artifact under root chain" "false"
 
     # ── 5d. Structural invariants (static grep for production contract) ──
@@ -1087,7 +1087,7 @@ while True:
                 "$DOCKER_IMAGE" \
                 "${PROBE_CMD[@]}" 2>/dev/null)" || true
 
-            # The child prints exactly the enum name on stdout.
+            # The child prints the status with an optional readers suffix.
             trimmed="$(printf '%s' "$output" | tr -d '[:space:]')"
             results+=("$trimmed")
             echo "  probe attempt $attempt → $trimmed"
@@ -1096,7 +1096,7 @@ while True:
         # Assert every attempt returned ConnectionFailed.
         all_cf=true
         for r in "${results[@]}"; do
-            [[ "$r" != "ConnectionFailed" ]] && all_cf=false
+            [[ "$r" != ConnectionFailed* ]] && all_cf=false
         done
 
         if $all_cf; then
