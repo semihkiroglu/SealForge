@@ -101,10 +101,10 @@ else
         </MudItem>
 
         <MudItem xs="12" sm="6" md="3">
-            <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" role="region" aria-label="@Localizer["Dashboard.Stat.Expired"]">
+            <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" role="region" aria-label="@Localizer["Common.Expired"]">
                 <div class="sf-stat-card__body">
                     <div class="sf-stat-card__header">
-                        <span class="sf-stat-card__label">@Localizer["Dashboard.Stat.Expired"]</span>
+                        <span class="sf-stat-card__label">@Localizer["Common.Expired"]</span>
                         <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Cancel" Size="Size.Small" /></span>
                     </div>
                     <span class="sf-stat-card__value">@_statistics.Personal.ExpiredCancelledJobs</span>
@@ -183,10 +183,10 @@ else
             </MudItem>
 
             <MudItem xs="12" sm="6" md="3">
-                <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" role="region" aria-label="@Localizer["Dashboard.Stat.AllUsers", Localizer["Dashboard.Stat.Expired"]]">
+                <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" role="region" aria-label="@Localizer["Dashboard.Stat.AllUsers", Localizer["Common.Expired"]]">
                     <div class="sf-stat-card__body">
                         <div class="sf-stat-card__header">
-                            <span class="sf-stat-card__label">@Localizer["Dashboard.Stat.Expired"]</span>
+                            <span class="sf-stat-card__label">@Localizer["Common.Expired"]</span>
                             <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Cancel" Size="Size.Small" /></span>
                         </div>
                         <span class="sf-stat-card__value">@_statistics.SystemWide.ExpiredCancelledJobs</span>

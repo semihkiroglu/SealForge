@@ -35,7 +35,7 @@
         <MudSpacer />
         <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
             <Authorized>
-                <MudChip T="string" Color="Color.Error" Size="Size.Small" Class="ml-2 mr-2">@Localizer["Layout.Admin"]</MudChip>
+                <MudChip T="string" Color="Color.Error" Size="Size.Small" Class="ml-2 mr-2">@Localizer["Common.Admin"]</MudChip>
             </Authorized>
         </AuthorizeView>
         <SessionStatusButton />
@@ -48,10 +48,10 @@
             <Authorized>
                 <MudMenu Class="sf-notification-menu">
                     <ActivatorContent Context="menuCtx">
-                        <span class="sf-notification-activator" title="@Localizer["Layout.Notifications.Title"]">
+                        <span class="sf-notification-activator" title="@Localizer["Notifications.Title"]">
                             <MudIconButton Icon="@Icons.Material.Filled.Notifications"
                                            Color="Color.Inherit"
-                                           aria-label="@Localizer["Layout.Notifications.Title"]"
+                                           aria-label="@Localizer["Notifications.Title"]"
                                            OnClick="@menuCtx.ToggleAsync" />
                             @if (NotificationService.UnreadCount > 0)
                             {
@@ -64,13 +64,13 @@
                     <ChildContent>
                         <div class="sf-notification-panel">
                             <div class="sf-notification-header">
-                                <MudText Typo="Typo.subtitle1">@Localizer["Layout.Notifications.Title"]</MudText>
+                                <MudText Typo="Typo.subtitle1">@Localizer["Notifications.Title"]</MudText>
                                 <MudButton Variant="Variant.Text"
                                            Color="Color.Primary"
                                            Size="Size.Small"
                                            Disabled="@(_notificationActionBusy || NotificationService.UnreadCount == 0)"
                                            OnClick="MarkAllNotificationsAsRead">
-                                    @Localizer["Layout.Notifications.MarkAllRead"]
+                                    @Localizer["Notifications.MarkAllRead"]
                                 </MudButton>
                             </div>
                             <MudDivider />
@@ -113,7 +113,7 @@
                                                             @GetRelativeTime(notification.Timestamp)
                                                         </MudText>
                                                     </div>
-                                                    <span class="sf-notification-unread-dot" aria-label="@Localizer["Layout.Notifications.Unread"]"></span>
+                                                    <span class="sf-notification-unread-dot" aria-label="@Localizer["Common.Unread"]"></span>
                                                 </div>
                                             </MudMenuItem>
                                         }
@@ -140,7 +140,7 @@
                             <span class="sf-account-username__text">@context.User.Identity?.Name</span>
                         </MudText>
                         <MudDivider Class="my-1" />
-                        <MudMenuItem Href="/profile" Icon="@Icons.Material.Filled.Person">@Localizer["Layout.Account.Profile"]</MudMenuItem>
+                        <MudMenuItem Href="/profile" Icon="@Icons.Material.Filled.Person">@Localizer["Common.Profile"]</MudMenuItem>
                         <MudDivider Class="my-1" />
                         <MudMenuItem Href="/auth/signout" Icon="@Icons.Material.Filled.Logout">@Localizer["Layout.Account.Logout"]</MudMenuItem>
                     </ChildContent>
@@ -329,7 +329,7 @@
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Could not update notification read state.");
-            Snackbar.Add(Localizer["Layout.Notifications.UpdateFailed"].Value, Severity.Error);
+            Snackbar.Add(Localizer["Notifications.Errors.Update"].Value, Severity.Error);
         }
         finally
         {

@@ -57,7 +57,7 @@
                            Color="Color.Primary"
                            Disabled="@(IsVerifying || Code.Length != 6)"
                            OnClick="VerifyAsync">
-                     @(IsVerifying ? Localizer["Mfa.Reverify.Verifying"] : Localizer["Mfa.Reverify.Verify"])
+                     @(IsVerifying ? Localizer["Common.Verifying"] : Localizer["Mfa.Reverify.Verify"])
                  </MudButton>
                 </div>
             </div>

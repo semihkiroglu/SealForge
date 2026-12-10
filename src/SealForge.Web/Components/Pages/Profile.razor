@@ -14,7 +14,7 @@
 
 <PageTitle>@Localizer["Profile.PageTitle"]</PageTitle>
 
-<MudText Typo="Typo.h4" GutterBottom="true">@Localizer["Profile.Title"]</MudText>
+<MudText Typo="Typo.h4" GutterBottom="true">@Localizer["Common.Profile"]</MudText>
 <MudText Typo="Typo.body1" Class="mud-text-secondary mb-6">
     @Localizer["Profile.Description"]
 </MudText>
@@ -39,10 +39,10 @@ else
                 <MudText Typo="Typo.subtitle2" Class="font-weight-bold">@Localizer["Profile.DisplayName"]</MudText>
                 <MudText Typo="Typo.body2" Class="mb-4">@_profile.DisplayName</MudText>
 
-                <MudText Typo="Typo.subtitle2" Class="font-weight-bold">@Localizer["Profile.Username"]</MudText>
+                <MudText Typo="Typo.subtitle2" Class="font-weight-bold">@Localizer["Common.Username"]</MudText>
                 <MudText Typo="Typo.body2" Class="mb-4">@_profile.Username</MudText>
 
-                <MudText Typo="Typo.subtitle2" Class="font-weight-bold">@Localizer["Profile.AuthRealm"]</MudText>
+                <MudText Typo="Typo.subtitle2" Class="font-weight-bold">@Localizer["Common.AuthenticationRealm"]</MudText>
                 <MudText Typo="Typo.body2" Class="mb-4">@_profile.AuthRealm</MudText>
 
                 <MudDivider Class="mb-4" />
@@ -79,12 +79,12 @@ else
                                   Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password"
                                   Immediate="true" OnKeyDown="OnPasswordKeyDown" Class="mb-4"
                                   UserAttributes='PasswordManagerAttributes.Create()' />
-                    <MudTextField @bind-Value="_newPassword" Label="@Localizer["Profile.NewPasswordLabel"]"
+                    <MudTextField @bind-Value="_newPassword" Label="@Localizer["Common.NewPassword"]"
                                   Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password"
                                   Immediate="true"
                                   OnKeyDown="OnPasswordKeyDown" Class="mb-4"
                                   UserAttributes='PasswordManagerAttributes.Create()' />
-                    <MudTextField @bind-Value="_confirmPassword" Label="@Localizer["Profile.ConfirmPasswordLabel"]"
+                    <MudTextField @bind-Value="_confirmPassword" Label="@Localizer["Common.ConfirmNewPassword"]"
                                   Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password"
                                   Immediate="true" OnKeyDown="OnPasswordKeyDown" Class="mb-4"
                                   UserAttributes='PasswordManagerAttributes.Create()' />
@@ -140,7 +140,7 @@ else
 
         if (!string.Equals(_newPassword, _confirmPassword, StringComparison.Ordinal))
         {
-            SetStatus(Localizer["Profile.Validation.PasswordMismatch"], isError: true);
+            SetStatus(Localizer["Common.PasswordMismatch"], isError: true);
             return;
         }
 

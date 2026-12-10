@@ -328,7 +328,8 @@ public sealed class NotificationService(
                 : $"/jobs?jobId={jobId}"
             : "/admin/health",
         entry.ReadAt.HasValue,
-        entry.ResolvedAt.HasValue);
+        entry.ResolvedAt.HasValue,
+        entry.JobStatus);
 
     private static bool IsAdminAttention(SigningJobStatus? status) =>
         status is SigningJobStatus.AwaitingPin or SigningJobStatus.PendingApproval;

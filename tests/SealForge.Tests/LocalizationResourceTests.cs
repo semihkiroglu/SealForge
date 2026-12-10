@@ -28,6 +28,20 @@ public sealed class LocalizationResourceTests
     }
 
     [Fact]
+    public void EnglishResourceValues_AreUnique()
+    {
+        var manager = new ResourceManager(ResourceBaseName, typeof(SharedResource).Assembly);
+        var english = ReadResources(manager, CultureInfo.InvariantCulture);
+        var duplicates = english
+            .GroupBy(entry => entry.Value, StringComparer.Ordinal)
+            .Where(group => group.Count() > 1)
+            .Select(group => $"{group.Key}: {string.Join(", ", group.Select(entry => entry.Key))}")
+            .ToArray();
+
+        Assert.Empty(duplicates);
+    }
+
+    [Fact]
     public void SharedResourceLocalizer_ResolvesEnglishAndTurkishValues()
     {
         using var services = new ServiceCollection()

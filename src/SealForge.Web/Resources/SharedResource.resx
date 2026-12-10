@@ -27,14 +27,8 @@
   <data name="Layout.Account.Logout" xml:space="preserve">
     <value>Logout</value>
   </data>
-  <data name="Layout.Account.Profile" xml:space="preserve">
-    <value>Profile</value>
-  </data>
   <data name="Layout.Account.Title" xml:space="preserve">
     <value>Account</value>
-  </data>
-  <data name="Layout.Admin" xml:space="preserve">
-    <value>Admin</value>
   </data>
   <data name="Layout.Footer.Tagline" xml:space="preserve">
     <value>Sign code, keep your keys.</value>
@@ -57,26 +51,14 @@
   <data name="Layout.Notifications.JustNow" xml:space="preserve">
     <value>Just now</value>
   </data>
-  <data name="Layout.Notifications.MarkAllRead" xml:space="preserve">
-    <value>Mark all as read</value>
-  </data>
   <data name="Layout.Notifications.MinutesAgo" xml:space="preserve">
     <value>{0} min ago</value>
   </data>
   <data name="Layout.Notifications.RefreshFailed" xml:space="preserve">
     <value>Could not refresh notifications.</value>
   </data>
-  <data name="Layout.Notifications.Title" xml:space="preserve">
-    <value>Notifications</value>
-  </data>
-  <data name="Layout.Notifications.Unread" xml:space="preserve">
-    <value>Unread</value>
-  </data>
   <data name="Layout.Notifications.UnreadCount" xml:space="preserve">
     <value>{0} unread notifications</value>
-  </data>
-  <data name="Layout.Notifications.UpdateFailed" xml:space="preserve">
-    <value>Could not update the notification. Try again.</value>
   </data>
   <data name="Layout.Notifications.YourNotifications" xml:space="preserve">
     <value>Your notifications</value>
@@ -93,23 +75,11 @@
   <data name="Login.Credentials.Password" xml:space="preserve">
     <value>Password</value>
   </data>
-  <data name="Login.Credentials.RealmLabel" xml:space="preserve">
-    <value>Authentication realm</value>
-  </data>
   <data name="Login.Credentials.ResetCodeLink" xml:space="preserve">
     <value>Already have a reset code?</value>
   </data>
   <data name="Login.Credentials.SignIn" xml:space="preserve">
     <value>Sign In</value>
-  </data>
-  <data name="Login.Credentials.Username" xml:space="preserve">
-    <value>Username</value>
-  </data>
-  <data name="Login.Database.Unavailable" xml:space="preserve">
-    <value>Database connection unavailable</value>
-  </data>
-  <data name="Login.Database.UnavailableDetail" xml:space="preserve">
-    <value>The SealForge database cannot be reached. Check the database service and try again.</value>
   </data>
   <data name="Login.Errors.ClientBindingFailed" xml:space="preserve">
     <value>Login failed — the client request could not be bound to this session.</value>
@@ -156,9 +126,6 @@
   <data name="Login.Mfa.EnterCode" xml:space="preserve">
     <value>Enter the 6-digit code from your authenticator app</value>
   </data>
-  <data name="Login.Mfa.RecoveryCodeLabel" xml:space="preserve">
-    <value>Recovery Code *</value>
-  </data>
   <data name="Login.Mfa.RecoveryRequiresReenrollment" xml:space="preserve">
     <value>Using a recovery code requires MFA re-enrollment</value>
   </data>
@@ -173,9 +140,6 @@
   </data>
   <data name="Login.Mfa.VerifyAndSignIn" xml:space="preserve">
     <value>Verify &amp; Sign In</value>
-  </data>
-  <data name="Login.Mfa.Verifying" xml:space="preserve">
-    <value>Verifying...</value>
   </data>
   <data name="Login.Page.Title" xml:space="preserve">
     <value>Login — SealForge</value>
@@ -288,9 +252,6 @@
   <data name="Mfa.Enrollment.SaveRecoveryCodeDetail" xml:space="preserve">
     <value>The code is single-use and can be used to regain access if you lose your authenticator device.</value>
   </data>
-  <data name="Mfa.Enrollment.RecoveryCodeLabel" xml:space="preserve">
-    <value>Recovery Code</value>
-  </data>
   <data name="Mfa.Enrollment.CopyRecoveryCode" xml:space="preserve">
     <value>Copy Recovery Code</value>
   </data>
@@ -318,9 +279,6 @@
   <data name="Mfa.Enrollment.EnterCode" xml:space="preserve">
     <value>Enter the 6-digit code from your authenticator app to verify:</value>
   </data>
-  <data name="Mfa.Enrollment.Verifying" xml:space="preserve">
-    <value>Verifying...</value>
-  </data>
   <data name="Mfa.Enrollment.VerifyAndComplete" xml:space="preserve">
     <value>Verify &amp; Complete</value>
   </data>
@@ -338,9 +296,6 @@
   </data>
   <data name="Mfa.Reenroll.LogoutAndReturn" xml:space="preserve">
     <value>Log Out and Return to Login</value>
-  </data>
-  <data name="Mfa.Reenroll.SignInAgain" xml:space="preserve">
-    <value>Sign in again</value>
   </data>
   <data name="Mfa.Reenroll.Required" xml:space="preserve">
     <value>MFA Re-Enrollment Required</value>
@@ -417,14 +372,8 @@
   <data name="PasswordReset.ResetCodePlaceholder" xml:space="preserve">
     <value>Enter the reset code from your administrator</value>
   </data>
-  <data name="PasswordReset.NewPasswordLabel" xml:space="preserve">
-    <value>New Password *</value>
-  </data>
   <data name="PasswordReset.NewPasswordPlaceholder" xml:space="preserve">
     <value>At least 12 characters</value>
-  </data>
-  <data name="PasswordReset.ConfirmPasswordLabel" xml:space="preserve">
-    <value>Confirm New Password *</value>
   </data>
   <data name="PasswordReset.ConfirmPasswordPlaceholder" xml:space="preserve">
     <value>Re-enter your new password</value>
@@ -444,9 +393,6 @@
   <data name="PasswordReset.SuccessPrefix" xml:space="preserve">
     <value>You can now </value>
   </data>
-  <data name="PasswordReset.SuccessLink" xml:space="preserve">
-    <value>log in</value>
-  </data>
   <data name="PasswordReset.SuccessSuffix" xml:space="preserve">
     <value> with your new password.</value>
   </data>
@@ -458,9 +404,6 @@
   </data>
   <data name="PasswordReset.Validation.PasswordTooShort" xml:space="preserve">
     <value>Password must be at least 12 characters.</value>
-  </data>
-  <data name="PasswordReset.Validation.PasswordMismatch" xml:space="preserve">
-    <value>Passwords do not match.</value>
   </data>
   <data name="PasswordReset.Errors.Unexpected" xml:space="preserve">
     <value>An error occurred: {0}</value>
@@ -534,9 +477,6 @@
   <data name="Error.AccessDenied.SessionExpired" xml:space="preserve">
     <value>Your session has expired.</value>
   </data>
-  <data name="Error.AccessDenied.LogIn" xml:space="preserve">
-    <value>Log In</value>
-  </data>
   <data name="DatabaseUnavailable.PageTitle" xml:space="preserve">
     <value>Database Unavailable — SealForge</value>
   </data>
@@ -566,9 +506,6 @@
   </data>
   <data name="Session.MfaFreshness" xml:space="preserve">
     <value>MFA freshness</value>
-  </data>
-  <data name="Session.Expired" xml:space="preserve">
-    <value>Expired</value>
   </data>
   <data name="Session.InactivityTitle" xml:space="preserve">
     <value>Session inactivity</value>
@@ -632,9 +569,6 @@
   </data>
   <data name="Dashboard.Stat.Failed" xml:space="preserve">
     <value>Failed</value>
-  </data>
-  <data name="Dashboard.Stat.Expired" xml:space="preserve">
-    <value>Expired</value>
   </data>
   <data name="Dashboard.Stat.AllUsers" xml:space="preserve">
     <value>All users — {0}</value>
@@ -708,9 +642,6 @@
   <data name="Profile.PageTitle" xml:space="preserve">
     <value>Profile — SealForge</value>
   </data>
-  <data name="Profile.Title" xml:space="preserve">
-    <value>Profile</value>
-  </data>
   <data name="Profile.Description" xml:space="preserve">
     <value>Review your account details and manage authentication settings.</value>
   </data>
@@ -719,12 +650,6 @@
   </data>
   <data name="Profile.DisplayName" xml:space="preserve">
     <value>Display Name</value>
-  </data>
-  <data name="Profile.Username" xml:space="preserve">
-    <value>Username</value>
-  </data>
-  <data name="Profile.AuthRealm" xml:space="preserve">
-    <value>Authentication realm</value>
   </data>
   <data name="Profile.ChangePassword" xml:space="preserve">
     <value>Change Password</value>
@@ -738,20 +663,11 @@
   <data name="Profile.CurrentPasswordLabel" xml:space="preserve">
     <value>Current password *</value>
   </data>
-  <data name="Profile.NewPasswordLabel" xml:space="preserve">
-    <value>New password *</value>
-  </data>
-  <data name="Profile.ConfirmPasswordLabel" xml:space="preserve">
-    <value>Confirm new password *</value>
-  </data>
   <data name="Profile.Changing" xml:space="preserve">
     <value>Changing...</value>
   </data>
   <data name="Profile.Validation.CurrentRequired" xml:space="preserve">
     <value>Current password is required.</value>
-  </data>
-  <data name="Profile.Validation.PasswordMismatch" xml:space="preserve">
-    <value>Passwords do not match.</value>
   </data>
   <data name="Profile.Errors.ChangeFailed" xml:space="preserve">
     <value>Password change failed.</value>
@@ -924,9 +840,6 @@
   <data name="Mfa.Reverify.InvalidAttempts" xml:space="preserve">
     <value>Invalid attempts: {0}/{1}</value>
   </data>
-  <data name="Mfa.Reverify.Verifying" xml:space="preserve">
-    <value>Verifying...</value>
-  </data>
   <data name="Mfa.Reverify.Verify" xml:space="preserve">
     <value>Verify</value>
   </data>
@@ -942,7 +855,587 @@
   <data name="Routes.UnauthorizedDetail" xml:space="preserve">
     <value>You do not have permission to view this page, or your session has ended. Please sign in again.</value>
   </data>
-  <data name="Routes.SignInAgain" xml:space="preserve">
+  <data name="Jobs.PageTitle" xml:space="preserve">
+    <value>Jobs — SealForge</value>
+  </data>
+  <data name="Jobs.Description" xml:space="preserve">
+    <value>Upload an artifact and track your signing jobs here. Your own jobs and jobs from API clients you own are shown.</value>
+  </data>
+  <data name="Jobs.New" xml:space="preserve">
+    <value>New</value>
+  </data>
+  <data name="Jobs.Search.Placeholder" xml:space="preserve">
+    <value>Job ID or file name</value>
+  </data>
+  <data name="Jobs.Column.FileJobId" xml:space="preserve">
+    <value>File / Job ID</value>
+  </data>
+  <data name="Jobs.Column.Owner" xml:space="preserve">
+    <value>Owner</value>
+  </data>
+  <data name="Jobs.Column.Created" xml:space="preserve">
+    <value>Created</value>
+  </data>
+  <data name="Jobs.Details" xml:space="preserve">
+    <value>Details</value>
+  </data>
+  <data name="Jobs.Empty.None" xml:space="preserve">
+    <value>You have no signing jobs yet. Use New Job to submit an artifact.</value>
+  </data>
+  <data name="Jobs.Empty.Filtered" xml:space="preserve">
+    <value>No jobs match the selected filters.</value>
+  </data>
+  <data name="Jobs.NewJob.Title" xml:space="preserve">
+    <value>New Job</value>
+  </data>
+  <data name="Jobs.NewJob.Close" xml:space="preserve">
+    <value>Close new job dialog</value>
+  </data>
+  <data name="Jobs.NewJob.SupportedFormats" xml:space="preserve">
+    <value>Supported formats: .exe, .dll, .msi, and .nupkg. The artifact type is detected and validated from its content.</value>
+  </data>
+  <data name="Jobs.NewJob.NoPermission" xml:space="preserve">
+    <value>No usable signing permission is granted to your account. Contact an administrator.</value>
+  </data>
+  <data name="Jobs.NewJob.SigningPermission" xml:space="preserve">
+    <value>Signing Permission</value>
+  </data>
+  <data name="Jobs.NewJob.RequiresApproval" xml:space="preserve">
+    <value>An administrator must approve these jobs before signing can begin.</value>
+  </data>
+  <data name="Jobs.NewJob.ArtifactLabel" xml:space="preserve">
+    <value>Artifact *</value>
+  </data>
+  <data name="Jobs.NewJob.ChooseFiles" xml:space="preserve">
+    <value>Choose files</value>
+  </data>
+  <data name="Jobs.NewJob.RemoveFile" xml:space="preserve">
+    <value>Remove {0}</value>
+  </data>
+  <data name="Jobs.NewJob.UploadingFile" xml:space="preserve">
+    <value>Uploading {0}</value>
+  </data>
+  <data name="Jobs.NewJob.Uploaded" xml:space="preserve">
+    <value>Uploaded</value>
+  </data>
+  <data name="Jobs.NewJob.InnerFilesTitle" xml:space="preserve">
+    <value>Files inside the package</value>
+  </data>
+  <data name="Jobs.NewJob.InnerFilesDescription" xml:space="preserve">
+    <value>The package is always signed. Select which files inside it must also carry their own signature.
+                                A selected file that is already signed fails the job.</value>
+  </data>
+  <data name="Jobs.NewJob.InnerExe" xml:space="preserve">
+    <value>.exe files</value>
+  </data>
+  <data name="Jobs.NewJob.InnerDll" xml:space="preserve">
+    <value>.dll files</value>
+  </data>
+  <data name="Jobs.NewJob.SelectAllSupported" xml:space="preserve">
+    <value>Select all supported</value>
+  </data>
+  <data name="Jobs.NewJob.PackageOnly" xml:space="preserve">
+    <value>Package only</value>
+  </data>
+  <data name="Jobs.NewJob.PackageAndInner" xml:space="preserve">
+    <value>Package and the selected inner files</value>
+  </data>
+  <data name="Jobs.NewJob.CancelUpload" xml:space="preserve">
+    <value>Cancel upload</value>
+  </data>
+  <data name="Jobs.NewJob.Submitting" xml:space="preserve">
+    <value>Submitting…</value>
+  </data>
+  <data name="Jobs.NewJob.Sign" xml:space="preserve">
+    <value>Sign</value>
+  </data>
+  <data name="Jobs.Details.Title" xml:space="preserve">
+    <value>Job Details</value>
+  </data>
+  <data name="Jobs.Details.Close" xml:space="preserve">
+    <value>Close signing result dialog</value>
+  </data>
+  <data name="Jobs.Detail.JobId" xml:space="preserve">
+    <value>Job ID</value>
+  </data>
+  <data name="Common.File" xml:space="preserve">
+    <value>File</value>
+  </data>
+  <data name="Jobs.Detail.OwnerType" xml:space="preserve">
+    <value>Owner type</value>
+  </data>
+  <data name="Jobs.Detail.ArtifactType" xml:space="preserve">
+    <value>Artifact type</value>
+  </data>
+  <data name="Jobs.Detail.InnerFiles" xml:space="preserve">
+    <value>Inner files</value>
+  </data>
+  <data name="Jobs.Detail.Completed" xml:space="preserve">
+    <value>Completed</value>
+  </data>
+  <data name="Jobs.Detail.FailureReason" xml:space="preserve">
+    <value>Failure reason</value>
+  </data>
+  <data name="Jobs.Details.ClientOutput" xml:space="preserve">
+    <value>Signed output is available to the API client that submitted this job.</value>
+  </data>
+  <data name="Jobs.Details.CancelConfirm" xml:space="preserve">
+    <value>Cancel this job? It will not be signed.</value>
+  </data>
+  <data name="Common.Close" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="Jobs.Details.ConfirmCancellation" xml:space="preserve">
+    <value>Confirm cancellation</value>
+  </data>
+  <data name="Jobs.Details.CancelJob" xml:space="preserve">
+    <value>Cancel job</value>
+  </data>
+  <data name="Jobs.Details.PreparingDownload" xml:space="preserve">
+    <value>Preparing download…</value>
+  </data>
+  <data name="Jobs.Details.Download" xml:space="preserve">
+    <value>Download</value>
+  </data>
+  <data name="Jobs.Footer.InteractiveSession" xml:space="preserve">
+    <value>Interactive signing requests use your authenticated session. Signing automation is documented in the </value>
+  </data>
+  <data name="Jobs.Owner.Client" xml:space="preserve">
+    <value>Client</value>
+  </data>
+  <data name="Jobs.Owner.You" xml:space="preserve">
+    <value>You</value>
+  </data>
+  <data name="Jobs.Errors.Unavailable" xml:space="preserve">
+    <value>This job is no longer available to your account.</value>
+  </data>
+  <data name="Jobs.Errors.ConfirmStatus" xml:space="preserve">
+    <value>Could not confirm the job status. Reload before trying again.</value>
+  </data>
+  <data name="Jobs.Errors.Download" xml:space="preserve">
+    <value>The browser could not start the download. Try again.</value>
+  </data>
+  <data name="Jobs.Errors.FileName" xml:space="preserve">
+    <value>The selected file name is not valid.</value>
+  </data>
+  <data name="Jobs.Errors.FileSize" xml:space="preserve">
+    <value>The selected file exceeds the configured upload limit of {0}.</value>
+  </data>
+  <data name="Jobs.Upload.Preparing" xml:space="preserve">
+    <value>Preparing the signing jobs…</value>
+  </data>
+  <data name="Jobs.Upload.RefreshFailed" xml:space="preserve">
+    <value>The queue finished, but the job list could not be refreshed.</value>
+  </data>
+  <data name="Jobs.Upload.NoFiles" xml:space="preserve">
+    <value>No pending files were left to upload.</value>
+  </data>
+  <data name="Jobs.Upload.Cancelled" xml:space="preserve">
+    <value>Upload cancelled. Files uploaded before cancellation remain queued.</value>
+  </data>
+  <data name="Jobs.Upload.Stopped" xml:space="preserve">
+    <value>The upload queue stopped unexpectedly. Review each file before resubmitting.</value>
+  </data>
+  <data name="Jobs.Errors.Identity" xml:space="preserve">
+    <value>The authenticated user identity could not be resolved.</value>
+  </data>
+  <data name="Jobs.Errors.Permission" xml:space="preserve">
+    <value>The signing permission is unavailable or unauthorized.</value>
+  </data>
+  <data name="Jobs.Errors.Storage" xml:space="preserve">
+    <value>There is not enough storage capacity to process this artifact.</value>
+  </data>
+  <data name="Jobs.Errors.Validation" xml:space="preserve">
+    <value>The uploaded artifact could not be validated.</value>
+  </data>
+  <data name="Jobs.Errors.PermissionChanged" xml:space="preserve">
+    <value>The signing permission changed during upload. Submit again with a current permission.</value>
+  </data>
+  <data name="Jobs.Errors.Submission" xml:space="preserve">
+    <value>The artifact could not be submitted for signing.</value>
+  </data>
+  <data name="Jobs.Size.Bytes" xml:space="preserve">
+    <value>{0} bytes</value>
+  </data>
+  <data name="Jobs.Summary.SigningOne" xml:space="preserve">
+    <value>{0} file queued for signing</value>
+  </data>
+  <data name="Jobs.Summary.SigningMany" xml:space="preserve">
+    <value>{0} files queued for signing</value>
+  </data>
+  <data name="Jobs.Summary.QueuedOne" xml:space="preserve">
+    <value>{0} file queued</value>
+  </data>
+  <data name="Jobs.Summary.QueuedMany" xml:space="preserve">
+    <value>{0} files queued</value>
+  </data>
+  <data name="Jobs.Summary.ApprovalOne" xml:space="preserve">
+    <value>{0} file awaiting administrator approval</value>
+  </data>
+  <data name="Jobs.Summary.ApprovalMany" xml:space="preserve">
+    <value>{0} files awaiting administrator approval</value>
+  </data>
+  <data name="Jobs.Summary.FailedOne" xml:space="preserve">
+    <value>{0} file failed</value>
+  </data>
+  <data name="Jobs.Summary.FailedMany" xml:space="preserve">
+    <value>{0} files failed</value>
+  </data>
+  <data name="Jobs.Summary.Retry" xml:space="preserve">
+    <value>. Select failed files again to resubmit.</value>
+  </data>
+  <data name="ApiDocs.PageTitle" xml:space="preserve">
+    <value>API Docs — SealForge</value>
+  </data>
+  <data name="ApiDocs.Kicker" xml:space="preserve">
+    <value>Developer API · V1</value>
+  </data>
+  <data name="ApiDocs.Title" xml:space="preserve">
+    <value>Build with SealForge</value>
+  </data>
+  <data name="ApiDocs.Intro" xml:space="preserve">
+    <value>Submit artifacts for signing, track asynchronous jobs, and download verified outputs from a predictable REST API.</value>
+  </data>
+  <data name="ApiDocs.Navigation" xml:space="preserve">
+    <value>API documentation navigation</value>
+  </data>
+  <data name="ApiDocs.Contents" xml:space="preserve">
+    <value>On this page</value>
+  </data>
+  <data name="ApiDocs.Overview" xml:space="preserve">
+    <value>Overview</value>
+  </data>
+  <data name="ApiDocs.Authentication" xml:space="preserve">
+    <value>Authentication</value>
+  </data>
+  <data name="ApiDocs.SubmitJob" xml:space="preserve">
+    <value>Submit a signing job</value>
+  </data>
+  <data name="ApiDocs.InnerFiles" xml:space="preserve">
+    <value>NuGet inner files</value>
+  </data>
+  <data name="ApiDocs.GetStatus" xml:space="preserve">
+    <value>Get job status</value>
+  </data>
+  <data name="ApiDocs.DownloadArtifact" xml:space="preserve">
+    <value>Download artifact</value>
+  </data>
+  <data name="ApiDocs.Health" xml:space="preserve">
+    <value>Health check</value>
+  </data>
+  <data name="ApiDocs.Errors" xml:space="preserve">
+    <value>Errors</value>
+  </data>
+  <data name="ApiDocs.Reference" xml:space="preserve">
+    <value>Need the full operational reference? See {0} in the repository.</value>
+  </data>
+  <data name="ApiDocs.Flow" xml:space="preserve">
+    <value>Integration flow</value>
+  </data>
+  <data name="ApiDocs.Async" xml:space="preserve">
+    <value>SealForge uses an asynchronous job model. There is no synchronous sign-and-wait endpoint.</value>
+  </data>
+  <data name="ApiDocs.Submit" xml:space="preserve">
+    <value>Submit</value>
+  </data>
+  <data name="ApiDocs.Upload" xml:space="preserve">
+    <value>Upload the artifact</value>
+  </data>
+  <data name="ApiDocs.Poll" xml:space="preserve">
+    <value>Poll</value>
+  </data>
+  <data name="ApiDocs.ReadStatus" xml:space="preserve">
+    <value>Read job status</value>
+  </data>
+  <data name="ApiDocs.Fetch" xml:space="preserve">
+    <value>Fetch the signed artifact</value>
+  </data>
+  <data name="ApiDocs.BearerScheme" xml:space="preserve">
+    <value>Use an API key with the Bearer scheme on every {0} request.</value>
+  </data>
+  <data name="ApiDocs.Secure" xml:space="preserve">
+    <value>SECURE</value>
+  </data>
+  <data name="ApiDocs.KeyWarning" xml:space="preserve">
+    <value>API keys are created and scoped by an administrator. Never commit a key to source control or expose it in browser-side code.</value>
+  </data>
+  <data name="ApiDocs.BearerToken" xml:space="preserve">
+    <value>Bearer token</value>
+  </data>
+  <data name="ApiDocs.Header" xml:space="preserve">
+    <value>Send the key in the standard Authorization header.</value>
+  </data>
+  <data name="ApiDocs.Scopes" xml:space="preserve">
+    <value>Scopes</value>
+  </data>
+  <data name="ApiDocs.LeastPrivilege" xml:space="preserve">
+    <value>Grant only the permissions a client needs.</value>
+  </data>
+  <data name="ApiDocs.SubmitScope" xml:space="preserve">
+    <value>Submit and cancel signing jobs</value>
+  </data>
+  <data name="ApiDocs.DownloadScope" xml:space="preserve">
+    <value>Download signed output</value>
+  </data>
+  <data name="ApiDocs.Cookie" xml:space="preserve">
+    <value>The interactive Admin UI uses an MFA-protected cookie session. That session is not accepted by the V1 API; Clients must use a Bearer API key.</value>
+  </data>
+  <data name="ApiDocs.SubmitIntro" xml:space="preserve">
+    <value>Upload a supported artifact. The server detects its type and gives it status {0}
+                        or {1}, depending on the chosen permission.</value>
+  </data>
+  <data name="ApiDocs.Request" xml:space="preserve">
+    <value>Request</value>
+  </data>
+  <data name="ApiDocs.Field" xml:space="preserve">
+    <value>Field</value>
+  </data>
+  <data name="ApiDocs.Type" xml:space="preserve">
+    <value>Type</value>
+  </data>
+  <data name="ApiDocs.Required" xml:space="preserve">
+    <value>Required</value>
+  </data>
+  <data name="ApiDocs.Description" xml:space="preserve">
+    <value>Description</value>
+  </data>
+  <data name="ApiDocs.Yes" xml:space="preserve">
+    <value>Yes</value>
+  </data>
+  <data name="ApiDocs.No" xml:space="preserve">
+    <value>No</value>
+  </data>
+  <data name="ApiDocs.ArtifactDescription" xml:space="preserve">
+    <value>Executable, DLL, MSI, or NuGet package to sign.</value>
+  </data>
+  <data name="ApiDocs.Assignment" xml:space="preserve">
+    <value>An active permission ID from {0}.</value>
+  </data>
+  <data name="ApiDocs.StringType" xml:space="preserve">
+    <value>string</value>
+  </data>
+  <data name="ApiDocs.Correlation" xml:space="preserve">
+    <value>Caller-supplied identifier for CI/CD tracking.</value>
+  </data>
+  <data name="ApiDocs.RepeatedString" xml:space="preserve">
+    <value>repeated string</value>
+  </data>
+  <data name="ApiDocs.Extensions" xml:space="preserve">
+    <value>For {0} only: {1} and/or {2} files inside the package that must also be signed.</value>
+  </data>
+  <data name="ApiDocs.Response" xml:space="preserve">
+    <value>Response</value>
+  </data>
+  <data name="ApiDocs.AlsoReturns" xml:space="preserve">
+    <value>Also returns</value>
+  </data>
+  <data name="ApiDocs.InnerTitle" xml:space="preserve">
+    <value>Sign files inside a NuGet package</value>
+  </data>
+  <data name="ApiDocs.InnerIntro" xml:space="preserve">
+    <value>A package is always signed. To sign selected files inside it as well, repeat the
+                        {0} field with {1} and/or {2}.
+                        Any other artifact type rejects this field. Omitting it keeps package-only signing.</value>
+  </data>
+  <data name="ApiDocs.InnerResponse" xml:space="preserve">
+    <value>The job status response echoes the selection as {0};
+                        package-only jobs return {1}. The same values appear in Job Details for the owner and administrators.</value>
+  </data>
+  <data name="ApiDocs.StatusIntro" xml:space="preserve">
+    <value>Retrieve the current state and metadata for a signing job. Poll this endpoint until a terminal status is reached.
+                        {0} means the job needs an administrator's decision. {1}
+                        means it needs token PIN setup. {2} and {3} are terminal.</value>
+  </data>
+  <data name="ApiDocs.PathParameters" xml:space="preserve">
+    <value>Path parameters</value>
+  </data>
+  <data name="ApiDocs.Parameter" xml:space="preserve">
+    <value>Parameter</value>
+  </data>
+  <data name="ApiDocs.JobIdDescription" xml:space="preserve">
+    <value>The identifier returned by the submit endpoint.</value>
+  </data>
+  <data name="ApiDocs.ReadOnly" xml:space="preserve">
+    <value>read-only</value>
+  </data>
+  <data name="ApiDocs.CancelIntro" xml:space="preserve">
+    <value>Requires the {0} scope. Only the submitting API client can cancel a job before a worker lease is acquired.</value>
+  </data>
+  <data name="ApiDocs.CancelId" xml:space="preserve">
+    <value>The signing job to cancel.</value>
+  </data>
+  <data name="ApiDocs.NoBody" xml:space="preserve">
+    <value>no request body</value>
+  </data>
+  <data name="ApiDocs.DownloadTitle" xml:space="preserve">
+    <value>Download signed artifact</value>
+  </data>
+  <data name="ApiDocs.DownloadIntro" xml:space="preserve">
+    <value>Stream the signed artifact after the job reaches {0}. A successful download starts the short output retention window.</value>
+  </data>
+  <data name="ApiDocs.DownloadId" xml:space="preserve">
+    <value>The completed signing job to download.</value>
+  </data>
+  <data name="ApiDocs.BinaryResponse" xml:space="preserve">
+    <value>binary response</value>
+  </data>
+  <data name="ApiDocs.DownloadBody" xml:space="preserve">
+    <value>The response body is the signed binary. The original file name is returned in the {0} header.</value>
+  </data>
+  <data name="ApiDocs.Public" xml:space="preserve">
+    <value>Public</value>
+  </data>
+  <data name="ApiDocs.HealthIntro" xml:space="preserve">
+    <value>Minimal health check for Docker and orchestrator probes. This endpoint does not require authentication and reveals no internal details. With an API key bearing the {0} scope, the response includes a full component breakdown.</value>
+  </data>
+  <data name="ApiDocs.PublicRequest" xml:space="preserve">
+    <value>Public request</value>
+  </data>
+  <data name="ApiDocs.HealthyOrWarning" xml:space="preserve">
+    <value>Healthy or Warning</value>
+  </data>
+  <data name="ApiDocs.PublicResponse" xml:space="preserve">
+    <value>Public response</value>
+  </data>
+  <data name="ApiDocs.DetailedRequest" xml:space="preserve">
+    <value>Detailed request (API key)</value>
+  </data>
+  <data name="ApiDocs.HealthScope" xml:space="preserve">
+    <value>Requires {0} scope on the client's API key.</value>
+  </data>
+  <data name="ApiDocs.DetailedResponse" xml:space="preserve">
+    <value>Detailed response</value>
+  </data>
+  <data name="ApiDocs.ErrorTitle" xml:space="preserve">
+    <value>Response status codes and errors</value>
+  </data>
+  <data name="ApiDocs.ErrorIntro" xml:space="preserve">
+    <value>Use the HTTP status first, then inspect the JSON error message when a request fails.</value>
+  </data>
+  <data name="ApiDocs.Meaning" xml:space="preserve">
+    <value>Meaning</value>
+  </data>
+  <data name="ApiDocs.TypicalCause" xml:space="preserve">
+    <value>Typical cause</value>
+  </data>
+  <data name="ApiDocs.Success" xml:space="preserve">
+    <value>Success</value>
+  </data>
+  <data name="ApiDocs.SuccessCause" xml:space="preserve">
+    <value>Request completed.</value>
+  </data>
+  <data name="ApiDocs.BadRequest" xml:space="preserve">
+    <value>Bad Request</value>
+  </data>
+  <data name="ApiDocs.BadRequestCause" xml:space="preserve">
+    <value>Missing field or invalid artifact content.</value>
+  </data>
+  <data name="ApiDocs.Unauthorized" xml:space="preserve">
+    <value>Unauthorized</value>
+  </data>
+  <data name="ApiDocs.UnauthorizedCause" xml:space="preserve">
+    <value>Missing or invalid Bearer API key.</value>
+  </data>
+  <data name="ApiDocs.Forbidden" xml:space="preserve">
+    <value>Forbidden</value>
+  </data>
+  <data name="ApiDocs.ForbiddenCause" xml:space="preserve">
+    <value>API scope is missing, signing permission is denied, or download is not ready.</value>
+  </data>
+  <data name="ApiDocs.NotFound" xml:space="preserve">
+    <value>Not Found</value>
+  </data>
+  <data name="ApiDocs.NotFoundCause" xml:space="preserve">
+    <value>Job or output artifact does not exist.</value>
+  </data>
+  <data name="ApiDocs.TooLarge" xml:space="preserve">
+    <value>Payload Too Large</value>
+  </data>
+  <data name="ApiDocs.TooLargeCause" xml:space="preserve">
+    <value>Artifact exceeds the configured upload limit.</value>
+  </data>
+  <data name="ApiDocs.Unsupported" xml:space="preserve">
+    <value>Unsupported Artifact Type</value>
+  </data>
+  <data name="ApiDocs.UnsupportedCause" xml:space="preserve">
+    <value>Extension is not one of .exe, .dll, .msi, or .nupkg.</value>
+  </data>
+  <data name="ApiDocs.ServerError" xml:space="preserve">
+    <value>Server or dependency error</value>
+  </data>
+  <data name="ApiDocs.ServerErrorCause" xml:space="preserve">
+    <value>Temporary service, TLS, storage, or health failure.</value>
+  </data>
+  <data name="ApiDocs.ErrorBody" xml:space="preserve">
+    <value>Standard error body</value>
+  </data>
+  <data name="ApiDocs.ForbiddenBody" xml:space="preserve">
+    <value>{0} responses also use this standard JSON body.</value>
+  </data>
+  <data name="Common.RowsPerPage" xml:space="preserve">
+    <value>Rows per page:</value>
+  </data>
+  <data name="Common.PageRange" xml:space="preserve">
+    <value>{first_item}-{last_item} of {all_items}</value>
+  </data>
+  <data name="Common.AuthenticationRealm" xml:space="preserve">
+    <value>Authentication realm</value>
+  </data>
+  <data name="Common.Expired" xml:space="preserve">
+    <value>Expired</value>
+  </data>
+  <data name="Common.PasswordMismatch" xml:space="preserve">
+    <value>Passwords do not match.</value>
+  </data>
+  <data name="Common.Profile" xml:space="preserve">
+    <value>Profile</value>
+  </data>
+  <data name="Common.Username" xml:space="preserve">
+    <value>Username</value>
+  </data>
+  <data name="Common.Verifying" xml:space="preserve">
+    <value>Verifying...</value>
+  </data>
+  <data name="Common.ConfirmNewPassword" xml:space="preserve">
+    <value>Confirm New Password *</value>
+  </data>
+  <data name="Common.NewPassword" xml:space="preserve">
+    <value>New Password *</value>
+  </data>
+  <data name="Common.RecoveryCode" xml:space="preserve">
+    <value>Recovery Code *</value>
+  </data>
+  <data name="Common.LogIn" xml:space="preserve">
+    <value>Log In</value>
+  </data>
+  <data name="Common.SignInAgain" xml:space="preserve">
     <value>Sign In Again</value>
+  </data>
+  <data name="Notifications.Message.SigningCompleted" xml:space="preserve">
+    <value>Signing completed</value>
+  </data>
+  <data name="Notifications.Message.SigningFailed" xml:space="preserve">
+    <value>Signing failed</value>
+  </data>
+  <data name="Notifications.Message.SigningCancelled" xml:space="preserve">
+    <value>Signing cancelled</value>
+  </data>
+  <data name="Notifications.Message.SigningRejected" xml:space="preserve">
+    <value>Signing rejected</value>
+  </data>
+  <data name="Notifications.Message.BlockedByTokenState" xml:space="preserve">
+    <value>Blocked by token state</value>
+  </data>
+  <data name="Notifications.Message.SigningExpired" xml:space="preserve">
+    <value>Signing expired</value>
+  </data>
+  <data name="Notifications.Message.AwaitingPin" xml:space="preserve">
+    <value>Job awaiting PIN</value>
+  </data>
+  <data name="Notifications.Message.PendingApproval" xml:space="preserve">
+    <value>Job awaiting approval</value>
+  </data>
+  <data name="Common.PagerInfo" xml:space="preserve">
+    <value>{0}-{1} of {2}</value>
   </data>
 </root>

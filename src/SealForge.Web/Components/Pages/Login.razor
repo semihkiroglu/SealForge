@@ -47,9 +47,9 @@
         {
             <div class="d-flex flex-column align-center ga-4 py-6">
                 <MudIcon Icon="@Icons.Material.Filled.CloudOff" Size="Size.Large" Color="Color.Error" />
-                <MudText Typo="Typo.h6" Align="Align.Center">@Localizer["Login.Database.Unavailable"]</MudText>
+                <MudText Typo="Typo.h6" Align="Align.Center">@Localizer["DatabaseUnavailable.Title"]</MudText>
                 <MudText Typo="Typo.body2" Align="Align.Center" Class="mud-text-secondary">
-                    @Localizer["Login.Database.UnavailableDetail"]
+                    @Localizer["DatabaseUnavailable.Detail"]
                 </MudText>
                 <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="RetryLoadRealms">
                     @Localizer["Common.Retry"]
@@ -68,7 +68,7 @@
         }
         else if (CurrentStep == LoginStep.Credentials)
         {
-            <MudSelect T="Guid" @bind-Value="SelectedRealmId" Label="@Localizer["Login.Credentials.RealmLabel"]"
+            <MudSelect T="Guid" @bind-Value="SelectedRealmId" Label="@Localizer["Common.AuthenticationRealm"]"
                        @bind-Value:after="PersistRealmSelectionAsync"
                        Variant="Variant.Outlined" Margin="Margin.Dense" Required="true"
                        Class="mb-4" Disabled="@IsLoggingIn"
@@ -79,7 +79,7 @@
                 }
             </MudSelect>
 
-            <MudTextField @bind-Value="Username" Label="@Localizer["Login.Credentials.Username"]" Variant="Variant.Outlined"
+            <MudTextField @bind-Value="Username" Label="@Localizer["Common.Username"]" Variant="Variant.Outlined"
                           Margin="Margin.Dense" Required="true" Immediate="true" Disabled="@IsLoggingIn"
                           OnKeyDown="OnLoginKeyDown" Class="mb-4"
                           UserAttributes='new Dictionary<string, object> { ["id"] = "sf-login-username" }' />
@@ -117,7 +117,7 @@
                            OnClick="VerifyTotpAndSignIn"
                            Disabled="@IsLoggingIn"
                            Class="mb-4 sf-login-btn">
-                    @(IsLoggingIn ? Localizer["Login.Mfa.Verifying"] : Localizer["Login.Mfa.VerifyAndSignIn"])
+                    @(IsLoggingIn ? Localizer["Common.Verifying"] : Localizer["Login.Mfa.VerifyAndSignIn"])
                 </MudButton>
 
                 <MudButton Variant="Variant.Text" Color="Color.Secondary" FullWidth="true"
@@ -127,7 +127,7 @@
             }
             else
             {
-                <MudTextField @bind-Value="RecoveryCode" Label="@Localizer["Login.Mfa.RecoveryCodeLabel"]" Variant="Variant.Outlined"
+                <MudTextField @bind-Value="RecoveryCode" Label="@Localizer["Common.RecoveryCode"]" Variant="Variant.Outlined"
                               Margin="Margin.Dense" Immediate="true" Disabled="@IsLoggingIn"
                               OnKeyDown="OnRecoveryCodeKeyDown" Class="mb-4"
                               UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off" }' />
@@ -183,7 +183,7 @@
 
     private string SelectedRealmDisplayName =>
         LoginRealms.FirstOrDefault(realm => realm.Id == SelectedRealmId)?.Name
-        ?? Localizer["Login.Credentials.RealmLabel"];
+        ?? Localizer["Common.AuthenticationRealm"];
 
     private void OnTotpCodeChanged(string value)
     {

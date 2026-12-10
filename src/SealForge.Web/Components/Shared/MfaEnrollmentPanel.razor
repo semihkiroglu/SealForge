@@ -16,7 +16,7 @@
         </MudText>
     </MudAlert>
 
-    <MudTextField Value="@RecoveryCodesDisplay" Label="@Localizer["Mfa.Enrollment.RecoveryCodeLabel"]"
+    <MudTextField Value="@RecoveryCodesDisplay" Label="@Localizer["Common.RecoveryCode"]"
                   Variant="Variant.Outlined" Lines="1" ReadOnly="true"
                   Margin="Margin.Dense" Class="mb-4 font-monospace" />
 
@@ -83,7 +83,7 @@ else
     <div class="d-flex gap-2">
         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                    OnClick="OnVerify" Disabled="@IsVerifying" FullWidth="true">
-            @(IsVerifying ? Localizer["Mfa.Enrollment.Verifying"] : Localizer["Mfa.Enrollment.VerifyAndComplete"])
+            @(IsVerifying ? Localizer["Common.Verifying"] : Localizer["Mfa.Enrollment.VerifyAndComplete"])
         </MudButton>
         @if (OnStartOver.HasDelegate)
         {

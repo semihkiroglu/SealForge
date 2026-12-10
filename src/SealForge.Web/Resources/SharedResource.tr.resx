@@ -27,14 +27,8 @@
   <data name="Layout.Account.Logout" xml:space="preserve">
     <value>Oturumu Kapat</value>
   </data>
-  <data name="Layout.Account.Profile" xml:space="preserve">
-    <value>Profil</value>
-  </data>
   <data name="Layout.Account.Title" xml:space="preserve">
     <value>Hesap</value>
-  </data>
-  <data name="Layout.Admin" xml:space="preserve">
-    <value>Yönetici</value>
   </data>
   <data name="Layout.Footer.Tagline" xml:space="preserve">
     <value>Kodu imzalayın, anahtarlarınız sizde kalsın.</value>
@@ -57,26 +51,14 @@
   <data name="Layout.Notifications.JustNow" xml:space="preserve">
     <value>Az önce</value>
   </data>
-  <data name="Layout.Notifications.MarkAllRead" xml:space="preserve">
-    <value>Tümünü okundu olarak işaretle</value>
-  </data>
   <data name="Layout.Notifications.MinutesAgo" xml:space="preserve">
     <value>{0} dk önce</value>
   </data>
   <data name="Layout.Notifications.RefreshFailed" xml:space="preserve">
     <value>Bildirimler yenilenemedi.</value>
   </data>
-  <data name="Layout.Notifications.Title" xml:space="preserve">
-    <value>Bildirimler</value>
-  </data>
-  <data name="Layout.Notifications.Unread" xml:space="preserve">
-    <value>Okunmamış</value>
-  </data>
   <data name="Layout.Notifications.UnreadCount" xml:space="preserve">
     <value>{0} okunmamış bildirim</value>
-  </data>
-  <data name="Layout.Notifications.UpdateFailed" xml:space="preserve">
-    <value>Bildirim güncellenemedi. Yeniden deneyin.</value>
   </data>
   <data name="Layout.Notifications.YourNotifications" xml:space="preserve">
     <value>Bildirimleriniz</value>
@@ -93,23 +75,11 @@
   <data name="Login.Credentials.Password" xml:space="preserve">
     <value>Parola</value>
   </data>
-  <data name="Login.Credentials.RealmLabel" xml:space="preserve">
-    <value>Kimlik doğrulama bölgesi</value>
-  </data>
   <data name="Login.Credentials.ResetCodeLink" xml:space="preserve">
     <value>Sıfırlama kodunuz var mı?</value>
   </data>
   <data name="Login.Credentials.SignIn" xml:space="preserve">
     <value>Oturum Aç</value>
-  </data>
-  <data name="Login.Credentials.Username" xml:space="preserve">
-    <value>Kullanıcı adı</value>
-  </data>
-  <data name="Login.Database.Unavailable" xml:space="preserve">
-    <value>Veritabanı bağlantısı kullanılamıyor</value>
-  </data>
-  <data name="Login.Database.UnavailableDetail" xml:space="preserve">
-    <value>SealForge veritabanına ulaşılamıyor. Veritabanı hizmetini kontrol edip yeniden deneyin.</value>
   </data>
   <data name="Login.Errors.ClientBindingFailed" xml:space="preserve">
     <value>Giriş başarısız — istemci isteği bu oturuma bağlanamadı.</value>
@@ -156,9 +126,6 @@
   <data name="Login.Mfa.EnterCode" xml:space="preserve">
     <value>Doğrulayıcı uygulamanızdaki 6 haneli kodu girin</value>
   </data>
-  <data name="Login.Mfa.RecoveryCodeLabel" xml:space="preserve">
-    <value>Kurtarma Kodu *</value>
-  </data>
   <data name="Login.Mfa.RecoveryRequiresReenrollment" xml:space="preserve">
     <value>Kurtarma kodu kullanmak MFA yeniden kaydını gerektirir</value>
   </data>
@@ -173,9 +140,6 @@
   </data>
   <data name="Login.Mfa.VerifyAndSignIn" xml:space="preserve">
     <value>Doğrula ve Oturum Aç</value>
-  </data>
-  <data name="Login.Mfa.Verifying" xml:space="preserve">
-    <value>Doğrulanıyor...</value>
   </data>
   <data name="Login.Page.Title" xml:space="preserve">
     <value>Giriş — SealForge</value>
@@ -288,9 +252,6 @@
   <data name="Mfa.Enrollment.SaveRecoveryCodeDetail" xml:space="preserve">
     <value>Kod tek kullanımlıktır ve doğrulayıcı cihazınızı kaybederseniz erişimi yeniden kazanmak için kullanılabilir.</value>
   </data>
-  <data name="Mfa.Enrollment.RecoveryCodeLabel" xml:space="preserve">
-    <value>Kurtarma Kodu</value>
-  </data>
   <data name="Mfa.Enrollment.CopyRecoveryCode" xml:space="preserve">
     <value>Kurtarma Kodunu Kopyala</value>
   </data>
@@ -318,9 +279,6 @@
   <data name="Mfa.Enrollment.EnterCode" xml:space="preserve">
     <value>Doğrulamak için doğrulayıcı uygulamanızdaki 6 haneli kodu girin:</value>
   </data>
-  <data name="Mfa.Enrollment.Verifying" xml:space="preserve">
-    <value>Doğrulanıyor...</value>
-  </data>
   <data name="Mfa.Enrollment.VerifyAndComplete" xml:space="preserve">
     <value>Doğrula ve Tamamla</value>
   </data>
@@ -338,9 +296,6 @@
   </data>
   <data name="Mfa.Reenroll.LogoutAndReturn" xml:space="preserve">
     <value>Oturumu Kapat ve Girişe Dön</value>
-  </data>
-  <data name="Mfa.Reenroll.SignInAgain" xml:space="preserve">
-    <value>Yeniden oturum aç</value>
   </data>
   <data name="Mfa.Reenroll.Required" xml:space="preserve">
     <value>MFA Yeniden Kaydı Gerekli</value>
@@ -417,14 +372,8 @@
   <data name="PasswordReset.ResetCodePlaceholder" xml:space="preserve">
     <value>Yöneticinizden aldığınız sıfırlama kodunu girin</value>
   </data>
-  <data name="PasswordReset.NewPasswordLabel" xml:space="preserve">
-    <value>Yeni Parola *</value>
-  </data>
   <data name="PasswordReset.NewPasswordPlaceholder" xml:space="preserve">
     <value>En az 12 karakter</value>
-  </data>
-  <data name="PasswordReset.ConfirmPasswordLabel" xml:space="preserve">
-    <value>Yeni Parolayı Onayla *</value>
   </data>
   <data name="PasswordReset.ConfirmPasswordPlaceholder" xml:space="preserve">
     <value>Yeni parolanızı yeniden girin</value>
@@ -444,9 +393,6 @@
   <data name="PasswordReset.SuccessPrefix" xml:space="preserve">
     <value>Artık yeni parolanızla </value>
   </data>
-  <data name="PasswordReset.SuccessLink" xml:space="preserve">
-    <value>oturum açabilirsiniz</value>
-  </data>
   <data name="PasswordReset.SuccessSuffix" xml:space="preserve">
     <value>.</value>
   </data>
@@ -458,9 +404,6 @@
   </data>
   <data name="PasswordReset.Validation.PasswordTooShort" xml:space="preserve">
     <value>Parola en az 12 karakter olmalıdır.</value>
-  </data>
-  <data name="PasswordReset.Validation.PasswordMismatch" xml:space="preserve">
-    <value>Parolalar eşleşmiyor.</value>
   </data>
   <data name="PasswordReset.Errors.Unexpected" xml:space="preserve">
     <value>Bir hata oluştu: {0}</value>
@@ -534,9 +477,6 @@
   <data name="Error.AccessDenied.SessionExpired" xml:space="preserve">
     <value>Oturumunuzun süresi doldu.</value>
   </data>
-  <data name="Error.AccessDenied.LogIn" xml:space="preserve">
-    <value>Oturum Aç</value>
-  </data>
   <data name="DatabaseUnavailable.PageTitle" xml:space="preserve">
     <value>Veritabanı Kullanılamıyor — SealForge</value>
   </data>
@@ -566,9 +506,6 @@
   </data>
   <data name="Session.MfaFreshness" xml:space="preserve">
     <value>MFA tazeliği</value>
-  </data>
-  <data name="Session.Expired" xml:space="preserve">
-    <value>Süresi doldu</value>
   </data>
   <data name="Session.InactivityTitle" xml:space="preserve">
     <value>Oturum hareketsizliği</value>
@@ -632,9 +569,6 @@
   </data>
   <data name="Dashboard.Stat.Failed" xml:space="preserve">
     <value>Başarısız</value>
-  </data>
-  <data name="Dashboard.Stat.Expired" xml:space="preserve">
-    <value>Süresi dolmuş</value>
   </data>
   <data name="Dashboard.Stat.AllUsers" xml:space="preserve">
     <value>Tüm kullanıcılar — {0}</value>
@@ -708,9 +642,6 @@
   <data name="Profile.PageTitle" xml:space="preserve">
     <value>Profil — SealForge</value>
   </data>
-  <data name="Profile.Title" xml:space="preserve">
-    <value>Profil</value>
-  </data>
   <data name="Profile.Description" xml:space="preserve">
     <value>Hesap bilgilerinizi inceleyin ve kimlik doğrulama ayarlarını yönetin.</value>
   </data>
@@ -719,12 +650,6 @@
   </data>
   <data name="Profile.DisplayName" xml:space="preserve">
     <value>Görünen Ad</value>
-  </data>
-  <data name="Profile.Username" xml:space="preserve">
-    <value>Kullanıcı Adı</value>
-  </data>
-  <data name="Profile.AuthRealm" xml:space="preserve">
-    <value>Kimlik doğrulama bölgesi</value>
   </data>
   <data name="Profile.ChangePassword" xml:space="preserve">
     <value>Parolayı Değiştir</value>
@@ -738,20 +663,11 @@
   <data name="Profile.CurrentPasswordLabel" xml:space="preserve">
     <value>Mevcut parola *</value>
   </data>
-  <data name="Profile.NewPasswordLabel" xml:space="preserve">
-    <value>Yeni parola *</value>
-  </data>
-  <data name="Profile.ConfirmPasswordLabel" xml:space="preserve">
-    <value>Yeni parolayı doğrula *</value>
-  </data>
   <data name="Profile.Changing" xml:space="preserve">
     <value>Değiştiriliyor...</value>
   </data>
   <data name="Profile.Validation.CurrentRequired" xml:space="preserve">
     <value>Mevcut parola gerekli.</value>
-  </data>
-  <data name="Profile.Validation.PasswordMismatch" xml:space="preserve">
-    <value>Parolalar eşleşmiyor.</value>
   </data>
   <data name="Profile.Errors.ChangeFailed" xml:space="preserve">
     <value>Parola değişikliği başarısız oldu.</value>
@@ -924,9 +840,6 @@
   <data name="Mfa.Reverify.InvalidAttempts" xml:space="preserve">
     <value>Geçersiz denemeler: {0}/{1}</value>
   </data>
-  <data name="Mfa.Reverify.Verifying" xml:space="preserve">
-    <value>Doğrulanıyor...</value>
-  </data>
   <data name="Mfa.Reverify.Verify" xml:space="preserve">
     <value>Doğrula</value>
   </data>
@@ -942,7 +855,580 @@
   <data name="Routes.UnauthorizedDetail" xml:space="preserve">
     <value>Bu sayfayı görüntüleme izniniz yok veya oturumunuz sona erdi. Lütfen tekrar oturum açın.</value>
   </data>
-  <data name="Routes.SignInAgain" xml:space="preserve">
+  <data name="Jobs.PageTitle" xml:space="preserve">
+    <value>İşler — SealForge</value>
+  </data>
+  <data name="Jobs.Description" xml:space="preserve">
+    <value>Buradan dosya yükleyebilir ve imzalama işlerinizi takip edebilirsiniz. Listede kendi işleriniz ve size ait API istemcilerinin işleri görünür.</value>
+  </data>
+  <data name="Jobs.New" xml:space="preserve">
+    <value>Yeni</value>
+  </data>
+  <data name="Jobs.Search.Placeholder" xml:space="preserve">
+    <value>İş kimliği veya dosya adı</value>
+  </data>
+  <data name="Jobs.Column.FileJobId" xml:space="preserve">
+    <value>Dosya / İş kimliği</value>
+  </data>
+  <data name="Jobs.Column.Owner" xml:space="preserve">
+    <value>Sahip</value>
+  </data>
+  <data name="Jobs.Column.Created" xml:space="preserve">
+    <value>Oluşturulma</value>
+  </data>
+  <data name="Jobs.Details" xml:space="preserve">
+    <value>Ayrıntılar</value>
+  </data>
+  <data name="Jobs.Empty.None" xml:space="preserve">
+    <value>Henüz imzalama işiniz yok. Dosya göndermek için yeni bir iş oluşturun.</value>
+  </data>
+  <data name="Jobs.Empty.Filtered" xml:space="preserve">
+    <value>Seçilen filtrelerle eşleşen iş yok.</value>
+  </data>
+  <data name="Jobs.NewJob.Title" xml:space="preserve">
+    <value>Yeni İş</value>
+  </data>
+  <data name="Jobs.NewJob.Close" xml:space="preserve">
+    <value>Yeni iş penceresini kapat</value>
+  </data>
+  <data name="Jobs.NewJob.SupportedFormats" xml:space="preserve">
+    <value>Desteklenen biçimler: .exe, .dll, .msi ve .nupkg. Dosya türü, dosyanın içeriğine göre belirlenir ve doğrulanır.</value>
+  </data>
+  <data name="Jobs.NewJob.NoPermission" xml:space="preserve">
+    <value>Hesabınıza kullanabileceğiniz bir imzalama izni verilmemiş. Bir yöneticiyle iletişime geçin.</value>
+  </data>
+  <data name="Jobs.NewJob.SigningPermission" xml:space="preserve">
+    <value>İmzalama İzni</value>
+  </data>
+  <data name="Jobs.NewJob.RequiresApproval" xml:space="preserve">
+    <value>İmzalamanın başlayabilmesi için bir yöneticinin bu işleri onaylaması gerekir.</value>
+  </data>
+  <data name="Jobs.NewJob.ArtifactLabel" xml:space="preserve">
+    <value>Dosya *</value>
+  </data>
+  <data name="Jobs.NewJob.ChooseFiles" xml:space="preserve">
+    <value>Dosya seç</value>
+  </data>
+  <data name="Jobs.NewJob.RemoveFile" xml:space="preserve">
+    <value>{0} dosyasını kaldır</value>
+  </data>
+  <data name="Jobs.NewJob.UploadingFile" xml:space="preserve">
+    <value>{0} yükleniyor</value>
+  </data>
+  <data name="Jobs.NewJob.Uploaded" xml:space="preserve">
+    <value>Yüklendi</value>
+  </data>
+  <data name="Jobs.NewJob.InnerFilesTitle" xml:space="preserve">
+    <value>Paket içindeki dosyalar</value>
+  </data>
+  <data name="Jobs.NewJob.InnerFilesDescription" xml:space="preserve">
+    <value>Paket her zaman imzalanır. Paket içinde ayrıca imzalanması gereken dosyaları seçin. Seçilen dosyalardan biri zaten imzalıysa iş başarısız olur.</value>
+  </data>
+  <data name="Jobs.NewJob.InnerExe" xml:space="preserve">
+    <value>.exe dosyaları</value>
+  </data>
+  <data name="Jobs.NewJob.InnerDll" xml:space="preserve">
+    <value>.dll dosyaları</value>
+  </data>
+  <data name="Jobs.NewJob.SelectAllSupported" xml:space="preserve">
+    <value>Desteklenenlerin tümünü seç</value>
+  </data>
+  <data name="Jobs.NewJob.PackageOnly" xml:space="preserve">
+    <value>Yalnızca paket</value>
+  </data>
+  <data name="Jobs.NewJob.PackageAndInner" xml:space="preserve">
+    <value>Paket ve içinden seçilen dosyalar</value>
+  </data>
+  <data name="Jobs.NewJob.CancelUpload" xml:space="preserve">
+    <value>Yüklemeyi iptal et</value>
+  </data>
+  <data name="Jobs.NewJob.Submitting" xml:space="preserve">
+    <value>Gönderiliyor…</value>
+  </data>
+  <data name="Jobs.NewJob.Sign" xml:space="preserve">
+    <value>İmzala</value>
+  </data>
+  <data name="Jobs.Details.Title" xml:space="preserve">
+    <value>İş Ayrıntıları</value>
+  </data>
+  <data name="Jobs.Details.Close" xml:space="preserve">
+    <value>İmzalama sonucu penceresini kapat</value>
+  </data>
+  <data name="Jobs.Detail.JobId" xml:space="preserve">
+    <value>İş kimliği</value>
+  </data>
+  <data name="Common.File" xml:space="preserve">
+    <value>Dosya</value>
+  </data>
+  <data name="Jobs.Detail.OwnerType" xml:space="preserve">
+    <value>Sahip türü</value>
+  </data>
+  <data name="Jobs.Detail.ArtifactType" xml:space="preserve">
+    <value>Dosya türü</value>
+  </data>
+  <data name="Jobs.Detail.InnerFiles" xml:space="preserve">
+    <value>Paket içindeki dosyalar</value>
+  </data>
+  <data name="Jobs.Detail.Completed" xml:space="preserve">
+    <value>Tamamlanma</value>
+  </data>
+  <data name="Jobs.Detail.FailureReason" xml:space="preserve">
+    <value>Başarısızlık nedeni</value>
+  </data>
+  <data name="Jobs.Details.ClientOutput" xml:space="preserve">
+    <value>İmzalı çıktıyı, bu işi gönderen API istemcisi indirebilir.</value>
+  </data>
+  <data name="Jobs.Details.CancelConfirm" xml:space="preserve">
+    <value>Bu iş iptal edilsin mi? Dosya imzalanmayacak.</value>
+  </data>
+  <data name="Common.Close" xml:space="preserve">
+    <value>Kapat</value>
+  </data>
+  <data name="Jobs.Details.ConfirmCancellation" xml:space="preserve">
+    <value>İptali onayla</value>
+  </data>
+  <data name="Jobs.Details.CancelJob" xml:space="preserve">
+    <value>İşi iptal et</value>
+  </data>
+  <data name="Jobs.Details.PreparingDownload" xml:space="preserve">
+    <value>İndirme hazırlanıyor…</value>
+  </data>
+  <data name="Jobs.Details.Download" xml:space="preserve">
+    <value>İndir</value>
+  </data>
+  <data name="Jobs.Footer.InteractiveSession" xml:space="preserve">
+    <value>Etkileşimli imzalama istekleri, oturumunuzu kullanır. İmzalamayı otomatikleştirme hakkında bilgi için bkz.: </value>
+  </data>
+  <data name="Jobs.Owner.Client" xml:space="preserve">
+    <value>İstemci</value>
+  </data>
+  <data name="Jobs.Owner.You" xml:space="preserve">
+    <value>Siz</value>
+  </data>
+  <data name="Jobs.Errors.Unavailable" xml:space="preserve">
+    <value>Hesabınızın artık bu işe erişimi yok.</value>
+  </data>
+  <data name="Jobs.Errors.ConfirmStatus" xml:space="preserve">
+    <value>İşin durumu doğrulanamadı. Tekrar denemeden önce sayfayı yenileyin.</value>
+  </data>
+  <data name="Jobs.Errors.Download" xml:space="preserve">
+    <value>Tarayıcı indirmeyi başlatamadı. Tekrar deneyin.</value>
+  </data>
+  <data name="Jobs.Errors.FileName" xml:space="preserve">
+    <value>Seçilen dosyanın adı geçersiz.</value>
+  </data>
+  <data name="Jobs.Errors.FileSize" xml:space="preserve">
+    <value>Seçilen dosya, belirlenen {0} yükleme sınırını aşıyor.</value>
+  </data>
+  <data name="Jobs.Upload.Preparing" xml:space="preserve">
+    <value>İmzalama işleri hazırlanıyor…</value>
+  </data>
+  <data name="Jobs.Upload.RefreshFailed" xml:space="preserve">
+    <value>Kuyruk tamamlandı ancak iş listesi yenilenemedi.</value>
+  </data>
+  <data name="Jobs.Upload.NoFiles" xml:space="preserve">
+    <value>Yüklenmeyi bekleyen dosya kalmadı.</value>
+  </data>
+  <data name="Jobs.Upload.Cancelled" xml:space="preserve">
+    <value>Yükleme iptal edildi. İptalden önce yüklenen dosyalar kuyrukta kalır.</value>
+  </data>
+  <data name="Jobs.Upload.Stopped" xml:space="preserve">
+    <value>Yükleme kuyruğu beklenmedik şekilde durdu. Yeniden göndermeden önce her dosyayı kontrol edin.</value>
+  </data>
+  <data name="Jobs.Errors.Identity" xml:space="preserve">
+    <value>Oturum açan kullanıcının kimliği belirlenemedi.</value>
+  </data>
+  <data name="Jobs.Errors.Permission" xml:space="preserve">
+    <value>İmzalama izni kullanılamıyor veya bu izni kullanma yetkiniz yok.</value>
+  </data>
+  <data name="Jobs.Errors.Storage" xml:space="preserve">
+    <value>Bu dosyayı işlemek için yeterli depolama alanı yok.</value>
+  </data>
+  <data name="Jobs.Errors.Validation" xml:space="preserve">
+    <value>Yüklenen dosya doğrulanamadı.</value>
+  </data>
+  <data name="Jobs.Errors.PermissionChanged" xml:space="preserve">
+    <value>Yükleme sırasında imzalama izni değişti. Güncel bir izinle yeniden gönderin.</value>
+  </data>
+  <data name="Jobs.Errors.Submission" xml:space="preserve">
+    <value>Dosya imzalanmak üzere gönderilemedi.</value>
+  </data>
+  <data name="Jobs.Size.Bytes" xml:space="preserve">
+    <value>{0} bayt</value>
+  </data>
+  <data name="Jobs.Summary.SigningOne" xml:space="preserve">
+    <value>{0} dosya imzalanmak üzere kuyruğa alındı</value>
+  </data>
+  <data name="Jobs.Summary.SigningMany" xml:space="preserve">
+    <value>{0} dosya imzalanmak üzere kuyruğa alındı</value>
+  </data>
+  <data name="Jobs.Summary.QueuedOne" xml:space="preserve">
+    <value>{0} dosya kuyruğa alındı</value>
+  </data>
+  <data name="Jobs.Summary.QueuedMany" xml:space="preserve">
+    <value>{0} dosya kuyruğa alındı</value>
+  </data>
+  <data name="Jobs.Summary.ApprovalOne" xml:space="preserve">
+    <value>{0} dosya yönetici onayı bekliyor</value>
+  </data>
+  <data name="Jobs.Summary.ApprovalMany" xml:space="preserve">
+    <value>{0} dosya yönetici onayı bekliyor</value>
+  </data>
+  <data name="Jobs.Summary.FailedOne" xml:space="preserve">
+    <value>{0} dosya başarısız oldu</value>
+  </data>
+  <data name="Jobs.Summary.FailedMany" xml:space="preserve">
+    <value>{0} dosya başarısız oldu</value>
+  </data>
+  <data name="Jobs.Summary.Retry" xml:space="preserve">
+    <value>. Yeniden göndermek için başarısız olan dosyaları tekrar seçin.</value>
+  </data>
+  <data name="ApiDocs.PageTitle" xml:space="preserve">
+    <value>API Belgeleri — SealForge</value>
+  </data>
+  <data name="ApiDocs.Kicker" xml:space="preserve">
+    <value>Geliştirici API’si · V1</value>
+  </data>
+  <data name="ApiDocs.Title" xml:space="preserve">
+    <value>SealForge ile geliştirin</value>
+  </data>
+  <data name="ApiDocs.Intro" xml:space="preserve">
+    <value>REST API üzerinden imzalanacak dosyaları gönderin, zaman uyumsuz işleri takip edin ve doğrulanmış çıktıları indirin.</value>
+  </data>
+  <data name="ApiDocs.Navigation" xml:space="preserve">
+    <value>API belgeleri gezinme menüsü</value>
+  </data>
+  <data name="ApiDocs.Contents" xml:space="preserve">
+    <value>Bu sayfada</value>
+  </data>
+  <data name="ApiDocs.Overview" xml:space="preserve">
+    <value>Genel bakış</value>
+  </data>
+  <data name="ApiDocs.Authentication" xml:space="preserve">
+    <value>Kimlik doğrulama</value>
+  </data>
+  <data name="ApiDocs.SubmitJob" xml:space="preserve">
+    <value>İmzalama işi gönderme</value>
+  </data>
+  <data name="ApiDocs.InnerFiles" xml:space="preserve">
+    <value>NuGet paketindeki dosyalar</value>
+  </data>
+  <data name="ApiDocs.GetStatus" xml:space="preserve">
+    <value>İş durumunu sorgulama</value>
+  </data>
+  <data name="ApiDocs.DownloadArtifact" xml:space="preserve">
+    <value>Dosyayı indirme</value>
+  </data>
+  <data name="ApiDocs.Health" xml:space="preserve">
+    <value>Sağlık kontrolü</value>
+  </data>
+  <data name="ApiDocs.Errors" xml:space="preserve">
+    <value>Hatalar</value>
+  </data>
+  <data name="ApiDocs.Reference" xml:space="preserve">
+    <value>İşletimle ilgili tüm ayrıntılar için depodaki {0} dosyasına bakın.</value>
+  </data>
+  <data name="ApiDocs.Flow" xml:space="preserve">
+    <value>Entegrasyon akışı</value>
+  </data>
+  <data name="ApiDocs.Async" xml:space="preserve">
+    <value>SealForge zaman uyumsuz bir iş modeli kullanır. İmzalama tamamlanana kadar bekleyen eşzamanlı bir uç nokta yoktur.</value>
+  </data>
+  <data name="ApiDocs.Submit" xml:space="preserve">
+    <value>Gönder</value>
+  </data>
+  <data name="ApiDocs.Upload" xml:space="preserve">
+    <value>Dosyayı yükleyin</value>
+  </data>
+  <data name="ApiDocs.Poll" xml:space="preserve">
+    <value>Sorgula</value>
+  </data>
+  <data name="ApiDocs.ReadStatus" xml:space="preserve">
+    <value>İş durumunu oku</value>
+  </data>
+  <data name="ApiDocs.Fetch" xml:space="preserve">
+    <value>İmzalı dosyayı alın</value>
+  </data>
+  <data name="ApiDocs.BearerScheme" xml:space="preserve">
+    <value>Her {0} isteğinde Bearer şemasıyla bir API anahtarı kullanın.</value>
+  </data>
+  <data name="ApiDocs.Secure" xml:space="preserve">
+    <value>GÜVENLİ</value>
+  </data>
+  <data name="ApiDocs.KeyWarning" xml:space="preserve">
+    <value>API anahtarlarını yönetici oluşturur ve kapsamlarını belirler. Anahtarı asla sürüm kontrolüne kaydetmeyin veya tarayıcıda çalışan kodda açığa çıkarmayın.</value>
+  </data>
+  <data name="ApiDocs.BearerToken" xml:space="preserve">
+    <value>Bearer belirteci</value>
+  </data>
+  <data name="ApiDocs.Header" xml:space="preserve">
+    <value>Anahtarı standart Authorization başlığında gönderin.</value>
+  </data>
+  <data name="ApiDocs.Scopes" xml:space="preserve">
+    <value>Yetki kapsamları</value>
+  </data>
+  <data name="ApiDocs.LeastPrivilege" xml:space="preserve">
+    <value>İstemciye yalnızca ihtiyaç duyduğu izinleri verin.</value>
+  </data>
+  <data name="ApiDocs.SubmitScope" xml:space="preserve">
+    <value>İmzalama işlerini gönder ve iptal et</value>
+  </data>
+  <data name="ApiDocs.DownloadScope" xml:space="preserve">
+    <value>İmzalı çıktıyı indir</value>
+  </data>
+  <data name="ApiDocs.Cookie" xml:space="preserve">
+    <value>Etkileşimli yönetici arayüzü, MFA korumalı bir oturum çerezi kullanır. V1 API bu oturumu kabul etmez; istemciler Bearer API anahtarı kullanmalıdır.</value>
+  </data>
+  <data name="ApiDocs.SubmitIntro" xml:space="preserve">
+    <value>Desteklenen bir dosya yükleyin. Sunucu dosya türünü belirler ve seçilen izne göre işe {0} veya {1} durumunu atar.</value>
+  </data>
+  <data name="ApiDocs.Request" xml:space="preserve">
+    <value>İstek</value>
+  </data>
+  <data name="ApiDocs.Field" xml:space="preserve">
+    <value>Alan</value>
+  </data>
+  <data name="ApiDocs.Type" xml:space="preserve">
+    <value>Tür</value>
+  </data>
+  <data name="ApiDocs.Required" xml:space="preserve">
+    <value>Zorunlu</value>
+  </data>
+  <data name="ApiDocs.Description" xml:space="preserve">
+    <value>Açıklama</value>
+  </data>
+  <data name="ApiDocs.Yes" xml:space="preserve">
+    <value>Evet</value>
+  </data>
+  <data name="ApiDocs.No" xml:space="preserve">
+    <value>Hayır</value>
+  </data>
+  <data name="ApiDocs.ArtifactDescription" xml:space="preserve">
+    <value>İmzalanacak yürütülebilir dosya, DLL, MSI veya NuGet paketi.</value>
+  </data>
+  <data name="ApiDocs.Assignment" xml:space="preserve">
+    <value>{0} ile alınan etkin bir iznin kimliği.</value>
+  </data>
+  <data name="ApiDocs.StringType" xml:space="preserve">
+    <value>metin</value>
+  </data>
+  <data name="ApiDocs.Correlation" xml:space="preserve">
+    <value>CI/CD takibi için isteği gönderenin belirlediği kimlik.</value>
+  </data>
+  <data name="ApiDocs.RepeatedString" xml:space="preserve">
+    <value>tekrarlanabilen metin</value>
+  </data>
+  <data name="ApiDocs.Extensions" xml:space="preserve">
+    <value>Yalnızca {0} için: Paket içinde ayrıca imzalanması gereken {1} ve/veya {2} dosyaları.</value>
+  </data>
+  <data name="ApiDocs.Response" xml:space="preserve">
+    <value>Yanıt</value>
+  </data>
+  <data name="ApiDocs.AlsoReturns" xml:space="preserve">
+    <value>Diğer olası yanıtlar</value>
+  </data>
+  <data name="ApiDocs.InnerTitle" xml:space="preserve">
+    <value>NuGet paketi içindeki dosyaları imzalama</value>
+  </data>
+  <data name="ApiDocs.InnerIntro" xml:space="preserve">
+    <value>Paket her zaman imzalanır. İçindeki seçili dosyaları da imzalamak için {0} alanını {1} ve/veya {2} değerleriyle tekrarlayın. Diğer dosya türlerinde bu alan kabul edilmez. Alanı göndermezseniz yalnızca paket imzalanır.</value>
+  </data>
+  <data name="ApiDocs.InnerResponse" xml:space="preserve">
+    <value>İş durumu yanıtında seçim {0} biçiminde gösterilir; yalnızca paketin imzalandığı işlerde {1} döner. İş sahibi ve yöneticiler aynı değerleri İş Ayrıntıları bölümünde görür.</value>
+  </data>
+  <data name="ApiDocs.StatusIntro" xml:space="preserve">
+    <value>İmzalama işinin güncel durumunu ve üst verilerini alın. İş son duruma ulaşana kadar bu uç noktayı düzenli olarak sorgulayın. {0}, işin yönetici kararı beklediğini belirtir. {1}, token PIN ayarının gerektiğini belirtir. {2} ve {3} son durumlardır.</value>
+  </data>
+  <data name="ApiDocs.PathParameters" xml:space="preserve">
+    <value>Yol parametreleri</value>
+  </data>
+  <data name="ApiDocs.Parameter" xml:space="preserve">
+    <value>Parametre</value>
+  </data>
+  <data name="ApiDocs.JobIdDescription" xml:space="preserve">
+    <value>İş gönderme uç noktasının döndürdüğü kimlik.</value>
+  </data>
+  <data name="ApiDocs.ReadOnly" xml:space="preserve">
+    <value>salt okunur</value>
+  </data>
+  <data name="ApiDocs.CancelIntro" xml:space="preserve">
+    <value>{0} kapsamı gerekir. İşi yalnızca gönderen API istemcisi, iş bir işleyici tarafından devralınmadan önce iptal edebilir.</value>
+  </data>
+  <data name="ApiDocs.CancelId" xml:space="preserve">
+    <value>İptal edilecek imzalama işi.</value>
+  </data>
+  <data name="ApiDocs.NoBody" xml:space="preserve">
+    <value>istek gövdesi yok</value>
+  </data>
+  <data name="ApiDocs.DownloadTitle" xml:space="preserve">
+    <value>İmzalı dosyayı indir</value>
+  </data>
+  <data name="ApiDocs.DownloadIntro" xml:space="preserve">
+    <value>İş {0} durumuna ulaştığında imzalı dosyayı akış olarak alın. Başarılı bir indirmeyle birlikte çıktının kısa saklama süresi başlar.</value>
+  </data>
+  <data name="ApiDocs.DownloadId" xml:space="preserve">
+    <value>Çıktısı indirilecek tamamlanmış imzalama işi.</value>
+  </data>
+  <data name="ApiDocs.BinaryResponse" xml:space="preserve">
+    <value>ikili yanıt</value>
+  </data>
+  <data name="ApiDocs.DownloadBody" xml:space="preserve">
+    <value>Yanıt gövdesi imzalı ikili dosyadır. Özgün dosya adı {0} başlığında döner.</value>
+  </data>
+  <data name="ApiDocs.Public" xml:space="preserve">
+    <value>Herkese açık</value>
+  </data>
+  <data name="ApiDocs.HealthIntro" xml:space="preserve">
+    <value>Docker ve orkestrasyon araçları için temel sağlık kontrolü. Bu uç nokta kimlik doğrulaması gerektirmez ve sistemin iç ayrıntılarını göstermez. {0} kapsamına sahip bir API anahtarı kullanılırsa yanıt her bileşenin durumunu ayrıntılı olarak içerir.</value>
+  </data>
+  <data name="ApiDocs.PublicRequest" xml:space="preserve">
+    <value>Herkese açık istek</value>
+  </data>
+  <data name="ApiDocs.HealthyOrWarning" xml:space="preserve">
+    <value>Sağlıklı veya uyarı</value>
+  </data>
+  <data name="ApiDocs.PublicResponse" xml:space="preserve">
+    <value>Herkese açık yanıt</value>
+  </data>
+  <data name="ApiDocs.DetailedRequest" xml:space="preserve">
+    <value>Ayrıntılı istek (API anahtarı)</value>
+  </data>
+  <data name="ApiDocs.HealthScope" xml:space="preserve">
+    <value>İstemcinin API anahtarında {0} kapsamı gerekir.</value>
+  </data>
+  <data name="ApiDocs.DetailedResponse" xml:space="preserve">
+    <value>Ayrıntılı yanıt</value>
+  </data>
+  <data name="ApiDocs.ErrorTitle" xml:space="preserve">
+    <value>Yanıt durum kodları ve hatalar</value>
+  </data>
+  <data name="ApiDocs.ErrorIntro" xml:space="preserve">
+    <value>İstek başarısız olduğunda önce HTTP durum koduna, ardından JSON hata mesajına bakın.</value>
+  </data>
+  <data name="ApiDocs.Meaning" xml:space="preserve">
+    <value>Anlamı</value>
+  </data>
+  <data name="ApiDocs.TypicalCause" xml:space="preserve">
+    <value>Yaygın neden</value>
+  </data>
+  <data name="ApiDocs.Success" xml:space="preserve">
+    <value>Başarılı</value>
+  </data>
+  <data name="ApiDocs.SuccessCause" xml:space="preserve">
+    <value>İstek tamamlandı.</value>
+  </data>
+  <data name="ApiDocs.BadRequest" xml:space="preserve">
+    <value>Geçersiz istek</value>
+  </data>
+  <data name="ApiDocs.BadRequestCause" xml:space="preserve">
+    <value>Eksik alan veya geçersiz dosya içeriği.</value>
+  </data>
+  <data name="ApiDocs.Unauthorized" xml:space="preserve">
+    <value>Kimlik doğrulanamadı</value>
+  </data>
+  <data name="ApiDocs.UnauthorizedCause" xml:space="preserve">
+    <value>Bearer API anahtarı eksik veya geçersiz.</value>
+  </data>
+  <data name="ApiDocs.Forbidden" xml:space="preserve">
+    <value>Erişim yasak</value>
+  </data>
+  <data name="ApiDocs.ForbiddenCause" xml:space="preserve">
+    <value>Gerekli API kapsamı eksik, imzalama izni reddedildi veya dosya indirmeye hazır değil.</value>
+  </data>
+  <data name="ApiDocs.NotFound" xml:space="preserve">
+    <value>Bulunamadı</value>
+  </data>
+  <data name="ApiDocs.NotFoundCause" xml:space="preserve">
+    <value>İş veya çıktı dosyası bulunamadı.</value>
+  </data>
+  <data name="ApiDocs.TooLarge" xml:space="preserve">
+    <value>İstek içeriği çok büyük</value>
+  </data>
+  <data name="ApiDocs.TooLargeCause" xml:space="preserve">
+    <value>Dosya, belirlenen yükleme sınırını aşıyor.</value>
+  </data>
+  <data name="ApiDocs.Unsupported" xml:space="preserve">
+    <value>Desteklenmeyen dosya türü</value>
+  </data>
+  <data name="ApiDocs.UnsupportedCause" xml:space="preserve">
+    <value>Dosya uzantısı .exe, .dll, .msi veya .nupkg değil.</value>
+  </data>
+  <data name="ApiDocs.ServerError" xml:space="preserve">
+    <value>Sunucu veya bağımlılık hatası</value>
+  </data>
+  <data name="ApiDocs.ServerErrorCause" xml:space="preserve">
+    <value>Hizmet, TLS, depolama veya sağlık kontrolüyle ilgili geçici sorun.</value>
+  </data>
+  <data name="ApiDocs.ErrorBody" xml:space="preserve">
+    <value>Standart hata gövdesi</value>
+  </data>
+  <data name="ApiDocs.ForbiddenBody" xml:space="preserve">
+    <value>{0} yanıtları da bu standart JSON gövdesini kullanır.</value>
+  </data>
+  <data name="Common.RowsPerPage" xml:space="preserve">
+    <value>Sayfa başına satır:</value>
+  </data>
+  <data name="Common.PageRange" xml:space="preserve">
+    <value>{all_items} kayıttan {first_item}-{last_item} arası</value>
+  </data>
+  <data name="Common.AuthenticationRealm" xml:space="preserve">
+    <value>Kimlik doğrulama bölgesi</value>
+  </data>
+  <data name="Common.Expired" xml:space="preserve">
+    <value>Süresi dolmuş</value>
+  </data>
+  <data name="Common.PasswordMismatch" xml:space="preserve">
+    <value>Parolalar eşleşmiyor.</value>
+  </data>
+  <data name="Common.Profile" xml:space="preserve">
+    <value>Profil</value>
+  </data>
+  <data name="Common.Username" xml:space="preserve">
+    <value>Kullanıcı adı</value>
+  </data>
+  <data name="Common.Verifying" xml:space="preserve">
+    <value>Doğrulanıyor...</value>
+  </data>
+  <data name="Common.ConfirmNewPassword" xml:space="preserve">
+    <value>Yeni Parolayı Onayla *</value>
+  </data>
+  <data name="Common.NewPassword" xml:space="preserve">
+    <value>Yeni Parola *</value>
+  </data>
+  <data name="Common.RecoveryCode" xml:space="preserve">
+    <value>Kurtarma Kodu *</value>
+  </data>
+  <data name="Common.LogIn" xml:space="preserve">
+    <value>Oturum Aç</value>
+  </data>
+  <data name="Common.SignInAgain" xml:space="preserve">
     <value>Tekrar Oturum Aç</value>
+  </data>
+  <data name="Notifications.Message.SigningCompleted" xml:space="preserve">
+    <value>İmzalama tamamlandı</value>
+  </data>
+  <data name="Notifications.Message.SigningFailed" xml:space="preserve">
+    <value>İmzalama başarısız</value>
+  </data>
+  <data name="Notifications.Message.SigningCancelled" xml:space="preserve">
+    <value>İmzalama iptal edildi</value>
+  </data>
+  <data name="Notifications.Message.SigningRejected" xml:space="preserve">
+    <value>İmzalama reddedildi</value>
+  </data>
+  <data name="Notifications.Message.BlockedByTokenState" xml:space="preserve">
+    <value>Token durumu nedeniyle engellendi</value>
+  </data>
+  <data name="Notifications.Message.SigningExpired" xml:space="preserve">
+    <value>İmzalamanın süresi doldu</value>
+  </data>
+  <data name="Notifications.Message.AwaitingPin" xml:space="preserve">
+    <value>İş PIN bekliyor</value>
+  </data>
+  <data name="Notifications.Message.PendingApproval" xml:space="preserve">
+    <value>İş onay bekliyor</value>
+  </data>
+  <data name="Common.PagerInfo" xml:space="preserve">
+    <value>{0}-{1} / {2}</value>
   </data>
 </root>

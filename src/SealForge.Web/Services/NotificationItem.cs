@@ -1,3 +1,5 @@
+using SealForge.Domain.Enums;
+
 namespace SealForge.Web.Services;
 
 /// <summary>
@@ -34,4 +36,5 @@ public sealed record NotificationItem(
     DateTimeOffset Timestamp,
     string TargetUrl,
     bool IsRead,
-    bool IsResolved);
+    bool IsResolved,
+    SigningJobStatus? JobStatus = null);

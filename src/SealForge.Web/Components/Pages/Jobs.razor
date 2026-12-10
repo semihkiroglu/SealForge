@@ -12,6 +12,7 @@
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
 @using SealForge.Web.Ui
+@using Microsoft.Extensions.Localization
 @using System.Security.Claims
 @using System.Diagnostics
 @using Microsoft.JSInterop
@@ -33,23 +34,24 @@
 @inject SigningJobActions JobActions
 @inject NupkgInnerLimitPolicyEvaluator NupkgLimitPolicy
 @inject NavigationManager Navigation
+@inject IStringLocalizer<SharedResource> Localizer
 
-<PageTitle>Jobs — SealForge</PageTitle>
+<PageTitle>@Localizer["Jobs.PageTitle"]</PageTitle>
 
-<MudText Typo="Typo.h4" GutterBottom="true">Jobs</MudText>
+<MudText Typo="Typo.h4" GutterBottom="true">@Localizer["Nav.Jobs"]</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
     <MudText Typo="Typo.body2" Class="mud-text-secondary">
-        Upload an artifact and track your signing jobs here. Your own jobs and jobs from API clients you own are shown.
+        @Localizer["Jobs.Description"]
     </MudText>
     <div class="d-flex flex-wrap align-center gap-2">
         <MudButton Variant="Variant.Outlined" Color="@(_showFilters ? Color.Primary : Color.Default)"
                    StartIcon="@Icons.Material.Filled.FilterAlt"
                    aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
-                   OnClick="@(() => _showFilters = !_showFilters)">Filter</MudButton>
+                   OnClick="@(() => _showFilters = !_showFilters)">@Localizer["Notifications.Filter.Button"]</MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                    StartIcon="@Icons.Material.Filled.Add"
                    OnClick="OpenRequestDialog">
-            New
+            @Localizer["Jobs.New"]
         </MudButton>
     </div>
 </div>
@@ -65,16 +67,16 @@
 {
     <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">
-            <MudTextField T="string" @bind-Value="_searchText" Immediate="true" Label="Search"
-                          Placeholder="Job ID or file name" Variant="Variant.Outlined" Clearable="true" Class="sf-filter-field" />
-            <MudSelect T="SigningJobStatus?" @bind-Value="_statusFilter" Label="Status" Variant="Variant.Outlined" Class="sf-filter-field--sm">
-                <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)null)">All statuses</MudSelectItem>
+            <MudTextField T="string" @bind-Value="_searchText" Immediate="true" Label="@Localizer["Common.Search"]"
+                          Placeholder="@Localizer["Jobs.Search.Placeholder"]" Variant="Variant.Outlined" Clearable="true" Class="sf-filter-field" />
+            <MudSelect T="SigningJobStatus?" @bind-Value="_statusFilter" Label="@Localizer["Common.Status"]" Variant="Variant.Outlined" Class="sf-filter-field--sm">
+                <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)null)">@Localizer["Notifications.Filter.AllStatuses"]</MudSelectItem>
                 @foreach (var status in Enum.GetValues<SigningJobStatus>())
                 {
                     <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)status)">@SigningJobStatusText.Of(status)</MudSelectItem>
                 }
             </MudSelect>
-            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ClearAll" OnClick="ClearFilters">Clear</MudButton>
+            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ClearAll" OnClick="ClearFilters">@Localizer["Common.Clear"]</MudButton>
         </div>
     </MudPaper>
 }
@@ -87,28 +89,31 @@ else
 {
     <MudTable T="SigningJob" Items="@FilteredJobs" Hover="true" Striped="true" Breakpoint="Breakpoint.Sm" Class="mb-6">
         <HeaderContent>
-            <MudTh>File / Job ID</MudTh>
-            <MudTh>Owner</MudTh>
-            <MudTh>Status</MudTh><MudTh>Created</MudTh><MudTh Class="sf-table-actions-cell">Actions</MudTh>
+            <MudTh>@Localizer["Jobs.Column.FileJobId"]</MudTh>
+            <MudTh>@Localizer["Jobs.Column.Owner"]</MudTh>
+            <MudTh>@Localizer["Common.Status"]</MudTh><MudTh>@Localizer["Jobs.Column.Created"]</MudTh><MudTh Class="sf-table-actions-cell">@Localizer["Common.Actions"]</MudTh>
         </HeaderContent>
         <RowTemplate Context="job">
-            <MudTd DataLabel="File / Job ID">
+            <MudTd DataLabel="@Localizer["Jobs.Column.FileJobId"]">
                 <MudText Typo="Typo.body2">@job.FileName</MudText>
                 <MudText Typo="Typo.caption" Class="mud-text-secondary font-monospace">@job.Id</MudText>
             </MudTd>
-            <MudTd DataLabel="Owner">
+            <MudTd DataLabel="@Localizer["Jobs.Column.Owner"]">
                 <MudText Typo="Typo.body2">@JobOwnerName(job)</MudText>
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">@JobOwnerType(job)</MudText>
             </MudTd>
-            <MudTd DataLabel="Status"><MudChip T="string" Color="@SigningJobStatusColor.Of(job.Status)" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip></MudTd>
-            <MudTd DataLabel="Created">@DisplayTimeZone.Format(job.CreatedAt)</MudTd>
-            <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
+            <MudTd DataLabel="@Localizer["Common.Status"]"><MudChip T="string" Color="@SigningJobStatusColor.Of(job.Status)" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip></MudTd>
+            <MudTd DataLabel="@Localizer["Jobs.Column.Created"]">@DisplayTimeZone.Format(job.CreatedAt)</MudTd>
+            <MudTd DataLabel="@Localizer["Common.Actions"]" Class="sf-table-actions-cell">
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Visibility"
-                           OnClick="@(() => OpenJobDetailsAsync(job.Id))">Details</MudButton>
+                           OnClick="@(() => OpenJobDetailsAsync(job.Id))">@Localizer["Jobs.Details"]</MudButton>
             </MudTd>
         </RowTemplate>
-        <NoRecordsContent><MudText Class="pa-4 mud-text-secondary">@(_jobs.Count == 0 ? "You have no signing jobs yet. Use New Job to submit an artifact." : "No jobs match the selected filters.")</MudText></NoRecordsContent>
-        <PagerContent><MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" /></PagerContent>
+        <NoRecordsContent><MudText Class="pa-4 mud-text-secondary">@(_jobs.Count == 0 ? Localizer["Jobs.Empty.None"] : Localizer["Jobs.Empty.Filtered"])</MudText></NoRecordsContent>
+        <PagerContent>
+            <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }"
+                           RowsPerPageString="@Localizer["Common.RowsPerPage"]" InfoFormat="@Localizer["Common.PageRange"]" />
+        </PagerContent>
     </MudTable>
 }
 
@@ -116,28 +121,28 @@ else
 @if (_showRequestDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="New Job">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@Localizer["Jobs.NewJob.Title"]">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">New Job</MudText>
+                <MudText Typo="Typo.h5">@Localizer["Jobs.NewJob.Title"]</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                Disabled="@IsBusy"
                                OnClick="CloseRequestDialog"
-                               aria-label="Close new job dialog" />
+                               aria-label="@Localizer["Jobs.NewJob.Close"]" />
             </div>
 
             <div class="sf-modal__body">
                 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                    Supported formats: .exe, .dll, .msi, and .nupkg. The artifact type is detected and validated from its content.
+                    @Localizer["Jobs.NewJob.SupportedFormats"]
                 </MudText>
 
                 <MudForm @ref="_form">
                     @if (_permissions.Count == 0)
                     {
-                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">No usable signing permission is granted to your account. Contact an administrator.</MudAlert>
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">@Localizer["Jobs.NewJob.NoPermission"]</MudAlert>
                     }
                     else
                     {
-                        <MudSelect T="Guid?" @bind-Value="_assignmentId" Label="Signing Permission" Required="true" Variant="Variant.Outlined"
+                        <MudSelect T="Guid?" @bind-Value="_assignmentId" Label="@Localizer["Jobs.NewJob.SigningPermission"]" Required="true" Variant="Variant.Outlined"
                                    ToStringFunc="FormatSigningPermissionOption"
                                    Disabled="@IsBusy" Class="mb-4">
                             @foreach (var permission in _permissions)
@@ -155,12 +160,12 @@ else
                         @if (_permissions.Any(permission => permission.Id == _assignmentId && permission.RequiresAdminApproval))
                         {
                             <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">
-                                An administrator must approve these jobs before signing can begin.
+                                @Localizer["Jobs.NewJob.RequiresApproval"]
                             </MudAlert>
                         }
                     }
                     <div role="group" aria-labelledby="job-artifact-label">
-                        <MudText id="job-artifact-label" Typo="Typo.subtitle2" Class="mb-2">Artifact *</MudText>
+                        <MudText id="job-artifact-label" Typo="Typo.subtitle2" Class="mb-2">@Localizer["Jobs.NewJob.ArtifactLabel"]</MudText>
                         <MudFileUpload T="IReadOnlyList<IBrowserFile>"
                                        FilesChanged="OnFilesSelected"
                                        Accept=".exe,.dll,.msi,.nupkg"
@@ -173,7 +178,7 @@ else
                                            StartIcon="@Icons.Material.Filled.UploadFile"
                                            OnClick="@fileUpload.OpenFilePickerAsync"
                                            FullWidth="true">
-                                    Choose files
+                                    @Localizer["Jobs.NewJob.ChooseFiles"]
                                 </MudButton>
                             </CustomContent>
                             @* The upload queue below owns file removal; the default chip
@@ -205,11 +210,11 @@ else
                                                                Size="Size.Small"
                                                                Disabled="@IsBusy"
                                                                OnClick="@(() => RemovePendingUpload(upload))"
-                                                               aria-label="@($"Remove {upload.File.Name}")" />
+                                                               aria-label="@Localizer["Jobs.NewJob.RemoveFile", upload.File.Name]" />
                                             }
                                             else if (upload.State is UploadState.Queued or UploadState.AwaitingApproval)
                                             {
-                                                <MudText Typo="Typo.body2" Color="Color.Success">Uploaded</MudText>
+                                                <MudText Typo="Typo.body2" Color="Color.Success">@Localizer["Jobs.NewJob.Uploaded"]</MudText>
                                             }
                                         </div>
                                         @if (upload.State == UploadState.Pending && !string.IsNullOrWhiteSpace(upload.ValidationError))
@@ -221,7 +226,7 @@ else
                                             <div class="sf-upload-queue__progress">
                                                 <MudProgressLinear Value="@GetUploadPercentage(upload)"
                                                                    Class="sf-upload-queue__progress-bar"
-                                                                   aria-label="@($"Uploading {upload.File.Name}")" />
+                                                                   aria-label="@Localizer["Jobs.NewJob.UploadingFile", upload.File.Name]" />
                                                 <MudText Typo="Typo.body2" Class="sf-upload-queue__percent">
                                                     @($"{GetUploadPercentage(upload):0}% ({FormatBytes(upload.BytesRead)} / {FormatBytes(upload.File.Size)})")
                                                 </MudText>
@@ -240,20 +245,19 @@ else
                     @if (_isNupkgSelected)
                     {
                         <MudPaper Class="pa-4 mt-4" Outlined="true">
-                            <MudText Typo="Typo.subtitle1">Files inside the package</MudText>
+                            <MudText Typo="Typo.subtitle1">@Localizer["Jobs.NewJob.InnerFilesTitle"]</MudText>
                             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
-                                The package is always signed. Select which files inside it must also carry their own signature.
-                                A selected file that is already signed fails the job.
+                                @Localizer["Jobs.NewJob.InnerFilesDescription"]
                             </MudText>
-                            <MudCheckBox T="bool" @bind-Value="_signInnerExe" Disabled="@IsBusy" Label=".exe files" Dense="true" />
-                            <MudCheckBox T="bool" @bind-Value="_signInnerDll" Disabled="@IsBusy" Label=".dll files" Dense="true" />
+                            <MudCheckBox T="bool" @bind-Value="_signInnerExe" Disabled="@IsBusy" Label="@Localizer["Jobs.NewJob.InnerExe"]" Dense="true" />
+                            <MudCheckBox T="bool" @bind-Value="_signInnerDll" Disabled="@IsBusy" Label="@Localizer["Jobs.NewJob.InnerDll"]" Dense="true" />
                             <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary"
                                        Disabled="@IsBusy"
                                        OnClick="@(() => { _signInnerExe = true; _signInnerDll = true; })">
-                                Select all supported
+                                @Localizer["Jobs.NewJob.SelectAllSupported"]
                             </MudButton>
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                @(InnerSelection == 0 ? "Package only" : "Package and the selected inner files")
+                                @(InnerSelection == 0 ? Localizer["Jobs.NewJob.PackageOnly"] : Localizer["Jobs.NewJob.PackageAndInner"])
                             </MudText>
                         </MudPaper>
                     }
@@ -273,7 +277,7 @@ else
                 <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Text" Color="Color.Default"
                            OnClick="HandleRequestDialogCancel">
-                    @(IsBusy ? "Cancel upload" : "Cancel")
+                    @(IsBusy ? Localizer["Jobs.NewJob.CancelUpload"] : Localizer["Common.Cancel"])
                 </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary"
                            OnClick="SubmitAsync"
@@ -281,11 +285,11 @@ else
                     @if (IsBusy)
                     {
                         <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
-                        <span>Submitting…</span>
+                        <span>@Localizer["Jobs.NewJob.Submitting"]</span>
                     }
                     else
                     {
-                        <span>Sign</span>
+                        <span>@Localizer["Jobs.NewJob.Sign"]</span>
                     }
                 </MudButton>
                 </div>
@@ -298,34 +302,34 @@ else
 @if (_showResultDialog && _jobStatus is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="Job Details">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@Localizer["Jobs.Details.Title"]">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">Job Details</MudText>
+                <MudText Typo="Typo.h5">@Localizer["Jobs.Details.Title"]</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                Disabled="@_isCancelling"
                                OnClick="CloseResultDialog"
-                               aria-label="Close signing result dialog" />
+                               aria-label="@Localizer["Jobs.Details.Close"]" />
             </div>
 
             <div class="sf-modal__body">
                 <div class="sf-detail-grid sf-health-detail-grid">
-                    <DetailField Label="Job ID" Value="@_jobStatus.JobId.ToString()" Code="true" Full="true" />
-                    <DetailField Label="File" Value="@_jobStatus.FileName" Full="true" />
-                    <DetailField Label="Owner" Value="@_jobOwnerName" />
-                    <DetailField Label="Owner type" Value="@_jobOwnerType" />
-                    <DetailField Label="Artifact type" Value="@(_jobStatus.ArtifactType ?? "—")" />
-                    <DetailField Label="Inner files" Value="@FormatInnerExtensions(_jobStatus.InnerExtensions)" />
-                    <DetailField Label="Status"
+                    <DetailField Label="@Localizer["Jobs.Detail.JobId"]" Value="@_jobStatus.JobId.ToString()" Code="true" Full="true" />
+                    <DetailField Label="@Localizer["Common.File"]" Value="@_jobStatus.FileName" Full="true" />
+                    <DetailField Label="@Localizer["Jobs.Column.Owner"]" Value="@_jobOwnerName" />
+                    <DetailField Label="@Localizer["Jobs.Detail.OwnerType"]" Value="@_jobOwnerType" />
+                    <DetailField Label="@Localizer["Jobs.Detail.ArtifactType"]" Value="@(_jobStatus.ArtifactType ?? "—")" />
+                    <DetailField Label="@Localizer["Jobs.Detail.InnerFiles"]" Value="@FormatInnerExtensions(_jobStatus.InnerExtensions)" />
+                    <DetailField Label="@Localizer["Common.Status"]"
                                  Value="@SigningJobStatusText.Of(_jobStatus.Status)"
                                  ValueClass="@GetStatusValueClass(_jobStatus.Status)" />
-                    <DetailField Label="Created" Value="@DisplayTimeZone.Format(_jobStatus.CreatedAt)" />
+                    <DetailField Label="@Localizer["Jobs.Column.Created"]" Value="@DisplayTimeZone.Format(_jobStatus.CreatedAt)" />
                     @if (_jobStatus.CompletedAt is not null)
                     {
-                        <DetailField Label="Completed" Value="@DisplayTimeZone.Format(_jobStatus.CompletedAt.Value)" />
+                        <DetailField Label="@Localizer["Jobs.Detail.Completed"]" Value="@DisplayTimeZone.Format(_jobStatus.CompletedAt.Value)" />
                     }
                     @if (!string.IsNullOrWhiteSpace(_jobStatus.FailureReason))
                     {
-                        <DetailField Label="Failure reason"
+                        <DetailField Label="@Localizer["Jobs.Detail.FailureReason"]"
                                      Value="@_jobStatus.FailureReason"
                                      ValueClass="sf-health-detail-value--error sf-detail-value--wrap"
                                      Full="true" />
@@ -334,7 +338,7 @@ else
                 @if (_jobIsClientJob && string.Equals(_jobStatus.Status, nameof(SigningJobStatus.ReadyForDownload), StringComparison.Ordinal))
                 {
                     <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
-                        Signed output is available to the API client that submitted this job.
+                        @Localizer["Jobs.Details.ClientOutput"]
                     </MudAlert>
                 }
                 @if (!string.IsNullOrWhiteSpace(_downloadError))
@@ -349,16 +353,16 @@ else
                 }
                 @if (_confirmingCancel && _canCancelJob)
                 {
-                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">Cancel this job? It will not be signed.</MudAlert>
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">@Localizer["Jobs.Details.CancelConfirm"]</MudAlert>
                 }
             </div>
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
-                    <MudButton Variant="Variant.Text" Color="Color.Default" Disabled="@_isCancelling" OnClick="CloseResultDialog">Close</MudButton>
+                    <MudButton Variant="Variant.Text" Color="Color.Default" Disabled="@_isCancelling" OnClick="CloseResultDialog">@Localizer["Common.Close"]</MudButton>
                     @if (_canCancelJob)
                     {
                         <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="@_isCancelling" OnClick="CancelJobAsync">
-                            @(_confirmingCancel ? "Confirm cancellation" : "Cancel job")
+                            @(_confirmingCancel ? Localizer["Jobs.Details.ConfirmCancellation"] : Localizer["Jobs.Details.CancelJob"])
                         </MudButton>
                     }
                     @if (_canDownloadJob && string.Equals(_jobStatus.Status, nameof(SigningJobStatus.ReadyForDownload), StringComparison.Ordinal))
@@ -369,11 +373,11 @@ else
                             @if (_isDownloading)
                             {
                                 <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
-                                <span>Preparing download…</span>
+                                <span>@Localizer["Jobs.Details.PreparingDownload"]</span>
                             }
                             else
                             {
-                                <span>Download</span>
+                                <span>@Localizer["Jobs.Details.Download"]</span>
                             }
                         </MudButton>
                     }
@@ -384,8 +388,8 @@ else
 }
 
 <MudAlert Severity="Severity.Info" Class="mb-6" Dense="true">
-    Interactive signing requests use your authenticated session. Signing automation is documented in the
-    <MudLink Href="/api-docs" Underline="Underline.None">API Docs</MudLink>.
+    @Localizer["Jobs.Footer.InteractiveSession"]
+    <MudLink Href="/api-docs" Underline="Underline.None">@Localizer["Nav.ApiDocs"]</MudLink>.
 </MudAlert>
 
 @code {
@@ -440,10 +444,10 @@ else
 
     private string JobOwnerName(SigningJob job) =>
         job.ApiClientId is { } clientId
-            ? _ownedClientNames.GetValueOrDefault(clientId, "Client")
-            : "You";
+            ? _ownedClientNames.GetValueOrDefault(clientId, Localizer["Jobs.Owner.Client"].Value)
+            : Localizer["Jobs.Owner.You"].Value;
 
-    private static string JobOwnerType(SigningJob job) => job.ApiClientId is null ? "User" : "Client";
+    private string JobOwnerType(SigningJob job) => job.ApiClientId is null ? Localizer["Common.User"].Value : Localizer["Jobs.Owner.Client"].Value;
 
     private void ClearFilters()
     {
@@ -536,7 +540,7 @@ else
         _downloadError = null;
         if (await LoadJobDetailsAsync(jobId, _lifetimeCts.Token) && _jobStatus is null)
         {
-            SetError("This job is no longer available to your account.");
+            SetError(Localizer["Jobs.Errors.Unavailable"].Value);
             await LoadJobsAsync(_lifetimeCts.Token);
         }
     }
@@ -589,7 +593,7 @@ else
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Could not update the signing job after a cancellation request.");
-            _jobActionError = "Could not confirm the job status. Reload before trying again.";
+            _jobActionError = Localizer["Jobs.Errors.ConfirmStatus"].Value;
         }
         finally
         {
@@ -615,7 +619,7 @@ else
         catch (JSException ex)
         {
             Logger.LogWarning(ex, "Could not start the interactive artifact download.");
-            _downloadError = "The browser could not start the download. Try again.";
+            _downloadError = Localizer["Jobs.Errors.Download"].Value;
         }
         catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested)
         {
@@ -636,9 +640,9 @@ else
         {
             var upload = new QueuedUpload(file);
             if (string.IsNullOrWhiteSpace(NormalizeFileName(file.Name)))
-                upload.ValidationError = "The selected file name is not valid.";
+                upload.ValidationError = Localizer["Jobs.Errors.FileName"].Value;
             else if (file.Size > _maxUploadSizeBytes)
-                upload.ValidationError = $"The selected file exceeds the configured upload limit of {FormatBytes(_maxUploadSizeBytes)}.";
+                upload.ValidationError = Localizer["Jobs.Errors.FileSize", FormatBytes(_maxUploadSizeBytes)].Value;
             _uploadQueue.Add(upload);
         }
 
@@ -666,7 +670,7 @@ else
 
         IsBusy = true;
         _jobStatus = null;
-        _message = "Preparing the signing jobs…";
+        _message = Localizer["Jobs.Upload.Preparing"].Value;
         _messageSeverity = Severity.Info;
         await RefreshAsync();
 
@@ -719,28 +723,28 @@ else
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 Logger.LogWarning(ex, "Could not refresh the user's job list after upload.");
-                _message = "The queue finished, but the job list could not be refreshed.";
+                _message = Localizer["Jobs.Upload.RefreshFailed"].Value;
                 _messageSeverity = Severity.Warning;
                 return;
             }
 
             if (queuedCount == 0 && approvalCount == 0 && failedCount == 0)
             {
-                _message = "No pending files were left to upload.";
+                _message = Localizer["Jobs.Upload.NoFiles"].Value;
                 _messageSeverity = Severity.Warning;
             }
             else
             {
                 var results = new List<string>();
                 if (queuedCount > 0)
-                    results.Add($"{queuedCount} {GetFileCountLabel(queuedCount)} queued");
+                    results.Add(Localizer[approvalCount == 0 && failedCount == 0
+                        ? (queuedCount == 1 ? "Jobs.Summary.SigningOne" : "Jobs.Summary.SigningMany")
+                        : (queuedCount == 1 ? "Jobs.Summary.QueuedOne" : "Jobs.Summary.QueuedMany"), queuedCount].Value);
                 if (approvalCount > 0)
-                    results.Add($"{approvalCount} {GetFileCountLabel(approvalCount)} awaiting administrator approval");
+                    results.Add(Localizer[approvalCount == 1 ? "Jobs.Summary.ApprovalOne" : "Jobs.Summary.ApprovalMany", approvalCount].Value);
                 if (failedCount > 0)
-                    results.Add($"{failedCount} {GetFileCountLabel(failedCount)} failed");
-                _message = string.Join("; ", results) +
-                    (failedCount > 0 ? ". Select failed files again to resubmit."
-                        : approvalCount > 0 ? "." : " for signing.");
+                    results.Add(Localizer[failedCount == 1 ? "Jobs.Summary.FailedOne" : "Jobs.Summary.FailedMany", failedCount].Value);
+                _message = string.Join("; ", results) + (failedCount > 0 ? Localizer["Jobs.Summary.Retry"].Value : ".");
                 _messageSeverity = failedCount == 0
                     ? Severity.Success
                     : queuedCount + approvalCount == 0
@@ -755,7 +759,7 @@ else
             if (currentUpload is { State: UploadState.Uploading })
                 _uploadQueue.Remove(currentUpload);
             _uploadQueue.RemoveAll(item => item.State == UploadState.Pending);
-            _message = "Upload cancelled. Files uploaded before cancellation remain queued.";
+            _message = Localizer["Jobs.Upload.Cancelled"].Value;
             _messageSeverity = Severity.Warning;
 
             try
@@ -774,7 +778,7 @@ else
         catch (Exception ex)
         {
             Logger.LogError(ex, "Interactive signing upload queue failed.");
-            _message = "The upload queue stopped unexpectedly. Review each file before resubmitting.";
+            _message = Localizer["Jobs.Upload.Stopped"].Value;
             _messageSeverity = Severity.Error;
         }
         finally
@@ -842,7 +846,7 @@ else
             userId = await GetCurrentUserIdAsync();
             if (!userId.HasValue)
             {
-                FailUpload(upload, "The authenticated user identity could not be resolved.");
+                FailUpload(upload, Localizer["Jobs.Errors.Identity"].Value);
                 await RecordAccessSafeAsync(
                     AuditOutcomes.Denied,
                     StatusCodes.Status403Forbidden,
@@ -864,7 +868,7 @@ else
                 cancellationToken);
             if (!guard.IsAuthorized || !permission.IsAuthorized)
             {
-                FailUpload(upload, "The signing permission is unavailable or unauthorized.");
+                FailUpload(upload, Localizer["Jobs.Errors.Permission"].Value);
                 await RecordAccessSafeAsync(
                     AuditOutcomes.Denied,
                     StatusCodes.Status403Forbidden,
@@ -878,7 +882,7 @@ else
             var availableSpace = await ArtifactStorage.GetAvailableFreeSpaceAsync(cancellationToken);
             if (availableSpace < requiredCapacity)
             {
-                FailUpload(upload, "There is not enough storage capacity to process this artifact.");
+                FailUpload(upload, Localizer["Jobs.Errors.Storage"].Value);
                 await RecordAccessSafeAsync(
                     AuditOutcomes.Failure,
                     StatusCodes.Status507InsufficientStorage,
@@ -913,7 +917,7 @@ else
             {
                 await DeleteInputSafeAsync(inputArtifactReference);
                 inputArtifactReference = null;
-                FailUpload(upload, detection.ErrorDetail ?? "The uploaded artifact could not be validated.");
+                FailUpload(upload, detection.ErrorDetail ?? Localizer["Jobs.Errors.Validation"].Value);
                 await RecordAccessSafeAsync(
                     AuditOutcomes.Failure,
                     detection.ErrorKind == DetectionErrorKind.UnsupportedType
@@ -941,7 +945,7 @@ else
             {
                 await DeleteInputSafeAsync(inputArtifactReference);
                 inputArtifactReference = null;
-                FailUpload(upload, "The signing permission changed during upload. Submit again with a current permission.");
+                FailUpload(upload, Localizer["Jobs.Errors.PermissionChanged"].Value);
                 await RecordAccessSafeAsync(
                     AuditOutcomes.Denied,
                     StatusCodes.Status403Forbidden,
@@ -1029,7 +1033,7 @@ else
                 Db.Entry(pendingJob).State = EntityState.Detached;
             await DeleteInputSafeAsync(inputArtifactReference);
             Logger.LogError(ex, "Interactive signing upload failed for {FileName}.", fileName);
-            FailUpload(upload, "The artifact could not be submitted for signing.");
+            FailUpload(upload, Localizer["Jobs.Errors.Submission"].Value);
             await RecordAccessSafeAsync(
                 AuditOutcomes.Failure,
                 StatusCodes.Status500InternalServerError,
@@ -1062,9 +1066,6 @@ else
         upload.State = UploadState.Failed;
         upload.Error = error;
     }
-
-    private static string GetFileCountLabel(int count)
-        => count == 1 ? "file" : "files";
 
     private async Task LoadJobsAsync(CancellationToken cancellationToken)
     {
@@ -1266,8 +1267,8 @@ else
         _ => string.Empty
     };
 
-    private static string FormatInnerExtensions(IReadOnlyList<string>? extensions)
-        => extensions is { Count: > 0 } ? string.Join(", ", extensions) : "Package only";
+    private string FormatInnerExtensions(IReadOnlyList<string>? extensions)
+        => extensions is { Count: > 0 } ? string.Join(", ", extensions) : Localizer["Jobs.NewJob.PackageOnly"].Value;
 
     private static string NormalizeFileName(string fileName)
     {
@@ -1366,7 +1367,7 @@ else
         }
     }
 
-    private static string FormatBytes(long bytes)
+    private string FormatBytes(long bytes)
     {
         if (bytes >= 1024L * 1024 * 1024)
             return $"{bytes / (1024d * 1024 * 1024):0.##} GiB";
@@ -1374,7 +1375,7 @@ else
             return $"{bytes / (1024d * 1024):0.##} MiB";
         if (bytes >= 1024)
             return $"{bytes / 1024d:0.##} KiB";
-        return $"{bytes} bytes";
+        return Localizer["Jobs.Size.Bytes", bytes].Value;
     }
 
     public async ValueTask DisposeAsync()
