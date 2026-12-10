@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-a025963a5ff96f6ab729d3ebdfd72d7ecf36aa5dfa42cb9a0a6da5c38ff3a592  0640  a  sealforge-v1.0.0.tar.gz
+38ce281b16114757ff364f26087a85c58f76885557f7ce697155c9e35f6591ea  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -662,7 +662,7 @@ e88097de65b084bbda4bda558d06e7caad18cc640f94c7acc027d7903f27a51c  0640  f  tests
 d93062a078196de900f09e93b9e76385c3412b5851ba3522cd496f4752c8e826  0750  f  tests/ci/verify-bootstrap-contracts.sh
 3af1aa7d1cc7dc5f31453a69de9953a98a673076bbe34955c9f1dd9388ce7d4e  0750  f  tests/ci/verify-ca-import.sh
 d81b6286f51036868076c7803664c550f665396367d740a04c94224b23279fdf  0640  f  tests/ci/verify-compose-usb.py
-bf9def738e2255da5681354bc4893adec8fff8a71642ac7f9616af6716cf9226  0750  f  tests/ci/verify-hotplug-contracts.sh
+95d93ab11b0dbcf56ffd02fd56966375e74f104be6a95348d618ce0ba617635a  0750  f  tests/ci/verify-hotplug-contracts.sh
 63ca6274919cba82f4b5278ce39e036e8b25cf792f094b6b0b4325e88174c262  0750  f  tests/ci/verify-nginx-runtime.sh
 5eca24b76558c34149d3f303d5e5a64cbf6a561d47fc6c77e99d396c667a26f9  0750  f  tests/ci/verify-pcscd-sidecar.sh
 11e894c7a4af5046215d07670ce746cdfa44a8dad2c0a247aeeb0d3c0ed7eca6  0750  f  tests/ci/verify-pcscd-version.sh
