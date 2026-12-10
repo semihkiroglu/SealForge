@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-1c89b58539ac9f3d681e9b711cd53ce7d9e7f8116275068b4b2ea191f6f2588e  0640  a  sealforge-v1.0.0.tar.gz
+a025963a5ff96f6ab729d3ebdfd72d7ecf36aa5dfa42cb9a0a6da5c38ff3a592  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -11,7 +11,7 @@ f237ca63b1ce9bcfa99b2d0d5b192f56152cdd68b4affc4a1ba65dea10f85a1e  0640  f  .gith
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .github/workflows
 5c70fe167a6bf8e0636dba51f4ea14d11203bc7b7e844a814bf4d36ead0945f6  0640  f  .github/workflows/docker-hub-publish.yml
 af93c8e6f5a5a8c5e65d655316d35a0bcd0842d01201eee3afae79ac8d6c3230  0640  f  .github/workflows/release.yml
-4359d611ecb191c5320da28099f656d71969ab7bd153816f245380d110e252f8  0640  f  .github/workflows/test.yml
+e5312b343ef8a9d3b1da828080ffde3d7ae04e1dbb2ea81c252c92502157f561  0640  f  .github/workflows/test.yml
 327f18501973bf05dabf5a55b1c775a08e603facf5703b86e15e141c9849f689  0640  f  .gitignore
 5a29f0023791766ca40743a7c5d7a60cffee2ff12ff52cf2e05cf4c43fc6c7bd  0640  f  CONTRIBUTING.md
 2d09a4a7955e08928ceff86a7d04634c48a674199a4a57c2e8328c20aaf45e89  0640  f  Directory.Build.props
@@ -509,7 +509,7 @@ b454b0b5deae0ebc135c4814ae7803f8b099d28c36923a6d9af0c089664ae3b2  0640  f  tests
 5c650fa6446adad1846701032edc23dd55ad8362479f0e5dd9f1846f9ac18a66  0640  f  tests/SealForge.Tests/AuditLogExportTests.cs
 b9995ccac3ac0029c12020a26cb076aafab24080be2945ac1fe39a1eb113790d  0640  f  tests/SealForge.Tests/AuditLogUiTests.cs
 553dca453189a8c9c45570b75736bcebdfd11e66f2db293f4253b62c5e5afd4b  0640  f  tests/SealForge.Tests/AuditSourceIpTests.cs
-f4a273b97f21fb048bf02fecd5f12d6aebe02e556c3078ebd1a2c3379aec1e60  0640  f  tests/SealForge.Tests/AuthenticatedTokenInventoryTests.cs
+46ee4a50fb1b63f95627cc90f2a6f9d8e6a9f1eea54d24e388627f8b2aedf402  0640  f  tests/SealForge.Tests/AuthenticatedTokenInventoryTests.cs
 c9e14bca9b9bf8b792421fa1149d935bf212b12365427cc1c82f9cac5ca0a234  0640  f  tests/SealForge.Tests/AuthenticodeVerificationToolTests.cs
 7e637d2118903ecc31a54d1327e1b7bc6a4c05325972eb10da9e296f34caa72f  0640  f  tests/SealForge.Tests/AuthorizedSignerVerificationTests.cs
 1d8c6af59863559e9704d3e4251855e19e44f7cea6b8d3612ea3aa86003f1b31  0640  f  tests/SealForge.Tests/BootstrapRedirectMiddlewareTests.cs
