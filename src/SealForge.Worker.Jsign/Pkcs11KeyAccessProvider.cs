@@ -84,6 +84,7 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
     /// </summary>
     public async Task<TokenSlotInfo> ReadEnrollmentInventoryAsync(
         TokenSlotInfo selected,
+        Guid? registeredTokenId = null,
         CancellationToken cancellationToken = default)
     {
         await _sessionGate.WaitAsync(cancellationToken);
@@ -91,6 +92,7 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
         {
             return await ReadEnrollmentInventoryCoreAsync(
                 selected,
+                registeredTokenId,
                 providedLease: null,
                 ownsStoredSecret: true,
                 cancellationToken);
@@ -114,6 +116,7 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
         {
             return await ReadEnrollmentInventoryCoreAsync(
                 selected,
+                registeredTokenId: null,
                 providedLease: pinLease,
                 ownsStoredSecret: false,
                 cancellationToken);
@@ -123,6 +126,7 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
 
     private async Task<TokenSlotInfo> ReadEnrollmentInventoryCoreAsync(
         TokenSlotInfo selected,
+        Guid? registeredTokenId,
         SecretFileLease? providedLease,
         bool ownsStoredSecret,
         CancellationToken cancellationToken)
@@ -145,7 +149,7 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
         {
             ownedLease = await _secretFileLeaseProvider.AcquireLeaseAsync(
                 PinSecretName,
-                registeredTokenId: null,
+                registeredTokenId,
                 cancellationToken);
             pinLease = ownedLease;
         }

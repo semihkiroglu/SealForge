@@ -359,7 +359,7 @@ app.MapPost(
         string.Equals(token.Serial, requested.Serial, StringComparison.Ordinal) &&
         string.Equals(token.Manufacturer, requested.Manufacturer, StringComparison.OrdinalIgnoreCase));
     var inventory = matches == 1
-        ? await provider.ReadEnrollmentInventoryAsync(requested, cancellationToken)
+        ? await provider.ReadEnrollmentInventoryAsync(requested, activeTokenId, cancellationToken)
         : new TokenSlotInfo(
             requested.SlotId,
             requested.Label,
@@ -689,6 +689,75 @@ app.MapPost("/api/v1/certificates/validate", async (SigningTarget target, SealFo
 
     return Results.Ok(result);
 }).WithName("ValidateEnrolledCertificateKey");
+
+// Migration key validation for a certificate that is not persisted yet, or is
+// retired and about to be reactivated. The target must belong to the single
+// enabled registration; private-key possession is still proven on the token.
+app.MapPost(
+    "/api/v1/certificates/validate-migration",
+    async (SigningTarget target, SealForgeDbContext db, Pkcs11KeyAccessProvider provider,
+        ISecretFileLeaseProvider pins, IAuditService audit, CancellationToken ct) =>
+{
+    var registration = await db.RegisteredTokens.AsNoTracking()
+        .SingleOrDefaultAsync(token => token.Id == target.RegisteredTokenId && token.Enabled, ct);
+    if (registration is null ||
+        !string.Equals(registration.Serial, target.TokenSerial, StringComparison.Ordinal) ||
+        !string.Equals(
+            registration.Manufacturer,
+            target.TokenManufacturer,
+            StringComparison.OrdinalIgnoreCase) ||
+        !RegisteredTokenIdentityMatcher.SameModulePath(registration.ModulePath, target.ModulePath))
+    {
+        return Results.Ok(new KeyAccessResult(
+            false,
+            Message: "The migration certificate target is invalid."));
+    }
+
+    SecretFileLease? lease = null;
+    KeyAccessResult result;
+    try
+    {
+        lease = await pins.AcquireLeaseAsync(
+            "token_pin",
+            target.RegisteredTokenId,
+            ct);
+        result = lease is null
+            ? new KeyAccessResult(
+                false,
+                Message: "Provision the encrypted token PIN before validating the certificate.")
+            : await provider.ValidateWithLeaseAsync(target, lease, ct);
+    }
+    catch (OperationCanceledException)
+    {
+        throw;
+    }
+    catch (Exception error) when (error is CryptographicException or
+        ArgumentException or FormatException or InvalidOperationException)
+    {
+        result = new KeyAccessResult(
+            false,
+            Message: "The migration certificate target could not be validated.");
+    }
+    finally
+    {
+        if (lease is not null)
+            await lease.DisposeAsync();
+    }
+
+    await audit.RecordAuditAsync(new AuditRecord(
+        "TokenMigration",
+        "CertificateKeyValidated",
+        result.Success ? AuditOutcomes.Success : AuditOutcomes.Denied,
+        AuditActorTypes.Worker,
+        Metadata: new Dictionary<string, object?>
+        {
+            ["registeredTokenId"] = target.RegisteredTokenId,
+            ["certificateFingerprint"] = target.CertificateFingerprint,
+            ["keyId"] = target.KeyId
+        }), ct);
+
+    return Results.Ok(result);
+}).WithName("WorkerCertificateKeyValidateMigration");
 
 // Read-only trust bundle summary (CA count, fingerprint, last reload time).
 // Admin-only surface: the worker status API is reachable only on the Docker

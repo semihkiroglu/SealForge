@@ -191,7 +191,10 @@ exists.
   Authorization denies a retired certificate even when its permission row is
   still enabled. Mapping is explicit by SHA-256 DER fingerprint, transactional
   and revision-bumping; labels are display-only. It never transfers authority
-  without an operator mapping. The Add Token path is unchanged.
+  without an operator mapping. The Add Token path is unchanged. A
+  migration-specific worker check validates certificates that are not persisted
+  yet or are retired, while ordinary permission validation keeps requiring an
+  active enrolled certificate.
 - PIN zeroization is fail-closed. If the worker cannot delete the encrypted
   blob, it tries to truncate the file, reports failure if both operations fail,
   keeps the in-memory zeroized barrier closed, and refuses new leases until a

@@ -371,7 +371,7 @@ public sealed class AdminTokenMigrationService(
                 targetInfo.Label ?? string.Empty,
                 targetInfo.KeyId!,
                 registration.TimestampUrl);
-            var key = await keyVerifier.VerifyAsync(target, cancellationToken);
+            var key = await keyVerifier.VerifyMigrationTargetAsync(target, cancellationToken);
             if (!key.Success ||
                 !string.Equals(key.KeyId, targetInfo.KeyId, StringComparison.Ordinal) ||
                 !string.Equals(
@@ -414,7 +414,7 @@ public sealed class AdminTokenMigrationService(
                 oldCertificate.Label,
                 oldCertificate.KeyId,
                 registration.TimestampUrl);
-            var key = await keyVerifier.VerifyAsync(target, cancellationToken);
+            var key = await keyVerifier.VerifyMigrationTargetAsync(target, cancellationToken);
             if (!key.Success ||
                 !string.Equals(key.KeyId, oldCertificate.KeyId, StringComparison.Ordinal) ||
                 !string.Equals(

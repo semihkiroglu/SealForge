@@ -37,6 +37,16 @@ public interface ISigningPermissionAuthorizationService
 public interface ICertificateKeyVerifier
 {
     Task<KeyAccessResult> VerifyAsync(SigningTarget target, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Validates a certificate that is present on the active token but is not
+    /// yet persisted, or is retired and about to be reactivated. Implementations
+    /// must still prove private-key possession on the active registration.
+    /// </summary>
+    Task<KeyAccessResult> VerifyMigrationTargetAsync(
+        SigningTarget target,
+        CancellationToken cancellationToken = default) =>
+        VerifyAsync(target, cancellationToken);
 }
 
 /// <summary>
