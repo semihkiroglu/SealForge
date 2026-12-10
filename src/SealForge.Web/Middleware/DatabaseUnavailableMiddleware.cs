@@ -24,6 +24,7 @@ public sealed class DatabaseUnavailableMiddleware
     [
         "/health",
         "/login",
+        "/set-language",
         "/database-unavailable",
         // API clients get structured error responses (e.g. 503 + error code)
         // from the endpoints themselves; a 302 would break their semantics.

@@ -1,4 +1,5 @@
 using Bunit;
+using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 using SealForge.Web.Components.Shared;
 
@@ -15,6 +16,7 @@ public sealed class MfaSharedComponentRenderTests
     {
         var ctx = new BunitContext();
         ctx.Services.AddMudServices();
+        ctx.Services.AddLocalization(options => options.ResourcesPath = "Resources");
         // Loose mode: any MudBlazor JS interop call becomes a no-op instead of throwing
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         return ctx;
@@ -43,6 +45,26 @@ public sealed class MfaSharedComponentRenderTests
             .Add(p => p.OnEnterKeyDown, () => { }));
 
         Assert.Contains("TOTP Code", cut.Markup);
+    }
+
+    [Fact]
+    public async Task TotpCodeInput_RendersTurkishLabel()
+    {
+        var previous = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture =
+            System.Globalization.CultureInfo.GetCultureInfo("tr");
+        try
+        {
+            await using var ctx = CreateContext();
+            var cut = ctx.Render<MfaTotpCodeInput>(parameters => parameters
+                .Add(p => p.Value, "123456"));
+
+            Assert.Contains("TOTP Kodu", cut.Markup);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = previous;
+        }
     }
 
     [Fact]

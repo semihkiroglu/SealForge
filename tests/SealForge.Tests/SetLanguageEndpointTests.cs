@@ -43,6 +43,8 @@ public sealed class SetLanguageEndpointTests
         Assert.Contains("SealForge.Language=tr", setCookie, StringComparison.Ordinal);
         Assert.Contains("httponly", setCookie, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("samesite=lax", setCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("path=/", setCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("max-age=31536000", setCookie, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -76,7 +78,25 @@ public sealed class SetLanguageEndpointTests
         using var turkishResponse = await client.SendAsync(turkishRequest);
         var turkishHtml = WebUtility.HtmlDecode(await turkishResponse.Content.ReadAsStringAsync());
         Assert.Contains("İlk yönetici gerekli", turkishHtml, StringComparison.Ordinal);
+        Assert.Contains("lang=\"tr\"", turkishHtml, StringComparison.Ordinal);
         Assert.DoesNotContain("First administrator required", turkishHtml, StringComparison.Ordinal);
+        Assert.Contains("lang=\"en\"", englishHtml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task HttpsLanguageCookie_IsSecure()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+        client.BaseAddress = new Uri("https://localhost/");
+
+        using var response = await client.GetAsync("/set-language?culture=tr&returnUrl=/login");
+
+        var setCookie = Assert.Single(response.Headers.GetValues("Set-Cookie"));
+        Assert.Contains("secure", setCookie, StringComparison.OrdinalIgnoreCase);
     }
 
     private static HttpClient CreateClient(WebApplicationFactory<Program> factory) =>

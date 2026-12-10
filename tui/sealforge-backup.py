@@ -832,6 +832,11 @@ def restore(backup, destination, installer, replace):
                 shutil.rmtree(staging)
 
 
+def installer_root():
+    """The release root: this helper lives in <root>/tui."""
+    return Path(__file__).resolve().parents[1]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("create", "verify", "restore"))
@@ -842,7 +847,7 @@ def main():
     os.umask(0o077)
     require(os.geteuid() == 0 and platform.system() == "Linux", "Run the TUI as root on Linux.")
     require(shutil.which("age"), "Install age from the host package manager, then retry.")
-    installer = Path(__file__).resolve().parents[2]
+    installer = installer_root()
     if args.action == "verify":
         with decrypted(args.archive) as archive:
             manifest, _ = read_archive(archive)

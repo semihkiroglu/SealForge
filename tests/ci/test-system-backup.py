@@ -729,6 +729,13 @@ class RestoreOrderTLSTests(ArchiveFixture, unittest.TestCase):
             self.assertEqual([], list(directory.glob(".sealforge-restore-*")))
 
 
+class InstallerRootTests(unittest.TestCase):
+    def test_installer_root_matches_the_packaged_layout(self):
+        # The helper lives at <installer>/tui/sealforge-backup.py in both the
+        # source checkout and the release tarball.
+        self.assertEqual(ROOT, backup.installer_root())
+
+
 class MountContractTests(unittest.TestCase):
     def _paths(self, root):
         names = (

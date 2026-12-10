@@ -23,6 +23,7 @@ internal static class UiRenderTestHelpers
     {
         var context = new BunitContext();
         context.Services.AddMudServices();
+        context.Services.AddLocalization(options => options.ResourcesPath = "Resources");
         context.Services.AddSingleton<DisplayTimeZoneFormatter>();
         var pollingTimers = new ManualPagePollingTimerFactory();
         context.Services.AddSingleton<IPagePollingTimerFactory>(pollingTimers);

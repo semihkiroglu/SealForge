@@ -1,6 +1,9 @@
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<SharedResource> Localizer
+
 <MudTextField Value="@Value"
               ValueChanged="@ValueChanged"
-              Label="TOTP Code *"
+              Label="@Localizer["Login.Mfa.TotpLabel"]"
               Variant="Variant.Outlined"
               Margin="Margin.Dense"
               MaxLength="6"

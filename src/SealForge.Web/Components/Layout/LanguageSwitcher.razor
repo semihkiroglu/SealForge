@@ -17,7 +17,7 @@
         var relative = Navigation.ToBaseRelativePath(Navigation.Uri);
         var returnUrl = string.IsNullOrEmpty(relative) ? "/" : "/" + relative;
         Navigation.NavigateTo(
-            $"/set-language?culture={culture}&returnUrl={Uri.EscapeDataString(returnUrl)}",
+            $"set-language?culture={culture}&returnUrl={Uri.EscapeDataString(returnUrl)}",
             forceLoad: true);
     }
 }

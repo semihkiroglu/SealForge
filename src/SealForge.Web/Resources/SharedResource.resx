@@ -24,6 +24,69 @@
   <data name="Language.Turkish" xml:space="preserve">
     <value>Türkçe</value>
   </data>
+  <data name="Layout.Account.Logout" xml:space="preserve">
+    <value>Logout</value>
+  </data>
+  <data name="Layout.Account.Profile" xml:space="preserve">
+    <value>Profile</value>
+  </data>
+  <data name="Layout.Account.Title" xml:space="preserve">
+    <value>Account</value>
+  </data>
+  <data name="Layout.Admin" xml:space="preserve">
+    <value>Admin</value>
+  </data>
+  <data name="Layout.Footer.Tagline" xml:space="preserve">
+    <value>Sign code, keep your keys.</value>
+  </data>
+  <data name="Layout.Notifications.AdminAlerts" xml:space="preserve">
+    <value>Admin alerts</value>
+  </data>
+  <data name="Layout.Notifications.All" xml:space="preserve">
+    <value>All notifications</value>
+  </data>
+  <data name="Layout.Notifications.DaysAgo" xml:space="preserve">
+    <value>{0} days ago</value>
+  </data>
+  <data name="Layout.Notifications.Empty" xml:space="preserve">
+    <value>No unread notifications</value>
+  </data>
+  <data name="Layout.Notifications.HoursAgo" xml:space="preserve">
+    <value>{0} hr ago</value>
+  </data>
+  <data name="Layout.Notifications.JustNow" xml:space="preserve">
+    <value>Just now</value>
+  </data>
+  <data name="Layout.Notifications.MarkAllRead" xml:space="preserve">
+    <value>Mark all as read</value>
+  </data>
+  <data name="Layout.Notifications.MinutesAgo" xml:space="preserve">
+    <value>{0} min ago</value>
+  </data>
+  <data name="Layout.Notifications.RefreshFailed" xml:space="preserve">
+    <value>Could not refresh notifications.</value>
+  </data>
+  <data name="Layout.Notifications.Title" xml:space="preserve">
+    <value>Notifications</value>
+  </data>
+  <data name="Layout.Notifications.Unread" xml:space="preserve">
+    <value>Unread</value>
+  </data>
+  <data name="Layout.Notifications.UnreadCount" xml:space="preserve">
+    <value>{0} unread notifications</value>
+  </data>
+  <data name="Layout.Notifications.UpdateFailed" xml:space="preserve">
+    <value>Could not update the notification. Try again.</value>
+  </data>
+  <data name="Layout.Notifications.YourNotifications" xml:space="preserve">
+    <value>Your notifications</value>
+  </data>
+  <data name="Layout.Theme.SwitchToDark" xml:space="preserve">
+    <value>Switch to dark mode</value>
+  </data>
+  <data name="Layout.Theme.SwitchToLight" xml:space="preserve">
+    <value>Switch to light mode</value>
+  </data>
   <data name="Login.Credentials.Checking" xml:space="preserve">
     <value>Checking...</value>
   </data>
@@ -167,5 +230,50 @@
   </data>
   <data name="Login.Validation.TotpRequired" xml:space="preserve">
     <value>TOTP code is required.</value>
+  </data>
+  <data name="Nav.Administration" xml:space="preserve">
+    <value>Administration</value>
+  </data>
+  <data name="Nav.ApiDocs" xml:space="preserve">
+    <value>API Docs</value>
+  </data>
+  <data name="Nav.Audit" xml:space="preserve">
+    <value>Audit</value>
+  </data>
+  <data name="Nav.Clients" xml:space="preserve">
+    <value>Clients</value>
+  </data>
+  <data name="Nav.Dashboard" xml:space="preserve">
+    <value>Dashboard</value>
+  </data>
+  <data name="Nav.Health" xml:space="preserve">
+    <value>Health</value>
+  </data>
+  <data name="Nav.Jobs" xml:space="preserve">
+    <value>Jobs</value>
+  </data>
+  <data name="Nav.Navigation" xml:space="preserve">
+    <value>Navigation</value>
+  </data>
+  <data name="Nav.RateLimits" xml:space="preserve">
+    <value>Rate Limits</value>
+  </data>
+  <data name="Nav.Realms" xml:space="preserve">
+    <value>Realms</value>
+  </data>
+  <data name="Nav.Settings" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="Nav.SigningPermissions" xml:space="preserve">
+    <value>Signing Permissions</value>
+  </data>
+  <data name="Nav.Tokens" xml:space="preserve">
+    <value>Tokens</value>
+  </data>
+  <data name="Nav.Users" xml:space="preserve">
+    <value>Users</value>
+  </data>
+  <data name="Login.Mfa.TotpLabel" xml:space="preserve">
+    <value>TOTP Code *</value>
   </data>
 </root>

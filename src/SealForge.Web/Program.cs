@@ -673,8 +673,13 @@ app.MapGet("/set-language", (HttpContext httpContext, string? culture, string? r
             IsEssential = true
         });
 
-    // Never forward the browser to an external URL.
-    return Results.Redirect(SafeLocalRedirect.Resolve(returnUrl));
+    // Never forward the browser to an external URL. Keep the application
+    // path base when one is configured.
+    var destination = SafeLocalRedirect.Resolve(returnUrl);
+    var target = httpContext.Request.PathBase.HasValue
+        ? httpContext.Request.PathBase.Value + destination
+        : destination;
+    return Results.Redirect(target);
 });
 
 // ─────────────────────────────────────────────────────────────────
