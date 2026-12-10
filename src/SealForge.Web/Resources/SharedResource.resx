@@ -3526,4 +3526,307 @@
   <data name="AdminTokens.PinMode.AcrossRestartsDescription" xml:space="preserve">
     <value>Keep the encrypted PIN and RSA key in the owner-only secret volume across restarts.</value>
   </data>
+  <data name="Common.Loading" xml:space="preserve">
+    <value>Loading...</value>
+  </data>
+  <data name="Common.Refreshing" xml:space="preserve">
+    <value>Refreshing...</value>
+  </data>
+  <data name="Common.Selected" xml:space="preserve">
+    <value>Selected</value>
+  </data>
+  <data name="Common.Start" xml:space="preserve">
+    <value>Start</value>
+  </data>
+  <data name="Common.Unknown" xml:space="preserve">
+    <value>Unknown</value>
+  </data>
+  <data name="AdminTokens.Column.Serial" xml:space="preserve">
+    <value>Serial</value>
+  </data>
+  <data name="AdminTokens.Column.Module" xml:space="preserve">
+    <value>Module</value>
+  </data>
+  <data name="AdminTokens.Status.Operable" xml:space="preserve">
+    <value>Operable</value>
+  </data>
+  <data name="AdminTokens.Status.PinRequired" xml:space="preserve">
+    <value>PIN required</value>
+  </data>
+  <data name="AdminTokens.ErrorWithCode" xml:space="preserve">
+    <value>Error ({0})</value>
+  </data>
+  <data name="AdminHardwareToken.Title" xml:space="preserve">
+    <value>Hardware Token Status</value>
+  </data>
+  <data name="AdminHardwareToken.Description" xml:space="preserve">
+    <value>Live token metadata reported by the signing worker.</value>
+  </data>
+  <data name="AdminHardwareToken.Status.Detected" xml:space="preserve">
+    <value>Detected</value>
+  </data>
+  <data name="AdminHardwareToken.Status.NotDetected" xml:space="preserve">
+    <value>Not detected</value>
+  </data>
+  <data name="AdminHardwareToken.Status.Unavailable" xml:space="preserve">
+    <value>Unavailable</value>
+  </data>
+  <data name="AdminHardwareToken.LoadingStatus" xml:space="preserve">
+    <value>Loading token status...</value>
+  </data>
+  <data name="AdminHardwareToken.CertificateThumbprint" xml:space="preserve">
+    <value>Token certificate thumbprint</value>
+  </data>
+  <data name="AdminHardwareToken.PinConfiguration" xml:space="preserve">
+    <value>Token PIN configuration</value>
+  </data>
+  <data name="AdminHardwareToken.TimestampAuthorityError" xml:space="preserve">
+    <value>Timestamp authority: {0}</value>
+  </data>
+  <data name="AdminHardwareToken.PinEncryptionDescription" xml:space="preserve">
+    <value>PIN is encrypted in the browser with WebCrypto; only an RSA-OAEP/AES-GCM envelope is sent to the server.</value>
+  </data>
+  <data name="AdminHardwareToken.SaveEncryptedPin" xml:space="preserve">
+    <value>Save encrypted PIN</value>
+  </data>
+  <data name="AdminHardwareToken.NoTokenFound" xml:space="preserve">
+    <value>No token found. Check the token reader connection and PKCS#11 module configuration.</value>
+  </data>
+  <data name="AdminHardwareToken.PinZeroizedReenter" xml:space="preserve">
+    <value>PIN zeroized — re-enter</value>
+  </data>
+  <data name="AdminHardwareToken.PinStoredPersist" xml:space="preserve">
+    <value>PIN stored (persist)</value>
+  </data>
+  <data name="AdminHardwareToken.PinStoredSession" xml:space="preserve">
+    <value>PIN stored (session only)</value>
+  </data>
+  <data name="AdminHardwareToken.PinRequiredReenter" xml:space="preserve">
+    <value>PIN required — re-enter</value>
+  </data>
+  <data name="AdminHardwareToken.PinFileMissing" xml:space="preserve">
+    <value>File missing</value>
+  </data>
+  <data name="AdminHardwareToken.PinNotReadable" xml:space="preserve">
+    <value>Not readable</value>
+  </data>
+  <data name="AdminHardwareToken.PinPermissionsTooBroad" xml:space="preserve">
+    <value>Permissions are too broad</value>
+  </data>
+  <data name="AdminHardwareToken.PinFileEmpty" xml:space="preserve">
+    <value>File is empty</value>
+  </data>
+  <data name="AdminHardwareToken.PinConfiguredReadable" xml:space="preserve">
+    <value>Configured and readable</value>
+  </data>
+  <data name="AdminHardwareToken.AuthenticationRequired" xml:space="preserve">
+    <value>Current administrator authentication is required to provision the token PIN.</value>
+  </data>
+  <data name="AdminHardwareToken.ProvisioningStartFailed" xml:space="preserve">
+    <value>PIN provisioning could not be started.</value>
+  </data>
+  <data name="AdminHardwareToken.WorkerPublicKeyUnavailable" xml:space="preserve">
+    <value>Worker public key is unavailable.</value>
+  </data>
+  <data name="AdminHardwareToken.StaleRegistration" xml:space="preserve">
+    <value>Token registration is stale. Refresh the status and retry.</value>
+  </data>
+  <data name="AdminHardwareToken.PinStoredSuccess" xml:space="preserve">
+    <value>Encrypted PIN stored successfully.</value>
+  </data>
+  <data name="AdminHardwareToken.PinStoreFailed" xml:space="preserve">
+    <value>Encrypted PIN could not be stored.</value>
+  </data>
+  <data name="AdminHardwareToken.PinRequired" xml:space="preserve">
+    <value>PIN is required.</value>
+  </data>
+  <data name="AdminHardwareToken.PinEncryptFailed" xml:space="preserve">
+    <value>PIN could not be encrypted in the browser.</value>
+  </data>
+  <data name="AdminHardwareToken.PinStoreUnavailable" xml:space="preserve">
+    <value>Worker encrypted PIN store is unavailable.</value>
+  </data>
+  <data name="AdminHardwareToken.ProvisioningFailed" xml:space="preserve">
+    <value>PIN provisioning or its audit record could not be completed.</value>
+  </data>
+  <data name="AdminHardwareToken.MfaAction.ProvisionPin" xml:space="preserve">
+    <value>provisioning the token PIN</value>
+  </data>
+  <data name="AdminTokenMigration.Title" xml:space="preserve">
+    <value>Migrate Token</value>
+  </data>
+  <data name="AdminTokenMigration.CompletedTitle" xml:space="preserve">
+    <value>Migration completed</value>
+  </data>
+  <data name="AdminTokenMigration.CloseDialogAria" xml:space="preserve">
+    <value>Close migrate token dialog</value>
+  </data>
+  <data name="AdminTokenMigration.CompletedBody" xml:space="preserve">
+    <value>The token configuration was updated. Review the result, then close this dialog.</value>
+  </data>
+  <data name="AdminTokenMigration.Step.ChoosePath" xml:space="preserve">
+    <value>Choose path</value>
+  </data>
+  <data name="AdminTokenMigration.ChooseTitle" xml:space="preserve">
+    <value>Choose what to migrate</value>
+  </data>
+  <data name="AdminTokenMigration.ChooseDescription" xml:space="preserve">
+    <value>Nothing is written until the final confirmation. The source token stays visible throughout.</value>
+  </data>
+  <data name="AdminTokenMigration.MoveNewTitle" xml:space="preserve">
+    <value>Move to a new token</value>
+  </data>
+  <data name="AdminTokenMigration.MoveNewDescription" xml:space="preserve">
+    <value>Retire the current registration, activate a different token, and move permissions through explicit certificate mapping.</value>
+  </data>
+  <data name="AdminTokenMigration.UpdateCurrentTitle" xml:space="preserve">
+    <value>Update certificates on the current token</value>
+  </data>
+  <data name="AdminTokenMigration.UpdateCurrentDescription" xml:space="preserve">
+    <value>Keep the registered token. Add newly found certificates and explicitly map replacements for certificates that disappeared.</value>
+  </data>
+  <data name="AdminTokenMigration.SourceCurrent" xml:space="preserve">
+    <value>Source (current registered)</value>
+  </data>
+  <data name="AdminTokenMigration.Attached" xml:space="preserve">
+    <value>Attached</value>
+  </data>
+  <data name="AdminTokenMigration.NotAttached" xml:space="preserve">
+    <value>Not attached</value>
+  </data>
+  <data name="AdminTokenMigration.NoTokenUsb" xml:space="preserve">
+    <value>No token was detected. Physical USB deployments require the docker-compose.usb.yml override and the pcscd socket mount.</value>
+  </data>
+  <data name="AdminTokenMigration.NoTokenPcscd" xml:space="preserve">
+    <value>No token was detected. pcscd may be down, restarting, or misconfigured.</value>
+  </data>
+  <data name="AdminTokenMigration.NoReader" xml:space="preserve">
+    <value>The PC/SC daemon is reachable, but no reader is visible to the worker. Check the USB passthrough and reader state.</value>
+  </data>
+  <data name="AdminTokenMigration.NoTokenGeneric" xml:space="preserve">
+    <value>No token was detected. Verify the USB connection, pcscd status, and PKCS#11 module configuration.</value>
+  </data>
+  <data name="AdminTokenMigration.NoDifferentToken" xml:space="preserve">
+    <value>No different token was found. Attach the new token and rescan.</value>
+  </data>
+  <data name="AdminTokenMigration.PinTitle" xml:space="preserve">
+    <value>New token PIN and settings</value>
+  </data>
+  <data name="AdminTokenMigration.PinDescription" xml:space="preserve">
+    <value>The new token must be attached. The PIN is encrypted in the browser; plaintext never reaches PostgreSQL.</value>
+  </data>
+  <data name="AdminTokenMigration.NewTokenPin" xml:space="preserve">
+    <value>New token PIN</value>
+  </data>
+  <data name="AdminTokenMigration.NewTokenPinHelper" xml:space="preserve">
+    <value>Enter the PKCS#11 user PIN for the new token, not your administrator or MFA code.</value>
+  </data>
+  <data name="AdminTokenMigration.MapCertificates" xml:space="preserve">
+    <value>Map certificates</value>
+  </data>
+  <data name="AdminTokenMigration.MapDescription" xml:space="preserve">
+    <value>A target is required for every certificate with enabled permissions. Disabled permissions stay visible so they can be moved now.</value>
+  </data>
+  <data name="AdminTokenMigration.MappingCount" xml:space="preserve">
+    <value>{0} enabled, {1} disabled</value>
+  </data>
+  <data name="AdminTokenMigration.ReplacementCertificate" xml:space="preserve">
+    <value>Replacement certificate</value>
+  </data>
+  <data name="AdminTokenMigration.SelectRequiredTarget" xml:space="preserve">
+    <value>Select a required target</value>
+  </data>
+  <data name="AdminTokenMigration.LeaveUnchanged" xml:space="preserve">
+    <value>Leave unchanged</value>
+  </data>
+  <data name="AdminTokenMigration.NotEligible" xml:space="preserve">
+    <value> — not eligible</value>
+  </data>
+  <data name="AdminTokenMigration.ReactivatableTitle" xml:space="preserve">
+    <value>Previously retired certificates found again</value>
+  </data>
+  <data name="AdminTokenMigration.Reactivate" xml:space="preserve">
+    <value>Reactivate {0}</value>
+  </data>
+  <data name="AdminTokenMigration.ReactivateDescription" xml:space="preserve">
+    <value>Reactivation restores the existing permissions on that certificate.</value>
+  </data>
+  <data name="AdminTokenMigration.ReviewTitle" xml:space="preserve">
+    <value>Review migration</value>
+  </data>
+  <data name="AdminTokenMigration.ReviewDescription" xml:space="preserve">
+    <value>Confirm the source, target, and certificate mapping before the database transaction runs.</value>
+  </data>
+  <data name="AdminTokenMigration.Source" xml:space="preserve">
+    <value>Source</value>
+  </data>
+  <data name="AdminTokenMigration.Target" xml:space="preserve">
+    <value>Target</value>
+  </data>
+  <data name="AdminTokenMigration.CurrentToken" xml:space="preserve">
+    <value>Current token</value>
+  </data>
+  <data name="AdminTokenMigration.CertificateMappings" xml:space="preserve">
+    <value>Certificate mappings</value>
+  </data>
+  <data name="AdminTokenMigration.ReactivatedCertificates" xml:space="preserve">
+    <value>Reactivated certificates</value>
+  </data>
+  <data name="AdminTokenMigration.RevisionWarning" xml:space="preserve">
+    <value>Permission revisions change. In-flight jobs bound to the old revision fail closed and must be resubmitted.</value>
+  </data>
+  <data name="AdminTokenMigration.NewTokenTransactionNote" xml:space="preserve">
+    <value>The old token is retired and the new token is activated in one database transaction. PIN activation happens after the commit; if it fails, the new token stays blocked until the PIN is re-entered.</value>
+  </data>
+  <data name="AdminTokenMigration.Reading" xml:space="preserve">
+    <value>Reading…</value>
+  </data>
+  <data name="AdminTokenMigration.Migrating" xml:space="preserve">
+    <value>Migrating…</value>
+  </data>
+  <data name="AdminTokenMigration.NoSigningToken" xml:space="preserve">
+    <value>No signing token is registered.</value>
+  </data>
+  <data name="AdminTokenMigration.ScanFailedFallback" xml:space="preserve">
+    <value>The token scan failed.</value>
+  </data>
+  <data name="AdminTokenMigration.TargetGone" xml:space="preserve">
+    <value>The selected new token is no longer attached. Reconnect it and select it again.</value>
+  </data>
+  <data name="AdminTokenMigration.CurrentTokenNotVisible" xml:space="preserve">
+    <value>The current token is not visible. Reconnect it, or use Move to a new token.</value>
+  </data>
+  <data name="AdminTokenMigration.NewTokenReadFailed" xml:space="preserve">
+    <value>The new token could not be read.</value>
+  </data>
+  <data name="AdminTokenMigration.CurrentTokenReadFailed" xml:space="preserve">
+    <value>The current token could not be read.</value>
+  </data>
+  <data name="AdminTokenMigration.MappingRequired" xml:space="preserve">
+    <value>Select a target for every certificate with enabled permissions.</value>
+  </data>
+  <data name="AdminTokenMigration.MigrationFailed" xml:space="preserve">
+    <value>The migration could not be completed.</value>
+  </data>
+  <data name="AdminTokenMigration.MigrationCompleted" xml:space="preserve">
+    <value>Token migration completed.</value>
+  </data>
+  <data name="AdminTokenMigration.MfaCancelled" xml:space="preserve">
+    <value>MFA verification was cancelled.</value>
+  </data>
+  <data name="AdminTokenMigration.EnterNewTokenPin" xml:space="preserve">
+    <value>Enter the new token's PKCS#11 user PIN to continue.</value>
+  </data>
+  <data name="AdminTokenMigration.MfaAction.Migrate" xml:space="preserve">
+    <value>migrating the token</value>
+  </data>
+  <data name="AdminTokenMigration.MfaAction.ReviewCurrentCertificates" xml:space="preserve">
+    <value>reviewing current token certificates</value>
+  </data>
+  <data name="AdminTokenMigration.MfaAction.PrepareMigration" xml:space="preserve">
+    <value>preparing the token migration</value>
+  </data>
+  <data name="AdminTokenMigration.MfaAction.CommitMigration" xml:space="preserve">
+    <value>committing the token migration</value>
+  </data>
 </root>

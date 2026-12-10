@@ -3519,4 +3519,307 @@
   <data name="AdminTokens.PinMode.AcrossRestartsDescription" xml:space="preserve">
     <value>Şifrelenmiş PIN'i ve RSA anahtarını yeniden başlatmalar boyunca yalnızca sahibinin erişebildiği gizli birimde tutun.</value>
   </data>
+  <data name="Common.Loading" xml:space="preserve">
+    <value>Yükleniyor...</value>
+  </data>
+  <data name="Common.Refreshing" xml:space="preserve">
+    <value>Yenileniyor...</value>
+  </data>
+  <data name="Common.Selected" xml:space="preserve">
+    <value>Seçili</value>
+  </data>
+  <data name="Common.Start" xml:space="preserve">
+    <value>Başlat</value>
+  </data>
+  <data name="Common.Unknown" xml:space="preserve">
+    <value>Bilinmiyor</value>
+  </data>
+  <data name="AdminTokens.Column.Serial" xml:space="preserve">
+    <value>Seri</value>
+  </data>
+  <data name="AdminTokens.Column.Module" xml:space="preserve">
+    <value>Modül</value>
+  </data>
+  <data name="AdminTokens.Status.Operable" xml:space="preserve">
+    <value>Kullanılabilir</value>
+  </data>
+  <data name="AdminTokens.Status.PinRequired" xml:space="preserve">
+    <value>PIN gerekli</value>
+  </data>
+  <data name="AdminTokens.ErrorWithCode" xml:space="preserve">
+    <value>Hata ({0})</value>
+  </data>
+  <data name="AdminHardwareToken.Title" xml:space="preserve">
+    <value>Donanım Token Durumu</value>
+  </data>
+  <data name="AdminHardwareToken.Description" xml:space="preserve">
+    <value>İmzalama Worker'ının bildirdiği canlı token üst verileri.</value>
+  </data>
+  <data name="AdminHardwareToken.Status.Detected" xml:space="preserve">
+    <value>Algılandı</value>
+  </data>
+  <data name="AdminHardwareToken.Status.NotDetected" xml:space="preserve">
+    <value>Algılanmadı</value>
+  </data>
+  <data name="AdminHardwareToken.Status.Unavailable" xml:space="preserve">
+    <value>Kullanılamıyor</value>
+  </data>
+  <data name="AdminHardwareToken.LoadingStatus" xml:space="preserve">
+    <value>Token durumu yükleniyor...</value>
+  </data>
+  <data name="AdminHardwareToken.CertificateThumbprint" xml:space="preserve">
+    <value>Token sertifikası parmak izi</value>
+  </data>
+  <data name="AdminHardwareToken.PinConfiguration" xml:space="preserve">
+    <value>Token PIN yapılandırması</value>
+  </data>
+  <data name="AdminHardwareToken.TimestampAuthorityError" xml:space="preserve">
+    <value>Zaman damgası otoritesi: {0}</value>
+  </data>
+  <data name="AdminHardwareToken.PinEncryptionDescription" xml:space="preserve">
+    <value>PIN, tarayıcıda WebCrypto ile şifrelenir; sunucuya yalnızca bir RSA-OAEP/AES-GCM zarfı gönderilir.</value>
+  </data>
+  <data name="AdminHardwareToken.SaveEncryptedPin" xml:space="preserve">
+    <value>Şifrelenmiş PIN'i kaydet</value>
+  </data>
+  <data name="AdminHardwareToken.NoTokenFound" xml:space="preserve">
+    <value>Token bulunamadı. Token okuyucu bağlantısını ve PKCS#11 modülü yapılandırmasını denetleyin.</value>
+  </data>
+  <data name="AdminHardwareToken.PinZeroizedReenter" xml:space="preserve">
+    <value>PIN sıfırlandı — yeniden girin</value>
+  </data>
+  <data name="AdminHardwareToken.PinStoredPersist" xml:space="preserve">
+    <value>PIN kaydedildi (kalıcı)</value>
+  </data>
+  <data name="AdminHardwareToken.PinStoredSession" xml:space="preserve">
+    <value>PIN kaydedildi (yalnızca oturum)</value>
+  </data>
+  <data name="AdminHardwareToken.PinRequiredReenter" xml:space="preserve">
+    <value>PIN gerekli — yeniden girin</value>
+  </data>
+  <data name="AdminHardwareToken.PinFileMissing" xml:space="preserve">
+    <value>Dosya eksik</value>
+  </data>
+  <data name="AdminHardwareToken.PinNotReadable" xml:space="preserve">
+    <value>Okunamıyor</value>
+  </data>
+  <data name="AdminHardwareToken.PinPermissionsTooBroad" xml:space="preserve">
+    <value>İzinler çok geniş</value>
+  </data>
+  <data name="AdminHardwareToken.PinFileEmpty" xml:space="preserve">
+    <value>Dosya boş</value>
+  </data>
+  <data name="AdminHardwareToken.PinConfiguredReadable" xml:space="preserve">
+    <value>Yapılandırıldı ve okunabilir</value>
+  </data>
+  <data name="AdminHardwareToken.AuthenticationRequired" xml:space="preserve">
+    <value>Token PIN'ini sağlamak için geçerli yönetici kimlik doğrulaması gerekir.</value>
+  </data>
+  <data name="AdminHardwareToken.ProvisioningStartFailed" xml:space="preserve">
+    <value>PIN sağlama işlemi başlatılamadı.</value>
+  </data>
+  <data name="AdminHardwareToken.WorkerPublicKeyUnavailable" xml:space="preserve">
+    <value>Worker genel anahtarı kullanılamıyor.</value>
+  </data>
+  <data name="AdminHardwareToken.StaleRegistration" xml:space="preserve">
+    <value>Token kaydı eskimiş. Durumu yenileyip yeniden deneyin.</value>
+  </data>
+  <data name="AdminHardwareToken.PinStoredSuccess" xml:space="preserve">
+    <value>Şifrelenmiş PIN başarıyla kaydedildi.</value>
+  </data>
+  <data name="AdminHardwareToken.PinStoreFailed" xml:space="preserve">
+    <value>Şifrelenmiş PIN kaydedilemedi.</value>
+  </data>
+  <data name="AdminHardwareToken.PinRequired" xml:space="preserve">
+    <value>PIN gerekli.</value>
+  </data>
+  <data name="AdminHardwareToken.PinEncryptFailed" xml:space="preserve">
+    <value>PIN tarayıcıda şifrelenemedi.</value>
+  </data>
+  <data name="AdminHardwareToken.PinStoreUnavailable" xml:space="preserve">
+    <value>Worker şifrelenmiş PIN deposu kullanılamıyor.</value>
+  </data>
+  <data name="AdminHardwareToken.ProvisioningFailed" xml:space="preserve">
+    <value>PIN sağlama işlemi veya denetim kaydı tamamlanamadı.</value>
+  </data>
+  <data name="AdminHardwareToken.MfaAction.ProvisionPin" xml:space="preserve">
+    <value>token PIN'i sağlanıyor</value>
+  </data>
+  <data name="AdminTokenMigration.Title" xml:space="preserve">
+    <value>Token Taşı</value>
+  </data>
+  <data name="AdminTokenMigration.CompletedTitle" xml:space="preserve">
+    <value>Taşıma tamamlandı</value>
+  </data>
+  <data name="AdminTokenMigration.CloseDialogAria" xml:space="preserve">
+    <value>Token taşıma iletişim kutusunu kapat</value>
+  </data>
+  <data name="AdminTokenMigration.CompletedBody" xml:space="preserve">
+    <value>Token yapılandırması güncellendi. Sonucu inceleyin, ardından bu iletişim kutusunu kapatın.</value>
+  </data>
+  <data name="AdminTokenMigration.Step.ChoosePath" xml:space="preserve">
+    <value>Yol seçin</value>
+  </data>
+  <data name="AdminTokenMigration.ChooseTitle" xml:space="preserve">
+    <value>Neyin taşınacağını seçin</value>
+  </data>
+  <data name="AdminTokenMigration.ChooseDescription" xml:space="preserve">
+    <value>Son onaya kadar hiçbir şey yazılmaz. Kaynak token boyunca görünür kalır.</value>
+  </data>
+  <data name="AdminTokenMigration.MoveNewTitle" xml:space="preserve">
+    <value>Yeni bir token'a geç</value>
+  </data>
+  <data name="AdminTokenMigration.MoveNewDescription" xml:space="preserve">
+    <value>Mevcut kaydı devre dışı bırakın, farklı bir token'ı etkinleştirin ve izinleri açık sertifika eşlemesiyle taşıyın.</value>
+  </data>
+  <data name="AdminTokenMigration.UpdateCurrentTitle" xml:space="preserve">
+    <value>Mevcut token'daki sertifikaları güncelle</value>
+  </data>
+  <data name="AdminTokenMigration.UpdateCurrentDescription" xml:space="preserve">
+    <value>Kayıtlı token'ı koruyun. Yeni bulunan sertifikaları ekleyin ve kaybolan sertifikalar için değiştirmeleri açıkça eşleyin.</value>
+  </data>
+  <data name="AdminTokenMigration.SourceCurrent" xml:space="preserve">
+    <value>Kaynak (mevcut kayıtlı)</value>
+  </data>
+  <data name="AdminTokenMigration.Attached" xml:space="preserve">
+    <value>Bağlı</value>
+  </data>
+  <data name="AdminTokenMigration.NotAttached" xml:space="preserve">
+    <value>Bağlı değil</value>
+  </data>
+  <data name="AdminTokenMigration.NoTokenUsb" xml:space="preserve">
+    <value>Token algılanmadı. Fiziksel USB dağıtımları docker-compose.usb.yml geçersiz kılmasını ve pcscd soket bağlamasını gerektirir.</value>
+  </data>
+  <data name="AdminTokenMigration.NoTokenPcscd" xml:space="preserve">
+    <value>Token algılanmadı. pcscd kapalı, yeniden başlatılıyor veya yanlış yapılandırılmış olabilir.</value>
+  </data>
+  <data name="AdminTokenMigration.NoReader" xml:space="preserve">
+    <value>PC/SC arka plan programına ulaşılabiliyor ancak Worker hiçbir okuyucu görmüyor. USB geçişini ve okuyucu durumunu denetleyin.</value>
+  </data>
+  <data name="AdminTokenMigration.NoTokenGeneric" xml:space="preserve">
+    <value>Token algılanmadı. USB bağlantısını, pcscd durumunu ve PKCS#11 modülü yapılandırmasını doğrulayın.</value>
+  </data>
+  <data name="AdminTokenMigration.NoDifferentToken" xml:space="preserve">
+    <value>Farklı bir token bulunamadı. Yeni token'ı takın ve yeniden tarayın.</value>
+  </data>
+  <data name="AdminTokenMigration.PinTitle" xml:space="preserve">
+    <value>Yeni token PIN'i ve ayarları</value>
+  </data>
+  <data name="AdminTokenMigration.PinDescription" xml:space="preserve">
+    <value>Yeni token bağlı olmalıdır. PIN tarayıcıda şifrelenir; düz metin hiçbir zaman PostgreSQL'e ulaşmaz.</value>
+  </data>
+  <data name="AdminTokenMigration.NewTokenPin" xml:space="preserve">
+    <value>Yeni token PIN'i</value>
+  </data>
+  <data name="AdminTokenMigration.NewTokenPinHelper" xml:space="preserve">
+    <value>Yönetici veya MFA kodunuzu değil, yeni token'ın PKCS#11 kullanıcı PIN'ini girin.</value>
+  </data>
+  <data name="AdminTokenMigration.MapCertificates" xml:space="preserve">
+    <value>Sertifikaları eşle</value>
+  </data>
+  <data name="AdminTokenMigration.MapDescription" xml:space="preserve">
+    <value>Etkin izinleri olan her sertifika için bir hedef gerekir. Devre dışı izinler şimdi taşınabilsin diye görünür kalır.</value>
+  </data>
+  <data name="AdminTokenMigration.MappingCount" xml:space="preserve">
+    <value>{0} etkin, {1} devre dışı</value>
+  </data>
+  <data name="AdminTokenMigration.ReplacementCertificate" xml:space="preserve">
+    <value>Değiştirme sertifikası</value>
+  </data>
+  <data name="AdminTokenMigration.SelectRequiredTarget" xml:space="preserve">
+    <value>Gerekli bir hedef seçin</value>
+  </data>
+  <data name="AdminTokenMigration.LeaveUnchanged" xml:space="preserve">
+    <value>Değiştirmeden bırak</value>
+  </data>
+  <data name="AdminTokenMigration.NotEligible" xml:space="preserve">
+    <value> — uygun değil</value>
+  </data>
+  <data name="AdminTokenMigration.ReactivatableTitle" xml:space="preserve">
+    <value>Daha önce devre dışı bırakılan sertifikalar yeniden bulundu</value>
+  </data>
+  <data name="AdminTokenMigration.Reactivate" xml:space="preserve">
+    <value>{0} sertifikasını yeniden etkinleştir</value>
+  </data>
+  <data name="AdminTokenMigration.ReactivateDescription" xml:space="preserve">
+    <value>Yeniden etkinleştirme, o sertifikadaki mevcut izinleri geri yükler.</value>
+  </data>
+  <data name="AdminTokenMigration.ReviewTitle" xml:space="preserve">
+    <value>Taşımayı incele</value>
+  </data>
+  <data name="AdminTokenMigration.ReviewDescription" xml:space="preserve">
+    <value>Veritabanı işlemi çalışmadan önce kaynağı, hedefi ve sertifika eşlemesini onaylayın.</value>
+  </data>
+  <data name="AdminTokenMigration.Source" xml:space="preserve">
+    <value>Kaynak</value>
+  </data>
+  <data name="AdminTokenMigration.Target" xml:space="preserve">
+    <value>Hedef</value>
+  </data>
+  <data name="AdminTokenMigration.CurrentToken" xml:space="preserve">
+    <value>Mevcut token</value>
+  </data>
+  <data name="AdminTokenMigration.CertificateMappings" xml:space="preserve">
+    <value>Sertifika eşlemeleri</value>
+  </data>
+  <data name="AdminTokenMigration.ReactivatedCertificates" xml:space="preserve">
+    <value>Yeniden etkinleştirilen sertifikalar</value>
+  </data>
+  <data name="AdminTokenMigration.RevisionWarning" xml:space="preserve">
+    <value>İzin revizyonları değişir. Eski revizyona bağlı devam eden işler kapalı başarısız olur ve yeniden gönderilmelidir.</value>
+  </data>
+  <data name="AdminTokenMigration.NewTokenTransactionNote" xml:space="preserve">
+    <value>Eski token devre dışı bırakılır ve yeni token tek bir veritabanı işleminde etkinleştirilir. PIN etkinleştirme işlemi commit sonrasında gerçekleşir; başarısız olursa yeni token, PIN yeniden girilene kadar engelli kalır.</value>
+  </data>
+  <data name="AdminTokenMigration.Reading" xml:space="preserve">
+    <value>Okunuyor…</value>
+  </data>
+  <data name="AdminTokenMigration.Migrating" xml:space="preserve">
+    <value>Taşınıyor…</value>
+  </data>
+  <data name="AdminTokenMigration.NoSigningToken" xml:space="preserve">
+    <value>Kayıtlı imzalama token'ı yok.</value>
+  </data>
+  <data name="AdminTokenMigration.ScanFailedFallback" xml:space="preserve">
+    <value>Token taraması başarısız oldu.</value>
+  </data>
+  <data name="AdminTokenMigration.TargetGone" xml:space="preserve">
+    <value>Seçili yeni token artık bağlı değil. Yeniden bağlayın ve tekrar seçin.</value>
+  </data>
+  <data name="AdminTokenMigration.CurrentTokenNotVisible" xml:space="preserve">
+    <value>Mevcut token görünmüyor. Yeniden bağlayın veya Yeni bir token'a geç seçeneğini kullanın.</value>
+  </data>
+  <data name="AdminTokenMigration.NewTokenReadFailed" xml:space="preserve">
+    <value>Yeni token okunamadı.</value>
+  </data>
+  <data name="AdminTokenMigration.CurrentTokenReadFailed" xml:space="preserve">
+    <value>Mevcut token okunamadı.</value>
+  </data>
+  <data name="AdminTokenMigration.MappingRequired" xml:space="preserve">
+    <value>Etkin izinleri olan her sertifika için bir hedef seçin.</value>
+  </data>
+  <data name="AdminTokenMigration.MigrationFailed" xml:space="preserve">
+    <value>Taşıma tamamlanamadı.</value>
+  </data>
+  <data name="AdminTokenMigration.MigrationCompleted" xml:space="preserve">
+    <value>Token taşıma işlemi tamamlandı.</value>
+  </data>
+  <data name="AdminTokenMigration.MfaCancelled" xml:space="preserve">
+    <value>MFA doğrulaması iptal edildi.</value>
+  </data>
+  <data name="AdminTokenMigration.EnterNewTokenPin" xml:space="preserve">
+    <value>Devam etmek için yeni token'ın PKCS#11 kullanıcı PIN'ini girin.</value>
+  </data>
+  <data name="AdminTokenMigration.MfaAction.Migrate" xml:space="preserve">
+    <value>token taşınıyor</value>
+  </data>
+  <data name="AdminTokenMigration.MfaAction.ReviewCurrentCertificates" xml:space="preserve">
+    <value>mevcut token sertifikaları inceleniyor</value>
+  </data>
+  <data name="AdminTokenMigration.MfaAction.PrepareMigration" xml:space="preserve">
+    <value>token taşıma işlemi hazırlanıyor</value>
+  </data>
+  <data name="AdminTokenMigration.MfaAction.CommitMigration" xml:space="preserve">
+    <value>token taşıma işlemi tamamlanıyor</value>
+  </data>
 </root>

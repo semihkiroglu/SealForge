@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Localization;
+
 namespace SealForge.Web.Ui;
 
 /// <summary>
@@ -14,21 +16,23 @@ public enum PinPersistenceMode
 
 public static class PinPersistenceModeText
 {
-    public static string Label(PinPersistenceMode mode) => mode switch
+    public static string Label(
+        PinPersistenceMode mode,
+        IStringLocalizer<SharedResource> localizer) => mode switch
     {
-        PinPersistenceMode.OneJob => "One signing job",
-        PinPersistenceMode.AcrossRestarts => "Across worker restarts",
-        _ => "This worker session"
+        PinPersistenceMode.OneJob => localizer["AdminTokens.PinMode.OneJob"].Value,
+        PinPersistenceMode.AcrossRestarts => localizer["AdminTokens.PinMode.AcrossRestarts"].Value,
+        _ => localizer["AdminTokens.PinMode.WorkerSession"].Value
     };
 
-    public static string Description(PinPersistenceMode mode) => mode switch
+    public static string Description(
+        PinPersistenceMode mode,
+        IStringLocalizer<SharedResource> localizer) => mode switch
     {
-        PinPersistenceMode.OneJob =>
-            "Use the PIN for the next signing job, then zeroize it automatically.",
+        PinPersistenceMode.OneJob => localizer["AdminTokens.PinMode.OneJobDescription"].Value,
         PinPersistenceMode.AcrossRestarts =>
-            "Keep the encrypted PIN and RSA key in the owner-only secret volume across restarts.",
-        _ =>
-            "Keep the PIN in worker memory until the worker restarts."
+            localizer["AdminTokens.PinMode.AcrossRestartsDescription"].Value,
+        _ => localizer["AdminTokens.PinMode.WorkerSessionDescription"].Value
     };
 
     public static PinPersistenceMode FromPolicy(bool pinPersist, bool pinSingleUse) =>

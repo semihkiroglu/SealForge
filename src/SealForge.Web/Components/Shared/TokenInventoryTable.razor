@@ -1,38 +1,42 @@
 @using System.IO
+@using Microsoft.Extensions.Localization
 @using SealForge.Application.Dtos
+@inject IStringLocalizer<SharedResource> Localizer
 
 <MudTable Items="@Tokens" Hover="true" Striped="true" Class="@TableClass">
     <HeaderContent>
-        <MudTh>Token label</MudTh>
-        <MudTh>Serial</MudTh>
-        <MudTh>Module</MudTh>
-        <MudTh>Status</MudTh>
-        <MudTh>Action</MudTh>
+        <MudTh>@Localizer["AdminTokens.TokenLabelField"]</MudTh>
+        <MudTh>@Localizer["AdminTokens.Column.Serial"]</MudTh>
+        <MudTh>@Localizer["AdminTokens.Column.Module"]</MudTh>
+        <MudTh>@Localizer["Common.Status"]</MudTh>
+        <MudTh>@Localizer["AdminTokens.Column.Action"]</MudTh>
     </HeaderContent>
     <RowTemplate>
-        <MudTd DataLabel="Token label">
+        <MudTd DataLabel="@Localizer["AdminTokens.TokenLabelField"].Value">
             <div class="@RowClass">
                 <MudText Typo="Typo.body2">@Display(context.Label)</MudText>
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">@Display(context.Manufacturer)</MudText>
             </div>
         </MudTd>
-        <MudTd DataLabel="Serial"><code>@Display(context.Serial)</code></MudTd>
-        <MudTd DataLabel="Module">
+        <MudTd DataLabel="@Localizer["AdminTokens.Column.Serial"].Value"><code>@Display(context.Serial)</code></MudTd>
+        <MudTd DataLabel="@Localizer["AdminTokens.Column.Module"].Value">
             <code title="@context.SourceLib">@ModuleName(context.SourceLib)</code>
         </MudTd>
-        <MudTd DataLabel="Status">
+        <MudTd DataLabel="@Localizer["Common.Status"].Value">
             <MudChip T="string" Color="@StatusColor(context.Status)" Size="Size.Small">
                 @StatusLabel(context)
             </MudChip>
         </MudTd>
-        <MudTd DataLabel="Action">
+        <MudTd DataLabel="@Localizer["AdminTokens.Column.Action"].Value">
             <MudButton Size="Size.Small"
                        Variant="Variant.Outlined"
                        Color="Color.Primary"
                        OnClick="@(() => OnSelect.InvokeAsync(context))"
                        Disabled="@(CanSelect is not null && !CanSelect(context))"
                        Class="@SelectClass">
-                @(IsSelected?.Invoke(context) == true ? "Selected" : "Select")
+                @(IsSelected?.Invoke(context) == true
+                    ? Localizer["Common.Selected"].Value
+                    : Localizer["Common.Select"].Value)
             </MudButton>
         </MudTd>
     </RowTemplate>
@@ -54,15 +58,15 @@
     private static string ModuleName(string sourceLib) =>
         string.IsNullOrWhiteSpace(sourceLib) ? "—" : Path.GetFileName(sourceLib);
 
-    private static string StatusLabel(TokenSlotInfo token) =>
+    private string StatusLabel(TokenSlotInfo token) =>
         token.Status switch
         {
-            TokenSlotStatus.Operable => "Operable",
-            TokenSlotStatus.PinRequired => "PIN required",
+            TokenSlotStatus.Operable => Localizer["AdminTokens.Status.Operable"].Value,
+            TokenSlotStatus.PinRequired => Localizer["AdminTokens.Status.PinRequired"].Value,
             TokenSlotStatus.Error => string.IsNullOrWhiteSpace(token.ErrorCode)
-                ? "Error"
-                : $"Error ({token.ErrorCode})",
-            _ => "Unknown"
+                ? Localizer["Error.Title"].Value
+                : Localizer["AdminTokens.ErrorWithCode", token.ErrorCode].Value,
+            _ => Localizer["Common.Unknown"].Value
         };
 
     private static Color StatusColor(TokenSlotStatus status) =>
