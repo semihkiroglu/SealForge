@@ -3829,4 +3829,274 @@
   <data name="AdminTokenMigration.MfaAction.CommitMigration" xml:space="preserve">
     <value>committing the token migration</value>
   </data>
+  <data name="AdminHealth.ActiveCount" xml:space="preserve">
+    <value>{0} active</value>
+  </data>
+  <data name="AdminHealth.ActiveLeases" xml:space="preserve">
+    <value>Active leases</value>
+  </data>
+  <data name="AdminHealth.ArchitectureMismatch" xml:space="preserve">
+    <value>Architecture mismatch</value>
+  </data>
+  <data name="AdminHealth.ArtifactStorage" xml:space="preserve">
+    <value>Artifact storage</value>
+  </data>
+  <data name="AdminHealth.ArtifactStorageCapacity" xml:space="preserve">
+    <value>Artifact storage capacity.</value>
+  </data>
+  <data name="AdminHealth.ArtifactStorageUsedAria" xml:space="preserve">
+    <value>Artifact storage used</value>
+  </data>
+  <data name="AdminHealth.Attention" xml:space="preserve">
+    <value>Attention</value>
+  </data>
+  <data name="AdminHealth.AvailableBytes" xml:space="preserve">
+    <value>Available {0}</value>
+  </data>
+  <data name="AdminHealth.Blocked" xml:space="preserve">
+    <value>Blocked</value>
+  </data>
+  <data name="AdminHealth.BundleFingerprint" xml:space="preserve">
+    <value>Bundle fingerprint (SHA-256)</value>
+  </data>
+  <data name="AdminHealth.BundlePath" xml:space="preserve">
+    <value>Bundle path</value>
+  </data>
+  <data name="AdminHealth.CaCount" xml:space="preserve">
+    <value>CA count</value>
+  </data>
+  <data name="AdminHealth.CaCountValue" xml:space="preserve">
+    <value>{0} CA(s)</value>
+  </data>
+  <data name="AdminHealth.CertificateSelection" xml:space="preserve">
+    <value>Certificate selection</value>
+  </data>
+  <data name="AdminHealth.Check" xml:space="preserve">
+    <value>Check</value>
+  </data>
+  <data name="AdminHealth.ComponentDataUnavailable" xml:space="preserve">
+    <value>Component health data is unavailable.</value>
+  </data>
+  <data name="AdminHealth.Configuration" xml:space="preserve">
+    <value>Configuration</value>
+  </data>
+  <data name="AdminHealth.Configured" xml:space="preserve">
+    <value>Configured</value>
+  </data>
+  <data name="AdminHealth.Connected" xml:space="preserve">
+    <value>Connected</value>
+  </data>
+  <data name="AdminHealth.Connection" xml:space="preserve">
+    <value>Connection</value>
+  </data>
+  <data name="AdminHealth.DataVolume" xml:space="preserve">
+    <value>Data volume</value>
+  </data>
+  <data name="AdminHealth.Description" xml:space="preserve">
+    <value>Live status of the system's core services, dependencies, and token infrastructure.</value>
+  </data>
+  <data name="AdminHealth.Disk" xml:space="preserve">
+    <value>Disk</value>
+  </data>
+  <data name="AdminHealth.ExplicitSigningPermission" xml:space="preserve">
+    <value>Explicit signing permission</value>
+  </data>
+  <data name="AdminHealth.FileEmpty" xml:space="preserve">
+    <value>File empty</value>
+  </data>
+  <data name="AdminHealth.LastChecked" xml:space="preserve">
+    <value>Last checked</value>
+  </data>
+  <data name="AdminHealth.LastHeartbeat" xml:space="preserve">
+    <value>Last heartbeat</value>
+  </data>
+  <data name="AdminHealth.LastReload" xml:space="preserve">
+    <value>Last reload</value>
+  </data>
+  <data name="AdminHealth.LoadError" xml:space="preserve">
+    <value>Health data could not be loaded. Refresh to try again.</value>
+  </data>
+  <data name="AdminHealth.LoadFailed" xml:space="preserve">
+    <value>Load failed</value>
+  </data>
+  <data name="AdminHealth.LoadFailure" xml:space="preserve">
+    <value>load failure</value>
+  </data>
+  <data name="AdminHealth.LoadFailureDetailsAria" xml:space="preserve">
+    <value>Load failure details</value>
+  </data>
+  <data name="AdminHealth.Loaded" xml:space="preserve">
+    <value>Loaded</value>
+  </data>
+  <data name="AdminHealth.LoadedCount" xml:space="preserve">
+    <value>{0} loaded</value>
+  </data>
+  <data name="AdminHealth.LockedCount" xml:space="preserve">
+    <value>{0} locked</value>
+  </data>
+  <data name="AdminHealth.LockedInstancesWarning" xml:space="preserve">
+    <value>{0} key access instance(s) are locked and require admin review.</value>
+  </data>
+  <data name="AdminHealth.LockedKeyAccess" xml:space="preserve">
+    <value>Locked key access</value>
+  </data>
+  <data name="AdminHealth.LockedKeyAccessDetails" xml:space="preserve">
+    <value>Locked key access details</value>
+  </data>
+  <data name="AdminHealth.LockedKeyAccessInstance" xml:space="preserve">
+    <value>Locked key access instance</value>
+  </data>
+  <data name="AdminHealth.ModuleMissing" xml:space="preserve">
+    <value>Module missing/not loadable</value>
+  </data>
+  <data name="AdminHealth.ModulesDiscoveryNotReported" xml:space="preserve">
+    <value>Module discovery was not reported.</value>
+  </data>
+  <data name="AdminHealth.ModulesFailedSummary" xml:space="preserve">
+    <value>{0} of {1} modules loaded; {2} failed ({3}).</value>
+  </data>
+  <data name="AdminHealth.ModulesLoadedSummary" xml:space="preserve">
+    <value>{0} of {1} modules loaded.</value>
+  </data>
+  <data name="AdminHealth.ModulesNoneDiscovered" xml:space="preserve">
+    <value>No PKCS#11 modules were discovered.</value>
+  </data>
+  <data name="AdminHealth.NoneLoaded" xml:space="preserve">
+    <value>None loaded</value>
+  </data>
+  <data name="AdminHealth.NotInitialized" xml:space="preserve">
+    <value>Not initialized</value>
+  </data>
+  <data name="AdminHealth.NotObserved" xml:space="preserve">
+    <value>Not observed</value>
+  </data>
+  <data name="AdminHealth.NoticeCount" xml:space="preserve">
+    <value>{0} notice(s)</value>
+  </data>
+  <data name="AdminHealth.OpenModuleSettings" xml:space="preserve">
+    <value>Open module settings</value>
+  </data>
+  <data name="AdminHealth.OpenTokenSettings" xml:space="preserve">
+    <value>Open token settings</value>
+  </data>
+  <data name="AdminHealth.PageTitle" xml:space="preserve">
+    <value>Health — SealForge</value>
+  </data>
+  <data name="AdminHealth.PcscDiagnostic" xml:space="preserve">
+    <value>PC/SC diagnostic</value>
+  </data>
+  <data name="AdminHealth.PermissionsTooBroad" xml:space="preserve">
+    <value>Permissions too broad</value>
+  </data>
+  <data name="AdminHealth.PgDataVolumeWarning" xml:space="preserve">
+    <value>PostgreSQL data volume usage is at {0}%.</value>
+  </data>
+  <data name="AdminHealth.PinSecret" xml:space="preserve">
+    <value>PIN secret</value>
+  </data>
+  <data name="AdminHealth.Provider" xml:space="preserve">
+    <value>Provider</value>
+  </data>
+  <data name="AdminHealth.QueryFailed" xml:space="preserve">
+    <value>Query failed</value>
+  </data>
+  <data name="AdminHealth.RateLimitPersistence" xml:space="preserve">
+    <value>Rate-limit persistence</value>
+  </data>
+  <data name="AdminHealth.Reachable" xml:space="preserve">
+    <value>Reachable</value>
+  </data>
+  <data name="AdminHealth.ReachableNoReaders" xml:space="preserve">
+    <value>Reachable (no readers)</value>
+  </data>
+  <data name="AdminHealth.ReachableOneReader" xml:space="preserve">
+    <value>Reachable (1 reader)</value>
+  </data>
+  <data name="AdminHealth.ReachableReaderCountUnavailable" xml:space="preserve">
+    <value>Reachable (reader count unavailable)</value>
+  </data>
+  <data name="AdminHealth.ReachableReaders" xml:space="preserve">
+    <value>Reachable ({0} readers)</value>
+  </data>
+  <data name="AdminHealth.ReportedAt" xml:space="preserve">
+    <value>Reported: {0}</value>
+  </data>
+  <data name="AdminHealth.SeverityCritical" xml:space="preserve">
+    <value>Critical</value>
+  </data>
+  <data name="AdminHealth.SigningReadiness" xml:space="preserve">
+    <value>Signing readiness</value>
+  </data>
+  <data name="AdminHealth.StaleLeases" xml:space="preserve">
+    <value>Stale leases</value>
+  </data>
+  <data name="AdminHealth.TimestampError" xml:space="preserve">
+    <value>Timestamp error</value>
+  </data>
+  <data name="AdminHealth.TimestampUrl" xml:space="preserve">
+    <value>Timestamp URL</value>
+  </data>
+  <data name="AdminHealth.TokenNotRegistered" xml:space="preserve">
+    <value>Not registered — enroll a signing token in the token wizard.</value>
+  </data>
+  <data name="AdminHealth.TokenSerial" xml:space="preserve">
+    <value>Token serial</value>
+  </data>
+  <data name="AdminHealth.ToolMissing" xml:space="preserve">
+    <value>Missing</value>
+  </data>
+  <data name="AdminHealth.TotalBytes" xml:space="preserve">
+    <value>Total {0}</value>
+  </data>
+  <data name="AdminHealth.TrustBundle" xml:space="preserve">
+    <value>Trust Bundle</value>
+  </data>
+  <data name="AdminHealth.TrustBundleAria" xml:space="preserve">
+    <value>Trust bundle</value>
+  </data>
+  <data name="AdminHealth.TsaNotConfigured" xml:space="preserve">
+    <value>TSA not configured</value>
+  </data>
+  <data name="AdminHealth.TsaUnreachable" xml:space="preserve">
+    <value>TSA unreachable</value>
+  </data>
+  <data name="AdminHealth.UnhealthyComponentCountMany" xml:space="preserve">
+    <value>{0} unhealthy components</value>
+  </data>
+  <data name="AdminHealth.UnhealthyComponentCountOne" xml:space="preserve">
+    <value>{0} unhealthy component</value>
+  </data>
+  <data name="AdminHealth.UnknownModulePath" xml:space="preserve">
+    <value>Unknown module path</value>
+  </data>
+  <data name="AdminHealth.Unreachable" xml:space="preserve">
+    <value>Unreachable</value>
+  </data>
+  <data name="AdminHealth.Verification" xml:space="preserve">
+    <value>Verification</value>
+  </data>
+  <data name="AdminHealth.WarningCountMany" xml:space="preserve">
+    <value>{0} warnings</value>
+  </data>
+  <data name="AdminHealth.WarningCountOne" xml:space="preserve">
+    <value>{0} warning</value>
+  </data>
+  <data name="AdminHealth.WarningsDescription" xml:space="preserve">
+    <value>Security and operational notices are shown below the live system metrics.</value>
+  </data>
+  <data name="AdminHealth.WarningsEmpty" xml:space="preserve">
+    <value>No health warnings. System is healthy.</value>
+  </data>
+  <data name="AdminHealth.WarningsLoadError" xml:space="preserve">
+    <value>Health warnings could not be loaded.</value>
+  </data>
+  <data name="AdminHealth.WarningsLoading" xml:space="preserve">
+    <value>Loading health warnings…</value>
+  </data>
+  <data name="AdminHealth.WarningsTitle" xml:space="preserve">
+    <value>Health warnings</value>
+  </data>
+  <data name="AdminHealth.Worker" xml:space="preserve">
+    <value>Worker</value>
+  </data>
 </root>

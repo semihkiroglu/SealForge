@@ -1,6 +1,8 @@
 @using Microsoft.Extensions.Diagnostics.HealthChecks
+@using Microsoft.Extensions.Localization
 @using MudBlazor
 @inject NavigationManager Navigation
+@inject IStringLocalizer<SharedResource> Localizer
 
 <MudDialog Class="sf-modal sf-health-details-dialog">
     <TitleContent>
@@ -12,7 +14,7 @@
             <div class="sf-health-detail-grid">
                 @if (!string.IsNullOrWhiteSpace(StatusLabel))
                 {
-                    <DetailField Label="Status"
+                    <DetailField Label="@Localizer["Common.Status"]"
                                  Value="@StatusLabel"
                                  ValueClass="@GetDetailValueClass(StatusColor)" />
                 }
@@ -30,7 +32,7 @@
         @if (CardType == "token" && LockedInstances.Count > 0)
         {
             <div class="sf-health-locked-list">
-                <div class="sf-health-locked-list__header">Locked key access details</div>
+                <div class="sf-health-locked-list__header">@Localizer["AdminHealth.LockedKeyAccessDetails"]</div>
                 @foreach (var instance in LockedInstances)
                 {
                     <div class="sf-health-locked-list__item">
@@ -63,8 +65,8 @@
                             <span style="width:@FormatPercentageCss(volume.UsedPercentage)"></span>
                         </div>
                         <div class="sf-health-volume__meta">
-                            <span>Total @FormatBytes(volume.TotalBytes)</span>
-                            <span>Available @FormatBytes(volume.AvailableBytes)</span>
+                            <span>@Localizer["AdminHealth.TotalBytes", FormatBytes(volume.TotalBytes)]</span>
+                            <span>@Localizer["AdminHealth.AvailableBytes", FormatBytes(volume.AvailableBytes)]</span>
                         </div>
                     </div>
                 }
@@ -77,8 +79,8 @@
                 <table class="sf-health-modules-table">
                     <thead>
                         <tr>
-                            <th class="sf-health-modules-table__path">Module</th>
-                            <th class="sf-health-modules-table__status">Status</th>
+                            <th class="sf-health-modules-table__path">@Localizer["AdminTokens.Column.Module"]</th>
+                            <th class="sf-health-modules-table__status">@Localizer["Common.Status"]</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -94,7 +96,7 @@
                                     {
                                         <MudTooltip Text="@GetModuleFailureTooltip(row)" Arrow="true" Placement="Placement.Top">
                                             <span class="sf-health-modules-table__failure-icon">
-                                                <MudIcon Icon="@Icons.Material.Filled.WarningAmber" Size="Size.Small" aria-label="Load failure details" />
+                                                <MudIcon Icon="@Icons.Material.Filled.WarningAmber" Size="Size.Small" aria-label="@Localizer["AdminHealth.LoadFailureDetailsAria"]" />
                                             </span>
                                         </MudTooltip>
                                     }
@@ -128,7 +130,7 @@
             </div>
         }
         <div class="sf-modal__primary-actions">
-            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => MudDialog.Close())">Close</MudButton>
+            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => MudDialog.Close())">@Localizer["Common.Close"]</MudButton>
         </div>
     </DialogActions>
 </MudDialog>
@@ -161,8 +163,8 @@
     private static string FormatPercentage(double? value) =>
         value.HasValue ? $"{value.Value:0.##}%" : "—";
 
-    private static string ValueOrNone(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? "None" : value;
+    private string ValueOrNone(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? Localizer["Common.None"].Value : value;
 
     private static string FormatPercentageCss(double? value) =>
         value.HasValue

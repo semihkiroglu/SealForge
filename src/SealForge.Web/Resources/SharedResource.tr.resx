@@ -3822,4 +3822,274 @@
   <data name="AdminTokenMigration.MfaAction.CommitMigration" xml:space="preserve">
     <value>token taşıma işlemi tamamlanıyor</value>
   </data>
+  <data name="AdminHealth.ActiveCount" xml:space="preserve">
+    <value>{0} etkin</value>
+  </data>
+  <data name="AdminHealth.ActiveLeases" xml:space="preserve">
+    <value>Etkin kiralamalar</value>
+  </data>
+  <data name="AdminHealth.ArchitectureMismatch" xml:space="preserve">
+    <value>Mimari uyuşmazlığı</value>
+  </data>
+  <data name="AdminHealth.ArtifactStorage" xml:space="preserve">
+    <value>Artefakt depolama</value>
+  </data>
+  <data name="AdminHealth.ArtifactStorageCapacity" xml:space="preserve">
+    <value>Artefakt depolama kapasitesi.</value>
+  </data>
+  <data name="AdminHealth.ArtifactStorageUsedAria" xml:space="preserve">
+    <value>Kullanılan artefakt depolama alanı</value>
+  </data>
+  <data name="AdminHealth.Attention" xml:space="preserve">
+    <value>Dikkat</value>
+  </data>
+  <data name="AdminHealth.AvailableBytes" xml:space="preserve">
+    <value>Kullanılabilir {0}</value>
+  </data>
+  <data name="AdminHealth.Blocked" xml:space="preserve">
+    <value>Engellendi</value>
+  </data>
+  <data name="AdminHealth.BundleFingerprint" xml:space="preserve">
+    <value>Paket parmak izi (SHA-256)</value>
+  </data>
+  <data name="AdminHealth.BundlePath" xml:space="preserve">
+    <value>Paket yolu</value>
+  </data>
+  <data name="AdminHealth.CaCount" xml:space="preserve">
+    <value>CA sayısı</value>
+  </data>
+  <data name="AdminHealth.CaCountValue" xml:space="preserve">
+    <value>{0} CA</value>
+  </data>
+  <data name="AdminHealth.CertificateSelection" xml:space="preserve">
+    <value>Sertifika seçimi</value>
+  </data>
+  <data name="AdminHealth.Check" xml:space="preserve">
+    <value>Kontrol</value>
+  </data>
+  <data name="AdminHealth.ComponentDataUnavailable" xml:space="preserve">
+    <value>Bileşen sağlık verileri kullanılamıyor.</value>
+  </data>
+  <data name="AdminHealth.Configuration" xml:space="preserve">
+    <value>Yapılandırma</value>
+  </data>
+  <data name="AdminHealth.Configured" xml:space="preserve">
+    <value>Yapılandırıldı</value>
+  </data>
+  <data name="AdminHealth.Connected" xml:space="preserve">
+    <value>Bağlı</value>
+  </data>
+  <data name="AdminHealth.Connection" xml:space="preserve">
+    <value>Bağlantı</value>
+  </data>
+  <data name="AdminHealth.DataVolume" xml:space="preserve">
+    <value>Veri hacmi</value>
+  </data>
+  <data name="AdminHealth.Description" xml:space="preserve">
+    <value>Sistemin temel hizmetlerinin, bağımlılıklarının ve token altyapısının canlı durumu.</value>
+  </data>
+  <data name="AdminHealth.Disk" xml:space="preserve">
+    <value>Disk</value>
+  </data>
+  <data name="AdminHealth.ExplicitSigningPermission" xml:space="preserve">
+    <value>Açık imzalama izni</value>
+  </data>
+  <data name="AdminHealth.FileEmpty" xml:space="preserve">
+    <value>Dosya boş</value>
+  </data>
+  <data name="AdminHealth.LastChecked" xml:space="preserve">
+    <value>Son kontrol</value>
+  </data>
+  <data name="AdminHealth.LastHeartbeat" xml:space="preserve">
+    <value>Son sinyal</value>
+  </data>
+  <data name="AdminHealth.LastReload" xml:space="preserve">
+    <value>Son yeniden yükleme</value>
+  </data>
+  <data name="AdminHealth.LoadError" xml:space="preserve">
+    <value>Sistem durumu verileri yüklenemedi. Yeniden denemek için yenileyin.</value>
+  </data>
+  <data name="AdminHealth.LoadFailed" xml:space="preserve">
+    <value>Yükleme başarısız</value>
+  </data>
+  <data name="AdminHealth.LoadFailure" xml:space="preserve">
+    <value>yükleme hatası</value>
+  </data>
+  <data name="AdminHealth.LoadFailureDetailsAria" xml:space="preserve">
+    <value>Yükleme hatası ayrıntıları</value>
+  </data>
+  <data name="AdminHealth.Loaded" xml:space="preserve">
+    <value>Yüklendi</value>
+  </data>
+  <data name="AdminHealth.LoadedCount" xml:space="preserve">
+    <value>{0} yüklendi</value>
+  </data>
+  <data name="AdminHealth.LockedCount" xml:space="preserve">
+    <value>{0} kilitli</value>
+  </data>
+  <data name="AdminHealth.LockedInstancesWarning" xml:space="preserve">
+    <value>{0} anahtar erişim örneği kilitli ve yönetici incelemesi gerektiriyor.</value>
+  </data>
+  <data name="AdminHealth.LockedKeyAccess" xml:space="preserve">
+    <value>Kilitli anahtar erişimi</value>
+  </data>
+  <data name="AdminHealth.LockedKeyAccessDetails" xml:space="preserve">
+    <value>Kilitli anahtar erişimi ayrıntıları</value>
+  </data>
+  <data name="AdminHealth.LockedKeyAccessInstance" xml:space="preserve">
+    <value>Kilitli anahtar erişim örneği</value>
+  </data>
+  <data name="AdminHealth.ModuleMissing" xml:space="preserve">
+    <value>Modül eksik/yüklenemiyor</value>
+  </data>
+  <data name="AdminHealth.ModulesDiscoveryNotReported" xml:space="preserve">
+    <value>Modül keşfi bildirilmedi.</value>
+  </data>
+  <data name="AdminHealth.ModulesFailedSummary" xml:space="preserve">
+    <value>{0}/{1} modül yüklendi; {2} başarısız ({3}).</value>
+  </data>
+  <data name="AdminHealth.ModulesLoadedSummary" xml:space="preserve">
+    <value>{0}/{1} modül yüklendi.</value>
+  </data>
+  <data name="AdminHealth.ModulesNoneDiscovered" xml:space="preserve">
+    <value>Hiçbir PKCS#11 modülü keşfedilmedi.</value>
+  </data>
+  <data name="AdminHealth.NoneLoaded" xml:space="preserve">
+    <value>Hiçbiri yüklenmedi</value>
+  </data>
+  <data name="AdminHealth.NotInitialized" xml:space="preserve">
+    <value>Başlatılmadı</value>
+  </data>
+  <data name="AdminHealth.NotObserved" xml:space="preserve">
+    <value>Gözlemlenmedi</value>
+  </data>
+  <data name="AdminHealth.NoticeCount" xml:space="preserve">
+    <value>{0} bildirim</value>
+  </data>
+  <data name="AdminHealth.OpenModuleSettings" xml:space="preserve">
+    <value>Modül ayarlarını aç</value>
+  </data>
+  <data name="AdminHealth.OpenTokenSettings" xml:space="preserve">
+    <value>Token ayarlarını aç</value>
+  </data>
+  <data name="AdminHealth.PageTitle" xml:space="preserve">
+    <value>Sistem Durumu — SealForge</value>
+  </data>
+  <data name="AdminHealth.PcscDiagnostic" xml:space="preserve">
+    <value>PC/SC tanılaması</value>
+  </data>
+  <data name="AdminHealth.PermissionsTooBroad" xml:space="preserve">
+    <value>İzinler çok geniş</value>
+  </data>
+  <data name="AdminHealth.PgDataVolumeWarning" xml:space="preserve">
+    <value>PostgreSQL veri hacmi kullanımı %{0} düzeyinde.</value>
+  </data>
+  <data name="AdminHealth.PinSecret" xml:space="preserve">
+    <value>PIN gizli değeri</value>
+  </data>
+  <data name="AdminHealth.Provider" xml:space="preserve">
+    <value>Sağlayıcı</value>
+  </data>
+  <data name="AdminHealth.QueryFailed" xml:space="preserve">
+    <value>Sorgu başarısız</value>
+  </data>
+  <data name="AdminHealth.RateLimitPersistence" xml:space="preserve">
+    <value>Hız sınırı kalıcılığı</value>
+  </data>
+  <data name="AdminHealth.Reachable" xml:space="preserve">
+    <value>Erişilebilir</value>
+  </data>
+  <data name="AdminHealth.ReachableNoReaders" xml:space="preserve">
+    <value>Erişilebilir (okuyucu yok)</value>
+  </data>
+  <data name="AdminHealth.ReachableOneReader" xml:space="preserve">
+    <value>Erişilebilir (1 okuyucu)</value>
+  </data>
+  <data name="AdminHealth.ReachableReaderCountUnavailable" xml:space="preserve">
+    <value>Erişilebilir (okuyucu sayısı kullanılamıyor)</value>
+  </data>
+  <data name="AdminHealth.ReachableReaders" xml:space="preserve">
+    <value>Erişilebilir ({0} okuyucu)</value>
+  </data>
+  <data name="AdminHealth.ReportedAt" xml:space="preserve">
+    <value>Bildirildi: {0}</value>
+  </data>
+  <data name="AdminHealth.SeverityCritical" xml:space="preserve">
+    <value>Kritik</value>
+  </data>
+  <data name="AdminHealth.SigningReadiness" xml:space="preserve">
+    <value>İmzalama hazırlığı</value>
+  </data>
+  <data name="AdminHealth.StaleLeases" xml:space="preserve">
+    <value>Eskimiş kiralamalar</value>
+  </data>
+  <data name="AdminHealth.TimestampError" xml:space="preserve">
+    <value>Zaman damgası hatası</value>
+  </data>
+  <data name="AdminHealth.TimestampUrl" xml:space="preserve">
+    <value>Zaman damgası URL'si</value>
+  </data>
+  <data name="AdminHealth.TokenNotRegistered" xml:space="preserve">
+    <value>Kayıtlı değil — token sihirbazında bir imzalama token'ı kaydedin.</value>
+  </data>
+  <data name="AdminHealth.TokenSerial" xml:space="preserve">
+    <value>Token seri numarası</value>
+  </data>
+  <data name="AdminHealth.ToolMissing" xml:space="preserve">
+    <value>Eksik</value>
+  </data>
+  <data name="AdminHealth.TotalBytes" xml:space="preserve">
+    <value>Toplam {0}</value>
+  </data>
+  <data name="AdminHealth.TrustBundle" xml:space="preserve">
+    <value>Güven Paketi</value>
+  </data>
+  <data name="AdminHealth.TrustBundleAria" xml:space="preserve">
+    <value>Güven paketi</value>
+  </data>
+  <data name="AdminHealth.TsaNotConfigured" xml:space="preserve">
+    <value>TSA yapılandırılmadı</value>
+  </data>
+  <data name="AdminHealth.TsaUnreachable" xml:space="preserve">
+    <value>TSA erişilemiyor</value>
+  </data>
+  <data name="AdminHealth.UnhealthyComponentCountMany" xml:space="preserve">
+    <value>{0} sağlıksız bileşen</value>
+  </data>
+  <data name="AdminHealth.UnhealthyComponentCountOne" xml:space="preserve">
+    <value>{0} sağlıksız bileşen</value>
+  </data>
+  <data name="AdminHealth.UnknownModulePath" xml:space="preserve">
+    <value>Bilinmeyen modül yolu</value>
+  </data>
+  <data name="AdminHealth.Unreachable" xml:space="preserve">
+    <value>Erişilemiyor</value>
+  </data>
+  <data name="AdminHealth.Verification" xml:space="preserve">
+    <value>Doğrulama</value>
+  </data>
+  <data name="AdminHealth.WarningCountMany" xml:space="preserve">
+    <value>{0} uyarı</value>
+  </data>
+  <data name="AdminHealth.WarningCountOne" xml:space="preserve">
+    <value>{0} uyarı</value>
+  </data>
+  <data name="AdminHealth.WarningsDescription" xml:space="preserve">
+    <value>Güvenlik ve operasyonel bildirimler canlı sistem metriklerinin altında gösterilir.</value>
+  </data>
+  <data name="AdminHealth.WarningsEmpty" xml:space="preserve">
+    <value>Sistem durumu uyarısı yok. Sistem sağlıklı.</value>
+  </data>
+  <data name="AdminHealth.WarningsLoadError" xml:space="preserve">
+    <value>Sistem durumu uyarıları yüklenemedi.</value>
+  </data>
+  <data name="AdminHealth.WarningsLoading" xml:space="preserve">
+    <value>Sistem durumu uyarıları yükleniyor…</value>
+  </data>
+  <data name="AdminHealth.WarningsTitle" xml:space="preserve">
+    <value>Sistem durumu uyarıları</value>
+  </data>
+  <data name="AdminHealth.Worker" xml:space="preserve">
+    <value>Worker</value>
+  </data>
 </root>
