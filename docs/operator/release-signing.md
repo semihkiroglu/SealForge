@@ -259,6 +259,18 @@ git tag -v v1.0.0
 git push origin v1.0.0
 ```
 
+For the complete local flow (signed tag, signed bundle, tag push, CI wait and
+GitHub Release upload), use one command:
+
+```bash
+SEALFORGE_SIGNING_KEY=/path/to/offline/sealforge-release.key \
+  scripts/release.sh v1.0.0
+```
+
+The script fails before tagging if the worktree, branch, remote HEAD, project
+version, GPG key or release assets are not ready. Use `--no-upload` to stop
+after the tag-triggered CI run and inspect the signed bundle before publishing.
+
 The release tag must point exactly at HEAD (the checked-out commit); stale tags
 that point at an ancestor are rejected. `tests/ci/build-release.sh` hard-fails
 if the tag is missing, lightweight, unsigned, or signed by any fingerprint
