@@ -11,6 +11,8 @@ on:
 
 permissions:
   contents: read
+  id-token: write
+  attestations: write
 
 concurrency:
   group: sealforge-release-${{ github.ref }}
@@ -40,6 +42,15 @@ jobs:
             --version "$RELEASE_VERSION" \
             --check \
             --output-dir "$RUNNER_TEMP/sealforge-release"
+
+      - name: Attest release artifacts
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            ${{ runner.temp }}/sealforge-release/sealforge-${{ env.RELEASE_VERSION }}.tar.gz
+            ${{ runner.temp }}/sealforge-release/install-manifest.sha256
+            ${{ runner.temp }}/sealforge-release/bootstrap.sh
+            ${{ runner.temp }}/sealforge-release/bootstrap.sh.sha256
 
       - name: Upload unsigned release
         uses: actions/upload-artifact@v7
