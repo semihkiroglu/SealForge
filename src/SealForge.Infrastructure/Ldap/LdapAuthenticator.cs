@@ -147,7 +147,8 @@ public sealed class LdapAuthenticator : ILdapAuthenticator
         // prove the authenticated entry carries the immutable id linked to the
         // SealForge identity, or a recreated account at the same DN could
         // inherit it. A stored id that cannot be verified fails closed.
-        if (!string.IsNullOrWhiteSpace(identity.DirectoryObjectId) &&
+        if (!HasServiceBind(realm) &&
+            !string.IsNullOrWhiteSpace(identity.DirectoryObjectId) &&
             !DirectoryIdentityMatches(
                 identity.DirectoryObjectId,
                 ReadDirectoryObjectId(userConnection, resolvedDistinguishedName)))
