@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Common.Retry" xml:space="preserve">
+    <value>Retry</value>
+  </data>
+  <data name="Language.English" xml:space="preserve">
+    <value>English</value>
+  </data>
+  <data name="Language.Switch" xml:space="preserve">
+    <value>Language</value>
+  </data>
+  <data name="Language.Turkish" xml:space="preserve">
+    <value>Türkçe</value>
+  </data>
+  <data name="Login.Credentials.Checking" xml:space="preserve">
+    <value>Checking...</value>
+  </data>
+  <data name="Login.Credentials.Password" xml:space="preserve">
+    <value>Password</value>
+  </data>
+  <data name="Login.Credentials.RealmLabel" xml:space="preserve">
+    <value>Authentication realm</value>
+  </data>
+  <data name="Login.Credentials.ResetCodeLink" xml:space="preserve">
+    <value>Already have a reset code?</value>
+  </data>
+  <data name="Login.Credentials.SignIn" xml:space="preserve">
+    <value>Sign In</value>
+  </data>
+  <data name="Login.Credentials.Username" xml:space="preserve">
+    <value>Username</value>
+  </data>
+  <data name="Login.Database.Unavailable" xml:space="preserve">
+    <value>Database connection unavailable</value>
+  </data>
+  <data name="Login.Database.UnavailableDetail" xml:space="preserve">
+    <value>The SealForge database cannot be reached. Check the database service and try again.</value>
+  </data>
+  <data name="Login.Errors.ClientBindingFailed" xml:space="preserve">
+    <value>Login failed — the client request could not be bound to this session.</value>
+  </data>
+  <data name="Login.Errors.LoadRealms" xml:space="preserve">
+    <value>Unable to load authentication realms: {0}</value>
+  </data>
+  <data name="Login.Errors.LoginError" xml:space="preserve">
+    <value>Login error: {0}</value>
+  </data>
+  <data name="Login.Errors.LoginFailed" xml:space="preserve">
+    <value>Login failed.</value>
+  </data>
+  <data name="Login.Errors.MfaEnrollmentRequired" xml:space="preserve">
+    <value>MFA enrollment is required.</value>
+  </data>
+  <data name="Login.Errors.MfaVerificationError" xml:space="preserve">
+    <value>MFA verification error: {0}</value>
+  </data>
+  <data name="Login.Errors.NoPrincipalReturned" xml:space="preserve">
+    <value>{0} — no principal returned.</value>
+  </data>
+  <data name="Login.Errors.RecoveryCodeLoginError" xml:space="preserve">
+    <value>Recovery code login error: {0}</value>
+  </data>
+  <data name="Login.Errors.RecoveryCodeLoginFailed" xml:space="preserve">
+    <value>Recovery code login failed.</value>
+  </data>
+  <data name="Login.Errors.SessionCreationFailed" xml:space="preserve">
+    <value>Login failed — unable to create session.</value>
+  </data>
+  <data name="Login.Mfa.BackToCredentials" xml:space="preserve">
+    <value>Back to Credentials</value>
+  </data>
+  <data name="Login.Mfa.BackToTotp" xml:space="preserve">
+    <value>Back to TOTP</value>
+  </data>
+  <data name="Login.Mfa.CredentialsAcceptedPrefix" xml:space="preserve">
+    <value>Credentials accepted for</value>
+  </data>
+  <data name="Login.Mfa.CredentialsAcceptedSuffix" xml:space="preserve">
+    <value>. Enter your authenticator code to complete sign in.</value>
+  </data>
+  <data name="Login.Mfa.EnterCode" xml:space="preserve">
+    <value>Enter the 6-digit code from your authenticator app</value>
+  </data>
+  <data name="Login.Mfa.RecoveryCodeLabel" xml:space="preserve">
+    <value>Recovery Code *</value>
+  </data>
+  <data name="Login.Mfa.RecoveryRequiresReenrollment" xml:space="preserve">
+    <value>Using a recovery code requires MFA re-enrollment</value>
+  </data>
+  <data name="Login.Mfa.Required" xml:space="preserve">
+    <value>MFA required</value>
+  </data>
+  <data name="Login.Mfa.UseRecoveryCode" xml:space="preserve">
+    <value>Use Recovery Code</value>
+  </data>
+  <data name="Login.Mfa.UseRecoveryInstead" xml:space="preserve">
+    <value>Use recovery code instead</value>
+  </data>
+  <data name="Login.Mfa.VerifyAndSignIn" xml:space="preserve">
+    <value>Verify &amp; Sign In</value>
+  </data>
+  <data name="Login.Mfa.Verifying" xml:space="preserve">
+    <value>Verifying...</value>
+  </data>
+  <data name="Login.Page.Title" xml:space="preserve">
+    <value>Login — SealForge</value>
+  </data>
+  <data name="Login.Realms.Unavailable" xml:space="preserve">
+    <value>No authentication realm is available. Contact an administrator.</value>
+  </data>
+  <data name="Login.Session.Error.Expired" xml:space="preserve">
+    <value>The login session expired. Please sign in again.</value>
+  </data>
+  <data name="Login.Session.Error.SessionTerminated" xml:space="preserve">
+    <value>Session terminated — too many invalid attempts.</value>
+  </data>
+  <data name="Login.Session.Reason.SessionEnded" xml:space="preserve">
+    <value>Your session has ended — sign in again.</value>
+  </data>
+  <data name="Login.Session.Reason.SessionError" xml:space="preserve">
+    <value>A session validation error occurred — sign in again.</value>
+  </data>
+  <data name="Login.Session.Reason.SessionExpired" xml:space="preserve">
+    <value>Your session has expired — sign in again.</value>
+  </data>
+  <data name="Login.Session.Reason.SessionInvalid" xml:space="preserve">
+    <value>Your session is no longer valid — sign in again.</value>
+  </data>
+  <data name="Login.Session.Reason.UserDisabled" xml:space="preserve">
+    <value>Your account has been disabled.</value>
+  </data>
+  <data name="Login.Setup.AfterSetup" xml:space="preserve">
+    <value>After that, sign in here to enroll MFA and save your recovery code.</value>
+  </data>
+  <data name="Login.Setup.Instructions" xml:space="preserve">
+    <value>Set up the first administrator in the SealForge TUI on the Docker host. Use</value>
+  </data>
+  <data name="Login.Setup.InstructionsAction" xml:space="preserve">
+    <value>Set up first administrator</value>
+  </data>
+  <data name="Login.Setup.InstructionsSuffix" xml:space="preserve">
+    <value>from the manager menu.</value>
+  </data>
+  <data name="Login.Setup.Required" xml:space="preserve">
+    <value>First administrator required</value>
+  </data>
+  <data name="Login.Validation.CredentialsRequired" xml:space="preserve">
+    <value>Username and password are required.</value>
+  </data>
+  <data name="Login.Validation.RealmRequired" xml:space="preserve">
+    <value>Select an authentication realm.</value>
+  </data>
+  <data name="Login.Validation.RecoveryCodeRequired" xml:space="preserve">
+    <value>Recovery code is required.</value>
+  </data>
+  <data name="Login.Validation.TotpRequired" xml:space="preserve">
+    <value>TOTP code is required.</value>
+  </data>
+</root>

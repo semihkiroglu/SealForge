@@ -29,6 +29,7 @@ using SealForge.Web.Auth;
 using SealForge.Web.Components;
 using SealForge.Web.HealthChecks;
 using SealForge.Web.Infrastructure;
+using SealForge.Web.Localization;
 using SealForge.Web.Middleware;
 using SealForge.Web.Security;
 using SealForge.Web.Services;
@@ -443,6 +444,10 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
+// UI resources live under Resources/ and are resolved through
+// IStringLocalizer<SharedResource>.
+builder.Services.AddLocalization(options => options.ResourcesPath = "Resources");
+
 // MudBlazor — Material Design component library
 builder.Services.AddMudServices();
 
@@ -484,6 +489,10 @@ var forwardedHeadersOptions = TrustedProxyConfiguration.Create(builder.Configura
 TrustedProxyConfiguration.LogConfiguration(app.Logger, forwardedHeadersOptions);
 
 app.UseForwardedHeaders(forwardedHeadersOptions);
+
+// Resolve the UI language before authentication so login and layout text use
+// the cookie or Accept-Language selection on the first response.
+app.UseMiddleware<UiCultureMiddleware>();
 
 // ── Auto-migrate database on startup ────────────────────────────
 // Skip DB operations in IntegrationTest environment (WebApplicationFactory tests).
@@ -643,6 +652,30 @@ app.MapGet("/health", async (
         checkedAt = checkedAt.ToString("O")
     });
 }).RequireApiScope(ApiScope.HealthRead);
+
+// ─────────────────────────────────────────────────────────────────
+// UI language selection. The cookie is the explicit preference and
+// UiCultureMiddleware applies it on the next request.
+// ─────────────────────────────────────────────────────────────────
+app.MapGet("/set-language", (HttpContext httpContext, string? culture, string? returnUrl) =>
+{
+    var selectedCulture = UiCultureMiddleware.NormalizeOrDefault(culture);
+    httpContext.Response.Cookies.Append(
+        UiCultureMiddleware.CookieName,
+        selectedCulture,
+        new CookieOptions
+        {
+            HttpOnly = true,
+            SameSite = SameSiteMode.Lax,
+            Secure = httpContext.Request.IsHttps,
+            MaxAge = TimeSpan.FromDays(365),
+            Path = "/",
+            IsEssential = true
+        });
+
+    // Never forward the browser to an external URL.
+    return Results.Redirect(SafeLocalRedirect.Resolve(returnUrl));
+});
 
 // ─────────────────────────────────────────────────────────────────
 // V1 Blazor Admin UI — component routing with per-page auth

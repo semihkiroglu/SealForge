@@ -17,6 +17,7 @@ public sealed class BootstrapRedirectMiddleware
     private static readonly PathString[] AllowList =
     [
         "/login",
+        "/set-language",  // Anonymous UI language selection
         "/_blazor",       // Blazor Server SignalR hub
         "/_framework",    // Blazor JS resources
         "/_content",      // Static assets (MudBlazor, etc.)

@@ -1,8 +1,9 @@
 @page "/login"
-<PageTitle>Login — SealForge</PageTitle>
+<PageTitle>@Localizer["Login.Page.Title"]</PageTitle>
 @layout PublicLayout
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.EntityFrameworkCore
+@using Microsoft.Extensions.Localization
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Services
 @using SealForge.Web.Auth
@@ -10,6 +11,7 @@
 @using Microsoft.JSInterop
 @using Npgsql
 @attribute [AllowAnonymous]
+@inject IStringLocalizer<SharedResource> Localizer
 @inject InteractiveLoginService LoginService
 @inject NavigationManager Navigation
 @inject SealForge.Web.Services.CircuitRequestContext RequestContext
@@ -32,13 +34,12 @@
         {
             <div class="d-flex flex-column align-center ga-4 py-6">
                 <MudIcon Icon="@Icons.Material.Filled.Construction" Size="Size.Large" Color="Color.Primary" />
-                <MudText Typo="Typo.h6" Align="Align.Center">First administrator required</MudText>
+                <MudText Typo="Typo.h6" Align="Align.Center">@Localizer["Login.Setup.Required"]</MudText>
                 <MudText Typo="Typo.body2" Align="Align.Center" Class="mud-text-secondary">
-                    Set up the first administrator in the SealForge TUI on the Docker host.
-                    Use <strong>Set up first administrator</strong> from the manager menu.
+                    @Localizer["Login.Setup.Instructions"] <strong>@Localizer["Login.Setup.InstructionsAction"]</strong> @Localizer["Login.Setup.InstructionsSuffix"]
                 </MudText>
                 <MudText Typo="Typo.caption" Align="Align.Center" Class="mud-text-secondary">
-                    After that, sign in here to enroll MFA and save your recovery code.
+                    @Localizer["Login.Setup.AfterSetup"]
                 </MudText>
             </div>
         }
@@ -46,12 +47,12 @@
         {
             <div class="d-flex flex-column align-center ga-4 py-6">
                 <MudIcon Icon="@Icons.Material.Filled.CloudOff" Size="Size.Large" Color="Color.Error" />
-                <MudText Typo="Typo.h6" Align="Align.Center">Database connection unavailable</MudText>
+                <MudText Typo="Typo.h6" Align="Align.Center">@Localizer["Login.Database.Unavailable"]</MudText>
                 <MudText Typo="Typo.body2" Align="Align.Center" Class="mud-text-secondary">
-                    The SealForge database cannot be reached. Check the database service and try again.
+                    @Localizer["Login.Database.UnavailableDetail"]
                 </MudText>
                 <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="RetryLoadRealms">
-                    Retry
+                    @Localizer["Common.Retry"]
                 </MudButton>
             </div>
         }
@@ -62,12 +63,12 @@
         else if (LoginRealms.Count == 0)
         {
             <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">
-                No authentication realm is available. Contact an administrator.
+                @Localizer["Login.Realms.Unavailable"]
             </MudAlert>
         }
         else if (CurrentStep == LoginStep.Credentials)
         {
-            <MudSelect T="Guid" @bind-Value="SelectedRealmId" Label="Authentication realm"
+            <MudSelect T="Guid" @bind-Value="SelectedRealmId" Label="@Localizer["Login.Credentials.RealmLabel"]"
                        @bind-Value:after="PersistRealmSelectionAsync"
                        Variant="Variant.Outlined" Margin="Margin.Dense" Required="true"
                        Class="mb-4" Disabled="@IsLoggingIn"
@@ -78,37 +79,37 @@
                 }
             </MudSelect>
 
-            <MudTextField @bind-Value="Username" Label="Username" Variant="Variant.Outlined"
+            <MudTextField @bind-Value="Username" Label="@Localizer["Login.Credentials.Username"]" Variant="Variant.Outlined"
                           Margin="Margin.Dense" Required="true" Immediate="true" Disabled="@IsLoggingIn"
                           OnKeyDown="OnLoginKeyDown" Class="mb-4"
                           UserAttributes='new Dictionary<string, object> { ["id"] = "sf-login-username" }' />
-            <MudTextField @bind-Value="Password" Label="Password" Variant="Variant.Outlined"
+            <MudTextField @bind-Value="Password" Label="@Localizer["Login.Credentials.Password"]" Variant="Variant.Outlined"
                           Margin="Margin.Dense" Required="true" InputType="InputType.Password"
                           Immediate="true" OnKeyDown="OnLoginKeyDown" Class="mb-4" Disabled="@IsLoggingIn"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "current-password" }' />
 
-            <MudLink Href="/password-reset" Disabled="@IsLoggingIn" Typo="Typo.body2" Underline="Underline.None" Class="mud-text-secondary d-block mb-2">Already have a reset code?</MudLink>
+            <MudLink Href="/password-reset" Disabled="@IsLoggingIn" Typo="Typo.body2" Underline="Underline.None" Class="mud-text-secondary d-block mb-2">@Localizer["Login.Credentials.ResetCodeLink"]</MudLink>
 
             <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
                        OnClick="ValidateCredentials"
                        Disabled="@(IsLoadingRealms || LoginRealms.Count == 0 || IsLoggingIn)"
                        Class="mb-4 sf-login-btn">
-                @(IsLoggingIn ? "Checking..." : "Sign In")
+                @(IsLoggingIn ? Localizer["Login.Credentials.Checking"] : Localizer["Login.Credentials.SignIn"])
             </MudButton>
         }
         else
         {
             <MudAlert Severity="Severity.Info" Class="mb-4" Dense="true">
-                <MudText><strong>MFA required</strong></MudText>
+                <MudText><strong>@Localizer["Login.Mfa.Required"]</strong></MudText>
                 <MudText Class="mt-1">
-                    Credentials accepted for <strong>@Username</strong>. Enter your authenticator code to complete sign in.
+                    @Localizer["Login.Mfa.CredentialsAcceptedPrefix"] <strong>@Username</strong>@Localizer["Login.Mfa.CredentialsAcceptedSuffix"]
                 </MudText>
             </MudAlert>
 
             @if (!_showRecovery)
             {
                 <MudText Typo="Typo.caption" Class="mud-text-secondary mb-4">
-                    Enter the 6-digit code from your authenticator app
+                    @Localizer["Login.Mfa.EnterCode"]
                 </MudText>
                 <MfaTotpCodeInput Value="@TotpCode" ValueChanged="@OnTotpCodeChanged" Disabled="@IsLoggingIn" OnEnterKeyDown="OnLoginKeyDown" Class="mb-4" Id="sf-login-totp" />
 
@@ -116,38 +117,38 @@
                            OnClick="VerifyTotpAndSignIn"
                            Disabled="@IsLoggingIn"
                            Class="mb-4 sf-login-btn">
-                    @(IsLoggingIn ? "Verifying..." : "Verify & Sign In")
+                    @(IsLoggingIn ? Localizer["Login.Mfa.Verifying"] : Localizer["Login.Mfa.VerifyAndSignIn"])
                 </MudButton>
 
                 <MudButton Variant="Variant.Text" Color="Color.Secondary" FullWidth="true"
                            OnClick="ToggleRecoveryMode" Disabled="@IsLoggingIn" Class="mb-4">
-                    Use recovery code instead
+                    @Localizer["Login.Mfa.UseRecoveryInstead"]
                 </MudButton>
             }
             else
             {
-                <MudTextField @bind-Value="RecoveryCode" Label="Recovery Code *" Variant="Variant.Outlined"
+                <MudTextField @bind-Value="RecoveryCode" Label="@Localizer["Login.Mfa.RecoveryCodeLabel"]" Variant="Variant.Outlined"
                               Margin="Margin.Dense" Immediate="true" Disabled="@IsLoggingIn"
                               OnKeyDown="OnRecoveryCodeKeyDown" Class="mb-4"
                               UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off" }' />
                 <MudButton Variant="Variant.Outlined" Color="Color.Warning" FullWidth="true"
                            OnClick="LoginWithRecoveryCode"
                            Disabled="@IsLoggingIn">
-                    Use Recovery Code
+                    @Localizer["Login.Mfa.UseRecoveryCode"]
                 </MudButton>
                 <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2 mb-4">
-                    Using a recovery code requires MFA re-enrollment
+                    @Localizer["Login.Mfa.RecoveryRequiresReenrollment"]
                 </MudText>
 
                 <MudButton Variant="Variant.Text" Color="Color.Secondary" FullWidth="true"
                            OnClick="ToggleRecoveryMode" Disabled="@IsLoggingIn" Class="mb-4">
-                    Back to TOTP
+                    @Localizer["Login.Mfa.BackToTotp"]
                 </MudButton>
             }
 
             <MudButton Variant="Variant.Text" Color="Color.Secondary" FullWidth="true"
                        OnClick="BackToCredentials" Disabled="@IsLoggingIn" Class="mt-3">
-                Back to Credentials
+                @Localizer["Login.Mfa.BackToCredentials"]
             </MudButton>
         }
     </MudForm>
@@ -182,7 +183,7 @@
 
     private string SelectedRealmDisplayName =>
         LoginRealms.FirstOrDefault(realm => realm.Id == SelectedRealmId)?.Name
-        ?? "Authentication realm";
+        ?? Localizer["Login.Credentials.RealmLabel"];
 
     private void OnTotpCodeChanged(string value)
     {
@@ -319,7 +320,7 @@
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"Unable to load authentication realms: {ex.Message}";
+            ErrorMessage = Localizer["Login.Errors.LoadRealms", ex.Message];
         }
         finally
         {
@@ -336,11 +337,11 @@
         {
             Message = reason.ToString() switch
             {
-                "session-ended" => "Your session has ended — sign in again.",
-                "session-expired" => "Your session has expired — sign in again.",
-                "user-disabled" => "Your account has been disabled.",
-                "session-invalid" => "Your session is no longer valid — sign in again.",
-                "session-error" => "A session validation error occurred — sign in again.",
+                "session-ended" => Localizer["Login.Session.Reason.SessionEnded"].Value,
+                "session-expired" => Localizer["Login.Session.Reason.SessionExpired"].Value,
+                "user-disabled" => Localizer["Login.Session.Reason.UserDisabled"].Value,
+                "session-invalid" => Localizer["Login.Session.Reason.SessionInvalid"].Value,
+                "session-error" => Localizer["Login.Session.Reason.SessionError"].Value,
                 _ => null
             };
         }
@@ -349,8 +350,8 @@
         {
             ErrorMessage = error.ToString() switch
             {
-                "session-terminated" => "Session terminated — too many invalid attempts.",
-                "expired" => "The login session expired. Please sign in again.",
+                "session-terminated" => Localizer["Login.Session.Error.SessionTerminated"].Value,
+                "expired" => Localizer["Login.Session.Error.Expired"].Value,
                 _ => null
             };
         }
@@ -363,13 +364,13 @@
 
         if (SelectedRealmId == Guid.Empty)
         {
-            ErrorMessage = "Select an authentication realm.";
+            ErrorMessage = Localizer["Login.Validation.RealmRequired"].Value;
             return;
         }
 
         if (string.IsNullOrWhiteSpace(Username) || string.IsNullOrWhiteSpace(Password))
         {
-            ErrorMessage = "Username and password are required.";
+            ErrorMessage = Localizer["Login.Validation.CredentialsRequired"].Value;
             return;
         }
 
@@ -388,7 +389,7 @@
 
             if (!result.Success)
             {
-                ErrorMessage = result.FailureReason ?? "Login failed.";
+                ErrorMessage = result.FailureReason ?? Localizer["Login.Errors.LoginFailed"].Value;
                 return;
             }
 
@@ -403,7 +404,7 @@
                 TryRedirectAfterLogin(
                     enrollmentResult,
                     "/mfa-reenroll",
-                    "MFA enrollment is required.");
+                    Localizer["Login.Errors.MfaEnrollmentRequired"].Value);
                 return;
             }
 
@@ -416,7 +417,7 @@
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"Login error: {ex.Message}";
+            ErrorMessage = Localizer["Login.Errors.LoginError", ex.Message];
         }
         finally
         {
@@ -433,7 +434,7 @@
 
         if (string.IsNullOrWhiteSpace(TotpCode))
         {
-            ErrorMessage = "TOTP code is required.";
+            ErrorMessage = Localizer["Login.Validation.TotpRequired"].Value;
             return;
         }
 
@@ -451,11 +452,11 @@
                 TotpCode!,
                 clientIp: clientIp);
 
-            TryRedirectAfterLogin(result, "/dashboard", "Login failed.");
+            TryRedirectAfterLogin(result, "/dashboard", Localizer["Login.Errors.LoginFailed"].Value);
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"MFA verification error: {ex.Message}";
+            ErrorMessage = Localizer["Login.Errors.MfaVerificationError", ex.Message];
         }
         finally
         {
@@ -474,7 +475,7 @@
             string.IsNullOrWhiteSpace(Password) ||
             string.IsNullOrWhiteSpace(RecoveryCode))
         {
-            ErrorMessage = "Recovery code is required.";
+            ErrorMessage = Localizer["Login.Validation.RecoveryCodeRequired"].Value;
             return;
         }
 
@@ -492,11 +493,11 @@
                 RecoveryCode!,
                 clientIp: clientIp);
 
-            TryRedirectAfterLogin(result, "/mfa-reenroll", "Recovery code login failed.");
+            TryRedirectAfterLogin(result, "/mfa-reenroll", Localizer["Login.Errors.RecoveryCodeLoginFailed"].Value);
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"Recovery code login error: {ex.Message}";
+            ErrorMessage = Localizer["Login.Errors.RecoveryCodeLoginError", ex.Message];
         }
         finally
         {
@@ -573,7 +574,7 @@
 
         if (result.Principal is null)
         {
-            ErrorMessage = $"{failureMessage.TrimEnd('.')} — no principal returned.";
+            ErrorMessage = Localizer["Login.Errors.NoPrincipalReturned", failureMessage.TrimEnd('.')];
             return false;
         }
 
@@ -583,7 +584,7 @@
         var clientBinding = RequestContext.ClientBinding;
         if (clientBinding is null)
         {
-            ErrorMessage = "Login failed — the client request could not be bound to this session.";
+            ErrorMessage = Localizer["Login.Errors.ClientBindingFailed"].Value;
             return false;
         }
 
@@ -594,7 +595,7 @@
         }
         catch (InvalidOperationException)
         {
-            ErrorMessage = "Login failed — unable to create session.";
+            ErrorMessage = Localizer["Login.Errors.SessionCreationFailed"].Value;
             return false;
         }
 

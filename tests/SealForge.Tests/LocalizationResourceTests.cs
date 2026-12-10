@@ -1,0 +1,80 @@
+using System.Collections;
+using System.Globalization;
+using System.Resources;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
+using SealForge.Web;
+using SealForge.Web.Localization;
+
+namespace SealForge.Tests;
+
+public sealed class LocalizationResourceTests
+{
+    private const string ResourceBaseName = "SealForge.Web.Resources.SharedResource";
+
+    [Fact]
+    public void EnglishAndTurkishResources_HaveMatchingNonEmptyKeys()
+    {
+        var manager = new ResourceManager(ResourceBaseName, typeof(SharedResource).Assembly);
+        var english = ReadResources(manager, CultureInfo.InvariantCulture);
+        var turkish = ReadResources(manager, CultureInfo.GetCultureInfo(UiCultureMiddleware.TurkishCulture));
+
+        Assert.NotEmpty(english);
+        Assert.Equal(
+            english.Keys.Order(StringComparer.Ordinal),
+            turkish.Keys.Order(StringComparer.Ordinal));
+        Assert.All(english, entry => Assert.False(string.IsNullOrWhiteSpace(entry.Value)));
+        Assert.All(turkish, entry => Assert.False(string.IsNullOrWhiteSpace(entry.Value)));
+    }
+
+    [Fact]
+    public void SharedResourceLocalizer_ResolvesEnglishAndTurkishValues()
+    {
+        using var services = new ServiceCollection()
+            .AddLogging()
+            .AddLocalization(options => options.ResourcesPath = "Resources")
+            .BuildServiceProvider();
+        var localizer = services.GetRequiredService<IStringLocalizer<SharedResource>>();
+
+        WithUiCulture("en", () =>
+        {
+            Assert.Equal("Sign In", localizer["Login.Credentials.SignIn"].Value);
+        });
+
+        WithUiCulture(UiCultureMiddleware.TurkishCulture, () =>
+        {
+            Assert.Equal("Oturum Aç", localizer["Login.Credentials.SignIn"].Value);
+        });
+    }
+
+    private static Dictionary<string, string> ReadResources(
+        ResourceManager manager,
+        CultureInfo culture)
+    {
+        var resourceSet = manager.GetResourceSet(culture, createIfNotExists: true, tryParents: false);
+        Assert.NotNull(resourceSet);
+
+        var resources = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (DictionaryEntry entry in resourceSet)
+        {
+            var key = Assert.IsType<string>(entry.Key);
+            resources[key] = Assert.IsType<string>(entry.Value);
+        }
+
+        return resources;
+    }
+
+    private static void WithUiCulture(string culture, Action action)
+    {
+        var previous = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
+            action();
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previous;
+        }
+    }
+}
