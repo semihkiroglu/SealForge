@@ -265,7 +265,8 @@ jobs:
           bash -n tests/ci/verify-usb-contracts.sh
           bash -n tests/ci/build-release.sh
           bash -n tests/ci/verify-production-image-preflight.sh
-          echo "Bootstrap, resolver, TLS helper, smoke, release builder, and harness syntax: PASS"
+          bash -n scripts/create-release-tag.sh
+          echo "Bootstrap, resolver, TLS helper, smoke, release tag, release builder, and harness syntax: PASS"
 
       - name: Managed TLS certificate store behaviour
         run: bash tests/ci/verify-tls-store.sh

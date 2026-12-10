@@ -197,10 +197,10 @@ upgrades.
 
 Release signing and publication are deliberately outside GitHub Actions. No
 repository workflow receives a signing-key secret, checks out a tag-controlled
-release workflow, or publishes signed assets. `release.yml` runs on `v*` tags
-and manual dispatches, calls the reusable CI workflow, then builds an unsigned
-source artifact with `contents: read`; it never signs or publishes. It is
-triggered only by `v*` tags; there is no manual release dispatch. The
+release workflow, or publishes signed assets. `release.yml` runs on `v*` tags,
+calls the reusable CI workflow, then builds an unsigned source artifact with
+`contents: read`; it never signs or publishes. It is triggered only by `v*`
+tags; there is no manual release dispatch. The
 operator keeps the minisign private key and the tag-signing key in an offline
 or separately controlled environment.
 
@@ -213,6 +213,50 @@ chmod 0700 "$GNUPGHOME"
 gpg --import /path/to/protected/tag-signer-public-key.asc
 TAG_SIGNER_FINGERPRINT='<primary key fingerprint from the protected release register>'
 git fetch --tags origin
+```
+
+### Signing keys
+
+The tag signing key is a normal GPG key whose public key is in the protected
+release register and on the GitHub account. The release manifest key is a
+separate minisign key; the public half is embedded in `scripts/bootstrap.sh`
+and `tui/sealforge-tui.sh`. Before the first release, confirm that the private
+halves are available offline. If the private key matching the embedded minisign
+public key cannot be recovered, generate a replacement and follow the key
+rotation procedure above; never sign with an unregistered key.
+
+Create the tag key once on the offline operator machine:
+
+```bash
+gpg --full-generate-key
+gpg --list-secret-keys --keyid-format=long
+git config user.signingkey '<full GPG fingerprint>'
+gpg --armor --export '<full GPG fingerprint>'   # add this to GitHub
+```
+
+Create the minisign key once and keep the private key offline:
+
+```bash
+minisign -G -p sealforge-release.pub -s sealforge-release.key
+```
+
+Create the signed tag from a clean `main` that matches `origin/main`:
+
+```bash
+scripts/create-release-tag.sh v1.0.0
+# inspect the verification output, then:
+scripts/create-release-tag.sh v1.0.0 --push
+```
+
+The helper checks the version against `Directory.Build.props`, requires an
+existing local and remote tag slot, creates an annotated GPG-signed tag with
+the configured `user.signingkey`, verifies it, and refuses a tag that does not
+point at HEAD. A manual equivalent is:
+
+```bash
+git tag -s v1.0.0 -u "$(git config user.signingkey)" -m "SealForge v1.0.0"
+git tag -v v1.0.0
+git push origin v1.0.0
 ```
 
 The release tag must point exactly at HEAD (the checked-out commit); stale tags
