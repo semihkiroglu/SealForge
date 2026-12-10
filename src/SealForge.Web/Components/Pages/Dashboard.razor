@@ -3,6 +3,7 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.EntityFrameworkCore
 @using Microsoft.Extensions.Diagnostics.HealthChecks
+@using Microsoft.Extensions.Localization
 @using SealForge.Domain.Enums
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
@@ -15,16 +16,17 @@
 @inject HealthSnapshotService HealthSnapshots
 @inject ILogger<Dashboard> Logger
 @inject DisplayTimeZoneFormatter DisplayTimeZone
+@inject IStringLocalizer<SharedResource> Localizer
 
-<PageTitle>Dashboard — SealForge</PageTitle>
+<PageTitle>@Localizer["Dashboard.PageTitle"]</PageTitle>
 
-<MudText Typo="Typo.h4" GutterBottom="true">Welcome, @DisplayName</MudText>
-<MudText Typo="Typo.body1" Class="mud-text-secondary mb-5">Monitor signing activity and platform health at a glance.</MudText>
+<MudText Typo="Typo.h4" GutterBottom="true">@Localizer["Dashboard.Welcome", DisplayName ?? string.Empty]</MudText>
+<MudText Typo="Typo.body1" Class="mud-text-secondary mb-5">@Localizer["Dashboard.Subtitle"]</MudText>
 
 @if (_statisticsError is not null)
 {
     <MudAlert Severity="Severity.Warning" Class="mb-6">
-        Dashboard statistics are currently unavailable. Please try again later.
+        @Localizer["Dashboard.StatisticsUnavailable"]
     </MudAlert>
 }
 else if (_statistics is null)
@@ -35,79 +37,79 @@ else
 {
     <div class="sf-dashboard-section-header mt-0">
         <div>
-            <div class="sf-dashboard-section-header__title">Your signing activity</div>
+            <div class="sf-dashboard-section-header__title">@Localizer["Dashboard.PersonalTitle"]</div>
         </div>
     </div>
 
     <MudGrid Class="sf-stat-grid" Spacing="3">
         <MudItem xs="12" sm="6" md="3">
-            <MudPaper Class="sf-stat-card sf-stat-card--primary" Elevation="0" role="region" aria-label="Total jobs">
+            <MudPaper Class="sf-stat-card sf-stat-card--primary" Elevation="0" role="region" aria-label="@Localizer["Dashboard.Stat.TotalJobs"]">
                 <div class="sf-stat-card__body">
                     <div class="sf-stat-card__header">
-                        <span class="sf-stat-card__label">Total jobs</span>
+                        <span class="sf-stat-card__label">@Localizer["Dashboard.Stat.TotalJobs"]</span>
                         <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Assessment" Size="Size.Small" /></span>
                     </div>
                     <span class="sf-stat-card__value">@_statistics.Personal.TotalJobs</span>
                     <div class="sf-stat-card__meta">
-                        <span>All time</span>
+                        <span>@Localizer["Dashboard.Stat.AllTime"]</span>
                     </div>
-                    <div class="sf-stat-card__recent">@_statistics.Personal.Last24HourJobs in the last 24 hours</div>
+                    <div class="sf-stat-card__recent">@Localizer["Dashboard.Stat.Last24Hours", _statistics.Personal.Last24HourJobs]</div>
                 </div>
             </MudPaper>
         </MudItem>
 
         <MudItem xs="12" sm="6" md="3">
-            <MudPaper Class="sf-stat-card sf-stat-card--warning" Elevation="0" role="region" aria-label="In progress">
+            <MudPaper Class="sf-stat-card sf-stat-card--warning" Elevation="0" role="region" aria-label="@Localizer["Dashboard.Stat.InProgress"]">
                 <div class="sf-stat-card__body">
                     <div class="sf-stat-card__header">
-                        <span class="sf-stat-card__label">In progress</span>
+                        <span class="sf-stat-card__label">@Localizer["Dashboard.Stat.InProgress"]</span>
                         <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.AccessTime" Size="Size.Small" /></span>
                     </div>
                     <span class="sf-stat-card__value">@_statistics.Personal.InProgressJobs</span>
-                    <div class="sf-stat-card__meta">Queued or currently processing</div>
-                    <div class="sf-stat-card__recent">@_statistics.Personal.InProgressLast24 in the last 24 hours</div>
+                    <div class="sf-stat-card__meta">@Localizer["Dashboard.Stat.QueuedOrProcessing"]</div>
+                    <div class="sf-stat-card__recent">@Localizer["Dashboard.Stat.Last24Hours", _statistics.Personal.InProgressLast24]</div>
                 </div>
             </MudPaper>
         </MudItem>
 
         <MudItem xs="12" sm="6" md="3">
-            <MudPaper Class="sf-stat-card sf-stat-card--success" Elevation="0" role="region" aria-label="Ready">
+            <MudPaper Class="sf-stat-card sf-stat-card--success" Elevation="0" role="region" aria-label="@Localizer["Dashboard.Stat.Ready"]">
                 <div class="sf-stat-card__body">
                     <div class="sf-stat-card__header">
-                        <span class="sf-stat-card__label">Ready</span>
+                        <span class="sf-stat-card__label">@Localizer["Dashboard.Stat.Ready"]</span>
                         <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.CheckCircle" Size="Size.Small" /></span>
                     </div>
                     <span class="sf-stat-card__value">@_statistics.Personal.ReadyJobs</span>
-                    <div class="sf-stat-card__meta">Successfully signed artifacts</div>
-                    <div class="sf-stat-card__recent">@_statistics.Personal.ReadyLast24 in the last 24 hours</div>
+                    <div class="sf-stat-card__meta">@Localizer["Dashboard.Stat.SuccessfullySigned"]</div>
+                    <div class="sf-stat-card__recent">@Localizer["Dashboard.Stat.Last24Hours", _statistics.Personal.ReadyLast24]</div>
                 </div>
             </MudPaper>
         </MudItem>
 
         <MudItem xs="12" sm="6" md="3">
-            <MudPaper Class="sf-stat-card sf-stat-card--error" Elevation="0" role="region" aria-label="Failed">
+            <MudPaper Class="sf-stat-card sf-stat-card--error" Elevation="0" role="region" aria-label="@Localizer["Dashboard.Stat.Failed"]">
                 <div class="sf-stat-card__body">
                     <div class="sf-stat-card__header">
-                        <span class="sf-stat-card__label">Failed</span>
+                        <span class="sf-stat-card__label">@Localizer["Dashboard.Stat.Failed"]</span>
                         <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Error" Size="Size.Small" /></span>
                     </div>
                     <span class="sf-stat-card__value">@_statistics.Personal.FailedJobs</span>
-                    <div class="sf-stat-card__meta">Jobs that require attention</div>
-                    <div class="sf-stat-card__recent">@_statistics.Personal.FailedLast24 in the last 24 hours</div>
+                    <div class="sf-stat-card__meta">@Localizer["Dashboard.Stat.RequireAttention"]</div>
+                    <div class="sf-stat-card__recent">@Localizer["Dashboard.Stat.Last24Hours", _statistics.Personal.FailedLast24]</div>
                 </div>
             </MudPaper>
         </MudItem>
 
         <MudItem xs="12" sm="6" md="3">
-            <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" role="region" aria-label="Expired">
+            <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" role="region" aria-label="@Localizer["Dashboard.Stat.Expired"]">
                 <div class="sf-stat-card__body">
                     <div class="sf-stat-card__header">
-                        <span class="sf-stat-card__label">Expired</span>
+                        <span class="sf-stat-card__label">@Localizer["Dashboard.Stat.Expired"]</span>
                         <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Cancel" Size="Size.Small" /></span>
                     </div>
                     <span class="sf-stat-card__value">@_statistics.Personal.ExpiredCancelledJobs</span>
-                    <div class="sf-stat-card__meta" title="Cancelled, rejected, or expired jobs">Cancelled, rejected, expired</div>
-                    <div class="sf-stat-card__recent">@_statistics.Personal.ExpiredLast24 in the last 24 hours</div>
+                    <div class="sf-stat-card__meta" title="@Localizer["Dashboard.Stat.CancelledRejectedExpiredTitle"]">@Localizer["Dashboard.Stat.CancelledRejectedExpired"]</div>
+                    <div class="sf-stat-card__recent">@Localizer["Dashboard.Stat.Last24Hours", _statistics.Personal.ExpiredLast24]</div>
                 </div>
             </MudPaper>
         </MudItem>
@@ -117,79 +119,79 @@ else
     {
         <div class="sf-dashboard-section-header">
             <div>
-                <div class="sf-dashboard-section-header__title">System overview</div>
+                <div class="sf-dashboard-section-header__title">@Localizer["Dashboard.SystemOverview"]</div>
             </div>
         </div>
 
         <MudGrid Class="sf-stat-grid" Spacing="3">
             <MudItem xs="12" sm="6" md="3">
-                <MudPaper Class="sf-stat-card sf-stat-card--primary" Elevation="0" role="region" aria-label="All users — Total jobs">
+                <MudPaper Class="sf-stat-card sf-stat-card--primary" Elevation="0" role="region" aria-label="@Localizer["Dashboard.Stat.AllUsers", Localizer["Dashboard.Stat.TotalJobs"]]">
                     <div class="sf-stat-card__body">
                         <div class="sf-stat-card__header">
-                            <span class="sf-stat-card__label">Total jobs</span>
+                            <span class="sf-stat-card__label">@Localizer["Dashboard.Stat.TotalJobs"]</span>
                             <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Assessment" Size="Size.Small" /></span>
                         </div>
                         <span class="sf-stat-card__value">@_statistics.SystemWide.TotalJobs</span>
                         <div class="sf-stat-card__meta">
-                            <span>All time</span>
+                            <span>@Localizer["Dashboard.Stat.AllTime"]</span>
                         </div>
-                        <div class="sf-stat-card__recent">@_statistics.SystemWide.Last24HourJobs in the last 24 hours</div>
+                        <div class="sf-stat-card__recent">@Localizer["Dashboard.Stat.Last24Hours", _statistics.SystemWide.Last24HourJobs]</div>
                     </div>
                 </MudPaper>
             </MudItem>
 
             <MudItem xs="12" sm="6" md="3">
-                <MudPaper Class="sf-stat-card sf-stat-card--warning" Elevation="0" role="region" aria-label="All users — In progress">
+                <MudPaper Class="sf-stat-card sf-stat-card--warning" Elevation="0" role="region" aria-label="@Localizer["Dashboard.Stat.AllUsers", Localizer["Dashboard.Stat.InProgress"]]">
                     <div class="sf-stat-card__body">
                         <div class="sf-stat-card__header">
-                            <span class="sf-stat-card__label">In progress</span>
+                            <span class="sf-stat-card__label">@Localizer["Dashboard.Stat.InProgress"]</span>
                             <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.AccessTime" Size="Size.Small" /></span>
                         </div>
                         <span class="sf-stat-card__value">@_statistics.SystemWide.InProgressJobs</span>
-                        <div class="sf-stat-card__meta">Queued or currently processing</div>
-                        <div class="sf-stat-card__recent">@_statistics.SystemWide.InProgressLast24 in the last 24 hours</div>
+                        <div class="sf-stat-card__meta">@Localizer["Dashboard.Stat.QueuedOrProcessing"]</div>
+                        <div class="sf-stat-card__recent">@Localizer["Dashboard.Stat.Last24Hours", _statistics.SystemWide.InProgressLast24]</div>
                     </div>
                 </MudPaper>
             </MudItem>
 
             <MudItem xs="12" sm="6" md="3">
-                <MudPaper Class="sf-stat-card sf-stat-card--success" Elevation="0" role="region" aria-label="All users — Ready">
+                <MudPaper Class="sf-stat-card sf-stat-card--success" Elevation="0" role="region" aria-label="@Localizer["Dashboard.Stat.AllUsers", Localizer["Dashboard.Stat.Ready"]]">
                     <div class="sf-stat-card__body">
                         <div class="sf-stat-card__header">
-                            <span class="sf-stat-card__label">Ready</span>
+                            <span class="sf-stat-card__label">@Localizer["Dashboard.Stat.Ready"]</span>
                             <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.CheckCircle" Size="Size.Small" /></span>
                         </div>
                         <span class="sf-stat-card__value">@_statistics.SystemWide.ReadyJobs</span>
-                        <div class="sf-stat-card__meta">Ready-for-download artifacts</div>
-                        <div class="sf-stat-card__recent">@_statistics.SystemWide.ReadyLast24 in the last 24 hours</div>
+                        <div class="sf-stat-card__meta">@Localizer["Dashboard.Stat.ReadyForDownload"]</div>
+                        <div class="sf-stat-card__recent">@Localizer["Dashboard.Stat.Last24Hours", _statistics.SystemWide.ReadyLast24]</div>
                     </div>
                 </MudPaper>
             </MudItem>
 
             <MudItem xs="12" sm="6" md="3">
-                <MudPaper Class="sf-stat-card sf-stat-card--error" Elevation="0" role="region" aria-label="All users — Failed">
+                <MudPaper Class="sf-stat-card sf-stat-card--error" Elevation="0" role="region" aria-label="@Localizer["Dashboard.Stat.AllUsers", Localizer["Dashboard.Stat.Failed"]]">
                     <div class="sf-stat-card__body">
                         <div class="sf-stat-card__header">
-                            <span class="sf-stat-card__label">Failed</span>
+                            <span class="sf-stat-card__label">@Localizer["Dashboard.Stat.Failed"]</span>
                             <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Error" Size="Size.Small" /></span>
                         </div>
                         <span class="sf-stat-card__value">@_statistics.SystemWide.FailedJobs</span>
-                        <div class="sf-stat-card__meta">Failed or awaiting admin action</div>
-                        <div class="sf-stat-card__recent">@_statistics.SystemWide.FailedLast24 in the last 24 hours</div>
+                        <div class="sf-stat-card__meta">@Localizer["Dashboard.Stat.FailedOrAwaitingAdmin"]</div>
+                        <div class="sf-stat-card__recent">@Localizer["Dashboard.Stat.Last24Hours", _statistics.SystemWide.FailedLast24]</div>
                     </div>
                 </MudPaper>
             </MudItem>
 
             <MudItem xs="12" sm="6" md="3">
-                <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" role="region" aria-label="All users — Expired">
+                <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" role="region" aria-label="@Localizer["Dashboard.Stat.AllUsers", Localizer["Dashboard.Stat.Expired"]]">
                     <div class="sf-stat-card__body">
                         <div class="sf-stat-card__header">
-                            <span class="sf-stat-card__label">Expired</span>
+                            <span class="sf-stat-card__label">@Localizer["Dashboard.Stat.Expired"]</span>
                             <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Cancel" Size="Size.Small" /></span>
                         </div>
                         <span class="sf-stat-card__value">@_statistics.SystemWide.ExpiredCancelledJobs</span>
-                        <div class="sf-stat-card__meta" title="Cancelled, rejected, or expired jobs">Cancelled, rejected, expired</div>
-                        <div class="sf-stat-card__recent">@_statistics.SystemWide.ExpiredLast24 in the last 24 hours</div>
+                        <div class="sf-stat-card__meta" title="@Localizer["Dashboard.Stat.CancelledRejectedExpiredTitle"]">@Localizer["Dashboard.Stat.CancelledRejectedExpired"]</div>
+                        <div class="sf-stat-card__recent">@Localizer["Dashboard.Stat.Last24Hours", _statistics.SystemWide.ExpiredLast24]</div>
                     </div>
                 </MudPaper>
             </MudItem>
@@ -197,12 +199,12 @@ else
 
         @if (_health is not null)
         {
-            <MudPaper Class="sf-dashboard-token-card pa-5" Elevation="0" role="region" aria-label="System health">
+            <MudPaper Class="sf-dashboard-token-card pa-5" Elevation="0" role="region" aria-label="@Localizer["Dashboard.SystemHealth"]">
                 <div class="d-flex justify-space-between align-center gap-3">
                     <div class="sf-dashboard-token-card__status">
                         <span class="sf-stat-card__icon"><MudIcon Icon="@HealthIcon" Size="Size.Small" /></span>
                         <div>
-                            <MudText Typo="Typo.subtitle1">System health</MudText>
+                            <MudText Typo="Typo.subtitle1">@Localizer["Dashboard.SystemHealth"]</MudText>
                             <MudText Typo="Typo.body2" Class="mud-text-secondary">@HealthDetail</MudText>
                         </div>
                     </div>
@@ -210,10 +212,10 @@ else
                 </div>
                 <div class="sf-dashboard-token-card__footer">
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                        Last checked @DisplayTimeZone.Format(_health.CheckedAtUtc, "HH:mm:ss")
+                        @Localizer["Dashboard.Health.LastChecked", DisplayTimeZone.Format(_health.CheckedAtUtc, "HH:mm:ss")]
                     </MudText>
                     <MudButton Href="/admin/health" Variant="Variant.Text" Color="Color.Primary" EndIcon="@Icons.Material.Filled.ArrowForward">
-                        Open health
+                        @Localizer["Dashboard.Health.Open"]
                     </MudButton>
                 </div>
             </MudPaper>
@@ -250,10 +252,10 @@ else
 
     private string HealthLabel => HealthLevel switch
     {
-        null => "Not reported",
-        HealthStatus.Healthy => "Healthy",
-        HealthStatus.Degraded => "Warning",
-        _ => "Unhealthy"
+        null => Localizer["Dashboard.Health.NotReported"].Value,
+        HealthStatus.Healthy => Localizer["Dashboard.Health.Healthy"].Value,
+        HealthStatus.Degraded => Localizer["Dashboard.Health.Warning"].Value,
+        _ => Localizer["Dashboard.Health.Unhealthy"].Value
     };
 
     private Color HealthColor => HealthLevel switch
@@ -277,23 +279,25 @@ else
         get
         {
             if (_health is null)
-                return "No health snapshot yet.";
+                return Localizer["Dashboard.Health.NoSnapshot"].Value;
             if (HealthLevel is null)
-                return "No health checks reported.";
+                return Localizer["Dashboard.Health.NoChecks"].Value;
 
             var attention = _health.Report.Entries.Values
                 .Count(entry => entry.Status != HealthStatus.Healthy);
 
             return attention == 0
-                ? "All checks passing."
-                : $"{attention} {(attention == 1 ? "check needs" : "checks need")} attention.";
+                ? Localizer["Dashboard.Health.AllPassing"].Value
+                : Localizer[
+                    attention == 1 ? "Dashboard.Health.AttentionOne" : "Dashboard.Health.AttentionMany",
+                    attention].Value;
         }
     }
 
     protected override async Task OnInitializedAsync()
     {
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
-        DisplayName = authState.User.Identity?.Name ?? "User";
+        DisplayName = authState.User.Identity?.Name ?? Localizer["Common.User"].Value;
         IsAdmin = authState.User.HasClaim(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue);
         _userId = ParseUserId(authState.User);
 

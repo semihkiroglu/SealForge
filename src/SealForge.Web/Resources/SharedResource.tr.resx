@@ -603,4 +603,346 @@
   <data name="Session.ActionFailed" xml:space="preserve">
     <value>Oturum işlemi tamamlanamadı. Lütfen tekrar deneyin.</value>
   </data>
+  <data name="Home.Loading" xml:space="preserve">
+    <value>SealForge yükleniyor...</value>
+  </data>
+  <data name="Dashboard.PageTitle" xml:space="preserve">
+    <value>Kontrol Paneli — SealForge</value>
+  </data>
+  <data name="Dashboard.Welcome" xml:space="preserve">
+    <value>Hoş geldiniz, {0}</value>
+  </data>
+  <data name="Dashboard.Subtitle" xml:space="preserve">
+    <value>İmzalama etkinliğini ve platform durumunu tek bakışta izleyin.</value>
+  </data>
+  <data name="Dashboard.StatisticsUnavailable" xml:space="preserve">
+    <value>Panel istatistikleri şu anda kullanılamıyor. Lütfen daha sonra tekrar deneyin.</value>
+  </data>
+  <data name="Dashboard.PersonalTitle" xml:space="preserve">
+    <value>İmzalama etkinliğiniz</value>
+  </data>
+  <data name="Dashboard.Stat.TotalJobs" xml:space="preserve">
+    <value>Toplam iş</value>
+  </data>
+  <data name="Dashboard.Stat.InProgress" xml:space="preserve">
+    <value>Devam eden</value>
+  </data>
+  <data name="Dashboard.Stat.Ready" xml:space="preserve">
+    <value>Hazır</value>
+  </data>
+  <data name="Dashboard.Stat.Failed" xml:space="preserve">
+    <value>Başarısız</value>
+  </data>
+  <data name="Dashboard.Stat.Expired" xml:space="preserve">
+    <value>Süresi dolmuş</value>
+  </data>
+  <data name="Dashboard.Stat.AllUsers" xml:space="preserve">
+    <value>Tüm kullanıcılar — {0}</value>
+  </data>
+  <data name="Dashboard.Stat.AllTime" xml:space="preserve">
+    <value>Tüm zamanlar</value>
+  </data>
+  <data name="Dashboard.Stat.Last24Hours" xml:space="preserve">
+    <value>Son 24 saatte {0}</value>
+  </data>
+  <data name="Dashboard.Stat.QueuedOrProcessing" xml:space="preserve">
+    <value>Sırada veya işleniyor</value>
+  </data>
+  <data name="Dashboard.Stat.SuccessfullySigned" xml:space="preserve">
+    <value>Başarıyla imzalanan artefaktlar</value>
+  </data>
+  <data name="Dashboard.Stat.RequireAttention" xml:space="preserve">
+    <value>İlgi gerektiren işler</value>
+  </data>
+  <data name="Dashboard.Stat.CancelledRejectedExpired" xml:space="preserve">
+    <value>İptal edilen, reddedilen, süresi dolan</value>
+  </data>
+  <data name="Dashboard.Stat.CancelledRejectedExpiredTitle" xml:space="preserve">
+    <value>İptal edilen, reddedilen veya süresi dolan işler</value>
+  </data>
+  <data name="Dashboard.Stat.ReadyForDownload" xml:space="preserve">
+    <value>İndirmeye hazır artefaktlar</value>
+  </data>
+  <data name="Dashboard.Stat.FailedOrAwaitingAdmin" xml:space="preserve">
+    <value>Başarısız veya yönetici işlemi bekleyen</value>
+  </data>
+  <data name="Dashboard.SystemOverview" xml:space="preserve">
+    <value>Sistem genel bakışı</value>
+  </data>
+  <data name="Dashboard.SystemHealth" xml:space="preserve">
+    <value>Sistem durumu</value>
+  </data>
+  <data name="Dashboard.Health.LastChecked" xml:space="preserve">
+    <value>Son kontrol {0}</value>
+  </data>
+  <data name="Dashboard.Health.Open" xml:space="preserve">
+    <value>Durumu aç</value>
+  </data>
+  <data name="Dashboard.Health.NotReported" xml:space="preserve">
+    <value>Bildirilmedi</value>
+  </data>
+  <data name="Dashboard.Health.Healthy" xml:space="preserve">
+    <value>Sağlıklı</value>
+  </data>
+  <data name="Dashboard.Health.Warning" xml:space="preserve">
+    <value>Uyarı</value>
+  </data>
+  <data name="Dashboard.Health.Unhealthy" xml:space="preserve">
+    <value>Sağlıksız</value>
+  </data>
+  <data name="Dashboard.Health.NoSnapshot" xml:space="preserve">
+    <value>Henüz sistem durumu anlık görüntüsü yok.</value>
+  </data>
+  <data name="Dashboard.Health.NoChecks" xml:space="preserve">
+    <value>Bildirilen sistem durumu kontrolü yok.</value>
+  </data>
+  <data name="Dashboard.Health.AllPassing" xml:space="preserve">
+    <value>Tüm kontroller geçiyor.</value>
+  </data>
+  <data name="Dashboard.Health.AttentionOne" xml:space="preserve">
+    <value>{0} kontrol ilgi gerektiriyor.</value>
+  </data>
+  <data name="Dashboard.Health.AttentionMany" xml:space="preserve">
+    <value>{0} kontrol ilgi gerektiriyor.</value>
+  </data>
+  <data name="Profile.PageTitle" xml:space="preserve">
+    <value>Profil — SealForge</value>
+  </data>
+  <data name="Profile.Title" xml:space="preserve">
+    <value>Profil</value>
+  </data>
+  <data name="Profile.Description" xml:space="preserve">
+    <value>Hesap bilgilerinizi inceleyin ve kimlik doğrulama ayarlarını yönetin.</value>
+  </data>
+  <data name="Profile.LoadFailed" xml:space="preserve">
+    <value>Geçerli hesap yüklenemedi. Lütfen yeniden oturum açın.</value>
+  </data>
+  <data name="Profile.DisplayName" xml:space="preserve">
+    <value>Görünen Ad</value>
+  </data>
+  <data name="Profile.Username" xml:space="preserve">
+    <value>Kullanıcı Adı</value>
+  </data>
+  <data name="Profile.AuthRealm" xml:space="preserve">
+    <value>Kimlik doğrulama bölgesi</value>
+  </data>
+  <data name="Profile.ChangePassword" xml:space="preserve">
+    <value>Parolayı Değiştir</value>
+  </data>
+  <data name="Profile.PasswordHint" xml:space="preserve">
+    <value>En az {0} karakter kullanın. Parolanızı değiştirmek mevcut oturumları kapatır.</value>
+  </data>
+  <data name="Profile.ExternalPassword" xml:space="preserve">
+    <value>Bu hesap için parola değişiklikleri harici kimlik doğrulama sağlayıcınız tarafından yönetilir.</value>
+  </data>
+  <data name="Profile.CurrentPasswordLabel" xml:space="preserve">
+    <value>Mevcut parola *</value>
+  </data>
+  <data name="Profile.NewPasswordLabel" xml:space="preserve">
+    <value>Yeni parola *</value>
+  </data>
+  <data name="Profile.ConfirmPasswordLabel" xml:space="preserve">
+    <value>Yeni parolayı doğrula *</value>
+  </data>
+  <data name="Profile.Changing" xml:space="preserve">
+    <value>Değiştiriliyor...</value>
+  </data>
+  <data name="Profile.Validation.CurrentRequired" xml:space="preserve">
+    <value>Mevcut parola gerekli.</value>
+  </data>
+  <data name="Profile.Validation.PasswordMismatch" xml:space="preserve">
+    <value>Parolalar eşleşmiyor.</value>
+  </data>
+  <data name="Profile.Errors.ChangeFailed" xml:space="preserve">
+    <value>Parola değişikliği başarısız oldu.</value>
+  </data>
+  <data name="Profile.Errors.ChangeFailedDetail" xml:space="preserve">
+    <value>Parola değişikliği başarısız oldu: {0}</value>
+  </data>
+  <data name="Profile.Success.Detail" xml:space="preserve">
+    <value>Parola başarıyla değiştirildi. Bu oturumu yenilemek için {0} düğmesini kullanıp yeniden oturum açın.</value>
+  </data>
+  <data name="Profile.Success.Snackbar" xml:space="preserve">
+    <value>Parola başarıyla değiştirildi.</value>
+  </data>
+  <data name="Notifications.PageTitle" xml:space="preserve">
+    <value>Bildirimler — SealForge</value>
+  </data>
+  <data name="Notifications.Title" xml:space="preserve">
+    <value>Bildirimler</value>
+  </data>
+  <data name="Notifications.Description" xml:space="preserve">
+    <value>Okunmuş ve okunmamış bildirimler, en yeniler önce.</value>
+  </data>
+  <data name="Notifications.Delete.Selected" xml:space="preserve">
+    <value>Seçilenleri sil</value>
+  </data>
+  <data name="Notifications.Delete.Filtered" xml:space="preserve">
+    <value>Filtrelenenleri sil</value>
+  </data>
+  <data name="Notifications.Delete.All" xml:space="preserve">
+    <value>Tümünü sil</value>
+  </data>
+  <data name="Notifications.Filter.Button" xml:space="preserve">
+    <value>Filtrele</value>
+  </data>
+  <data name="Notifications.Filter.WithCount" xml:space="preserve">
+    <value>Filtrele ({0})</value>
+  </data>
+  <data name="Notifications.MarkAllRead" xml:space="preserve">
+    <value>Tümünü okundu olarak işaretle</value>
+  </data>
+  <data name="Notifications.Search.Placeholder" xml:space="preserve">
+    <value>Bildirim mesajı</value>
+  </data>
+  <data name="Notifications.Filter.ReadStatus" xml:space="preserve">
+    <value>Okuma durumu</value>
+  </data>
+  <data name="Notifications.Filter.AllStatuses" xml:space="preserve">
+    <value>Tüm durumlar</value>
+  </data>
+  <data name="Notifications.Delete.Warning.Selected" xml:space="preserve">
+    <value>Yalnızca seçtiğiniz {0} bildirim silinecek. Elle seçimde filtre yok sayılır.</value>
+  </data>
+  <data name="Notifications.Delete.Warning.Filtered" xml:space="preserve">
+    <value>Geçerli filtreyle eşleşen {0} bildirimin tümü silinecek.</value>
+  </data>
+  <data name="Notifications.Delete.Warning.All" xml:space="preserve">
+    <value>{0} bildirimin tümü silinecek.</value>
+  </data>
+  <data name="Notifications.Column.Notification" xml:space="preserve">
+    <value>Bildirim</value>
+  </data>
+  <data name="Notifications.Column.Audience" xml:space="preserve">
+    <value>Hedef kitle</value>
+  </data>
+  <data name="Notifications.Column.Time" xml:space="preserve">
+    <value>Zaman</value>
+  </data>
+  <data name="Notifications.SelectAria" xml:space="preserve">
+    <value>{0} öğesini seç</value>
+  </data>
+  <data name="Notifications.Loading" xml:space="preserve">
+    <value>Bildirimler yükleniyor…</value>
+  </data>
+  <data name="Notifications.LoadFailed" xml:space="preserve">
+    <value>Bildirimler yüklenemedi. Tekrar denemek için sayfayı yenileyin.</value>
+  </data>
+  <data name="Notifications.Empty.Filtered" xml:space="preserve">
+    <value>Seçili filtrelerle eşleşen bildirim yok.</value>
+  </data>
+  <data name="Notifications.Empty.None" xml:space="preserve">
+    <value>Henüz bildirim yok.</value>
+  </data>
+  <data name="Notifications.MarkUnread" xml:space="preserve">
+    <value>Okunmadı olarak işaretle</value>
+  </data>
+  <data name="Notifications.MarkRead" xml:space="preserve">
+    <value>Okundu olarak işaretle</value>
+  </data>
+  <data name="Notifications.Errors.Refresh" xml:space="preserve">
+    <value>Bildirimler yenilenemedi. Tekrar deneyin.</value>
+  </data>
+  <data name="Notifications.Errors.MarkAllRead" xml:space="preserve">
+    <value>Bildirimler güncellenemedi. Tekrar deneyin.</value>
+  </data>
+  <data name="Notifications.Errors.Delete" xml:space="preserve">
+    <value>Bildirimler silinemedi. Tekrar deneyin.</value>
+  </data>
+  <data name="Notifications.Errors.Update" xml:space="preserve">
+    <value>Bildirim güncellenemedi. Tekrar deneyin.</value>
+  </data>
+  <data name="Notifications.Validation.FromNonexistent" xml:space="preserve">
+    <value>{0} saat diliminde başlangıç tarihi var olmayan bir yerel saate denk geliyor.</value>
+  </data>
+  <data name="Notifications.Validation.ToOutOfRange" xml:space="preserve">
+    <value>Bitiş tarihi aralık dışında.</value>
+  </data>
+  <data name="Notifications.Validation.ToNonexistent" xml:space="preserve">
+    <value>{0} saat diliminde bitiş tarihi var olmayan bir yerel saate denk geliyor.</value>
+  </data>
+  <data name="Notifications.Validation.RangeOrder" xml:space="preserve">
+    <value>Başlangıç tarihi bitiş tarihinden sonra olamaz.</value>
+  </data>
+  <data name="Common.Cancel" xml:space="preserve">
+    <value>İptal</value>
+  </data>
+  <data name="Common.Refresh" xml:space="preserve">
+    <value>Yenile</value>
+  </data>
+  <data name="Common.Delete" xml:space="preserve">
+    <value>Sil</value>
+  </data>
+  <data name="Common.Search" xml:space="preserve">
+    <value>Ara</value>
+  </data>
+  <data name="Common.Clear" xml:space="preserve">
+    <value>Temizle</value>
+  </data>
+  <data name="Common.From" xml:space="preserve">
+    <value>Başlangıç</value>
+  </data>
+  <data name="Common.To" xml:space="preserve">
+    <value>Bitiş</value>
+  </data>
+  <data name="Common.Select" xml:space="preserve">
+    <value>Seç</value>
+  </data>
+  <data name="Common.Status" xml:space="preserve">
+    <value>Durum</value>
+  </data>
+  <data name="Common.Actions" xml:space="preserve">
+    <value>İşlemler</value>
+  </data>
+  <data name="Common.Read" xml:space="preserve">
+    <value>Okundu</value>
+  </data>
+  <data name="Common.Unread" xml:space="preserve">
+    <value>Okunmamış</value>
+  </data>
+  <data name="Common.Resolved" xml:space="preserve">
+    <value>Çözüldü</value>
+  </data>
+  <data name="Common.Admin" xml:space="preserve">
+    <value>Yönetici</value>
+  </data>
+  <data name="Common.User" xml:space="preserve">
+    <value>Kullanıcı</value>
+  </data>
+  <data name="Session.RefreshMfaAction" xml:space="preserve">
+    <value>MFA doğrulamanızı yenileme</value>
+  </data>
+  <data name="Mfa.Reverify.Title" xml:space="preserve">
+    <value>MFA doğrulaması</value>
+  </data>
+  <data name="Mfa.Reverify.Close" xml:space="preserve">
+    <value>MFA doğrulama penceresini kapat</value>
+  </data>
+  <data name="Mfa.Reverify.Instruction" xml:space="preserve">
+    <value>Devam etmek için 6 haneli TOTP kodunu girin: {0}.</value>
+  </data>
+  <data name="Mfa.Reverify.InvalidAttempts" xml:space="preserve">
+    <value>Geçersiz denemeler: {0}/{1}</value>
+  </data>
+  <data name="Mfa.Reverify.Verifying" xml:space="preserve">
+    <value>Doğrulanıyor...</value>
+  </data>
+  <data name="Mfa.Reverify.Verify" xml:space="preserve">
+    <value>Doğrula</value>
+  </data>
+  <data name="Mfa.Reverify.DefaultAction" xml:space="preserve">
+    <value>bu işlem</value>
+  </data>
+  <data name="Mfa.Reverify.Error" xml:space="preserve">
+    <value>MFA şu anda doğrulanamıyor. Lütfen tekrar deneyin.</value>
+  </data>
+  <data name="Routes.UnauthorizedTitle" xml:space="preserve">
+    <value>Yetkisiz Erişim</value>
+  </data>
+  <data name="Routes.UnauthorizedDetail" xml:space="preserve">
+    <value>Bu sayfayı görüntüleme izniniz yok veya oturumunuz sona erdi. Lütfen tekrar oturum açın.</value>
+  </data>
+  <data name="Routes.SignInAgain" xml:space="preserve">
+    <value>Tekrar Oturum Aç</value>
+  </data>
 </root>

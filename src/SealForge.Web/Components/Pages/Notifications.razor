@@ -1,5 +1,6 @@
 @page "/notifications"
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.Extensions.Localization
 @using SealForge.Application
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
@@ -8,12 +9,13 @@
 @inject DisplayTimeZoneFormatter DisplayTimeZone
 @inject NavigationManager Navigation
 @inject ILogger<Notifications> Logger
+@inject IStringLocalizer<SharedResource> Localizer
 
-<PageTitle>Notifications — SealForge</PageTitle>
-<MudText Typo="Typo.h4" GutterBottom="true">Notifications</MudText>
+<PageTitle>@Localizer["Notifications.PageTitle"]</PageTitle>
+<MudText Typo="Typo.h4" GutterBottom="true">@Localizer["Notifications.Title"]</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
     <MudText Typo="Typo.body2" Class="mud-text-secondary">
-        Read and unread notifications, newest first.
+        @Localizer["Notifications.Description"]
     </MudText>
     <div class="d-flex flex-wrap align-center gap-2">
         @if (_deleteArmed)
@@ -26,7 +28,7 @@
                        OnClick="DeleteAsync">@DeleteButtonText</MudButton>
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        Disabled="@_busy"
-                       OnClick="CancelDelete">Cancel</MudButton>
+                       OnClick="CancelDelete">@Localizer["Common.Cancel"]</MudButton>
         }
         else
         {
@@ -39,15 +41,15 @@
             <MudButton Variant="Variant.Outlined" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.Refresh"
                        Disabled="@_busy"
-                       OnClick="RefreshAsync">Refresh</MudButton>
+                       OnClick="RefreshAsync">@Localizer["Common.Refresh"]</MudButton>
             <MudButton Variant="Variant.Outlined" Color="Color.Error"
                        StartIcon="@Icons.Material.Filled.Delete"
                        Disabled="@_busy"
-                       OnClick="ArmDelete">Delete</MudButton>
+                       OnClick="ArmDelete">@Localizer["Common.Delete"]</MudButton>
             <MudButton Variant="Variant.Filled" Color="Color.Primary"
                        StartIcon="@Icons.Material.Filled.DoneAll"
                        Disabled="@_busy"
-                       OnClick="MarkAllReadAsync">Mark all as read</MudButton>
+                       OnClick="MarkAllReadAsync">@Localizer["Notifications.MarkAllRead"]</MudButton>
         }
     </div>
 </div>
@@ -57,23 +59,23 @@
     <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">
             <MudTextField T="string" @bind-Value="_searchText" @bind-Value:after="ReloadFirstPageAsync"
-                          Immediate="true" Label="Search" Placeholder="Notification message"
+                          Immediate="true" Label="@Localizer["Common.Search"]" Placeholder="@Localizer["Notifications.Search.Placeholder"]"
                           Variant="Variant.Outlined" Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "notification-search" }' />
             <MudSelect T="string" @bind-Value="_readStateFilter" @bind-Value:after="ReloadFirstPageAsync"
-                       Label="Read status" Variant="Variant.Outlined" Class="sf-filter-field--sm">
-                <MudSelectItem Value="@ReadFilterAll">All statuses</MudSelectItem>
-                <MudSelectItem Value="@ReadFilterUnread">Unread</MudSelectItem>
-                <MudSelectItem Value="@ReadFilterRead">Read</MudSelectItem>
+                       Label="@Localizer["Notifications.Filter.ReadStatus"]" Variant="Variant.Outlined" Class="sf-filter-field--sm">
+                <MudSelectItem Value="@ReadFilterAll">@Localizer["Notifications.Filter.AllStatuses"]</MudSelectItem>
+                <MudSelectItem Value="@ReadFilterUnread">@Localizer["Common.Unread"]</MudSelectItem>
+                <MudSelectItem Value="@ReadFilterRead">@Localizer["Common.Read"]</MudSelectItem>
             </MudSelect>
             <MudDatePicker @bind-Date="_fromDate" @bind-Date:after="ReloadFirstPageAsync"
-                           Variant="Variant.Outlined" Label="From" Class="sf-filter-field--sm" />
+                           Variant="Variant.Outlined" Label="@Localizer["Common.From"]" Class="sf-filter-field--sm" />
             <MudDatePicker @bind-Date="_toDate" @bind-Date:after="ReloadFirstPageAsync"
-                           Variant="Variant.Outlined" Label="To" Class="sf-filter-field--sm" />
+                           Variant="Variant.Outlined" Label="@Localizer["Common.To"]" Class="sf-filter-field--sm" />
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.ClearAll"
                        OnClick="ClearFiltersAsync" Class="sf-filter-bar__clear">
-                Clear
+                @Localizer["Common.Clear"]
             </MudButton>
         </div>
     </MudPaper>
@@ -99,71 +101,71 @@
     <HeaderContent>
         @if (_deleteArmed)
         {
-            <MudTh Class="sf-table-select-cell">Select</MudTh>
+            <MudTh Class="sf-table-select-cell">@Localizer["Common.Select"]</MudTh>
         }
-        <MudTh>Notification</MudTh>
-        <MudTh>Audience</MudTh>
-        <MudTh>Time</MudTh>
-        <MudTh>Status</MudTh>
-        <MudTh Class="sf-table-actions-cell">Actions</MudTh>
+        <MudTh>@Localizer["Notifications.Column.Notification"]</MudTh>
+        <MudTh>@Localizer["Notifications.Column.Audience"]</MudTh>
+        <MudTh>@Localizer["Notifications.Column.Time"]</MudTh>
+        <MudTh>@Localizer["Common.Status"]</MudTh>
+        <MudTh Class="sf-table-actions-cell">@Localizer["Common.Actions"]</MudTh>
     </HeaderContent>
     <RowTemplate Context="notification">
         @if (_deleteArmed)
         {
-            <MudTd DataLabel="Select" Class="sf-table-select-cell">
+            <MudTd DataLabel="@Localizer["Common.Select"]" Class="sf-table-select-cell">
                 <MudCheckBox T="bool"
                              Value="@IsSelected(notification)"
                              ValueChanged="@(selected => SetSelected(notification, selected))"
                              Dense="true"
-                             aria-label="@($"Select {notification.Message}")" />
+                             aria-label="@Localizer["Notifications.SelectAria", notification.Message]" />
             </MudTd>
         }
-        <MudTd DataLabel="Notification">
+        <MudTd DataLabel="@Localizer["Notifications.Column.Notification"]">
             <div class="sf-notification-history__message">
                 @if (!notification.IsRead)
                 {
-                    <span class="sf-notification-unread-dot sf-notification-history__unread-dot" aria-label="Unread"></span>
+                    <span class="sf-notification-unread-dot sf-notification-history__unread-dot" aria-label="@Localizer["Common.Unread"]"></span>
                 }
                 <MudButton Variant="Variant.Text" Color="Color.Primary" Disabled="@_busy"
                            Class="@(notification.IsRead ? "sf-notification-history__link" : "sf-notification-history__link sf-notification-history__link--unread")"
                            OnClick="@(() => OpenAsync(notification))">@notification.Message</MudButton>
             </div>
         </MudTd>
-        <MudTd DataLabel="Audience">
+        <MudTd DataLabel="@Localizer["Notifications.Column.Audience"]">
             <MudChip T="string"
                      Color="@(notification.Source is NotificationSource.Health or NotificationSource.AdminJob ? Color.Warning : Color.Default)"
                      Size="Size.Small">
-                @(notification.Source is NotificationSource.Health or NotificationSource.AdminJob ? "Admin" : "User")
+                @(notification.Source is NotificationSource.Health or NotificationSource.AdminJob ? Localizer["Common.Admin"] : Localizer["Common.User"])
             </MudChip>
         </MudTd>
-        <MudTd DataLabel="Time">@DisplayTimeZone.Format(notification.Timestamp)</MudTd>
-        <MudTd DataLabel="Status">
-            <MudText Typo="Typo.body2">@(notification.IsRead ? "Read" : "Unread")</MudText>
+        <MudTd DataLabel="@Localizer["Notifications.Column.Time"]">@DisplayTimeZone.Format(notification.Timestamp)</MudTd>
+        <MudTd DataLabel="@Localizer["Common.Status"]">
+            <MudText Typo="Typo.body2">@(notification.IsRead ? Localizer["Common.Read"] : Localizer["Common.Unread"])</MudText>
             @if (notification.IsResolved)
             {
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Resolved</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">@Localizer["Common.Resolved"]</MudText>
             }
         </MudTd>
-        <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
+        <MudTd DataLabel="@Localizer["Common.Actions"]" Class="sf-table-actions-cell">
             @if (!_deleteArmed)
             {
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="@_busy"
                            OnClick="@(() => SetReadAsync(notification, !notification.IsRead))">
-                    @(notification.IsRead ? "Mark as unread" : "Mark as read")
+                    @(notification.IsRead ? Localizer["Notifications.MarkUnread"] : Localizer["Notifications.MarkRead"])
                 </MudButton>
             }
         </MudTd>
     </RowTemplate>
-    <LoadingContent><MudText Class="pa-4 mud-text-secondary">Loading notifications…</MudText></LoadingContent>
+    <LoadingContent><MudText Class="pa-4 mud-text-secondary">@Localizer["Notifications.Loading"]</MudText></LoadingContent>
     <NoRecordsContent>
         @if (_loadError)
         {
-            <MudAlert Severity="Severity.Error">Could not load notifications. Reload the page to try again.</MudAlert>
+            <MudAlert Severity="Severity.Error">@Localizer["Notifications.LoadFailed"]</MudAlert>
         }
         else
         {
             <MudText Class="pa-4 mud-text-secondary">
-                @(ActiveFilterCount > 0 ? "No notifications match the selected filters." : "No notifications yet.")
+                @(ActiveFilterCount > 0 ? Localizer["Notifications.Empty.Filtered"] : Localizer["Notifications.Empty.None"])
             </MudText>
         }
     </NoRecordsContent>
@@ -204,7 +206,9 @@
         _ => null
     };
 
-    private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
+    private string GetFilterButtonText() => ActiveFilterCount > 0
+        ? Localizer["Notifications.Filter.WithCount", ActiveFilterCount].Value
+        : Localizer["Notifications.Filter.Button"].Value;
 
     private bool FilterApplied => ActiveFilterCount > 0;
 
@@ -216,13 +220,17 @@
     }
 
     private string DeleteButtonText =>
-        _selectionTouched ? "Delete selected" : FilterApplied ? "Delete filtered" : "Delete all";
+        _selectionTouched
+            ? Localizer["Notifications.Delete.Selected"].Value
+            : FilterApplied
+                ? Localizer["Notifications.Delete.Filtered"].Value
+                : Localizer["Notifications.Delete.All"].Value;
 
     private string DeleteWarningText => _selectionTouched
-        ? $"Only the {_selectedIds.Count} notification(s) you select will be deleted. The filter is ignored for a manual selection."
+        ? Localizer["Notifications.Delete.Warning.Selected", _selectedIds.Count].Value
         : FilterApplied
-            ? $"All {_totalItems} notification(s) matching the current filter will be deleted."
-            : $"All {_totalItems} notification(s) will be deleted.";
+            ? Localizer["Notifications.Delete.Warning.Filtered", _totalItems].Value
+            : Localizer["Notifications.Delete.Warning.All", _totalItems].Value;
 
     private bool CanDelete => _selectionTouched ? _selectedIds.Count > 0 : !_loadError;
 
@@ -321,7 +329,7 @@
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Could not refresh notification history.");
-            _actionError = "Could not refresh notifications. Try again.";
+            _actionError = Localizer["Notifications.Errors.Refresh"].Value;
         }
         finally
         {
@@ -348,7 +356,7 @@
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Could not mark all notifications as read.");
-            _actionError = "Could not update the notifications. Try again.";
+            _actionError = Localizer["Notifications.Errors.MarkAllRead"].Value;
         }
         finally
         {
@@ -379,7 +387,7 @@
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Could not delete notifications.");
-            _actionError = "Could not delete the notifications. Try again.";
+            _actionError = Localizer["Notifications.Errors.Delete"].Value;
         }
         finally
         {
@@ -425,7 +433,7 @@
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Could not update notification read state.");
-            _actionError = "Could not update the notification. Try again.";
+            _actionError = Localizer["Notifications.Errors.Update"].Value;
         }
         finally
         {
@@ -456,7 +464,7 @@
             }
             catch (ArgumentException)
             {
-                _validationMessage = $"From date starts at a nonexistent local time in {DisplayTimeZone.CurrentTimeZone.Id}.";
+                _validationMessage = Localizer["Notifications.Validation.FromNonexistent", DisplayTimeZone.CurrentTimeZone.Id].Value;
                 return false;
             }
         }
@@ -466,7 +474,7 @@
             var to = DateOnly.FromDateTime(_toDate.Value);
             if (to == DateOnly.MaxValue)
             {
-                _validationMessage = "To date is out of range.";
+                _validationMessage = Localizer["Notifications.Validation.ToOutOfRange"].Value;
                 return false;
             }
 
@@ -478,14 +486,14 @@
             }
             catch (ArgumentException)
             {
-                _validationMessage = $"To date ends at a nonexistent local time in {DisplayTimeZone.CurrentTimeZone.Id}.";
+                _validationMessage = Localizer["Notifications.Validation.ToNonexistent", DisplayTimeZone.CurrentTimeZone.Id].Value;
                 return false;
             }
         }
 
         if (fromUtc.HasValue && toUtc.HasValue && fromUtc.Value >= toUtc.Value)
         {
-            _validationMessage = "From date cannot be later than To date.";
+            _validationMessage = Localizer["Notifications.Validation.RangeOrder"].Value;
             return false;
         }
 

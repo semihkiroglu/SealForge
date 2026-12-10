@@ -1,5 +1,7 @@
 ﻿@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.Localization
 @using SealForge.Web.Auth
+@inject IStringLocalizer<SharedResource> Localizer
 
 <Router AppAssembly="typeof(Program).Assembly">
     <Found Context="routeData">
@@ -8,13 +10,12 @@
                 <MudContainer MaxWidth="MaxWidth.Small" Class="mt-16">
                     <MudPaper Class="pa-8 text-center" Elevation="3">
                         <MudIcon Icon="@Icons.Material.Filled.Lock" Size="Size.Large" Color="Color.Warning" />
-                        <MudText Typo="Typo.h4" Class="mt-4">Unauthorized Access</MudText>
+                        <MudText Typo="Typo.h4" Class="mt-4">@Localizer["Routes.UnauthorizedTitle"]</MudText>
                         <MudText Typo="Typo.body1" Class="mt-2 mb-6">
-                            You do not have permission to view this page, or your session has ended.
-                            Please sign in again.
+                            @Localizer["Routes.UnauthorizedDetail"]
                         </MudText>
                         <MudButton Href="/auth/signout" Variant="Variant.Filled" Color="Color.Primary">
-                            Sign In Again
+                            @Localizer["Routes.SignInAgain"]
                         </MudButton>
                     </MudPaper>
                 </MudContainer>

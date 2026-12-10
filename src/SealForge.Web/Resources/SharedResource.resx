@@ -603,4 +603,346 @@
   <data name="Session.ActionFailed" xml:space="preserve">
     <value>Unable to complete the session action. Please try again.</value>
   </data>
+  <data name="Home.Loading" xml:space="preserve">
+    <value>Loading SealForge...</value>
+  </data>
+  <data name="Dashboard.PageTitle" xml:space="preserve">
+    <value>Dashboard — SealForge</value>
+  </data>
+  <data name="Dashboard.Welcome" xml:space="preserve">
+    <value>Welcome, {0}</value>
+  </data>
+  <data name="Dashboard.Subtitle" xml:space="preserve">
+    <value>Monitor signing activity and platform health at a glance.</value>
+  </data>
+  <data name="Dashboard.StatisticsUnavailable" xml:space="preserve">
+    <value>Dashboard statistics are currently unavailable. Please try again later.</value>
+  </data>
+  <data name="Dashboard.PersonalTitle" xml:space="preserve">
+    <value>Your signing activity</value>
+  </data>
+  <data name="Dashboard.Stat.TotalJobs" xml:space="preserve">
+    <value>Total jobs</value>
+  </data>
+  <data name="Dashboard.Stat.InProgress" xml:space="preserve">
+    <value>In progress</value>
+  </data>
+  <data name="Dashboard.Stat.Ready" xml:space="preserve">
+    <value>Ready</value>
+  </data>
+  <data name="Dashboard.Stat.Failed" xml:space="preserve">
+    <value>Failed</value>
+  </data>
+  <data name="Dashboard.Stat.Expired" xml:space="preserve">
+    <value>Expired</value>
+  </data>
+  <data name="Dashboard.Stat.AllUsers" xml:space="preserve">
+    <value>All users — {0}</value>
+  </data>
+  <data name="Dashboard.Stat.AllTime" xml:space="preserve">
+    <value>All time</value>
+  </data>
+  <data name="Dashboard.Stat.Last24Hours" xml:space="preserve">
+    <value>{0} in the last 24 hours</value>
+  </data>
+  <data name="Dashboard.Stat.QueuedOrProcessing" xml:space="preserve">
+    <value>Queued or currently processing</value>
+  </data>
+  <data name="Dashboard.Stat.SuccessfullySigned" xml:space="preserve">
+    <value>Successfully signed artifacts</value>
+  </data>
+  <data name="Dashboard.Stat.RequireAttention" xml:space="preserve">
+    <value>Jobs that require attention</value>
+  </data>
+  <data name="Dashboard.Stat.CancelledRejectedExpired" xml:space="preserve">
+    <value>Cancelled, rejected, expired</value>
+  </data>
+  <data name="Dashboard.Stat.CancelledRejectedExpiredTitle" xml:space="preserve">
+    <value>Cancelled, rejected, or expired jobs</value>
+  </data>
+  <data name="Dashboard.Stat.ReadyForDownload" xml:space="preserve">
+    <value>Ready-for-download artifacts</value>
+  </data>
+  <data name="Dashboard.Stat.FailedOrAwaitingAdmin" xml:space="preserve">
+    <value>Failed or awaiting admin action</value>
+  </data>
+  <data name="Dashboard.SystemOverview" xml:space="preserve">
+    <value>System overview</value>
+  </data>
+  <data name="Dashboard.SystemHealth" xml:space="preserve">
+    <value>System health</value>
+  </data>
+  <data name="Dashboard.Health.LastChecked" xml:space="preserve">
+    <value>Last checked {0}</value>
+  </data>
+  <data name="Dashboard.Health.Open" xml:space="preserve">
+    <value>Open health</value>
+  </data>
+  <data name="Dashboard.Health.NotReported" xml:space="preserve">
+    <value>Not reported</value>
+  </data>
+  <data name="Dashboard.Health.Healthy" xml:space="preserve">
+    <value>Healthy</value>
+  </data>
+  <data name="Dashboard.Health.Warning" xml:space="preserve">
+    <value>Warning</value>
+  </data>
+  <data name="Dashboard.Health.Unhealthy" xml:space="preserve">
+    <value>Unhealthy</value>
+  </data>
+  <data name="Dashboard.Health.NoSnapshot" xml:space="preserve">
+    <value>No health snapshot yet.</value>
+  </data>
+  <data name="Dashboard.Health.NoChecks" xml:space="preserve">
+    <value>No health checks reported.</value>
+  </data>
+  <data name="Dashboard.Health.AllPassing" xml:space="preserve">
+    <value>All checks passing.</value>
+  </data>
+  <data name="Dashboard.Health.AttentionOne" xml:space="preserve">
+    <value>{0} check needs attention.</value>
+  </data>
+  <data name="Dashboard.Health.AttentionMany" xml:space="preserve">
+    <value>{0} checks need attention.</value>
+  </data>
+  <data name="Profile.PageTitle" xml:space="preserve">
+    <value>Profile — SealForge</value>
+  </data>
+  <data name="Profile.Title" xml:space="preserve">
+    <value>Profile</value>
+  </data>
+  <data name="Profile.Description" xml:space="preserve">
+    <value>Review your account details and manage authentication settings.</value>
+  </data>
+  <data name="Profile.LoadFailed" xml:space="preserve">
+    <value>The current account could not be loaded. Please sign in again.</value>
+  </data>
+  <data name="Profile.DisplayName" xml:space="preserve">
+    <value>Display Name</value>
+  </data>
+  <data name="Profile.Username" xml:space="preserve">
+    <value>Username</value>
+  </data>
+  <data name="Profile.AuthRealm" xml:space="preserve">
+    <value>Authentication realm</value>
+  </data>
+  <data name="Profile.ChangePassword" xml:space="preserve">
+    <value>Change Password</value>
+  </data>
+  <data name="Profile.PasswordHint" xml:space="preserve">
+    <value>Use at least {0} characters. Changing your password signs out existing sessions.</value>
+  </data>
+  <data name="Profile.ExternalPassword" xml:space="preserve">
+    <value>Password changes are managed by your external authentication provider for this account.</value>
+  </data>
+  <data name="Profile.CurrentPasswordLabel" xml:space="preserve">
+    <value>Current password *</value>
+  </data>
+  <data name="Profile.NewPasswordLabel" xml:space="preserve">
+    <value>New password *</value>
+  </data>
+  <data name="Profile.ConfirmPasswordLabel" xml:space="preserve">
+    <value>Confirm new password *</value>
+  </data>
+  <data name="Profile.Changing" xml:space="preserve">
+    <value>Changing...</value>
+  </data>
+  <data name="Profile.Validation.CurrentRequired" xml:space="preserve">
+    <value>Current password is required.</value>
+  </data>
+  <data name="Profile.Validation.PasswordMismatch" xml:space="preserve">
+    <value>Passwords do not match.</value>
+  </data>
+  <data name="Profile.Errors.ChangeFailed" xml:space="preserve">
+    <value>Password change failed.</value>
+  </data>
+  <data name="Profile.Errors.ChangeFailedDetail" xml:space="preserve">
+    <value>Password change failed: {0}</value>
+  </data>
+  <data name="Profile.Success.Detail" xml:space="preserve">
+    <value>Password changed successfully. Use {0} and sign in again to refresh this session.</value>
+  </data>
+  <data name="Profile.Success.Snackbar" xml:space="preserve">
+    <value>Password changed successfully.</value>
+  </data>
+  <data name="Notifications.PageTitle" xml:space="preserve">
+    <value>Notifications — SealForge</value>
+  </data>
+  <data name="Notifications.Title" xml:space="preserve">
+    <value>Notifications</value>
+  </data>
+  <data name="Notifications.Description" xml:space="preserve">
+    <value>Read and unread notifications, newest first.</value>
+  </data>
+  <data name="Notifications.Delete.Selected" xml:space="preserve">
+    <value>Delete selected</value>
+  </data>
+  <data name="Notifications.Delete.Filtered" xml:space="preserve">
+    <value>Delete filtered</value>
+  </data>
+  <data name="Notifications.Delete.All" xml:space="preserve">
+    <value>Delete all</value>
+  </data>
+  <data name="Notifications.Filter.Button" xml:space="preserve">
+    <value>Filter</value>
+  </data>
+  <data name="Notifications.Filter.WithCount" xml:space="preserve">
+    <value>Filter ({0})</value>
+  </data>
+  <data name="Notifications.MarkAllRead" xml:space="preserve">
+    <value>Mark all as read</value>
+  </data>
+  <data name="Notifications.Search.Placeholder" xml:space="preserve">
+    <value>Notification message</value>
+  </data>
+  <data name="Notifications.Filter.ReadStatus" xml:space="preserve">
+    <value>Read status</value>
+  </data>
+  <data name="Notifications.Filter.AllStatuses" xml:space="preserve">
+    <value>All statuses</value>
+  </data>
+  <data name="Notifications.Delete.Warning.Selected" xml:space="preserve">
+    <value>Only the {0} notification(s) you select will be deleted. The filter is ignored for a manual selection.</value>
+  </data>
+  <data name="Notifications.Delete.Warning.Filtered" xml:space="preserve">
+    <value>All {0} notification(s) matching the current filter will be deleted.</value>
+  </data>
+  <data name="Notifications.Delete.Warning.All" xml:space="preserve">
+    <value>All {0} notification(s) will be deleted.</value>
+  </data>
+  <data name="Notifications.Column.Notification" xml:space="preserve">
+    <value>Notification</value>
+  </data>
+  <data name="Notifications.Column.Audience" xml:space="preserve">
+    <value>Audience</value>
+  </data>
+  <data name="Notifications.Column.Time" xml:space="preserve">
+    <value>Time</value>
+  </data>
+  <data name="Notifications.SelectAria" xml:space="preserve">
+    <value>Select {0}</value>
+  </data>
+  <data name="Notifications.Loading" xml:space="preserve">
+    <value>Loading notifications…</value>
+  </data>
+  <data name="Notifications.LoadFailed" xml:space="preserve">
+    <value>Could not load notifications. Reload the page to try again.</value>
+  </data>
+  <data name="Notifications.Empty.Filtered" xml:space="preserve">
+    <value>No notifications match the selected filters.</value>
+  </data>
+  <data name="Notifications.Empty.None" xml:space="preserve">
+    <value>No notifications yet.</value>
+  </data>
+  <data name="Notifications.MarkUnread" xml:space="preserve">
+    <value>Mark as unread</value>
+  </data>
+  <data name="Notifications.MarkRead" xml:space="preserve">
+    <value>Mark as read</value>
+  </data>
+  <data name="Notifications.Errors.Refresh" xml:space="preserve">
+    <value>Could not refresh notifications. Try again.</value>
+  </data>
+  <data name="Notifications.Errors.MarkAllRead" xml:space="preserve">
+    <value>Could not update the notifications. Try again.</value>
+  </data>
+  <data name="Notifications.Errors.Delete" xml:space="preserve">
+    <value>Could not delete the notifications. Try again.</value>
+  </data>
+  <data name="Notifications.Errors.Update" xml:space="preserve">
+    <value>Could not update the notification. Try again.</value>
+  </data>
+  <data name="Notifications.Validation.FromNonexistent" xml:space="preserve">
+    <value>From date starts at a nonexistent local time in {0}.</value>
+  </data>
+  <data name="Notifications.Validation.ToOutOfRange" xml:space="preserve">
+    <value>To date is out of range.</value>
+  </data>
+  <data name="Notifications.Validation.ToNonexistent" xml:space="preserve">
+    <value>To date ends at a nonexistent local time in {0}.</value>
+  </data>
+  <data name="Notifications.Validation.RangeOrder" xml:space="preserve">
+    <value>From date cannot be later than To date.</value>
+  </data>
+  <data name="Common.Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="Common.Refresh" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="Common.Delete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="Common.Search" xml:space="preserve">
+    <value>Search</value>
+  </data>
+  <data name="Common.Clear" xml:space="preserve">
+    <value>Clear</value>
+  </data>
+  <data name="Common.From" xml:space="preserve">
+    <value>From</value>
+  </data>
+  <data name="Common.To" xml:space="preserve">
+    <value>To</value>
+  </data>
+  <data name="Common.Select" xml:space="preserve">
+    <value>Select</value>
+  </data>
+  <data name="Common.Status" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="Common.Actions" xml:space="preserve">
+    <value>Actions</value>
+  </data>
+  <data name="Common.Read" xml:space="preserve">
+    <value>Read</value>
+  </data>
+  <data name="Common.Unread" xml:space="preserve">
+    <value>Unread</value>
+  </data>
+  <data name="Common.Resolved" xml:space="preserve">
+    <value>Resolved</value>
+  </data>
+  <data name="Common.Admin" xml:space="preserve">
+    <value>Admin</value>
+  </data>
+  <data name="Common.User" xml:space="preserve">
+    <value>User</value>
+  </data>
+  <data name="Session.RefreshMfaAction" xml:space="preserve">
+    <value>refreshing your MFA verification</value>
+  </data>
+  <data name="Mfa.Reverify.Title" xml:space="preserve">
+    <value>MFA verification</value>
+  </data>
+  <data name="Mfa.Reverify.Close" xml:space="preserve">
+    <value>Close MFA verification dialog</value>
+  </data>
+  <data name="Mfa.Reverify.Instruction" xml:space="preserve">
+    <value>Enter the 6-digit TOTP code to continue with {0}.</value>
+  </data>
+  <data name="Mfa.Reverify.InvalidAttempts" xml:space="preserve">
+    <value>Invalid attempts: {0}/{1}</value>
+  </data>
+  <data name="Mfa.Reverify.Verifying" xml:space="preserve">
+    <value>Verifying...</value>
+  </data>
+  <data name="Mfa.Reverify.Verify" xml:space="preserve">
+    <value>Verify</value>
+  </data>
+  <data name="Mfa.Reverify.DefaultAction" xml:space="preserve">
+    <value>this action</value>
+  </data>
+  <data name="Mfa.Reverify.Error" xml:space="preserve">
+    <value>Unable to verify MFA at this time. Please try again.</value>
+  </data>
+  <data name="Routes.UnauthorizedTitle" xml:space="preserve">
+    <value>Unauthorized Access</value>
+  </data>
+  <data name="Routes.UnauthorizedDetail" xml:space="preserve">
+    <value>You do not have permission to view this page, or your session has ended. Please sign in again.</value>
+  </data>
+  <data name="Routes.SignInAgain" xml:space="preserve">
+    <value>Sign In Again</value>
+  </data>
 </root>

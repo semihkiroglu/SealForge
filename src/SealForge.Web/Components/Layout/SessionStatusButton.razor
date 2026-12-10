@@ -87,7 +87,7 @@
 
     @* MFA re-verification modal — ticket-only refresh, no application action (Part 3/3) *@
     <MfaReVerificationModal @bind-Visible="_mfaModalVisible"
-                             ActionDescription="refreshing your MFA verification"
+                             ActionDescription="@Localizer["Session.RefreshMfaAction"]"
                              OnVerified="OnMfaVerifiedAsync"
                              OnCancelled="OnMfaCancelledAsync" />
 }
