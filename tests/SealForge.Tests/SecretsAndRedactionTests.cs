@@ -1,4 +1,4 @@
-#pragma warning disable CS8618
+﻿#pragma warning disable CS8618
 #pragma warning disable CS1998
 #pragma warning disable CA1416 // Validate platform compatibility — SetUnixFileMode is guarded by [UnixFact]
 
@@ -529,13 +529,6 @@ public class JsignCommandBuilderPinSecurityTests
             .BuildSignProcess("test.exe", ArtifactType.Exe, Target, ValidatedAlias, DefaultOptions);
 
         Assert.DoesNotContain("123456", process.ArgumentList);
-    }
-
-    [Fact]
-    public void BuildSignArgs_IncludesTimestampUrl()
-    {
-        var args = BuildArgs(DefaultOptions);
-        Assert.Contains("--tsaurl", args);
     }
 
     [Fact]

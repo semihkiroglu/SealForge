@@ -194,7 +194,8 @@ public sealed class NotificationService(
                 var detail = match.Detail!.ToLower();
                 searchQuery = searchQuery.Union(query.Where(entry =>
                     entry.JobStatus == status &&
-                    entry.Message.ToLower().Contains(": " + detail)));
+                    entry.Message.Substring(entry.Message.IndexOf(": ") + 2)
+                        .ToLower().StartsWith(detail)));
             }
             query = searchQuery;
         }

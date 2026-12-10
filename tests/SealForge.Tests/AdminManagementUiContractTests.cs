@@ -1,4 +1,4 @@
-using Bunit;
+﻿using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
@@ -405,26 +405,4 @@ public sealed class AdminManagementUiContractTests
             => throw new NotSupportedException();
     }
 
-    private static string ReadAdminPage(string pageName) => File.ReadAllText(Path.Combine(
-        FindRepoRoot(),
-        "src",
-        "SealForge.Web",
-        "Components",
-        "Pages",
-        "Admin",
-        pageName,
-        "Index.razor"));
-
-    private static string FindRepoRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory != null)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "SealForge.sln")))
-                return directory.FullName;
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException("Could not locate repository root.");
-    }
 }

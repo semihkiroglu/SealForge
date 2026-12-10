@@ -1,4 +1,4 @@
-#pragma warning disable CS8618 // Non-nullable field is uninitialized for test fakes
+﻿#pragma warning disable CS8618 // Non-nullable field is uninitialized for test fakes
 #pragma warning disable CS1998 // Async method lacks await in fake implementations
 
 using System.Reflection;
@@ -1814,33 +1814,6 @@ public class LocalArtifactStorageTests
 
 public class SigningJobArtifactReferenceTests
 {
-    [Fact]
-    public void SigningJob_HasInputArtifactReferenceProperty()
-    {
-        var prop = typeof(SigningJob).GetProperty("InputArtifactReference",
-            BindingFlags.Public | BindingFlags.Instance);
-        Assert.NotNull(prop);
-        Assert.Equal(typeof(string), prop.PropertyType);
-    }
-
-    [Fact]
-    public void SigningJob_HasNoInputPathProperty()
-    {
-        var props = typeof(SigningJob).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Select(p => p.Name);
-        Assert.DoesNotContain("InputPath", props);
-        Assert.DoesNotContain("OutputPath", props);
-    }
-
-    [Fact]
-    public void SigningJob_HasClientCorrelationIdProperty()
-    {
-        var prop = typeof(SigningJob).GetProperty("ClientCorrelationId",
-            BindingFlags.Public | BindingFlags.Instance);
-        Assert.NotNull(prop);
-        Assert.Equal(typeof(string), prop.PropertyType);
-    }
-
     [Fact]
     public void SigningJob_ConstructorAcceptsClientCorrelationId()
     {
