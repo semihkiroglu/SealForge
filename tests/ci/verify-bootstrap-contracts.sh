@@ -100,4 +100,9 @@ output="$(script -q -e -c "$cmd" /dev/null)"
 grep -q 'Verified SealForge v9.8.7 release' <<<"$output"
 grep -q 'TUI_TTY_OK args=--dry-run tag=v9.8.7' <<<"$output"
 
+if SEALFORGE_RELEASE_REPOSITORY='not-a-repository' bash scripts/bootstrap.sh --dry-run >/dev/null 2>&1; then
+    echo 'FAIL: invalid release repository was accepted' >&2
+    exit 1
+fi
+
 printf 'Latest stable release bootstrap contract: PASS\n'

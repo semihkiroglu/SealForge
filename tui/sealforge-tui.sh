@@ -21,11 +21,13 @@ readonly DEFAULT_DEPLOY_DIR="/opt/sealforge"
 readonly STATE_FILE_NAME=".sealforge-tui-state"
 readonly ENV_FILE_NAME=".env"
 readonly BACKUP_HELPER="$SCRIPT_DIR/tui/sealforge-backup.py"
-readonly RELEASE_REPOSITORY="SealForgeProject/sealforge"
+readonly RELEASE_REPOSITORY="${SEALFORGE_RELEASE_REPOSITORY:-SealForgeProject/sealforge}"
 readonly RELEASE_METADATA_ASSET="release-metadata.json"
 readonly RELEASE_METADATA_SIGNATURE="release-metadata.json.minisig"
 readonly RELEASE_PUBLIC_KEY="RWR6JfkJi2SKeRfLcJtLDybZVePnHHRwqvgEVbYECkWESiDHucnp+jBK"
 readonly RELEASE_TAG="${SEALFORGE_RELEASE_TAG:-}"
+[[ "$RELEASE_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] \
+    || { printf 'SealForge TUI: ERROR: SEALFORGE_RELEASE_REPOSITORY must be owner/repository.\n' >&2; exit 2; }
 
 DEPLOY_DIR="${SEALFORGE_TUI_DIR:-$DEFAULT_DEPLOY_DIR}"
 DIR_EXPLICIT=false
@@ -2488,7 +2490,7 @@ Switch to Docker Hub under Update environment settings first."
     local github_release_tag=""
     local gh_body
     gh_body="$(curl -fsSL --max-time 15 \
-        "https://api.github.com/repos/SealForgeProject/sealforge/releases?per_page=100" 2>/dev/null || true)"
+        "https://api.github.com/repos/${RELEASE_REPOSITORY}/releases?per_page=100" 2>/dev/null || true)"
     if [[ -n "$gh_body" ]]; then
         github_release_tag="$(printf '%s' "$gh_body" \
             | python3 -c '
@@ -2580,7 +2582,7 @@ Latest GitHub release: $github_release_tag
 
 This is a major version bump. Review the release notes before proceeding.
 
-Release notes: https://github.com/SealForgeProject/sealforge/releases/tag/$github_release_tag
+Release notes: https://github.com/${RELEASE_REPOSITORY}/releases/tag/$github_release_tag
 
 Do you want to continue with the upgrade?" ; then
                 tui_msg "Upgrade cancelled" "No changes were made."
@@ -2592,7 +2594,7 @@ Do you want to continue with the upgrade?" ; then
 
 We cannot compare versions. The upgrade will still update images to the latest
 available release. Review the release notes at
-https://github.com/SealForgeProject/sealforge/releases/tag/$github_release_tag
+https://github.com/${RELEASE_REPOSITORY}/releases/tag/$github_release_tag
 
 Continue?"; then
             tui_msg "Upgrade cancelled" "No changes were made."

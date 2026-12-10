@@ -3,7 +3,7 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 
 # Download the latest stable signed source release and launch its TUI manager.
-readonly REPOSITORY="SealForgeProject/sealforge"
+readonly REPOSITORY="${SEALFORGE_RELEASE_REPOSITORY:-SealForgeProject/sealforge}"
 readonly RELEASE_PUBLIC_KEY=$(cat <<'EOF'
 untrusted comment: minisign public key 798A648B09F9257A
 RWR6JfkJi2SKeRfLcJtLDybZVePnHHRwqvgEVbYECkWESiDHucnp+jBK
@@ -25,6 +25,9 @@ EOF
 }
 
 [[ "${1:-}" != "--help" && "${1:-}" != "-h" ]] || { usage; exit 0; }
+[[ "$REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] \
+    || fail "SEALFORGE_RELEASE_REPOSITORY must be owner/repository."
+
 [[ "$(uname -s)" == Linux ]] || fail "A Linux host is required."
 (( EUID == 0 )) || fail "Run with sudo."
 
