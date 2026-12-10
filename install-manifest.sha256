@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-38ce281b16114757ff364f26087a85c58f76885557f7ce697155c9e35f6591ea  0640  a  sealforge-v1.0.0.tar.gz
+9e5f5c6af7236eb0eb734bb3214193011021a37a2c6ebc51a1b88f6485b8ba8c  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -11,13 +11,13 @@ f237ca63b1ce9bcfa99b2d0d5b192f56152cdd68b4affc4a1ba65dea10f85a1e  0640  f  .gith
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .github/workflows
 5c70fe167a6bf8e0636dba51f4ea14d11203bc7b7e844a814bf4d36ead0945f6  0640  f  .github/workflows/docker-hub-publish.yml
 af93c8e6f5a5a8c5e65d655316d35a0bcd0842d01201eee3afae79ac8d6c3230  0640  f  .github/workflows/release.yml
-e5312b343ef8a9d3b1da828080ffde3d7ae04e1dbb2ea81c252c92502157f561  0640  f  .github/workflows/test.yml
+f1d0f9515e97502dcb7f62c7099ddbe074316681b25f16f96a59a0a81062b820  0640  f  .github/workflows/test.yml
 327f18501973bf05dabf5a55b1c775a08e603facf5703b86e15e141c9849f689  0640  f  .gitignore
 5a29f0023791766ca40743a7c5d7a60cffee2ff12ff52cf2e05cf4c43fc6c7bd  0640  f  CONTRIBUTING.md
 2d09a4a7955e08928ceff86a7d04634c48a674199a4a57c2e8328c20aaf45e89  0640  f  Directory.Build.props
 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  0640  f  LICENSE
 530e015d451a9ac9394a818695a12cd5cf67e310c39065e1130622396ad003c4  0640  f  NOTICE
-65405fcfb17832be507f638ef60468fa40412ef0fec10e5e41f5afd022c7fbce  0640  f  README.md
+2105ce2c46a3417effb3102336f1c8e76d548c35f32a0844eedf8921d092eb7c  0640  f  README.md
 bd0d3c55ba289ea8c189d0092ad31c10b4b57b212a11fe76bc70eb956cafe114  0640  f  SECURITY.md
 340a5fbaeaf79ad5810ec88f3286deb69e9168170861ab17a18bdc642efac6ad  0640  f  SealForge.sln
 5dfc70d3f4fb4ba29c4379de53768cd2322af91a977e8727b6432268d288474e  0640  f  THIRD-PARTY-SBOM.md
@@ -43,7 +43,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  deplo
 1a9d23ec11fa75e4a343c72cafca0b27127f19277024005f330a35638425df3c  0750  f  deploy/scripts/resolve-opensc-module.sh
 32be87e6c9b5c4179b29c04d299a8e3f67791c9c3fa0944bb32c678dd958fb56  0750  f  deploy/scripts/sealforge-hotplug-install.sh
 10ac6a322edb9aa16cd4350f7381abe46154abfb1db03b43f161aae509916fff  0640  f  deploy/scripts/sealforge-tls.py
-ab260a5bcfb95a707ca18b7af31b0beca42a46c05735df3e6cf4995cd549f210  0750  f  deploy/scripts/verify-production-images.sh
+cc1d317a267a01cc59735280fdf7dc028283b8d53f87bb59df8f67c513b15f20  0750  f  deploy/scripts/verify-production-images.sh
 b21b532e83d1c99f1358beab459c8ddf7669e85f4766f53909028ade677d8e32  0750  f  deploy/scripts/version-grammar.sh
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  deploy/systemd
 33e960c5a905c5fe989e10cd7944a97f330ca37a946eebd371a9b0c752b8bb9f  0640  f  deploy/systemd/sealforge-pcscd-hotplug.service
@@ -53,7 +53,7 @@ f9a0e97758a95cdde1f1e3262fdd7c8c3ce4386274e1330b94e8dac49eccce4b  0640  f  deplo
 2da546a2a1c7b137354efb7f37f78976a9167b375cbb6806d68154fbe2678164  0640  f  docker-compose.usb.yml
 152adbb30ea53067d06c31e7fde00bfeade095decb383f0650b36bf5f3a863a3  0640  f  docker-compose.yml
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs
-65c0f48838dff789e70a79709b4b89bec38f60b3d481ebdb74cd17ab1851c31e  0640  f  docs/README.md
+13f4186237945d740e4202c42f63fa96d41c581b5f8c334ed445506db2cf32e2  0640  f  docs/README.md
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs/developer
 9e6984dcc5dd52ca45d206464d2822492ea826b2bf33c13c53967c97fbe7b687  0640  f  docs/developer/api.md
 713aa732e272eee705051b78d1c49813e434f7dbd7c532346ee062445a96c022  0640  f  docs/developer/architecture.md
@@ -68,6 +68,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs/
 3e593c719cfa5292d93eb572635979706bb7b7d05abb3e0fde0b54b8e94c0df7  0640  f  docs/operator/physical-token-smoke-test.md
 64ef063e931eca09b44dbe56ae7d093e664660c32f5a04c54a6dc1c9d146f999  0640  f  docs/operator/pin-protection.md
 80bafa1c3c9972729fad03f5d435a6ea44963795fb7c515ac17e278ebcaee4e1  0640  f  docs/operator/release-signing.md
+79c9dd1648faac33430e7c94fb9c5b36942e182a960e85e0b2ee061b41eff913  0640  f  docs/operator/repository-migration.md
 fca31dbf82237709869ca0514d6f86e0f4f0459606fecf53dd2a3a072ea37505  0640  f  docs/operator/trust-store.md
 149a68f717b9287ddaca4fc78da2db7501861d018b5c3b652c970bc0b3882eed  0640  f  docs/operator/tui-installer.md
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  scripts
