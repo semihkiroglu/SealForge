@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-3f26f7e99a48d5dbed540de47507e9b2fef95d436b4c11d3ad0cd9f960b40098  0640  a  sealforge-v1.0.0.tar.gz
+d60d5766a98e92a89c837539af128fefd0a0f38ef4ae276d877e17f70e4f65e9  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -9,8 +9,8 @@ a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dock
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .github
 f237ca63b1ce9bcfa99b2d0d5b192f56152cdd68b4affc4a1ba65dea10f85a1e  0640  f  .github/dependabot.yml
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .github/workflows
-7c368949d9e5fb405a5b380b19353eb81bb0bd8a1a00d6179695c2389a3c9f52  0640  f  .github/workflows/ci.yml
-663f71dae0ddba551f795d603f0450456a3b108b880143a8117c89aad3b1b60d  0640  f  .github/workflows/release.yml
+9965210a47c65662e3e20a1bd40f84eb2e1a423093743522daca29fe9305a673  0640  f  .github/workflows/ci.yml
+c65a50645d64763ba119f295fa75c974e3491aa631d7c7cad7da96c8ef6a6b34  0640  f  .github/workflows/release.yml
 327f18501973bf05dabf5a55b1c775a08e603facf5703b86e15e141c9849f689  0640  f  .gitignore
 5a29f0023791766ca40743a7c5d7a60cffee2ff12ff52cf2e05cf4c43fc6c7bd  0640  f  CONTRIBUTING.md
 2d09a4a7955e08928ceff86a7d04634c48a674199a4a57c2e8328c20aaf45e89  0640  f  Directory.Build.props
@@ -59,14 +59,14 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs/
 650991f1f255ec548e80ab27078e608a36b3e12ac5c961668001ab38acd776aa  0640  f  docs/developer/development.md
 430046a77a890c93a6eba4f6f41719ec8b2e40470914863ff44f72252000eb7d  0640  f  docs/developer/localization.md
 5b8e4ef24d9d57445950d3dfac4032c2e7e90dcd015bbb89097ff6c107ac288c  0640  f  docs/developer/security-model.md
-ac46fc45751811f6c2582194f9b25a5deeedc79e375f6c62ba7573cdbb84f078  0640  f  docs/developer/testing.md
+bb1baf1db1b4446bce3b69cfe0557745ef4ddba2d2f54b7857401162d9c44d5f  0640  f  docs/developer/testing.md
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs/operator
 6fc213e0a4bb76d9f70d89ad7cb1731dc873685ab0bca225befca27132870355  0640  f  docs/operator/deployment-docker-compose.md
 6933d83200d7cd449681708d12430d7d571d786ec51b2d973146bffbe41e8970  0640  f  docs/operator/installation.md
 9f14496f8f9fd86d4a25716da6486ea2d4b671cb9769f41a1743d19a4a8d5d05  0640  f  docs/operator/operations.md
 3e593c719cfa5292d93eb572635979706bb7b7d05abb3e0fde0b54b8e94c0df7  0640  f  docs/operator/physical-token-smoke-test.md
 64ef063e931eca09b44dbe56ae7d093e664660c32f5a04c54a6dc1c9d146f999  0640  f  docs/operator/pin-protection.md
-0ef8d3959e55afc5f6b4e8f1f0accc7aa761fd0ff4e0894279512fa2a8929146  0640  f  docs/operator/release-signing.md
+dd7c86d5f773db9e4d2d1616ee8de5f128f4ad9faf3d3df07553cd4401a240dd  0640  f  docs/operator/release-signing.md
 39e8b235650ecb4733bc4081e9da5e6126ac337578c7aaae9519c5672ca54df1  0640  f  docs/operator/repository-migration.md
 fca31dbf82237709869ca0514d6f86e0f4f0459606fecf53dd2a3a072ea37505  0640  f  docs/operator/trust-store.md
 149a68f717b9287ddaca4fc78da2db7501861d018b5c3b652c970bc0b3882eed  0640  f  docs/operator/tui-installer.md
