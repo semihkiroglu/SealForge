@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-8f0c6f5f6978f892ee51ebb71df09d0828b4e2f250735e206418119a42f9181f  0640  a  sealforge-v1.0.0.tar.gz
+1d208fce44db52cb64f3580134dc692b2ab4671077919ec329534e5214df7632  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -9,7 +9,7 @@ a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dock
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .github
 f237ca63b1ce9bcfa99b2d0d5b192f56152cdd68b4affc4a1ba65dea10f85a1e  0640  f  .github/dependabot.yml
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .github/workflows
-6a69fc975a30b23bc4a902618d75651013b18baea883f863f1e70aa4c442a0ed  0640  f  .github/workflows/ci.yml
+c7dce3f2bca60ebccbfd4dd95169a5124739d7030ef6e9001b2e8c7f2c4bf3df  0640  f  .github/workflows/ci.yml
 9d8933d0679b5e20eeba02488e2224a38e31daa6c5b40cd70d06f084d1efe65a  0640  f  .github/workflows/release.yml
 327f18501973bf05dabf5a55b1c775a08e603facf5703b86e15e141c9849f689  0640  f  .gitignore
 5a29f0023791766ca40743a7c5d7a60cffee2ff12ff52cf2e05cf4c43fc6c7bd  0640  f  CONTRIBUTING.md
@@ -66,13 +66,14 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs/
 9f14496f8f9fd86d4a25716da6486ea2d4b671cb9769f41a1743d19a4a8d5d05  0640  f  docs/operator/operations.md
 3e593c719cfa5292d93eb572635979706bb7b7d05abb3e0fde0b54b8e94c0df7  0640  f  docs/operator/physical-token-smoke-test.md
 64ef063e931eca09b44dbe56ae7d093e664660c32f5a04c54a6dc1c9d146f999  0640  f  docs/operator/pin-protection.md
-bd79c9d0cc065d39f7a1fcfb709817e8204013609c6bb4c77bb6ddc733df8a33  0640  f  docs/operator/release-signing.md
+e63af6e2a31abbdb7160c964b9766ddaa3cf2240812ec9da33466413a03d652a  0640  f  docs/operator/release-signing.md
 39e8b235650ecb4733bc4081e9da5e6126ac337578c7aaae9519c5672ca54df1  0640  f  docs/operator/repository-migration.md
 fca31dbf82237709869ca0514d6f86e0f4f0459606fecf53dd2a3a072ea37505  0640  f  docs/operator/trust-store.md
 149a68f717b9287ddaca4fc78da2db7501861d018b5c3b652c970bc0b3882eed  0640  f  docs/operator/tui-installer.md
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  scripts
 9adb36fb2c6256deb7731d91c4d2e0ff4f061c025c1ca3f8bb7d7741d8a7b1ce  0750  f  scripts/bootstrap.sh
 72c100f675fb13148acbd7267e2679f99a616bb43810f32ff1ee45bcbc79de75  0750  f  scripts/create-release-tag.sh
+53340e045be2d6cae272b3a8407fd797d71ac3b803b0c9af7d2a42ca4a05272f  0750  f  scripts/release.sh
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Application
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Application/Dtos
