@@ -5,7 +5,7 @@
 
 # Sign code, keep your keys.
 
-[![CI](https://github.com/SealForgeProject/sealforge/actions/workflows/test.yml/badge.svg)](https://github.com/SealForgeProject/sealforge/actions/workflows/test.yml)
+[![CI](https://github.com/SealForgeProject/sealforge/actions/workflows/ci.yml/badge.svg)](https://github.com/SealForgeProject/sealforge/actions/workflows/ci.yml)
 [![Releases](https://img.shields.io/badge/releases-download-2f6f4f)](https://github.com/SealForgeProject/sealforge/releases)
 [![License](https://img.shields.io/badge/license-Apache%202.0-2f6f4f)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Linux%20x86__64%20%7C%20arm64-0078d6)](docs/operator/installation.md)

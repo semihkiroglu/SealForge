@@ -127,11 +127,9 @@ They are excluded by `.graphifyignore` and are not treated as test/CI alarms.
 ## Docker Hub image publication
 
 Docker Hub publication is intentionally **offline and operator-controlled**.
-`.github/workflows/docker-hub-publish.yml` is a secret-free notice-only workflow:
-no tag trigger, dispatch input, registry login, or image build/push step.
-The full-test workflow accepts push events only on `main`, so tag pushes cannot
-select its workflow ref. A tag-controlled workflow ref or shell input therefore
-cannot reach registry credentials.
+No repository workflow receives registry credentials or pushes images. The
+`release.yml` workflow only builds an unsigned source artifact on a tag or
+manual dispatch; it cannot reach Docker Hub.
 
 After local verification, the operator builds/pushes images on a separately
 controlled machine, records exact image index digests and platforms in the
@@ -142,17 +140,20 @@ and rejects manifests that do not publish the host platform. GitHub Actions
 billing/quota state is not local verification evidence; remote run failures
 must be reported honestly while service remains unavailable.
 
-## CI status
+## CI and release status
 
-Full verification runs through `.github/workflows/test.yml`:
+Full verification runs through `.github/workflows/ci.yml`:
 
-- **Name:** `Test (full Docker-backed validation)` — use this as the required
-  status check in branch protection rules.
-- **Triggers:** `push` only on `main`, `pull_request`, and `workflow_call`.
+- **Name:** `CI` — use this as the required status check in branch protection.
+- **Triggers:** every branch `push`, `pull_request`, `workflow_dispatch`, and
+  `workflow_call`.
+
+`.github/workflows/release.yml` runs for `v*` tags and manual dispatches. It
+calls the reusable CI workflow first, then builds an unsigned release artifact
+for installer/deployment testing. It never signs or publishes. Signed release
+publication remains the offline operator process in
+`docs/operator/release-signing.md`.
 
 Read CI results only from actual runs for the exact commit SHA. A commit with
 `[skip ci]`, or outside trigger scope, has no PASS when no run exists. Report
 local verification and remote CI separately.
-
-The image publication notice workflow is not a release gate and receives no
-Docker Hub secrets.

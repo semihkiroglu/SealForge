@@ -62,7 +62,7 @@ public class MySigningTests : IAsyncLifetime
 ## CI (GitHub Actions)
 
 The test workflow automatically installs `softhsm2` and `opensc` packages and
-initializes the token with `setup.sh`. See `.github/workflows/test.yml`.
+initializes the token with `setup.sh`. See `.github/workflows/ci.yml`.
 
 ## Usage with Jsign
 

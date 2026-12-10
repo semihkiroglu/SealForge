@@ -649,7 +649,7 @@ CI starts an `osixia/openldap:1.5.0` service, waits for the base DN, and seeds
 
 ## CI
 
-The CI pipeline (`.github/workflows/test.yml`) installs SoftHSM and configures
+The CI pipeline (`.github/workflows/ci.yml`) installs SoftHSM and configures
 the token directly on the GitHub Actions runner:
 
 ```bash

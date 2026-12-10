@@ -7,7 +7,7 @@ minisign secret or registry credential to repository settings or workflows.
 ## Before the move
 
 - Confirm the current `main` CI run is green:
-  `gh run list --repo <owner>/SealForge --workflow test.yml --limit 1`.
+  `gh run list --repo <owner>/SealForge --workflow ci.yml --limit 1`.
 - Confirm `tests/ci/build-release.sh --version v1.0.0 --check` passes on a
   clean worktree.
 - Export a repository archive and keep the current remote available until the
@@ -25,7 +25,7 @@ minisign secret or registry credential to repository settings or workflows.
    - secret scanning and private vulnerability reporting,
    - the organization-level release environment.
 4. Confirm the test workflow runs from the new repository:
-   `gh workflow run test.yml --repo <target-owner>/sealforge --ref main`.
+   `gh workflow run ci.yml --repo <target-owner>/sealforge --ref main`.
 
 ## Release configuration
 

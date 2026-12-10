@@ -7,12 +7,12 @@
 # This is the release-grade validation gate. All PRs and pushes
 # must pass this workflow.
 
-name: Test (full Docker-backed validation)
+name: CI
 
 on:
   push:
     branches:
-      - main
+      - '**'
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: sealforge-test-${{ github.ref }}
+  group: sealforge-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 # Keep in sync with JSIGN_VERSION/JSIGN_SHA256 in deploy/docker/worker/Dockerfile
