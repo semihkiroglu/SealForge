@@ -308,6 +308,51 @@ public sealed class NotificationServiceTests
                 0, 20, searchText: "tamamlandı: -app.exe");
             Assert.Equal("Signing completed: -app.exe",
                 Assert.Single(suffix.Items).Message);
+
+            var partialPrefix = await fixture.Service.GetHistoryAsync(
+                0, 20, searchText: "İmzalama:");
+            Assert.Empty(partialPrefix.Items);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = previous;
+        }
+    }
+
+    [Fact]
+    public async Task GetHistoryAsync_LocalizedSearchMatchesEveryStatus()
+    {
+        var userId = Guid.NewGuid();
+        var localizer = new ServiceCollection()
+            .AddLogging()
+            .AddLocalization(options => options.ResourcesPath = "Resources")
+            .BuildServiceProvider()
+            .GetRequiredService<Microsoft.Extensions.Localization.IStringLocalizer<SealForge.Web.SharedResource>>();
+        using var fixture = CreateFixture(
+            userId,
+            new StubHealthWarningService(),
+            isAdmin: true,
+            messageFormatter: new NotificationMessageFormatter(localizer));
+        var pinJob = CreateQueuedJob(userId, "app.exe");
+        pinJob.AwaitPin("pin required");
+        var approvalJob = new SigningJob("app.nupkg", ArtifactType.Nupkg);
+        approvalJob.AssignToUser(userId);
+        approvalJob.AuthorizeNupkgInnerLimitOverride(requireAdminApproval: true);
+        approvalJob.Enqueue();
+        fixture.Database.Notifications.Add(NotificationEntry.ForSigning(
+            userId, pinJob, "Job awaiting PIN: app.exe"));
+        fixture.Database.Notifications.Add(NotificationEntry.ForSigning(
+            userId, approvalJob, "Job awaiting approval: app.exe"));
+        await fixture.Database.SaveChangesAsync();
+
+        var previous = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture =
+            System.Globalization.CultureInfo.GetCultureInfo("tr");
+        try
+        {
+            var history = await fixture.Service.GetHistoryAsync(
+                0, 20, searchText: "bekliyor: app.exe");
+            Assert.Equal(2, history.Total);
         }
         finally
         {

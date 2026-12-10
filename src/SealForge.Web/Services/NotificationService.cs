@@ -185,15 +185,18 @@ public sealed class NotificationService(
                 .Where(match => match.Detail is null)
                 .Select(match => match.Status)
                 .ToArray();
-            var detailed = matches.FirstOrDefault(match => match.Detail is not null);
-            var detailedStatus = detailed?.Status;
-            var detail = detailed?.Detail?.ToLower();
-            query = query.Where(entry =>
+            IQueryable<NotificationEntry> searchQuery = query.Where(entry =>
                 entry.Message.ToLower().Contains(search) ||
-                (entry.JobStatus != null && localizedStatuses.Contains(entry.JobStatus.Value)) ||
-                (detailedStatus != null && detail != null &&
-                 entry.JobStatus == detailedStatus &&
-                 entry.Message.ToLower().Contains(": " + detail)));
+                (entry.JobStatus != null && localizedStatuses.Contains(entry.JobStatus.Value)));
+            foreach (var match in matches.Where(match => match.Detail is not null))
+            {
+                var status = match.Status;
+                var detail = match.Detail!.ToLower();
+                searchQuery = searchQuery.Union(query.Where(entry =>
+                    entry.JobStatus == status &&
+                    entry.Message.ToLower().Contains(": " + detail)));
+            }
+            query = searchQuery;
         }
         if (filter.IsRead.HasValue)
             query = query.Where(entry => (entry.ReadAt != null) == filter.IsRead.Value);

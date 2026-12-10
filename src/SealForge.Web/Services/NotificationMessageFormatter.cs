@@ -65,7 +65,7 @@ public sealed class NotificationMessageFormatter(IStringLocalizer<SharedResource
             {
                 var prefixPart = searchText[..separator].Trim();
                 var detail = searchText[(separator + 1)..].TrimStart(' ', '	');
-                if (prefixPart.Length > 0 && Contains(localized, prefixPart))
+                if (prefixPart.Length > 0 && EndsWith(localized, prefixPart))
                 {
                     // A suffix of the prefix plus ": filename" matches its
                     // displayed form; the detail keeps the filename verbatim.
@@ -98,6 +98,11 @@ public sealed class NotificationMessageFormatter(IStringLocalizer<SharedResource
         text.StartsWith(search, StringComparison.OrdinalIgnoreCase) ||
         CultureInfo.CurrentUICulture.CompareInfo.IndexOf(
             text, search, CompareOptions.IgnoreCase) == 0;
+
+    private static bool EndsWith(string text, string suffix) =>
+        text.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ||
+        CultureInfo.CurrentUICulture.CompareInfo.IsSuffix(
+            text, suffix, CompareOptions.IgnoreCase);
 
     private static bool StartsWithCulture(string text, string prefix) =>
         CultureInfo.CurrentUICulture.CompareInfo.IndexOf(
