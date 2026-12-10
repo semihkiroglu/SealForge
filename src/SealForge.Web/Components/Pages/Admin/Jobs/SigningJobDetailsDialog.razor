@@ -7,6 +7,7 @@
 @inject IDialogService DialogService
 @inject DisplayTimeZoneFormatter DisplayTimeZone
 @inject IStringLocalizer<SharedResource> Localizer
+@inject SigningJobStatusText JobStatusText
 
 <MudDialog Class="sf-modal sf-job-details-dialog">
     <TitleContent>
@@ -33,7 +34,7 @@
                     <DetailField Label="@Localizer["Jobs.Detail.InnerFiles"]" Value="@FormatInnerExtensions(Job.NupkgInnerArtifactTypes)" />
                     <DetailField Label="@Localizer["AdminJobs.Field.SigningPermissionId"]" Value="@(Job.SigningAssignmentId?.ToString() ?? "—")" Code="true" />
                     <DetailField Label="@Localizer["AdminJobs.Field.CertificateThumbprint"]" Value="@(Job.CertificateThumbprint ?? "—")" Code="true" />
-                    <DetailField Label="@Localizer["Common.Status"]" Value="@SigningJobStatusText.Of(Job.Status)" ValueClass="@GetStatusValueClass()" />
+                    <DetailField Label="@Localizer["Common.Status"]" Value="@JobStatusText.Of(Job.Status)" ValueClass="@GetStatusValueClass()" />
                     <DetailField Label="@Localizer["AdminJobs.Field.ErrorCode"]" Value="@DisplayValue(ErrorCode)" Code="true" />
                     <DetailField Label="@Localizer["Jobs.Detail.FailureReason"]" Value="@DisplayValue(Job.FailureReason)" Full="true" ValueClass="@GetFailureReasonValueClass()" />
                 </div>

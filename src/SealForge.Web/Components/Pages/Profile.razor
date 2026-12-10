@@ -11,6 +11,7 @@
 @inject AccountService AccountService
 @inject ISnackbar Snackbar
 @inject IStringLocalizer<SharedResource> Localizer
+@inject NavigationManager Navigation
 
 <PageTitle>@Localizer["Profile.PageTitle"]</PageTitle>
 
@@ -96,6 +97,27 @@ else
                 }
             </MudPaper>
         </MudItem>
+
+        <MudItem xs="12">
+            <MudPaper Class="pa-6 mt-4" Elevation="1">
+                <MudText Typo="Typo.h6" GutterBottom="true">@Localizer["Profile.Language.Title"]</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                    @Localizer["Profile.Language.Description"]
+                </MudText>
+                <div class="d-flex flex-wrap align-center gap-2">
+                    <MudButton Href="@LanguageHref("en")"
+                               Variant="@(IsCurrentLanguage("en") ? Variant.Filled : Variant.Outlined)"
+                               Color="Color.Primary">
+                        @Localizer["Language.English"]
+                    </MudButton>
+                    <MudButton Href="@LanguageHref("tr")"
+                               Variant="@(IsCurrentLanguage("tr") ? Variant.Filled : Variant.Outlined)"
+                               Color="Color.Primary">
+                        @Localizer["Language.Turkish"]
+                    </MudButton>
+                </div>
+            </MudPaper>
+        </MudItem>
     </MudGrid>
 }
 
@@ -115,6 +137,18 @@ else
         _profile = await AccountService.GetCurrentProfileAsync(authState.User);
         _isLoading = false;
     }
+
+    private string LanguageHref(string culture) =>
+        new Uri(
+            new Uri(Navigation.BaseUri),
+            $"set-language?culture={culture}&returnUrl=%2Fprofile")
+            .AbsoluteUri;
+
+    private static bool IsCurrentLanguage(string culture) =>
+        string.Equals(
+            System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName,
+            culture,
+            StringComparison.OrdinalIgnoreCase);
 
     private async Task SubmitPasswordChange()
     {

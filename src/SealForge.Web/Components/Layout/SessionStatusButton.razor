@@ -16,6 +16,7 @@
 @inject IRuntimeConfigurationService RuntimeConfiguration
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<SharedResource> Localizer
+@inject LanguageSwitchGuard LanguageGuard
 
 @* Session countdown in the appbar + warning dialogs (Part 2/3) + MFA re-verification (Part 3/3). *@
 
@@ -132,6 +133,7 @@
 
     // ── MFA re-verification modal state (Part 3/3) ──
     private bool _mfaModalVisible;
+    private IDisposable? _languageBlock;
 
     // Severity per row
     private Severity AbsoluteSeverity => ComputeSeverity(_absoluteRemaining, isAbsolute: true);
@@ -382,6 +384,7 @@
     private async Task OpenMfaReVerificationAsync()
     {
         _mfaModalVisible = true;
+        _languageBlock = LanguageGuard.Block();
         await InvokeAsync(StateHasChanged);
     }
 
@@ -396,6 +399,8 @@
     private async Task OnMfaVerifiedAsync()
     {
         _mfaModalVisible = false;
+        _languageBlock?.Dispose();
+        _languageBlock = null;
         // The /auth/mfa-reverify endpoint has already minted a fresh ticket
         // and refreshed the cookie. Re-read deadlines so the MFA row picks
         // up the new ticket-verified timestamp.
@@ -405,6 +410,8 @@
     private async Task OnMfaCancelledAsync()
     {
         _mfaModalVisible = false;
+        _languageBlock?.Dispose();
+        _languageBlock = null;
         await InvokeAsync(StateHasChanged);
     }
 
@@ -581,6 +588,8 @@
 
     public void Dispose()
     {
+        _languageBlock?.Dispose();
+        _languageBlock = null;
         _disposed = true;
         _timer?.Dispose();
     }

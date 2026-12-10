@@ -1,3 +1,4 @@
+using Bunit;
 using System.Collections;
 using System.Globalization;
 using System.Resources;
@@ -39,6 +40,59 @@ public sealed class LocalizationResourceTests
             .ToArray();
 
         Assert.Empty(duplicates);
+    }
+
+    [Fact]
+    public void SigningStatusLabels_UseTurkishResources()
+    {
+        using var services = new ServiceCollection()
+            .AddLogging()
+            .AddLocalization(options => options.ResourcesPath = "Resources")
+            .BuildServiceProvider();
+        var localizer = services.GetRequiredService<IStringLocalizer<SharedResource>>();
+        var labels = new SealForge.Web.Ui.SigningJobStatusText(localizer);
+
+        WithUiCulture(UiCultureMiddleware.TurkishCulture, () =>
+        {
+            Assert.Equal("İndirmeye hazır",
+                labels.Of(SealForge.Domain.Enums.SigningJobStatus.ReadyForDownload));
+            Assert.Equal("Kuyrukta",
+                labels.Of(SealForge.Domain.Enums.SigningJobStatus.Queued));
+        });
+    }
+
+    [Fact]
+    public void LanguageSwitcher_HidesWhileAFlowBlocksIt()
+    {
+        using var context = SealForge.Tests.UiRenderTestHelpers.CreateContext();
+        var guard = context.Services.GetRequiredService<SealForge.Web.Services.LanguageSwitchGuard>();
+        var cut = context.Render<SealForge.Web.Components.Layout.LanguageSwitcher>();
+        Assert.Contains("sf-language-switch", cut.Markup);
+
+        using (guard.Block())
+        {
+            cut.WaitForAssertion(() => Assert.DoesNotContain("sf-language-switch", cut.Markup));
+        }
+
+        cut.WaitForAssertion(() => Assert.Contains("sf-language-switch", cut.Markup));
+    }
+
+    [Fact]
+    public void ReconnectModal_RendersTurkishLabels()
+    {
+        using var context = SealForge.Tests.UiRenderTestHelpers.CreateContext();
+        var previous = CultureInfo.CurrentUICulture;
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(UiCultureMiddleware.TurkishCulture);
+        try
+        {
+            var cut = context.Render<SealForge.Web.Components.Layout.ReconnectModal>();
+            Assert.Contains("Bağlantı durumu", cut.Markup);
+            Assert.Contains("Sunucuya yeniden bağlanılıyor", cut.Markup);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previous;
+        }
     }
 
     [Fact]

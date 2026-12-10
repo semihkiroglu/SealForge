@@ -35,6 +35,7 @@
 @inject NupkgInnerLimitPolicyEvaluator NupkgLimitPolicy
 @inject NavigationManager Navigation
 @inject IStringLocalizer<SharedResource> Localizer
+@inject SigningJobStatusText JobStatusText
 
 <PageTitle>@Localizer["Jobs.PageTitle"]</PageTitle>
 
@@ -73,7 +74,7 @@
                 <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)null)">@Localizer["Notifications.Filter.AllStatuses"]</MudSelectItem>
                 @foreach (var status in Enum.GetValues<SigningJobStatus>())
                 {
-                    <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)status)">@SigningJobStatusText.Of(status)</MudSelectItem>
+                    <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)status)">@JobStatusText.Of(status)</MudSelectItem>
                 }
             </MudSelect>
             <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ClearAll" OnClick="ClearFilters">@Localizer["Common.Clear"]</MudButton>
@@ -102,7 +103,7 @@ else
                 <MudText Typo="Typo.body2">@JobOwnerName(job)</MudText>
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">@JobOwnerType(job)</MudText>
             </MudTd>
-            <MudTd DataLabel="@Localizer["Common.Status"]"><MudChip T="string" Color="@SigningJobStatusColor.Of(job.Status)" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip></MudTd>
+            <MudTd DataLabel="@Localizer["Common.Status"]"><MudChip T="string" Color="@SigningJobStatusColor.Of(job.Status)" Size="Size.Small">@JobStatusText.Of(job.Status)</MudChip></MudTd>
             <MudTd DataLabel="@Localizer["Jobs.Column.Created"]">@DisplayTimeZone.Format(job.CreatedAt)</MudTd>
             <MudTd DataLabel="@Localizer["Common.Actions"]" Class="sf-table-actions-cell">
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Visibility"
@@ -320,7 +321,7 @@ else
                     <DetailField Label="@Localizer["Jobs.Detail.ArtifactType"]" Value="@(_jobStatus.ArtifactType ?? "—")" />
                     <DetailField Label="@Localizer["Jobs.Detail.InnerFiles"]" Value="@FormatInnerExtensions(_jobStatus.InnerExtensions)" />
                     <DetailField Label="@Localizer["Common.Status"]"
-                                 Value="@SigningJobStatusText.Of(_jobStatus.Status)"
+                                 Value="@JobStatusText.Of(_jobStatus.Status)"
                                  ValueClass="@GetStatusValueClass(_jobStatus.Status)" />
                     <DetailField Label="@Localizer["Jobs.Column.Created"]" Value="@DisplayTimeZone.Format(_jobStatus.CreatedAt)" />
                     @if (_jobStatus.CompletedAt is not null)

@@ -1423,9 +1423,6 @@
   <data name="Notifications.Message.SigningRejected" xml:space="preserve">
     <value>Signing rejected</value>
   </data>
-  <data name="Notifications.Message.BlockedByTokenState" xml:space="preserve">
-    <value>Blocked by token state</value>
-  </data>
   <data name="Notifications.Message.SigningExpired" xml:space="preserve">
     <value>Signing expired</value>
   </data>
@@ -4098,5 +4095,65 @@
   </data>
   <data name="AdminHealth.Worker" xml:space="preserve">
     <value>Worker</value>
+  </data>
+  <data name="Jobs.Status.Queued" xml:space="preserve">
+    <value>Queued</value>
+  </data>
+  <data name="Jobs.Status.AwaitingPin" xml:space="preserve">
+    <value>Awaiting PIN</value>
+  </data>
+  <data name="Jobs.Status.PendingApproval" xml:space="preserve">
+    <value>Awaiting approval</value>
+  </data>
+  <data name="Jobs.Status.Processing" xml:space="preserve">
+    <value>Processing</value>
+  </data>
+  <data name="Jobs.Status.ReadyForDownload" xml:space="preserve">
+    <value>Ready for download</value>
+  </data>
+  <data name="Jobs.Status.Cancelled" xml:space="preserve">
+    <value>Cancelled</value>
+  </data>
+  <data name="Jobs.Status.Rejected" xml:space="preserve">
+    <value>Rejected</value>
+  </data>
+  <data name="Jobs.Status.BlockedByTokenState" xml:space="preserve">
+    <value>Blocked by token state</value>
+  </data>
+  <data name="Reconnect.Aria" xml:space="preserve">
+    <value>Server connection status</value>
+  </data>
+  <data name="Reconnect.Title" xml:space="preserve">
+    <value>Connection status</value>
+  </data>
+  <data name="Reconnect.Rejoining" xml:space="preserve">
+    <value>Rejoining the server...</value>
+  </data>
+  <data name="Reconnect.RejoinFailedPrefix" xml:space="preserve">
+    <value>Rejoin failed... trying again in</value>
+  </data>
+  <data name="Reconnect.RejoinFailedSuffix" xml:space="preserve">
+    <value>seconds.</value>
+  </data>
+  <data name="Reconnect.FailedToRejoin" xml:space="preserve">
+    <value>Failed to rejoin.</value>
+  </data>
+  <data name="Reconnect.RetryOrReload" xml:space="preserve">
+    <value>Please retry or reload the page.</value>
+  </data>
+  <data name="Reconnect.Paused" xml:space="preserve">
+    <value>The session has been paused by the server.</value>
+  </data>
+  <data name="Reconnect.FailedToResume" xml:space="preserve">
+    <value>Failed to resume the session.</value>
+  </data>
+  <data name="Reconnect.Resume" xml:space="preserve">
+    <value>Resume</value>
+  </data>
+  <data name="Profile.Language.Title" xml:space="preserve">
+    <value>Interface language</value>
+  </data>
+  <data name="Profile.Language.Description" xml:space="preserve">
+    <value>Choose the language for the admin interface. The preference is stored in this browser.</value>
   </data>
 </root>

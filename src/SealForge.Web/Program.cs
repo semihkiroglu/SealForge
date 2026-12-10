@@ -33,6 +33,7 @@ using SealForge.Web.Localization;
 using SealForge.Web.Middleware;
 using SealForge.Web.Security;
 using SealForge.Web.Services;
+using SealForge.Web.Ui;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
@@ -121,6 +122,8 @@ builder.Services.AddScoped<IHealthWarningDataProvider, HealthWarningDataProvider
 builder.Services.AddScoped<ITokenHealthProvider, TokenHealthProvider>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<NotificationMessageFormatter>();
+builder.Services.AddScoped<LanguageSwitchGuard>();
+builder.Services.AddScoped<SigningJobStatusText>();
 
 // Retention: periodic cleanup of expired artifacts
 builder.Services.AddSingleton<IArtifactRetentionService, ArtifactRetentionService>();

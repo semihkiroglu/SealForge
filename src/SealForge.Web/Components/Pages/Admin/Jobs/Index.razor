@@ -19,6 +19,7 @@
 @inject SigningJobActions JobActions
 @inject ILogger<Index> Logger
 @inject IStringLocalizer<SharedResource> Localizer
+@inject SigningJobStatusText JobStatusText
 
 <PageTitle>@Localizer["AdminJobs.PageTitle"]</PageTitle>
 
@@ -58,7 +59,7 @@
                 <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)null)">@Localizer["Notifications.Filter.AllStatuses"]</MudSelectItem>
                 @foreach (var status in Enum.GetValues<SigningJobStatus>())
                 {
-                    <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)status)">@SigningJobStatusText.Of(status)</MudSelectItem>
+                    <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)status)">@JobStatusText.Of(status)</MudSelectItem>
                 }
             </MudSelect>
             <div class="d-flex flex-wrap align-center gap-2 sf-admin-jobs-owner-filter">
@@ -120,7 +121,7 @@ else
                         }
                     </MudTd>
                     <MudTd DataLabel="@Localizer["Common.Status"]">
-                        <MudChip T="string" Color="@SigningJobStatusColor.Of(job.Status)" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip>
+                        <MudChip T="string" Color="@SigningJobStatusColor.Of(job.Status)" Size="Size.Small">@JobStatusText.Of(job.Status)</MudChip>
                     </MudTd>
                     <MudTd DataLabel="@Localizer["Jobs.Column.Created"]">
                         <MudText Typo="Typo.caption" Class="mud-text-secondary">@DisplayTimeZone.Format(job.CreatedAt)</MudText>

@@ -1416,9 +1416,6 @@
   <data name="Notifications.Message.SigningRejected" xml:space="preserve">
     <value>İmzalama reddedildi</value>
   </data>
-  <data name="Notifications.Message.BlockedByTokenState" xml:space="preserve">
-    <value>Token durumu nedeniyle engellendi</value>
-  </data>
   <data name="Notifications.Message.SigningExpired" xml:space="preserve">
     <value>İmzalamanın süresi doldu</value>
   </data>
@@ -4091,5 +4088,65 @@
   </data>
   <data name="AdminHealth.Worker" xml:space="preserve">
     <value>Worker</value>
+  </data>
+  <data name="Jobs.Status.Queued" xml:space="preserve">
+    <value>Kuyrukta</value>
+  </data>
+  <data name="Jobs.Status.AwaitingPin" xml:space="preserve">
+    <value>PIN bekliyor</value>
+  </data>
+  <data name="Jobs.Status.PendingApproval" xml:space="preserve">
+    <value>Onay bekliyor</value>
+  </data>
+  <data name="Jobs.Status.Processing" xml:space="preserve">
+    <value>İşleniyor</value>
+  </data>
+  <data name="Jobs.Status.ReadyForDownload" xml:space="preserve">
+    <value>İndirmeye hazır</value>
+  </data>
+  <data name="Jobs.Status.Cancelled" xml:space="preserve">
+    <value>İptal edildi</value>
+  </data>
+  <data name="Jobs.Status.Rejected" xml:space="preserve">
+    <value>Reddedildi</value>
+  </data>
+  <data name="Jobs.Status.BlockedByTokenState" xml:space="preserve">
+    <value>Token durumu nedeniyle engellendi</value>
+  </data>
+  <data name="Reconnect.Aria" xml:space="preserve">
+    <value>Sunucu bağlantısı durumu</value>
+  </data>
+  <data name="Reconnect.Title" xml:space="preserve">
+    <value>Bağlantı durumu</value>
+  </data>
+  <data name="Reconnect.Rejoining" xml:space="preserve">
+    <value>Sunucuya yeniden bağlanılıyor...</value>
+  </data>
+  <data name="Reconnect.RejoinFailedPrefix" xml:space="preserve">
+    <value>Yeniden bağlanma başarısız... tekrar deneme:</value>
+  </data>
+  <data name="Reconnect.RejoinFailedSuffix" xml:space="preserve">
+    <value>saniye.</value>
+  </data>
+  <data name="Reconnect.FailedToRejoin" xml:space="preserve">
+    <value>Yeniden bağlanılamadı.</value>
+  </data>
+  <data name="Reconnect.RetryOrReload" xml:space="preserve">
+    <value>Lütfen tekrar deneyin veya sayfayı yenileyin.</value>
+  </data>
+  <data name="Reconnect.Paused" xml:space="preserve">
+    <value>Oturum sunucu tarafından duraklatıldı.</value>
+  </data>
+  <data name="Reconnect.FailedToResume" xml:space="preserve">
+    <value>Oturum devam ettirilemedi.</value>
+  </data>
+  <data name="Reconnect.Resume" xml:space="preserve">
+    <value>Devam ettir</value>
+  </data>
+  <data name="Profile.Language.Title" xml:space="preserve">
+    <value>Arayüz dili</value>
+  </data>
+  <data name="Profile.Language.Description" xml:space="preserve">
+    <value>Yönetici arayüzü için dili seçin. Tercih bu tarayıcıda saklanır.</value>
   </data>
 </root>

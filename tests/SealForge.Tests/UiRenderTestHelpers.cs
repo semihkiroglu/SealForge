@@ -13,6 +13,7 @@ using SealForge.Application.Services;
 using SealForge.Web.Auth;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Services;
+using SealForge.Web.Ui;
 using System.Security.Claims;
 
 namespace SealForge.Tests;
@@ -41,6 +42,8 @@ internal static class UiRenderTestHelpers
         context.Services.AddScoped<AdminRuntimeConfigurationService>();
         context.Services.AddSingleton<LoginResultCache>();
         context.Services.AddScoped<NotificationMessageFormatter>();
+        context.Services.AddScoped<LanguageSwitchGuard>();
+        context.Services.AddScoped<SigningJobStatusText>();
         // Components read a circuit-scoped context instead of the ambient HttpContext.
         context.Services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor());
         context.Services.AddScoped<CircuitRequestContext>(sp => new CircuitRequestContext(

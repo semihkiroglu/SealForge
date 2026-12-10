@@ -16,7 +16,7 @@ public sealed class NotificationMessageFormatter(IStringLocalizer<SharedResource
         (SigningJobStatus.Failed, "Notifications.Message.SigningFailed"),
         (SigningJobStatus.Cancelled, "Notifications.Message.SigningCancelled"),
         (SigningJobStatus.Rejected, "Notifications.Message.SigningRejected"),
-        (SigningJobStatus.BlockedByTokenState, "Notifications.Message.BlockedByTokenState"),
+        (SigningJobStatus.BlockedByTokenState, "Jobs.Status.BlockedByTokenState"),
         (SigningJobStatus.Expired, "Notifications.Message.SigningExpired"),
         (SigningJobStatus.AwaitingPin, "Notifications.Message.AwaitingPin"),
         (SigningJobStatus.PendingApproval, "Notifications.Message.PendingApproval")

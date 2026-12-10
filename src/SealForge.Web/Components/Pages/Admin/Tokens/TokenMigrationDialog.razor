@@ -15,6 +15,7 @@
 @inject IPagePollingTimerFactory PagePollingTimerFactory
 @inject IJSRuntime JSRuntime
 @inject IStringLocalizer<SharedResource> Localizer
+@inject LanguageSwitchGuard LanguageGuard
 
 @if (Visible)
 {
@@ -493,6 +494,7 @@
     private CancellationTokenSource? _pollingCts;
     private Task? _pollingTask;
     private readonly SemaphoreSlim _scanGate = new(1, 1);
+    private IDisposable? _languageBlock;
 
     private int StepIndex => (int)_step;
 
@@ -520,6 +522,7 @@
     {
         if (Visible && !_wasVisible)
         {
+            _languageBlock ??= LanguageGuard.Block();
             Reset();
             _timestampUrl = Source?.TimestampUrl ?? string.Empty;
             _pinMode = PinPersistenceModeText.FromPolicy(
@@ -528,6 +531,8 @@
         }
         else if (!Visible && _wasVisible)
         {
+            _languageBlock?.Dispose();
+            _languageBlock = null;
             await StopPollingAsync();
         }
         _wasVisible = Visible;
@@ -1155,6 +1160,8 @@
 
     public async ValueTask DisposeAsync()
     {
+        _languageBlock?.Dispose();
+        _languageBlock = null;
         if (_disposed)
             return;
 
