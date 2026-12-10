@@ -127,13 +127,13 @@ docker run --rm \
         cert_target=$(readlink -f "$cert_link")
         test "$(stat -c %a "$cert_target")" = 644
         test ! -x "$cert_target"
-        openssl verify -CAfile /etc/ssl/certs/ca-certificates.crt /test-input/tls/smoke-ca.crt
+        openssl verify -no-CApath -no-CAstore -CAfile /etc/ssl/certs/ca-certificates.crt /test-input/tls/smoke-ca.crt
         # TLS-only anchors must not trust artifact signatures.
-        if openssl verify -CAfile /var/lib/sealforge/code-signing/objsign-ca-bundle.pem /test-input/tls/smoke-ca.crt; then
+        if openssl verify -no-CApath -no-CAstore -CAfile /var/lib/sealforge/code-signing/objsign-ca-bundle.pem /test-input/tls/smoke-ca.crt; then
             exit 1
         fi
         # Code-signing-only anchors must not become TLS/LDAP/JDK anchors.
-        if openssl verify -CAfile /etc/ssl/certs/ca-certificates.crt /test-input/code-signing/smoke-ca.crt; then
+        if openssl verify -no-CApath -no-CAstore -CAfile /etc/ssl/certs/ca-certificates.crt /test-input/code-signing/smoke-ca.crt; then
             exit 1
         fi
         for bundle in objsign-ca-bundle.pem timestamp-ca-bundle.pem; do
@@ -141,7 +141,7 @@ docker run --rm \
             test -s "$bundle_path"
             test "$(stat -c %a "$bundle_path")" = 644
             test ! -x "$bundle_path"
-            openssl verify -CAfile "$bundle_path" /test-input/code-signing/smoke-ca.crt
+            openssl verify -no-CApath -no-CAstore -CAfile "$bundle_path" /test-input/code-signing/smoke-ca.crt
         done
         keytool -list -cacerts -storepass changeit \
             -alias debian:sealforge-smoke-ca.pem >/dev/null
