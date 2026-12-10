@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-a156b926d8ec412d51a82f4b67c1711480a0df5f0f43a707d58678fb08a7b4a4  0640  a  sealforge-v1.0.0.tar.gz
+4d5dc40ecd7f1c9f01fd9a1ad2f4d5777b7c9c5664090b4c42f63c1549fb6a39  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -37,12 +37,12 @@ c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4  0640  f  deplo
 3ffcbacf56ffb91d153671696dc6f9638c8a814b32d9646332e4026b8fd607e5  0750  f  deploy/docker/worker/sealforge-bootstrap-secrets.sh
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  deploy/nginx
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  deploy/nginx/conf.d
-58ee577bf8fd3468cbca62dd249163be1ddf29451a52b17e8b548cb5c37d362c  0640  f  deploy/nginx/conf.d/default.conf
+e2c16a9487cdf424f84ac80e5bd15f25f1a1f6318a01782c3beb0eb402319df6  0640  f  deploy/nginx/conf.d/default.conf
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  deploy/scripts
 81ff7b6612eddbd0a9d453489a2e3326dff115f995c2eb127484c2b8754f78d1  0640  f  deploy/scripts/pcscd-hotplug-rescan
 1a9d23ec11fa75e4a343c72cafca0b27127f19277024005f330a35638425df3c  0750  f  deploy/scripts/resolve-opensc-module.sh
 32be87e6c9b5c4179b29c04d299a8e3f67791c9c3fa0944bb32c678dd958fb56  0750  f  deploy/scripts/sealforge-hotplug-install.sh
-8a29bee5ce6a9dbc094905e1c4150d3286552a7fdbf51d0f9b43afd0f34c750f  0640  f  deploy/scripts/sealforge-tls.py
+10ac6a322edb9aa16cd4350f7381abe46154abfb1db03b43f161aae509916fff  0640  f  deploy/scripts/sealforge-tls.py
 ab260a5bcfb95a707ca18b7af31b0beca42a46c05735df3e6cf4995cd549f210  0750  f  deploy/scripts/verify-production-images.sh
 b21b532e83d1c99f1358beab459c8ddf7669e85f4766f53909028ade677d8e32  0750  f  deploy/scripts/version-grammar.sh
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  deploy/systemd
@@ -189,9 +189,9 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/S
 ff8986d1b900a61c17bbd034285f8efc5b5ffeb4ed44ee3c71c366eb7d99eb76  0640  f  src/SealForge.Domain/ValueObjects/JobEvent.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Infrastructure
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Infrastructure/Ldap
-b97aad2ab550c1ea5583c4efeddec2335f5c30a73d8468b0d49c3dc1e1ebe1aa  0640  f  src/SealForge.Infrastructure/Ldap/LdapAuthenticator.cs
+9e3ae8477beac46dc539cc89f53a736670c14ab0dabe315217fbf23049cf8c7c  0640  f  src/SealForge.Infrastructure/Ldap/LdapAuthenticator.cs
 da911276b08cab62e3070bd27ce4d295fdb44ef5b00d50c43d009f2e6680ede6  0640  f  src/SealForge.Infrastructure/Ldap/LdapConnectionFactory.cs
-ef9ee3cc72d3867db69962185a3ed32f0f46f9c33dbdac7fe2932a372fe3620e  0640  f  src/SealForge.Infrastructure/Ldap/LdapDirectoryService.cs
+bfbc748ac0ad3c53c6652abbe0e38c4c13bd125e40bb59797a7d06fdf63376dc  0640  f  src/SealForge.Infrastructure/Ldap/LdapDirectoryService.cs
 7d7769e579acf1f53e8c36fe6b6110558f888e323f8d5f7e735c2978378db2d0  0640  f  src/SealForge.Infrastructure/Ldap/LdapLinuxInterop.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Infrastructure/Logging
 4d7446647b41f027b330872804c588809f451aab4159b180e1c8438d8f3133c8  0640  f  src/SealForge.Infrastructure/Logging/SealForgeJsonConsoleFormatter.cs
@@ -349,7 +349,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/S
 69c82b6fa393132177831a8b263fab099cb9c3099916ae7afed4668bb940033d  0640  f  src/SealForge.Web/Middleware/BootstrapRedirectMiddleware.cs
 ed7d51a96bb42d0488b5072a1cbf2d4358300450356f8063d83bc1297636e88f  0640  f  src/SealForge.Web/Middleware/CorrelationIdMiddleware.cs
 815eb1144648ea85f0bc5989703ce0cb694ee2d3a392219f434b0d23d6729a36  0640  f  src/SealForge.Web/Middleware/DatabaseUnavailableMiddleware.cs
-065ad2c605ff6420c4d832292e36bea228967a09d64d7992a42140b1d2a5db1e  0640  f  src/SealForge.Web/Program.cs
+c14cedd44cb27af6caf9e6ac818d3db4d9c00422cf51f795d1470f26fc6a7d25  0640  f  src/SealForge.Web/Program.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Properties
 db90d4196b00e49a0981856465328525b942884461ae9e6c5ba381e276abf67e  0640  f  src/SealForge.Web/Properties/launchSettings.json
 8362b8f17056d0bbe2cea2a082251154d7e0a6237a52ad33be9b0641b1cb22d6  0640  f  src/SealForge.Web/SealForge.Web.csproj
@@ -538,7 +538,7 @@ f3fa0f330f5df050770d2dd8630b7561f2f324804b62879f0184c5c763e11a8e  0640  f  tests
 1635dfd2d8176c3478d7ab089c6ac2c31df994f694fd6314c235e9b1f56e5231  0640  f  tests/SealForge.Tests/JobDownloadTicketStoreTests.cs
 621bdb7f207775fc3bd1d3e784ca3a91fc5bea27da119d3a3ad1da3feaa3b3c8  0640  f  tests/SealForge.Tests/LdapBindNameTests.cs
 cc7252403ec7d5c5d104456f2a2ff8e4fb1a0ad1ab3ec9a6ac8794c371254687  0640  f  tests/SealForge.Tests/LdapErrorDescriptionTests.cs
-5ad6eec17ce83718e47260be2f46ce4a0cead47f9967de15729fd9f9f1e0f4f4  0640  f  tests/SealForge.Tests/LdapFilterEscapingTests.cs
+255e173e6978830643ea03a359fa5c2a6c1169d6fae72e9d4264da8c785ad52f  0640  f  tests/SealForge.Tests/LdapFilterEscapingTests.cs
 8f1149e01f7e64990c38c6b898cb96911aa779f4eb33b82bb57656986a552974  0640  f  tests/SealForge.Tests/LdapIntegrationTests.cs
 920bff3a03340c0c67f1cf701670d3d198293b6994ccc6a99b96aad59dd2804f  0640  f  tests/SealForge.Tests/LdapRealmsUiTests.cs
 5b8a63250f8572009bd656b51175716a64bd5df9e0558540be7051c20ddd1a0e  0640  f  tests/SealForge.Tests/LdapTimeoutTests.cs
@@ -644,8 +644,8 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  tests
 54ba8f088db8fecef39b0828cab9be046e2f174a9e14e663be65a7672f15c48b  0750  f  tests/ci/smoke-test-physical-token.sh
 52aaf29eb8e480e2bee8af8f2e7abe9fc02c32c8bf5fe0d8c39442d4a6726bd6  0750  f  tests/ci/smoke-test-softhsm.sh
 c293ae884a4606b681593839581fd22b4ac275fc1a9c20ce7756dd23b63f8f7f  0750  f  tests/ci/smoke-test-usb-token.sh
-9fa64c3f7eef401f0e7340f3d775c9fc7095fad21eb608c7bfcc78f699cecf7e  0640  f  tests/ci/test-system-backup.py
-05e62acd43851e16650db79e6694aac5f7b66164160ec90fdab493ef9646ae46  0640  f  tests/ci/test-tls-store.py
+bbc6989bb818b0cdfd0b12758ea6534f23116419fd6bbfee98c715233cd56005  0640  f  tests/ci/test-system-backup.py
+66ec3575940ab70f58fe42bfaafaa67f876cb23936c3cb6415b66ad5438e9a22  0640  f  tests/ci/test-tls-store.py
 34a287f0456a45731a063195450a1bc4b3ba5be248e4e8d80ea3264520a443b0  0750  f  tests/ci/verify-bootstrap-contracts.sh
 d7b613caf1bd845c48a02146a07a970dbb16652b22ef0ce3fa8d3362927f3515  0750  f  tests/ci/verify-ca-import.sh
 d81b6286f51036868076c7803664c550f665396367d740a04c94224b23279fdf  0640  f  tests/ci/verify-compose-usb.py
@@ -659,5 +659,5 @@ f1a752d2891e93065ffac32f52de08ecefa061fbd5e68dc4f295200656bbbf7f  0750  f  tests
 5175c1d17ee81b019e53f4e4e15670db7a1e0f0baee42ada7ce053a3d8dcb3de  0750  f  tests/ci/verify-usb-contracts.sh
 6438bde58cc924d6cf3546e6a304fc7a7d66c8d8cfb32209fc1fd5e718267f52  0640  f  tests/ci/verify_nginx_runtime.py
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  tui
-72cc274a8ee514a378a923892b3d73e139246b37e6ee0023da3ea711fda9e827  0640  f  tui/sealforge-backup.py
+4b60b7e34fd93821de70ea4ce818a8090c9dacbcfd9cd2d6f61167b675e53ee3  0640  f  tui/sealforge-backup.py
 5ba162c52a77fbadf2025edc0a35c1bcf409f2ae5ff4774f9d5b560fc1bf1fe7  0750  f  tui/sealforge-tui.sh
