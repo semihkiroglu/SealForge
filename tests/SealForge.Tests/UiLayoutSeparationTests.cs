@@ -1,4 +1,4 @@
-#pragma warning disable CS8618
+﻿#pragma warning disable CS8618
 
 using Bunit;
 using System.Globalization;
@@ -76,26 +76,6 @@ public class UiLayoutSeparationTests
         var fullPath = Path.Combine(WebProjectDir, relativePath);
         Assert.True(File.Exists(fullPath), $"Expected file not found: {fullPath}");
         return File.ReadAllText(fullPath);
-    }
-
-    public static TheoryData<string> ListPagesWithActionsColumn => new()
-    {
-        "Components/Pages/Jobs.razor",
-        "Components/Pages/Admin/Jobs/Index.razor",
-        "Components/Pages/Admin/SigningAssignments/Index.razor",
-        "Components/Pages/Admin/Audit/Index.razor",
-        "Components/Pages/Admin/LdapRealms/Index.razor",
-        "Components/Pages/Admin/Users/Index.razor",
-        "Components/Pages/Admin/LoginLimit/Index.razor",
-        "Components/Pages/Admin/ApiClients/Index.razor",
-        "Components/Pages/Admin/Tokens/Index.razor"
-    };
-
-    private static string[] ClassTokens(string tag)
-    {
-        var classAttribute = Regex.Match(tag, "\\bClass=\"([^\"]*)\"");
-        Assert.True(classAttribute.Success, $"Expected a Class attribute on: {tag}");
-        return classAttribute.Groups[1].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
     }
 
     [Fact]
