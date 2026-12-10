@@ -153,8 +153,8 @@
                 </RowTemplate>
                 <PagerContent>
                     <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }"
-                                    RowsPerPageString="@Localizer["Common.RowsPerPage"]"
-                                    InfoFormat="@Localizer["Common.PagerInfo"]" />
+                        RowsPerPageString="@Localizer["Common.RowsPerPage"]"
+                        InfoFormat="@Localizer["Common.PagerInfo"]" />
                 </PagerContent>
             </MudTable>
         </MudPaper>
@@ -345,12 +345,12 @@
                                     @foreach (var mode in Enum.GetValues<PinPersistenceMode>())
                                     {
                                         <MudSelectItem T="PinPersistenceMode" Value="@mode">
-                                            @PinPersistenceModeText.Label(mode)
+                                            @GetPinModeLabel(mode)
                                         </MudSelectItem>
                                     }
                                 </MudSelect>
                                 <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
-                                    @PinPersistenceModeText.Description(_wizardPinMode)
+                                    @GetPinModeDescription(_wizardPinMode)
                                 </MudText>
                             </MudPaper>
 
@@ -422,7 +422,7 @@
                                         </MudItem>
                                         <MudItem xs="12" sm="6" md="4">
                                             <MudText Typo="Typo.caption" Class="mud-text-secondary">@Localizer["AdminTokens.PinLifetime"]</MudText>
-                                            <MudText Typo="Typo.body2">@PinPersistenceModeText.Label(_wizardPinMode)</MudText>
+                                            <MudText Typo="Typo.body2">@GetPinModeLabel(_wizardPinMode)</MudText>
                                         </MudItem>
                                     </MudGrid>
                                 </MudPaper>
@@ -489,7 +489,7 @@
                     <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
                     <MudText Typo="Typo.body1">@(_wizardStep == 1 ? Localizer["AdminTokens.EncryptingPin"].Value : Localizer["AdminTokens.SavingToken"].Value)</MudText>
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                        Keep this window open until the worker confirms the operation.
+                        @Localizer["AdminTokens.KeepWindowOpen"]
                     </MudText>
                 </div>
             </MudPaper>
@@ -652,12 +652,12 @@
                                 @foreach (var mode in Enum.GetValues<PinPersistenceMode>())
                                 {
                                     <MudSelectItem T="PinPersistenceMode" Value="@mode">
-                                        @PinPersistenceModeText.Label(mode)
+                                        @GetPinModeLabel(mode)
                                     </MudSelectItem>
                                 }
                             </MudSelect>
                             <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
-                                @PinPersistenceModeText.Description(_editPinMode)
+                                @GetPinModeDescription(_editPinMode)
                             </MudText>
                             @if (_settingsSaving)
                             {
@@ -732,8 +732,8 @@
                                 </RowTemplate>
                                 <PagerContent>
                                     <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }"
-                                    RowsPerPageString="@Localizer["Common.RowsPerPage"]"
-                                    InfoFormat="@Localizer["Common.PagerInfo"]" />
+                                        RowsPerPageString="@Localizer["Common.RowsPerPage"]"
+                                        InfoFormat="@Localizer["Common.PagerInfo"]" />
                                 </PagerContent>
                             </MudTable>
                         }
@@ -935,16 +935,6 @@
     private string? _keyMessage;
     private bool _keyMessageIsError;
 
-    private string _wizardStepTitle => $"Step {_wizardStep}";
-
-    private string _wizardStepLabel => _wizardStep switch
-    {
-        0 => "Scan & Select",
-        1 => "PIN",
-        2 => "Verify & Save",
-        _ => ""
-    };
-
     private bool HasConfiguredToken => _persistedSelection is not null;
 
     private bool PersistedKeyNeedsRecreation =>
@@ -963,10 +953,24 @@
         ? "—"
         : _selectedTokenRow.PrimaryLabel;
 
-    private static string TimestampAuthorityLabel(string? timestampUrl)
+    private string TimestampAuthorityLabel(string? timestampUrl)
         => string.IsNullOrWhiteSpace(timestampUrl)
             ? Localizer["AdminTokens.TimestampNotConfigured"].Value
             : timestampUrl;
+
+    private string GetPinModeLabel(PinPersistenceMode mode) => mode switch
+    {
+        PinPersistenceMode.OneJob => Localizer["AdminTokens.PinMode.OneJob"].Value,
+        PinPersistenceMode.AcrossRestarts => Localizer["AdminTokens.PinMode.AcrossRestarts"].Value,
+        _ => Localizer["AdminTokens.PinMode.WorkerSession"].Value
+    };
+
+    private string GetPinModeDescription(PinPersistenceMode mode) => mode switch
+    {
+        PinPersistenceMode.OneJob => Localizer["AdminTokens.PinMode.OneJobDescription"].Value,
+        PinPersistenceMode.AcrossRestarts => Localizer["AdminTokens.PinMode.AcrossRestartsDescription"].Value,
+        _ => Localizer["AdminTokens.PinMode.WorkerSessionDescription"].Value
+    };
 
     private static string GetDetailValueClass(Color color) => color switch
     {
@@ -1655,7 +1659,7 @@
                             : Localizer["AdminTokens.NoOperableToken"].Value
                 : _response is null
                     ? inventory.Error ?? Localizer["AdminTokens.InventoryLoadFailed"].Value
-                    : Localizer["AdminTokens.ShowingLastInventory", inventory.Error].Value;
+                    : Localizer["AdminTokens.ShowingLastInventory", inventory.Error ?? Localizer["AdminTokens.InventoryLoadFailed"].Value].Value;
             var nextMessageIsError = !inventory.Succeeded || nextResponse is null;
             var messageChanged = _wizardStep == 0 &&
                 (!string.Equals(_wizardMessage, nextMessage, StringComparison.Ordinal) ||

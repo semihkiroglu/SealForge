@@ -3043,13 +3043,13 @@
     <value>Tokenlar — SealForge</value>
   </data>
   <data name="AdminTokens.Description" xml:space="preserve">
-    <value>İmzalama Worker'ının kullandığı PKCS#11 tokenını yönetin.</value>
+    <value>İmzalama Worker'ın kullandığı PKCS#11 token'ını yönetin.</value>
   </data>
   <data name="AdminTokens.Migrate" xml:space="preserve">
     <value>Taşı</value>
   </data>
   <data name="AdminTokens.MultipleTokensUnsupported" xml:space="preserve">
-    <value>Bu sürümde birden fazla kayıtlı token desteklenmez; başka bir token eklemek için kayıtlı tokenı kaldırın.</value>
+    <value>Bu sürümde birden fazla kayıtlı token desteklenmez; başka bir token eklemek için kayıtlı token'ı kaldırın.</value>
   </data>
   <data name="AdminTokens.CheckingRegistration" xml:space="preserve">
     <value>Token kayıtlı mı diye denetleniyor</value>
@@ -3064,7 +3064,7 @@
     <value>Kayıtlı token aranıyor...</value>
   </data>
   <data name="AdminTokens.Empty.NoToken" xml:space="preserve">
-    <value>Kayıtlı imzalama tokenı yok. Bir token bağlamak ve kaydetmek için Token Ekle'yi kullanın.</value>
+    <value>Kayıtlı imzalama token'ı yok. Bir token bağlamak ve kaydetmek için Token Ekle'yi kullanın.</value>
   </data>
   <data name="AdminTokens.Column.TokenCertificate" xml:space="preserve">
     <value>Token / sertifika</value>
@@ -3100,13 +3100,13 @@
     <value>Token tara</value>
   </data>
   <data name="AdminTokens.ScanDescription" xml:space="preserve">
-    <value>Tokenı Worker ana bilgisayarına takın. SealForge Worker envanterini izler ve bu listeyi otomatik olarak günceller.</value>
+    <value>Token'ı Worker ana bilgisayarına takın. SealForge Worker envanterini izler ve bu listeyi otomatik olarak günceller.</value>
   </data>
   <data name="AdminTokens.Listening" xml:space="preserve">
     <value>Dinleniyor...</value>
   </data>
   <data name="AdminTokens.VendorTokenHintPrefix" xml:space="preserve">
-    <value>Satıcı tokenı mı kullanıyorsunuz? PKCS#11 modülünü şuradan seçin:</value>
+    <value>Satıcı token'ı mı kullanıyorsunuz? PKCS#11 modülünü şuradan seçin:</value>
   </data>
   <data name="AdminTokens.VendorTokenHintSuffix" xml:space="preserve">
     <value>, ardından yeniden tarayın.</value>
@@ -3154,7 +3154,7 @@
     <value>Kalıcı anahtar geçersiz veya kullanılamıyor. PIN tanımlandığında yeni bir anahtar oluşturulur.</value>
   </data>
   <data name="AdminTokens.HostSwapWarning" xml:space="preserve">
-    <value>Host swap etkin — PIN kirası RAM'de tutulur, ancak host swap süreç belleğini diske sayfalayabilir. Devam etmeden önce dağıtım belgelerini inceleyin.</value>
+    <value>Host swap etkin — PIN kiralaması RAM'de tutulur, ancak host swap süreç belleğini diske sayfalayabilir. Devam etmeden önce dağıtım belgelerini inceleyin.</value>
   </data>
   <data name="AdminTokens.Step.VerifySave" xml:space="preserve">
     <value>Doğrula ve Kaydet</value>
@@ -3298,7 +3298,7 @@
     <value>Gerekli ifade:</value>
   </data>
   <data name="AdminTokens.RemoveWarning" xml:space="preserve">
-    <value>Kaldırma işlemi kayıtlı tokenı temizler ve Worker PIN'ini sıfırlar. Bu eylem taze MFA ile kimliği doğrulanmış bir yönetici oturumu gerektirir.</value>
+    <value>Kaldırma işlemi kayıtlı token'ı temizler ve Worker PIN'ini sıfırlar. Bu eylem taze MFA ile kimliği doğrulanmış bir yönetici oturumu gerektirir.</value>
   </data>
   <data name="AdminTokens.RemoveTokenButton" xml:space="preserve">
     <value>Token'ı kaldır</value>
@@ -3310,7 +3310,7 @@
     <value>Kayıtlı token yapılandırması kaldırılsın mı?</value>
   </data>
   <data name="AdminTokens.RemoveConfirmWarning" xml:space="preserve">
-    <value>Bu işlem kayıtlı tokenı temizler, anahtar erişimini iptal eder ve Worker PIN'ini sıfırlar. Yeniden bir token kaydedilene kadar imzalama durur.</value>
+    <value>Bu işlem kayıtlı token'ı temizler, anahtar erişimini iptal eder ve Worker PIN'ini sıfırlar. Yeniden bir token kaydedilene kadar imzalama durur.</value>
   </data>
   <data name="AdminTokens.SavingPinAria" xml:space="preserve">
     <value>PIN kaydediliyor</value>
@@ -3340,7 +3340,7 @@
     <value>Token yapılandırmasını kaydetmek için MFA ile kimliği doğrulanmış bir yönetici oturumu gerekir.</value>
   </data>
   <data name="AdminTokens.FreshMfaSaveRequired" xml:space="preserve">
-    <value>Token yapılandırmasını kaydetmek için taze MFA doğrulaması gerekir.</value>
+    <value>Token yapılandırmasını kaydetmek için güncel MFA doğrulaması gerekir.</value>
   </data>
   <data name="AdminTokens.SaveFailed" xml:space="preserve">
     <value>Token yapılandırması kaydedilemedi.</value>
@@ -3352,7 +3352,7 @@
     <value>bu token yeniden etkinleştiriliyor</value>
   </data>
   <data name="AdminTokens.FreshMfaReEnableRequired" xml:space="preserve">
-    <value>Bu token'ı yeniden etkinleştirmek için taze MFA doğrulaması gerekir.</value>
+    <value>Bu token'ı yeniden etkinleştirmek için güncel MFA doğrulaması gerekir.</value>
   </data>
   <data name="AdminTokens.ReEnableFailed" xml:space="preserve">
     <value>Token yeniden etkinleştirilemedi.</value>
@@ -3385,7 +3385,7 @@
     <value>token yapılandırması kaldırılıyor</value>
   </data>
   <data name="AdminTokens.FreshMfaRemoveRequired" xml:space="preserve">
-    <value>Token yapılandırmasını kaldırmak için taze MFA doğrulaması gerekir.</value>
+    <value>Token yapılandırmasını kaldırmak için güncel MFA doğrulaması gerekir.</value>
   </data>
   <data name="AdminTokens.RemoveFailed" xml:space="preserve">
     <value>Token yapılandırması kaldırılamadı.</value>
@@ -3424,10 +3424,10 @@
     <value>MFA doğrulaması başarılı. Token PIN'ini tekrar girin, ardından Doğrula ve Kaydet'e geçin.</value>
   </data>
   <data name="AdminTokens.FreshMfaBeforeAction" xml:space="preserve">
-    <value>{0} öncesinde taze MFA doğrulaması gerekir.</value>
+    <value>{0} öncesinde güncel MFA doğrulaması gerekir.</value>
   </data>
   <data name="AdminTokens.NoTokenUsb" xml:space="preserve">
-    <value>Token algılanmadı. Fiziksel USB dağıtımları docker-compose.usb.yml geçersiz kılmasını ve pcscd soket bağlamasını gerektirir. USB bağlantısını ve dağıtım yapılandırmasını denetleyin.</value>
+    <value>Token algılanmadı. Fiziksel USB dağıtımları docker-compose.usb.yml geçersiz kılma dosyasını ve pcscd soket bağlamasını gerektirir. USB bağlantısını ve dağıtım yapılandırmasını denetleyin.</value>
   </data>
   <data name="AdminTokens.NoTokenPcscd" xml:space="preserve">
     <value>Token algılanmadı. pcscd çalışmıyor, yeniden başlatılıyor veya yanlış yapılandırılmış olabilir. Yeniden taramadan önce Worker ve pcscd yardımcı kapsayıcısının durumunu denetleyin.</value>
@@ -3466,13 +3466,13 @@
     <value>token PIN'i değiştiriliyor</value>
   </data>
   <data name="AdminTokens.StaleRegistration" xml:space="preserve">
-    <value>Token kaydı eski. Sayfayı yenileyip yeniden deneyin.</value>
+    <value>Token kaydı güncel değil. Sayfayı yenileyip yeniden deneyin.</value>
   </data>
   <data name="AdminTokens.FreshMfaPinRequired" xml:space="preserve">
-    <value>Token PIN'ini tanımlamak için taze MFA doğrulaması gerekir.</value>
+    <value>Token PIN'ini tanımlamak için güncel MFA doğrulaması gerekir.</value>
   </data>
   <data name="AdminTokens.EnterPinBeforeProvisioning" xml:space="preserve">
-    <value>Worker'ı tanımlamadan önce bir PIN girin.</value>
+    <value>Worker'ı hazırlamadan önce bir PIN girin.</value>
   </data>
   <data name="AdminTokens.WebCryptoFailed" xml:space="preserve">
     <value>WebCrypto PIN'i şifreleyemedi.</value>
@@ -3500,5 +3500,23 @@
   </data>
   <data name="Common.Removing" xml:space="preserve">
     <value>Kaldırılıyor…</value>
+  </data>
+  <data name="AdminTokens.PinMode.WorkerSession" xml:space="preserve">
+    <value>Bu Worker oturumu</value>
+  </data>
+  <data name="AdminTokens.PinMode.OneJob" xml:space="preserve">
+    <value>Tek imzalama işi</value>
+  </data>
+  <data name="AdminTokens.PinMode.AcrossRestarts" xml:space="preserve">
+    <value>Worker yeniden başlatmaları arasında</value>
+  </data>
+  <data name="AdminTokens.PinMode.WorkerSessionDescription" xml:space="preserve">
+    <value>PIN'i Worker yeniden başlayana kadar Worker belleğinde tutun.</value>
+  </data>
+  <data name="AdminTokens.PinMode.OneJobDescription" xml:space="preserve">
+    <value>PIN'i bir sonraki imzalama işi için kullanın, ardından otomatik olarak sıfırlayın.</value>
+  </data>
+  <data name="AdminTokens.PinMode.AcrossRestartsDescription" xml:space="preserve">
+    <value>Şifrelenmiş PIN'i ve RSA anahtarını yeniden başlatmalar boyunca yalnızca sahibinin erişebildiği gizli birimde tutun.</value>
   </data>
 </root>

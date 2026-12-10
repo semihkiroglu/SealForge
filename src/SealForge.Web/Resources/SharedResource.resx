@@ -3508,4 +3508,22 @@
   <data name="Common.Removing" xml:space="preserve">
     <value>Removing…</value>
   </data>
+  <data name="AdminTokens.PinMode.WorkerSession" xml:space="preserve">
+    <value>This worker session</value>
+  </data>
+  <data name="AdminTokens.PinMode.OneJob" xml:space="preserve">
+    <value>One signing job</value>
+  </data>
+  <data name="AdminTokens.PinMode.AcrossRestarts" xml:space="preserve">
+    <value>Across worker restarts</value>
+  </data>
+  <data name="AdminTokens.PinMode.WorkerSessionDescription" xml:space="preserve">
+    <value>Keep the PIN in worker memory until the worker restarts.</value>
+  </data>
+  <data name="AdminTokens.PinMode.OneJobDescription" xml:space="preserve">
+    <value>Use the PIN for the next signing job, then zeroize it automatically.</value>
+  </data>
+  <data name="AdminTokens.PinMode.AcrossRestartsDescription" xml:space="preserve">
+    <value>Keep the encrypted PIN and RSA key in the owner-only secret volume across restarts.</value>
+  </data>
 </root>
