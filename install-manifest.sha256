@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-4d5dc40ecd7f1c9f01fd9a1ad2f4d5777b7c9c5664090b4c42f63c1549fb6a39  0640  a  sealforge-v1.0.0.tar.gz
+bfa01708ae567b72e972945f920b3e92e913e632913cd9fb8eb1549e4f0c258b  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -189,7 +189,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/S
 ff8986d1b900a61c17bbd034285f8efc5b5ffeb4ed44ee3c71c366eb7d99eb76  0640  f  src/SealForge.Domain/ValueObjects/JobEvent.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Infrastructure
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Infrastructure/Ldap
-9e3ae8477beac46dc539cc89f53a736670c14ab0dabe315217fbf23049cf8c7c  0640  f  src/SealForge.Infrastructure/Ldap/LdapAuthenticator.cs
+2c367a0ed5657c48a50d982c0f2fd3a5e4db58a7e54ccad5bcdc189121fac76c  0640  f  src/SealForge.Infrastructure/Ldap/LdapAuthenticator.cs
 da911276b08cab62e3070bd27ce4d295fdb44ef5b00d50c43d009f2e6680ede6  0640  f  src/SealForge.Infrastructure/Ldap/LdapConnectionFactory.cs
 bfbc748ac0ad3c53c6652abbe0e38c4c13bd125e40bb59797a7d06fdf63376dc  0640  f  src/SealForge.Infrastructure/Ldap/LdapDirectoryService.cs
 7d7769e579acf1f53e8c36fe6b6110558f888e323f8d5f7e735c2978378db2d0  0640  f  src/SealForge.Infrastructure/Ldap/LdapLinuxInterop.cs
