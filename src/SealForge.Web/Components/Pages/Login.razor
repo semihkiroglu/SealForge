@@ -11,7 +11,9 @@
 @using Microsoft.JSInterop
 @using Npgsql
 @attribute [AllowAnonymous]
+@implements IDisposable
 @inject IStringLocalizer<SharedResource> Localizer
+@inject SealForge.Web.Services.LanguageSwitchGuard LanguageGuard
 @inject InteractiveLoginService LoginService
 @inject NavigationManager Navigation
 @inject SealForge.Web.Services.CircuitRequestContext RequestContext
@@ -180,6 +182,7 @@
     private bool _lastRecovery;
     private bool _usernameFocused;
     private bool _realmRestored;
+    private IDisposable? _languageBlock;
 
     private string SelectedRealmDisplayName =>
         LoginRealms.FirstOrDefault(realm => realm.Id == SelectedRealmId)?.Name
@@ -409,6 +412,7 @@
             }
 
             CurrentStep = LoginStep.Mfa;
+            _languageBlock ??= LanguageGuard.Block();
             _showRecovery = false;
             TotpCode = null;
             RecoveryCode = null;
@@ -511,6 +515,8 @@
             return;
 
         CurrentStep = LoginStep.Credentials;
+        _languageBlock?.Dispose();
+        _languageBlock = null;
         Password = null;
         TotpCode = null;
         RecoveryCode = null;
@@ -603,4 +609,11 @@
         _navigationPending = true;
         return true;
     }
+
+    public void Dispose()
+    {
+        _languageBlock?.Dispose();
+        _languageBlock = null;
+    }
+
 }

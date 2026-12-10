@@ -1,6 +1,7 @@
 @page "/mfa-reenroll"
 <PageTitle>@Localizer["Mfa.Reenroll.PageTitle"]</PageTitle>
 @layout PublicLayout
+@implements IDisposable
 @using Microsoft.EntityFrameworkCore
 @using Microsoft.Extensions.Localization
 @using SealForge.Application.Interfaces
@@ -16,6 +17,7 @@
 @inject IJSRuntime JS
 @inject SealForge.Web.Services.CircuitRequestContext RequestContext
 @inject IStringLocalizer<SharedResource> Localizer
+@inject SealForge.Web.Services.LanguageSwitchGuard LanguageGuard
 
 <MudPaper Class="pa-8 sf-page-card sf-page-card--lg" Elevation="3">
 
@@ -91,9 +93,18 @@
         verificationCode = value;
     }
 
+    private IDisposable? _languageBlock;
+
     protected override async Task OnInitializedAsync()
     {
+        _languageBlock = LanguageGuard.Block();
         await CheckAccessAsync();
+    }
+
+    public void Dispose()
+    {
+        _languageBlock?.Dispose();
+        _languageBlock = null;
     }
 
     private async Task CheckAccessAsync()
