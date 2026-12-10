@@ -357,14 +357,14 @@
             pinMessage = result.Success
                 ? Localizer["AdminHardwareToken.PinStoredSuccess"].Value
                 : result.Message ?? Localizer["AdminHardwareToken.PinStoreFailed"].Value;
-            _pinMessageIsSuccess = result.Success;
-
+            _pinMessageIsSuccess = false;
             await RecordPinAuditAsync(
                 authorization,
                 result.Success ? AuditEventTypes.PinProvisioned : AuditEventTypes.PinProvisioningFailed,
                 result.Success ? AuditOutcomes.Success : AuditOutcomes.Failure,
                 publicKey.KeyId,
                 $"{publicKey.Algorithm}/{publicKey.KeySizeBits}");
+            _pinMessageIsSuccess = result.Success;
 
             if (result.Success)
                 await RefreshTokenStatus();

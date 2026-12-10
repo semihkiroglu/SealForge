@@ -312,6 +312,10 @@ public sealed class NotificationServiceTests
             var partialPrefix = await fixture.Service.GetHistoryAsync(
                 0, 20, searchText: "İmzalama:");
             Assert.Empty(partialPrefix.Items);
+
+            var missingColon = await fixture.Service.GetHistoryAsync(
+                0, 20, searchText: "İmzalama tamamlandıapp.exe");
+            Assert.Empty(missingColon.Items);
         }
         finally
         {

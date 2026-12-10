@@ -74,17 +74,6 @@ public sealed class NotificationMessageFormatter(IStringLocalizer<SharedResource
                 }
             }
 
-            if (StartsWith(localized, searchText))
-                continue;
-
-            if (searchText.StartsWith(localized, StringComparison.OrdinalIgnoreCase) ||
-                StartsWithCulture(searchText, localized))
-            {
-                var detail = searchText[localized.Length..].TrimStart(' ', '	');
-                if (detail.StartsWith(':'))
-                    detail = detail[1..].TrimStart(' ', '	');
-                matches.Add(new(prefix.Status, detail.Length > 0 ? detail : null));
-            }
         }
         return matches;
     }
@@ -94,19 +83,10 @@ public sealed class NotificationMessageFormatter(IStringLocalizer<SharedResource
         CultureInfo.CurrentUICulture.CompareInfo.IndexOf(
             text, search, CompareOptions.IgnoreCase) >= 0;
 
-    private static bool StartsWith(string text, string search) =>
-        text.StartsWith(search, StringComparison.OrdinalIgnoreCase) ||
-        CultureInfo.CurrentUICulture.CompareInfo.IndexOf(
-            text, search, CompareOptions.IgnoreCase) == 0;
-
     private static bool EndsWith(string text, string suffix) =>
         text.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ||
         CultureInfo.CurrentUICulture.CompareInfo.IsSuffix(
             text, suffix, CompareOptions.IgnoreCase);
-
-    private static bool StartsWithCulture(string text, string prefix) =>
-        CultureInfo.CurrentUICulture.CompareInfo.IndexOf(
-            text, prefix, CompareOptions.IgnoreCase) == 0;
 
     private static string? KeyFor(SigningJobStatus? status) =>
         Prefixes.FirstOrDefault(prefix => prefix.Status == status).Key;
