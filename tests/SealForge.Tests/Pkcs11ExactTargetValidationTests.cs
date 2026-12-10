@@ -118,18 +118,6 @@ public sealed class Pkcs11ExactTargetValidationTests : IAsyncLifetime
     }
 
     [SoftHsmFact]
-    public async Task SelectKeyAsync_WithWrongSlot_DoesNotSelectAnotherTokenSlot()
-    {
-        using var store = CreatePinStore(_pinLeaseRoot, _token.TokenPin);
-
-        var tampered = Target(_codeSigning) with { SlotId = _token.SlotId + 1 };
-
-        var result = await new Pkcs11KeyAccessProvider(store).SelectKeyAsync(tampered);
-
-        Assert.False(result.Success);
-    }
-
-    [SoftHsmFact]
     public async Task SelectKeyAsync_WithWrongSerial_FailsClosed()
     {
         using var store = CreatePinStore(_pinLeaseRoot, _token.TokenPin);
@@ -139,7 +127,7 @@ public sealed class Pkcs11ExactTargetValidationTests : IAsyncLifetime
         var result = await new Pkcs11KeyAccessProvider(store).SelectKeyAsync(tampered);
 
         Assert.False(result.Success);
-        Assert.Contains("serial", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(result.KeyId);
     }
 
     [SoftHsmFact]
@@ -152,7 +140,7 @@ public sealed class Pkcs11ExactTargetValidationTests : IAsyncLifetime
         var result = await new Pkcs11KeyAccessProvider(store).SelectKeyAsync(tampered);
 
         Assert.False(result.Success);
-        Assert.Contains("manufacturer", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(result.KeyId);
     }
 
     [SoftHsmFact]

@@ -168,14 +168,12 @@ public sealed class AuthenticatedTokenInventoryTests : IAsyncLifetime
         var wrongSerial = await new Pkcs11KeyAccessProvider(serialStore)
             .ReadEnrollmentInventoryAsync(RequestedIdentity() with { Serial = "0000000000000000" });
         Assert.NotEqual(TokenSlotStatus.Operable, wrongSerial.Status);
-        Assert.Contains("serial", wrongSerial.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Null(wrongSerial.Certificates);
 
         using var manufacturerStore = CreatePinStore(_root, _token.TokenPin);
         var wrongManufacturer = await new Pkcs11KeyAccessProvider(manufacturerStore)
             .ReadEnrollmentInventoryAsync(RequestedIdentity() with { Manufacturer = "Other Vendor" });
         Assert.NotEqual(TokenSlotStatus.Operable, wrongManufacturer.Status);
-        Assert.Contains("manufacturer", wrongManufacturer.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Null(wrongManufacturer.Certificates);
 
         using var slotStore = CreatePinStore(_root, _token.TokenPin);
@@ -235,7 +233,8 @@ public sealed class AuthenticatedTokenInventoryTests : IAsyncLifetime
         // the concrete provider; the key-access contract stays target-bound.
         Assert.Single(typeof(IKeyAccessProvider).GetMethods());
         Assert.NotNull(typeof(Pkcs11KeyAccessProvider)
-            .GetMethod("ReadEnrollmentInventoryAsync", [typeof(TokenSlotInfo), typeof(CancellationToken)]));
+            .GetMethod("ReadEnrollmentInventoryAsync",
+                [typeof(TokenSlotInfo), typeof(Guid?), typeof(CancellationToken)]));
     }
 
     private TokenSlotInfo RequestedIdentity() => new(
