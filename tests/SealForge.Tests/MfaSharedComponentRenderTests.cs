@@ -128,4 +128,29 @@ public sealed class MfaSharedComponentRenderTests
         Assert.Contains("ABCD-1234-EFGH-5678-IJKL-9012-MNOP-3456", cut.Markup);
         Assert.Contains("Continue to Application", cut.Markup);
     }
+
+    [Fact]
+    public async Task EnrollmentPanel_RendersLocalizedTurkishLabels()
+    {
+        var previous = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture =
+            System.Globalization.CultureInfo.GetCultureInfo("tr");
+        try
+        {
+            await using var ctx = CreateContext();
+            var cut = ctx.Render<MfaEnrollmentPanel>(parameters => parameters
+                .Add(p => p.ShowRecovery, true)
+                .Add(p => p.RecoveryCodesDisplay, "ABCD-1234")
+                .Add(p => p.OnCopyRecoveryCodes, () => { })
+                .Add(p => p.OnProceed, () => { }));
+
+            Assert.Contains("MFA Kurulumu Tamamlandı", cut.Markup);
+            Assert.Contains("Kurtarma Kodunu Kopyala", cut.Markup);
+            Assert.Contains("Uygulamaya Devam Et", cut.Markup);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = previous;
+        }
+    }
 }

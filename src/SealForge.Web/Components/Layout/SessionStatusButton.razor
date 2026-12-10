@@ -14,6 +14,8 @@
 @inject NavigationManager Navigation
 @inject MfaReVerificationTicketStore MfaTicketStore
 @inject IRuntimeConfigurationService RuntimeConfiguration
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<SharedResource> Localizer
 
 @* Session countdown in the appbar + warning dialogs (Part 2/3) + MFA re-verification (Part 3/3). *@
 
@@ -25,7 +27,7 @@
                        Color="Color.Inherit"
                        Class="@ActivatorCssClass"
                        OnClick="@menuCtx.ToggleAsync"
-                       aria-label="Session status">
+                       aria-label="@Localizer["Session.Status"]">
                 <span class="sf-session-time">@_displayTime</span>
                 <MudIcon Icon="@ActivatorIcon"
                          Size="Size.Medium"
@@ -35,7 +37,7 @@
         <ChildContent>
             <div class="sf-session-panel">
                 <div class="sf-session-header">
-                    <MudText Typo="Typo.subtitle1">Session status</MudText>
+                    <MudText Typo="Typo.subtitle1">@Localizer["Session.Status"]</MudText>
                 </div>
                 <MudDivider />
                 <div class="sf-session-rows">
@@ -44,7 +46,7 @@
                         <MudIcon Icon="@Icons.Material.Filled.Bolt"
                                  Size="Size.Small"
                                  Class="sf-session-row-icon" />
-                        <span class="sf-session-row-label">Absolute session</span>
+                        <span class="sf-session-row-label">@Localizer["Session.Absolute"]</span>
                         <span class="sf-session-row-value @GetRowValueClass(AbsoluteSeverity)">@FormatCountdown(_absoluteRemaining)</span>
                     </div>
 
@@ -54,7 +56,7 @@
                         <MudIcon Icon="@Icons.Material.Filled.Bedtime"
                                  Size="Size.Small"
                                  Class="sf-session-row-icon" />
-                        <span class="sf-session-row-label">Idle timeout</span>
+                        <span class="sf-session-row-label">@Localizer["Session.IdleTimeout"]</span>
                         <span class="sf-session-row-value @GetRowValueClass(IdleSeverity)">@FormatCountdown(EffectiveIdleRemaining)</span>
                     </div>
 
@@ -64,14 +66,14 @@
                          @onkeydown="OnMfaRowKeyDown"
                          tabindex="0"
                          role="button"
-                         aria-label="Refresh MFA verification">
+                         aria-label="@Localizer["Session.RefreshMfa"]">
                         <MudIcon Icon="@Icons.Material.Filled.Lock"
                                  Size="Size.Small"
                                  Class="sf-session-row-icon" />
-                        <span class="sf-session-row-label">MFA freshness</span>
+                        <span class="sf-session-row-label">@Localizer["Session.MfaFreshness"]</span>
                         @if (_mfaExpired)
                         {
-                            <span class="sf-session-row-value sf-session-row-value--error">Expired</span>
+                            <span class="sf-session-row-value sf-session-row-value--error">@Localizer["Session.Expired"]</span>
                         }
                         else
                         {

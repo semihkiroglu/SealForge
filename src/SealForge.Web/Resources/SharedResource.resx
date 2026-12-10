@@ -276,4 +276,331 @@
   <data name="Login.Mfa.TotpLabel" xml:space="preserve">
     <value>TOTP Code *</value>
   </data>
+  <data name="Mfa.Enrollment.SetupComplete" xml:space="preserve">
+    <value>MFA Setup Complete</value>
+  </data>
+  <data name="Mfa.Enrollment.SetupCompleteDetail" xml:space="preserve">
+    <value>Your TOTP MFA has been enrolled successfully. Save your recovery code before continuing.</value>
+  </data>
+  <data name="Mfa.Enrollment.SaveRecoveryCode" xml:space="preserve">
+    <value>Save this recovery code in a secure location.</value>
+  </data>
+  <data name="Mfa.Enrollment.SaveRecoveryCodeDetail" xml:space="preserve">
+    <value>The code is single-use and can be used to regain access if you lose your authenticator device.</value>
+  </data>
+  <data name="Mfa.Enrollment.RecoveryCodeLabel" xml:space="preserve">
+    <value>Recovery Code</value>
+  </data>
+  <data name="Mfa.Enrollment.CopyRecoveryCode" xml:space="preserve">
+    <value>Copy Recovery Code</value>
+  </data>
+  <data name="Mfa.Enrollment.Continue" xml:space="preserve">
+    <value>Continue to Application</value>
+  </data>
+  <data name="Mfa.Enrollment.QrCodeAlt" xml:space="preserve">
+    <value>TOTP QR Code</value>
+  </data>
+  <data name="Mfa.Enrollment.CantScan" xml:space="preserve">
+    <value>Can't scan the QR code? Enter the secret key manually</value>
+  </data>
+  <data name="Mfa.Enrollment.SecretKey" xml:space="preserve">
+    <value>Secret key:</value>
+  </data>
+  <data name="Mfa.Enrollment.CopySecret" xml:space="preserve">
+    <value>Copy Secret</value>
+  </data>
+  <data name="Mfa.Enrollment.BackToQrCode" xml:space="preserve">
+    <value>Back to QR code</value>
+  </data>
+  <data name="Mfa.Enrollment.SecretGenerating" xml:space="preserve">
+    <value>Secret key is being generated...</value>
+  </data>
+  <data name="Mfa.Enrollment.EnterCode" xml:space="preserve">
+    <value>Enter the 6-digit code from your authenticator app to verify:</value>
+  </data>
+  <data name="Mfa.Enrollment.Verifying" xml:space="preserve">
+    <value>Verifying...</value>
+  </data>
+  <data name="Mfa.Enrollment.VerifyAndComplete" xml:space="preserve">
+    <value>Verify &amp; Complete</value>
+  </data>
+  <data name="Mfa.Enrollment.StartOver" xml:space="preserve">
+    <value>Start Over</value>
+  </data>
+  <data name="Mfa.Reenroll.PageTitle" xml:space="preserve">
+    <value>MFA Re-enroll — SealForge</value>
+  </data>
+  <data name="Mfa.Reenroll.AlreadyConfigured" xml:space="preserve">
+    <value>MFA Already Configured</value>
+  </data>
+  <data name="Mfa.Reenroll.AlreadyConfiguredDetail" xml:space="preserve">
+    <value>Your MFA is already configured and active. No re-enrollment is required for your account. If you believe this is an error, please log out and try again.</value>
+  </data>
+  <data name="Mfa.Reenroll.LogoutAndReturn" xml:space="preserve">
+    <value>Log Out and Return to Login</value>
+  </data>
+  <data name="Mfa.Reenroll.SignInAgain" xml:space="preserve">
+    <value>Sign in again</value>
+  </data>
+  <data name="Mfa.Reenroll.Required" xml:space="preserve">
+    <value>MFA Re-Enrollment Required</value>
+  </data>
+  <data name="Mfa.Reenroll.RequiredInstructions" xml:space="preserve">
+    <value>Your MFA needs to be re-enrolled — required after using a recovery code or when an administrator resets your MFA. Scan the QR code below with your authenticator app, or enter the secret key manually, then enter the 6-digit code to verify.</value>
+  </data>
+  <data name="Mfa.Reenroll.AccessRestricted" xml:space="preserve">
+    <value>Access Restricted</value>
+  </data>
+  <data name="Mfa.Reenroll.AccessRestrictedDetail" xml:space="preserve">
+    <value>You are not in a state that requires MFA re-enrollment. If you believe this is an error, please log out and try again.</value>
+  </data>
+  <data name="Mfa.Reenroll.AlreadyActiveMessage" xml:space="preserve">
+    <value>Your MFA is already configured and active.</value>
+  </data>
+  <data name="Mfa.Reenroll.AlreadyConfiguredMessage" xml:space="preserve">
+    <value>MFA is already configured. Sign in again.</value>
+  </data>
+  <data name="Mfa.Reenroll.Completed" xml:space="preserve">
+    <value>MFA enrollment completed successfully!</value>
+  </data>
+  <data name="Mfa.Reenroll.RecoveryCodeCopied" xml:space="preserve">
+    <value>Recovery code copied to clipboard!</value>
+  </data>
+  <data name="Mfa.Reenroll.SecretCopied" xml:space="preserve">
+    <value>Secret key copied to clipboard!</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.IdentityUnavailable" xml:space="preserve">
+    <value>Could not determine your user identity. Please log in again.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.IdentityMissing" xml:space="preserve">
+    <value>Could not determine your user identity.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.AccountNotFound" xml:space="preserve">
+    <value>Could not find your account. Please log in again.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.CodeRequired" xml:space="preserve">
+    <value>Please enter the 6-digit code from your authenticator app.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.SetupExpired" xml:space="preserve">
+    <value>Setup session expired. Please start over.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.InvalidCode" xml:space="preserve">
+    <value>Invalid code. Please try again or generate a new secret.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.CompletionFailed" xml:space="preserve">
+    <value>Unable to complete MFA re-enrollment. Please start over.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.NoRecoveryCode" xml:space="preserve">
+    <value>No recovery code is available. Please restart setup.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.CopyFailed" xml:space="preserve">
+    <value>Could not copy automatically. Select and copy manually.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.NoSecret" xml:space="preserve">
+    <value>No secret to copy. Please restart setup.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.NavigationFailed" xml:space="preserve">
+    <value>Unable to start navigation. Please try again.</value>
+  </data>
+  <data name="PasswordReset.PageTitle" xml:space="preserve">
+    <value>Password Reset — SealForge</value>
+  </data>
+  <data name="PasswordReset.Title" xml:space="preserve">
+    <value>Password Reset</value>
+  </data>
+  <data name="PasswordReset.Description" xml:space="preserve">
+    <value>Enter the reset code provided by your administrator and choose a new password.</value>
+  </data>
+  <data name="PasswordReset.ResetCodeLabel" xml:space="preserve">
+    <value>Reset Code *</value>
+  </data>
+  <data name="PasswordReset.ResetCodePlaceholder" xml:space="preserve">
+    <value>Enter the reset code from your administrator</value>
+  </data>
+  <data name="PasswordReset.NewPasswordLabel" xml:space="preserve">
+    <value>New Password *</value>
+  </data>
+  <data name="PasswordReset.NewPasswordPlaceholder" xml:space="preserve">
+    <value>At least 12 characters</value>
+  </data>
+  <data name="PasswordReset.ConfirmPasswordLabel" xml:space="preserve">
+    <value>Confirm New Password *</value>
+  </data>
+  <data name="PasswordReset.ConfirmPasswordPlaceholder" xml:space="preserve">
+    <value>Re-enter your new password</value>
+  </data>
+  <data name="PasswordReset.Processing" xml:space="preserve">
+    <value>Processing...</value>
+  </data>
+  <data name="PasswordReset.Submit" xml:space="preserve">
+    <value>Reset Password</value>
+  </data>
+  <data name="PasswordReset.BackToLogin" xml:space="preserve">
+    <value>Back to Login</value>
+  </data>
+  <data name="PasswordReset.SuccessTitle" xml:space="preserve">
+    <value>Password has been successfully reset!</value>
+  </data>
+  <data name="PasswordReset.SuccessPrefix" xml:space="preserve">
+    <value>You can now </value>
+  </data>
+  <data name="PasswordReset.SuccessLink" xml:space="preserve">
+    <value>log in</value>
+  </data>
+  <data name="PasswordReset.SuccessSuffix" xml:space="preserve">
+    <value> with your new password.</value>
+  </data>
+  <data name="PasswordReset.Validation.ResetCodeRequired" xml:space="preserve">
+    <value>Reset code is required.</value>
+  </data>
+  <data name="PasswordReset.Validation.NewPasswordRequired" xml:space="preserve">
+    <value>New password is required.</value>
+  </data>
+  <data name="PasswordReset.Validation.PasswordTooShort" xml:space="preserve">
+    <value>Password must be at least 12 characters.</value>
+  </data>
+  <data name="PasswordReset.Validation.PasswordMismatch" xml:space="preserve">
+    <value>Passwords do not match.</value>
+  </data>
+  <data name="PasswordReset.Errors.Unexpected" xml:space="preserve">
+    <value>An error occurred: {0}</value>
+  </data>
+  <data name="Error.PageTitle" xml:space="preserve">
+    <value>Error — SealForge</value>
+  </data>
+  <data name="Error.Title" xml:space="preserve">
+    <value>Error</value>
+  </data>
+  <data name="Error.Detail" xml:space="preserve">
+    <value>An error occurred while processing your request.</value>
+  </data>
+  <data name="Error.RequestId" xml:space="preserve">
+    <value>Request ID:</value>
+  </data>
+  <data name="Error.Development.Title" xml:space="preserve">
+    <value>Development Mode</value>
+  </data>
+  <data name="Error.Development.SwapPrefix" xml:space="preserve">
+    <value>Swapping to </value>
+  </data>
+  <data name="Error.Development.Environment" xml:space="preserve">
+    <value>Development</value>
+  </data>
+  <data name="Error.Development.SwapSuffix" xml:space="preserve">
+    <value> environment will display more detailed information about the error that occurred.</value>
+  </data>
+  <data name="Error.Development.NotForDeployment" xml:space="preserve">
+    <value>The Development environment shouldn't be enabled for deployed applications.</value>
+  </data>
+  <data name="Error.Development.SensitiveInfo" xml:space="preserve">
+    <value> It can result in displaying sensitive information from exceptions to end users.</value>
+  </data>
+  <data name="Error.Development.LocalDebugPrefix" xml:space="preserve">
+    <value> For local debugging, enable the </value>
+  </data>
+  <data name="Error.Development.LocalDebugMiddle" xml:space="preserve">
+    <value> environment by setting the </value>
+  </data>
+  <data name="Error.Development.AspNetCoreEnvironment" xml:space="preserve">
+    <value>ASPNETCORE_ENVIRONMENT</value>
+  </data>
+  <data name="Error.Development.LocalDebugSuffix" xml:space="preserve">
+    <value> environment variable to </value>
+  </data>
+  <data name="Error.Development.RestartSuffix" xml:space="preserve">
+    <value> and restarting the app.</value>
+  </data>
+  <data name="Error.AccessDenied.PageTitle" xml:space="preserve">
+    <value>Access Denied — SealForge</value>
+  </data>
+  <data name="Error.AccessDenied.Title" xml:space="preserve">
+    <value>Access Denied</value>
+  </data>
+  <data name="Error.AccessDenied.Detail" xml:space="preserve">
+    <value>You do not have permission to access this resource.</value>
+  </data>
+  <data name="Error.AccessDenied.Reasons" xml:space="preserve">
+    <value>This may be because:</value>
+  </data>
+  <data name="Error.AccessDenied.NotLoggedIn" xml:space="preserve">
+    <value>You are not logged in.</value>
+  </data>
+  <data name="Error.AccessDenied.MfaNotAuthenticated" xml:space="preserve">
+    <value>Your session does not have MFA authentication.</value>
+  </data>
+  <data name="Error.AccessDenied.ReenrollmentRequired" xml:space="preserve">
+    <value>Your MFA re-enrollment is required (recovery code was used).</value>
+  </data>
+  <data name="Error.AccessDenied.SessionExpired" xml:space="preserve">
+    <value>Your session has expired.</value>
+  </data>
+  <data name="Error.AccessDenied.LogIn" xml:space="preserve">
+    <value>Log In</value>
+  </data>
+  <data name="DatabaseUnavailable.PageTitle" xml:space="preserve">
+    <value>Database Unavailable — SealForge</value>
+  </data>
+  <data name="DatabaseUnavailable.Title" xml:space="preserve">
+    <value>Database connection unavailable</value>
+  </data>
+  <data name="DatabaseUnavailable.Detail" xml:space="preserve">
+    <value>The SealForge database cannot be reached. Check the database service and try again.</value>
+  </data>
+  <data name="DatabaseUnavailable.StillUnavailable" xml:space="preserve">
+    <value>Still unavailable — retry</value>
+  </data>
+  <data name="DatabaseUnavailable.StillUnreachable" xml:space="preserve">
+    <value>Database is still unreachable.</value>
+  </data>
+  <data name="Session.Status" xml:space="preserve">
+    <value>Session status</value>
+  </data>
+  <data name="Session.Absolute" xml:space="preserve">
+    <value>Absolute session</value>
+  </data>
+  <data name="Session.IdleTimeout" xml:space="preserve">
+    <value>Idle timeout</value>
+  </data>
+  <data name="Session.RefreshMfa" xml:space="preserve">
+    <value>Refresh MFA verification</value>
+  </data>
+  <data name="Session.MfaFreshness" xml:space="preserve">
+    <value>MFA freshness</value>
+  </data>
+  <data name="Session.Expired" xml:space="preserve">
+    <value>Expired</value>
+  </data>
+  <data name="Session.InactivityTitle" xml:space="preserve">
+    <value>Session inactivity</value>
+  </data>
+  <data name="Session.WillExpireInactivity" xml:space="preserve">
+    <value>Session will expire due to inactivity</value>
+  </data>
+  <data name="Session.InactivityBody" xml:space="preserve">
+    <value>You have not interacted with the page for a while. Your session will expire in</value>
+  </data>
+  <data name="Session.Continue" xml:space="preserve">
+    <value>Continue</value>
+  </data>
+  <data name="Session.UpdateFailed" xml:space="preserve">
+    <value>Unable to update the session. Please try again.</value>
+  </data>
+  <data name="Session.LimitTitle" xml:space="preserve">
+    <value>Session limit</value>
+  </data>
+  <data name="Session.ExpiresIn" xml:space="preserve">
+    <value>Session expires in</value>
+  </data>
+  <data name="Session.SecurityLimit" xml:space="preserve">
+    <value>Security limit — you will be signed out automatically</value>
+  </data>
+  <data name="Session.SignOut" xml:space="preserve">
+    <value>Sign Out</value>
+  </data>
+  <data name="Session.Dismiss" xml:space="preserve">
+    <value>Dismiss</value>
+  </data>
+  <data name="Session.ActionFailed" xml:space="preserve">
+    <value>Unable to complete the session action. Please try again.</value>
+  </data>
 </root>

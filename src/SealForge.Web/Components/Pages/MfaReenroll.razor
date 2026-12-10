@@ -1,7 +1,8 @@
 @page "/mfa-reenroll"
-<PageTitle>MFA Re-enroll — SealForge</PageTitle>
+<PageTitle>@Localizer["Mfa.Reenroll.PageTitle"]</PageTitle>
 @layout PublicLayout
 @using Microsoft.EntityFrameworkCore
+@using Microsoft.Extensions.Localization
 @using SealForge.Application.Interfaces
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Infrastructure.Security
@@ -14,6 +15,7 @@
 @inject ITotpVerificationService TotpVerificationService
 @inject IJSRuntime JS
 @inject SealForge.Web.Services.CircuitRequestContext RequestContext
+@inject IStringLocalizer<SharedResource> Localizer
 
 <MudPaper Class="pa-8 sf-page-card sf-page-card--lg" Elevation="3">
 
@@ -33,17 +35,16 @@
                                  RecoveryCodesDisplay="@recoveryCodesDisplay"
                                  OnCopyRecoveryCodes="CopyRecoveryCodes"
                                  OnProceed="SignOutAndReturnToLogin"
-                                 ContinueButtonText="Sign in again" />
+                                 ContinueButtonText="@Localizer["Mfa.Reenroll.SignInAgain"]" />
         }
         else
         {
-            <MudText Typo="Typo.h5" GutterBottom="true">MFA Already Configured</MudText>
+            <MudText Typo="Typo.h5" GutterBottom="true">@Localizer["Mfa.Reenroll.AlreadyConfigured"]</MudText>
             <MudText Class="mb-4">
-                Your MFA is already configured and active. No re-enrollment is required for your account.
-                If you believe this is an error, please log out and try again.
+                @Localizer["Mfa.Reenroll.AlreadyConfiguredDetail"]
             </MudText>
             <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="Logout" Disabled="@_navigationPending" FullWidth="true">
-                Log Out and Return to Login
+                @Localizer["Mfa.Reenroll.LogoutAndReturn"]
             </MudButton>
         }
     }
@@ -54,20 +55,20 @@
                             TotpCode="@verificationCode"
                             TotpCodeChanged="@OnVerificationCodeChanged"
                             IsVerifying="@isVerifying"
-                            HeaderText="MFA Re-Enrollment Required"
-                            InstructionText="Your MFA needs to be re-enrolled — required after using a recovery code or when an administrator resets your MFA. Scan the QR code below with your authenticator app, or enter the secret key manually, then enter the 6-digit code to verify."
+                            HeaderText="@Localizer["Mfa.Reenroll.Required"]"
+                            InstructionText="@Localizer["Mfa.Reenroll.RequiredInstructions"]"
                             OnVerify="VerifyCode"
                             OnCopySecret="CopySecret"
                             OnStartOver="RestartSetup" />
     }
     else
     {
-        <MudText Typo="Typo.h5" GutterBottom="true">Access Restricted</MudText>
+        <MudText Typo="Typo.h5" GutterBottom="true">@Localizer["Mfa.Reenroll.AccessRestricted"]</MudText>
         <MudText Class="mb-4">
-            You are not in a state that requires MFA re-enrollment. If you believe this is an error, please log out and try again.
+            @Localizer["Mfa.Reenroll.AccessRestrictedDetail"]
         </MudText>
         <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="Logout" Disabled="@_navigationPending" FullWidth="true">
-            Log Out and Return to Login
+            @Localizer["Mfa.Reenroll.LogoutAndReturn"]
         </MudButton>
     }
 </MudPaper>
@@ -107,7 +108,7 @@
         var userIdStr = user.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
         if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var userId))
         {
-            SetMessage("Could not determine your user identity. Please log in again.", true);
+            SetMessage(Localizer["Mfa.Reenroll.Errors.IdentityUnavailable"].Value, true);
             return;
         }
 
@@ -126,7 +127,7 @@
             return;
         }
 
-        SetMessage("Your MFA is already configured and active.", false);
+        SetMessage(Localizer["Mfa.Reenroll.AlreadyActiveMessage"].Value, false);
         state = ReenrollState.SetupComplete;
     }
 
@@ -142,7 +143,7 @@
         if (string.IsNullOrEmpty(realmIdStr) || !Guid.TryParse(realmIdStr, out var realmId) ||
             string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var userId))
         {
-            SetMessage("Could not determine your user identity. Please log in again.", true);
+            SetMessage(Localizer["Mfa.Reenroll.Errors.IdentityUnavailable"].Value, true);
             state = ReenrollState.Checking;
             return;
         }
@@ -154,7 +155,7 @@
 
         if (identity == null || string.IsNullOrEmpty(identity.Username) || string.IsNullOrEmpty(identity.RealmName))
         {
-            SetMessage("Could not find your account. Please log in again.", true);
+            SetMessage(Localizer["Mfa.Reenroll.Errors.AccountNotFound"].Value, true);
             state = ReenrollState.Checking;
             return;
         }
@@ -174,13 +175,13 @@
 
         if (string.IsNullOrWhiteSpace(verificationCode))
         {
-            SetMessage("Please enter the 6-digit code from your authenticator app.", true);
+            SetMessage(Localizer["Mfa.Reenroll.Errors.CodeRequired"].Value, true);
             return;
         }
 
         if (string.IsNullOrEmpty(generatedSecret))
         {
-            SetMessage("Setup session expired. Please start over.", true);
+            SetMessage(Localizer["Mfa.Reenroll.Errors.SetupExpired"].Value, true);
             state = ReenrollState.Ready;
             await EnsureSetupAsync();
             return;
@@ -194,7 +195,7 @@
             var verification = TotpVerificationService.VerifyEnrollmentCode(generatedSecret, verificationCode);
             if (verification.Outcome != TotpVerificationOutcome.Accepted)
             {
-                SetMessage("Invalid code. Please try again or generate a new secret.", true);
+                SetMessage(Localizer["Mfa.Reenroll.Errors.InvalidCode"].Value, true);
                 await AuditService.RecordAuditAsync(new AuditRecord(
                     "MfaEnrollment",
                     AuditEventTypes.MfaEnrollmentFailure,
@@ -213,7 +214,7 @@
             var userIdStr = principal.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var userId))
             {
-                SetMessage("Could not determine your user identity.", true);
+                SetMessage(Localizer["Mfa.Reenroll.Errors.IdentityMissing"].Value, true);
                 isVerifying = false;
                 return;
             }
@@ -233,7 +234,7 @@
                 {
                     recoveryCodesDisplay = "";
                     state = ReenrollState.SetupComplete;
-                    SetMessage("MFA is already configured. Sign in again.", false);
+                    SetMessage(Localizer["Mfa.Reenroll.AlreadyConfiguredMessage"].Value, false);
                     return;
                 }
             }
@@ -280,11 +281,11 @@
 
             recoveryCodesDisplay = string.Join(Environment.NewLine, newCodes);
             state = ReenrollState.SetupComplete;
-            SetMessage("MFA enrollment completed successfully!", false);
+            SetMessage(Localizer["Mfa.Reenroll.Completed"].Value, false);
         }
         catch
         {
-            SetMessage("Unable to complete MFA re-enrollment. Please start over.", true);
+            SetMessage(Localizer["Mfa.Reenroll.Errors.CompletionFailed"].Value, true);
         }
         finally
         {
@@ -296,7 +297,7 @@
     {
         if (string.IsNullOrWhiteSpace(recoveryCodesDisplay))
         {
-            SetMessage("No recovery code is available. Please restart setup.", true);
+            SetMessage(Localizer["Mfa.Reenroll.Errors.NoRecoveryCode"].Value, true);
             return;
         }
 
@@ -304,12 +305,12 @@
         {
             var success = await JS.InvokeAsync<bool>("SealForge.copyToClipboard", recoveryCodesDisplay);
             SetMessage(
-                success ? "Recovery code copied to clipboard!" : "Could not copy automatically. Select and copy manually.",
+                success ? Localizer["Mfa.Reenroll.RecoveryCodeCopied"].Value : Localizer["Mfa.Reenroll.Errors.CopyFailed"].Value,
                 !success);
         }
         catch
         {
-            SetMessage("Could not copy automatically. Select and copy manually.", true);
+            SetMessage(Localizer["Mfa.Reenroll.Errors.CopyFailed"].Value, true);
         }
     }
 
@@ -317,13 +318,13 @@
     {
         if (string.IsNullOrEmpty(plaintextSecret))
         {
-            SetMessage("No secret to copy. Please restart setup.", true);
+            SetMessage(Localizer["Mfa.Reenroll.Errors.NoSecret"].Value, true);
             return;
         }
 
         var success = await JS.InvokeAsync<bool>("SealForge.copyToClipboard", plaintextSecret);
         SetMessage(
-            success ? "Secret key copied to clipboard!" : "Could not copy automatically. Select and copy manually.",
+            success ? Localizer["Mfa.Reenroll.SecretCopied"].Value : Localizer["Mfa.Reenroll.Errors.CopyFailed"].Value,
             !success);
     }
 
@@ -370,7 +371,7 @@
         catch
         {
             _navigationPending = false;
-            SetMessage("Unable to start navigation. Please try again.", true);
+            SetMessage(Localizer["Mfa.Reenroll.Errors.NavigationFailed"].Value, true);
         }
     }
 

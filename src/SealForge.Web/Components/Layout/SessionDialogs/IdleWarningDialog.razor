@@ -1,12 +1,14 @@
 @using Microsoft.AspNetCore.Components
+@using Microsoft.Extensions.Localization
 @using MudBlazor
 @implements IDisposable
+@inject IStringLocalizer<SharedResource> Localizer
 
 @* Idle warning dialog — triggered when idle timeout ≤ 1 minute. *@
 
 <MudDialog Class="sf-modal sf-dialog-session">
     <TitleContent>
-        <MudText Typo="Typo.h6">Session inactivity</MudText>
+        <MudText Typo="Typo.h6">@Localizer["Session.InactivityTitle"]</MudText>
     </TitleContent>
     <DialogContent>
         @if (_errorMessage is not null)
@@ -19,11 +21,10 @@
                      Color="Color.Warning"
                      Class="sf-dialog-session__icon" />
             <MudText Typo="Typo.h6" Class="sf-dialog-session__title">
-                Session will expire due to inactivity
+                @Localizer["Session.WillExpireInactivity"]
             </MudText>
             <MudText Typo="Typo.body2" Class="sf-dialog-session__text mud-text-secondary">
-                You have not interacted with the page for a while.
-                Your session will expire in
+                @Localizer["Session.InactivityBody"]
             </MudText>
             <span class="sf-dialog-session__countdown @(_urgent ? "sf-dialog-session__countdown--urgent" : "")">
                 @FormatCountdown(_remaining)
@@ -37,7 +38,7 @@
                        OnClick="OnContinueAsync"
                        Disabled="@_continueInFlight"
                        Class="sf-dialog-session__btn">
-                Continue
+                @Localizer["Session.Continue"]
             </MudButton>
         </div>
     </DialogActions>
@@ -116,7 +117,7 @@
         catch
         {
             _continueInFlight = false;
-            _errorMessage = "Unable to update the session. Please try again.";
+            _errorMessage = Localizer["Session.UpdateFailed"].Value;
         }
     }
 

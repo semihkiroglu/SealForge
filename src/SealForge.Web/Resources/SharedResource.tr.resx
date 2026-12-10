@@ -276,4 +276,331 @@
   <data name="Login.Mfa.TotpLabel" xml:space="preserve">
     <value>TOTP Kodu *</value>
   </data>
+  <data name="Mfa.Enrollment.SetupComplete" xml:space="preserve">
+    <value>MFA Kurulumu Tamamlandı</value>
+  </data>
+  <data name="Mfa.Enrollment.SetupCompleteDetail" xml:space="preserve">
+    <value>TOTP MFA'nız başarıyla kaydedildi. Devam etmeden önce kurtarma kodunuzu kaydedin.</value>
+  </data>
+  <data name="Mfa.Enrollment.SaveRecoveryCode" xml:space="preserve">
+    <value>Bu kurtarma kodunu güvenli bir yerde saklayın.</value>
+  </data>
+  <data name="Mfa.Enrollment.SaveRecoveryCodeDetail" xml:space="preserve">
+    <value>Kod tek kullanımlıktır ve doğrulayıcı cihazınızı kaybederseniz erişimi yeniden kazanmak için kullanılabilir.</value>
+  </data>
+  <data name="Mfa.Enrollment.RecoveryCodeLabel" xml:space="preserve">
+    <value>Kurtarma Kodu</value>
+  </data>
+  <data name="Mfa.Enrollment.CopyRecoveryCode" xml:space="preserve">
+    <value>Kurtarma Kodunu Kopyala</value>
+  </data>
+  <data name="Mfa.Enrollment.Continue" xml:space="preserve">
+    <value>Uygulamaya Devam Et</value>
+  </data>
+  <data name="Mfa.Enrollment.QrCodeAlt" xml:space="preserve">
+    <value>TOTP QR Kodu</value>
+  </data>
+  <data name="Mfa.Enrollment.CantScan" xml:space="preserve">
+    <value>QR kodunu tarayamıyor musunuz? Gizli anahtarı elle girin</value>
+  </data>
+  <data name="Mfa.Enrollment.SecretKey" xml:space="preserve">
+    <value>Gizli anahtar:</value>
+  </data>
+  <data name="Mfa.Enrollment.CopySecret" xml:space="preserve">
+    <value>Gizli Anahtarı Kopyala</value>
+  </data>
+  <data name="Mfa.Enrollment.BackToQrCode" xml:space="preserve">
+    <value>QR koduna dön</value>
+  </data>
+  <data name="Mfa.Enrollment.SecretGenerating" xml:space="preserve">
+    <value>Gizli anahtar oluşturuluyor...</value>
+  </data>
+  <data name="Mfa.Enrollment.EnterCode" xml:space="preserve">
+    <value>Doğrulamak için doğrulayıcı uygulamanızdaki 6 haneli kodu girin:</value>
+  </data>
+  <data name="Mfa.Enrollment.Verifying" xml:space="preserve">
+    <value>Doğrulanıyor...</value>
+  </data>
+  <data name="Mfa.Enrollment.VerifyAndComplete" xml:space="preserve">
+    <value>Doğrula ve Tamamla</value>
+  </data>
+  <data name="Mfa.Enrollment.StartOver" xml:space="preserve">
+    <value>Baştan Başla</value>
+  </data>
+  <data name="Mfa.Reenroll.PageTitle" xml:space="preserve">
+    <value>MFA Yeniden Kaydı — SealForge</value>
+  </data>
+  <data name="Mfa.Reenroll.AlreadyConfigured" xml:space="preserve">
+    <value>MFA Zaten Yapılandırılmış</value>
+  </data>
+  <data name="Mfa.Reenroll.AlreadyConfiguredDetail" xml:space="preserve">
+    <value>MFA'nız zaten yapılandırılmış ve etkin. Hesabınız için yeniden kayıt gerekmiyor. Bunun bir hata olduğunu düşünüyorsanız lütfen oturumu kapatıp yeniden deneyin.</value>
+  </data>
+  <data name="Mfa.Reenroll.LogoutAndReturn" xml:space="preserve">
+    <value>Oturumu Kapat ve Girişe Dön</value>
+  </data>
+  <data name="Mfa.Reenroll.SignInAgain" xml:space="preserve">
+    <value>Yeniden oturum aç</value>
+  </data>
+  <data name="Mfa.Reenroll.Required" xml:space="preserve">
+    <value>MFA Yeniden Kaydı Gerekli</value>
+  </data>
+  <data name="Mfa.Reenroll.RequiredInstructions" xml:space="preserve">
+    <value>MFA'nızın yeniden kaydedilmesi gerekiyor — kurtarma kodu kullandıktan sonra veya bir yönetici MFA'nızı sıfırladığında gereklidir. Aşağıdaki QR kodunu doğrulayıcı uygulamanızla tarayın veya gizli anahtarı elle girin, ardından doğrulamak için 6 haneli kodu girin.</value>
+  </data>
+  <data name="Mfa.Reenroll.AccessRestricted" xml:space="preserve">
+    <value>Erişim Kısıtlı</value>
+  </data>
+  <data name="Mfa.Reenroll.AccessRestrictedDetail" xml:space="preserve">
+    <value>MFA yeniden kaydı gerektiren bir durumda değilsiniz. Bunun bir hata olduğunu düşünüyorsanız lütfen oturumu kapatıp yeniden deneyin.</value>
+  </data>
+  <data name="Mfa.Reenroll.AlreadyActiveMessage" xml:space="preserve">
+    <value>MFA'nız zaten yapılandırılmış ve etkin.</value>
+  </data>
+  <data name="Mfa.Reenroll.AlreadyConfiguredMessage" xml:space="preserve">
+    <value>MFA zaten yapılandırılmış. Yeniden oturum açın.</value>
+  </data>
+  <data name="Mfa.Reenroll.Completed" xml:space="preserve">
+    <value>MFA kaydı başarıyla tamamlandı!</value>
+  </data>
+  <data name="Mfa.Reenroll.RecoveryCodeCopied" xml:space="preserve">
+    <value>Kurtarma kodu panoya kopyalandı!</value>
+  </data>
+  <data name="Mfa.Reenroll.SecretCopied" xml:space="preserve">
+    <value>Gizli anahtar panoya kopyalandı!</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.IdentityUnavailable" xml:space="preserve">
+    <value>Kullanıcı kimliğiniz belirlenemedi. Lütfen yeniden oturum açın.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.IdentityMissing" xml:space="preserve">
+    <value>Kullanıcı kimliğiniz belirlenemedi.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.AccountNotFound" xml:space="preserve">
+    <value>Hesabınız bulunamadı. Lütfen yeniden oturum açın.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.CodeRequired" xml:space="preserve">
+    <value>Lütfen doğrulayıcı uygulamanızdaki 6 haneli kodu girin.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.SetupExpired" xml:space="preserve">
+    <value>Kurulum oturumunun süresi doldu. Lütfen baştan başlayın.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.InvalidCode" xml:space="preserve">
+    <value>Geçersiz kod. Lütfen yeniden deneyin veya yeni bir gizli anahtar oluşturun.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.CompletionFailed" xml:space="preserve">
+    <value>MFA yeniden kaydı tamamlanamadı. Lütfen baştan başlayın.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.NoRecoveryCode" xml:space="preserve">
+    <value>Kullanılabilir kurtarma kodu yok. Lütfen kurulumu yeniden başlatın.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.CopyFailed" xml:space="preserve">
+    <value>Otomatik kopyalanamadı. Seçip elle kopyalayın.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.NoSecret" xml:space="preserve">
+    <value>Kopyalanacak gizli anahtar yok. Lütfen kurulumu yeniden başlatın.</value>
+  </data>
+  <data name="Mfa.Reenroll.Errors.NavigationFailed" xml:space="preserve">
+    <value>Gezinme başlatılamadı. Lütfen yeniden deneyin.</value>
+  </data>
+  <data name="PasswordReset.PageTitle" xml:space="preserve">
+    <value>Parola Sıfırlama — SealForge</value>
+  </data>
+  <data name="PasswordReset.Title" xml:space="preserve">
+    <value>Parola Sıfırlama</value>
+  </data>
+  <data name="PasswordReset.Description" xml:space="preserve">
+    <value>Yöneticinizin sağladığı sıfırlama kodunu girin ve yeni bir parola seçin.</value>
+  </data>
+  <data name="PasswordReset.ResetCodeLabel" xml:space="preserve">
+    <value>Sıfırlama Kodu *</value>
+  </data>
+  <data name="PasswordReset.ResetCodePlaceholder" xml:space="preserve">
+    <value>Yöneticinizden aldığınız sıfırlama kodunu girin</value>
+  </data>
+  <data name="PasswordReset.NewPasswordLabel" xml:space="preserve">
+    <value>Yeni Parola *</value>
+  </data>
+  <data name="PasswordReset.NewPasswordPlaceholder" xml:space="preserve">
+    <value>En az 12 karakter</value>
+  </data>
+  <data name="PasswordReset.ConfirmPasswordLabel" xml:space="preserve">
+    <value>Yeni Parolayı Onayla *</value>
+  </data>
+  <data name="PasswordReset.ConfirmPasswordPlaceholder" xml:space="preserve">
+    <value>Yeni parolanızı yeniden girin</value>
+  </data>
+  <data name="PasswordReset.Processing" xml:space="preserve">
+    <value>İşleniyor...</value>
+  </data>
+  <data name="PasswordReset.Submit" xml:space="preserve">
+    <value>Parolayı Sıfırla</value>
+  </data>
+  <data name="PasswordReset.BackToLogin" xml:space="preserve">
+    <value>Girişe Dön</value>
+  </data>
+  <data name="PasswordReset.SuccessTitle" xml:space="preserve">
+    <value>Parola başarıyla sıfırlandı!</value>
+  </data>
+  <data name="PasswordReset.SuccessPrefix" xml:space="preserve">
+    <value>Artık yeni parolanızla </value>
+  </data>
+  <data name="PasswordReset.SuccessLink" xml:space="preserve">
+    <value>oturum açabilirsiniz</value>
+  </data>
+  <data name="PasswordReset.SuccessSuffix" xml:space="preserve">
+    <value>.</value>
+  </data>
+  <data name="PasswordReset.Validation.ResetCodeRequired" xml:space="preserve">
+    <value>Sıfırlama kodu gerekli.</value>
+  </data>
+  <data name="PasswordReset.Validation.NewPasswordRequired" xml:space="preserve">
+    <value>Yeni parola gerekli.</value>
+  </data>
+  <data name="PasswordReset.Validation.PasswordTooShort" xml:space="preserve">
+    <value>Parola en az 12 karakter olmalıdır.</value>
+  </data>
+  <data name="PasswordReset.Validation.PasswordMismatch" xml:space="preserve">
+    <value>Parolalar eşleşmiyor.</value>
+  </data>
+  <data name="PasswordReset.Errors.Unexpected" xml:space="preserve">
+    <value>Bir hata oluştu: {0}</value>
+  </data>
+  <data name="Error.PageTitle" xml:space="preserve">
+    <value>Hata — SealForge</value>
+  </data>
+  <data name="Error.Title" xml:space="preserve">
+    <value>Hata</value>
+  </data>
+  <data name="Error.Detail" xml:space="preserve">
+    <value>İsteğiniz işlenirken bir hata oluştu.</value>
+  </data>
+  <data name="Error.RequestId" xml:space="preserve">
+    <value>İstek Kimliği:</value>
+  </data>
+  <data name="Error.Development.Title" xml:space="preserve">
+    <value>Geliştirme Modu</value>
+  </data>
+  <data name="Error.Development.SwapPrefix" xml:space="preserve">
+    <value>Oluşan hata hakkında daha ayrıntılı bilgi görmek için </value>
+  </data>
+  <data name="Error.Development.Environment" xml:space="preserve">
+    <value>Development</value>
+  </data>
+  <data name="Error.Development.SwapSuffix" xml:space="preserve">
+    <value> ortamına geçin.</value>
+  </data>
+  <data name="Error.Development.NotForDeployment" xml:space="preserve">
+    <value>Development ortamı dağıtılmış uygulamalar için etkinleştirilmemelidir.</value>
+  </data>
+  <data name="Error.Development.SensitiveInfo" xml:space="preserve">
+    <value> Bu, istisnalardan gelen hassas bilgilerin son kullanıcılara gösterilmesine yol açabilir.</value>
+  </data>
+  <data name="Error.Development.LocalDebugPrefix" xml:space="preserve">
+    <value> Yerel hata ayıklama için </value>
+  </data>
+  <data name="Error.Development.LocalDebugMiddle" xml:space="preserve">
+    <value> ortamını etkinleştirmek üzere </value>
+  </data>
+  <data name="Error.Development.AspNetCoreEnvironment" xml:space="preserve">
+    <value>ASPNETCORE_ENVIRONMENT</value>
+  </data>
+  <data name="Error.Development.LocalDebugSuffix" xml:space="preserve">
+    <value> ortam değişkenini </value>
+  </data>
+  <data name="Error.Development.RestartSuffix" xml:space="preserve">
+    <value> olarak ayarlayın ve uygulamayı yeniden başlatın.</value>
+  </data>
+  <data name="Error.AccessDenied.PageTitle" xml:space="preserve">
+    <value>Erişim Reddedildi — SealForge</value>
+  </data>
+  <data name="Error.AccessDenied.Title" xml:space="preserve">
+    <value>Erişim Reddedildi</value>
+  </data>
+  <data name="Error.AccessDenied.Detail" xml:space="preserve">
+    <value>Bu kaynağa erişim izniniz yok.</value>
+  </data>
+  <data name="Error.AccessDenied.Reasons" xml:space="preserve">
+    <value>Bunun nedeni şunlar olabilir:</value>
+  </data>
+  <data name="Error.AccessDenied.NotLoggedIn" xml:space="preserve">
+    <value>Oturum açmamışsınız.</value>
+  </data>
+  <data name="Error.AccessDenied.MfaNotAuthenticated" xml:space="preserve">
+    <value>Oturumunuzda MFA kimlik doğrulaması yok.</value>
+  </data>
+  <data name="Error.AccessDenied.ReenrollmentRequired" xml:space="preserve">
+    <value>MFA yeniden kaydınız gerekli (kurtarma kodu kullanıldı).</value>
+  </data>
+  <data name="Error.AccessDenied.SessionExpired" xml:space="preserve">
+    <value>Oturumunuzun süresi doldu.</value>
+  </data>
+  <data name="Error.AccessDenied.LogIn" xml:space="preserve">
+    <value>Oturum Aç</value>
+  </data>
+  <data name="DatabaseUnavailable.PageTitle" xml:space="preserve">
+    <value>Veritabanı Kullanılamıyor — SealForge</value>
+  </data>
+  <data name="DatabaseUnavailable.Title" xml:space="preserve">
+    <value>Veritabanı bağlantısı kullanılamıyor</value>
+  </data>
+  <data name="DatabaseUnavailable.Detail" xml:space="preserve">
+    <value>SealForge veritabanına ulaşılamıyor. Veritabanı hizmetini kontrol edip yeniden deneyin.</value>
+  </data>
+  <data name="DatabaseUnavailable.StillUnavailable" xml:space="preserve">
+    <value>Hâlâ kullanılamıyor — yeniden dene</value>
+  </data>
+  <data name="DatabaseUnavailable.StillUnreachable" xml:space="preserve">
+    <value>Veritabanına hâlâ ulaşılamıyor.</value>
+  </data>
+  <data name="Session.Status" xml:space="preserve">
+    <value>Oturum durumu</value>
+  </data>
+  <data name="Session.Absolute" xml:space="preserve">
+    <value>Mutlak oturum</value>
+  </data>
+  <data name="Session.IdleTimeout" xml:space="preserve">
+    <value>Hareketsizlik zaman aşımı</value>
+  </data>
+  <data name="Session.RefreshMfa" xml:space="preserve">
+    <value>MFA doğrulamasını yenile</value>
+  </data>
+  <data name="Session.MfaFreshness" xml:space="preserve">
+    <value>MFA tazeliği</value>
+  </data>
+  <data name="Session.Expired" xml:space="preserve">
+    <value>Süresi doldu</value>
+  </data>
+  <data name="Session.InactivityTitle" xml:space="preserve">
+    <value>Oturum hareketsizliği</value>
+  </data>
+  <data name="Session.WillExpireInactivity" xml:space="preserve">
+    <value>Oturum hareketsizlik nedeniyle sona erecek</value>
+  </data>
+  <data name="Session.InactivityBody" xml:space="preserve">
+    <value>Bir süredir sayfayla etkileşimde bulunmadınız. Oturumunuz şu süre içinde sona erecek:</value>
+  </data>
+  <data name="Session.Continue" xml:space="preserve">
+    <value>Devam et</value>
+  </data>
+  <data name="Session.UpdateFailed" xml:space="preserve">
+    <value>Oturum güncellenemedi. Lütfen tekrar deneyin.</value>
+  </data>
+  <data name="Session.LimitTitle" xml:space="preserve">
+    <value>Oturum sınırı</value>
+  </data>
+  <data name="Session.ExpiresIn" xml:space="preserve">
+    <value>Oturum şu süre içinde sona erecek:</value>
+  </data>
+  <data name="Session.SecurityLimit" xml:space="preserve">
+    <value>Güvenlik sınırı — otomatik olarak oturumunuz kapatılacak</value>
+  </data>
+  <data name="Session.SignOut" xml:space="preserve">
+    <value>Oturumu Kapat</value>
+  </data>
+  <data name="Session.Dismiss" xml:space="preserve">
+    <value>Kapat</value>
+  </data>
+  <data name="Session.ActionFailed" xml:space="preserve">
+    <value>Oturum işlemi tamamlanamadı. Lütfen tekrar deneyin.</value>
+  </data>
 </root>

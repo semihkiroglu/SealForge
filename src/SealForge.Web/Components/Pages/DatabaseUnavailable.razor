@@ -1,19 +1,21 @@
 @page "/database-unavailable"
-<PageTitle>Database Unavailable — SealForge</PageTitle>
+<PageTitle>@Localizer["DatabaseUnavailable.PageTitle"]</PageTitle>
 @layout PublicLayout
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.Extensions.Diagnostics.HealthChecks
+@using Microsoft.Extensions.Localization
 @using SealForge.Web.Services
 @attribute [AllowAnonymous]
 @inject HealthSnapshotService HealthSnapshotService
 @inject NavigationManager Navigation
+@inject IStringLocalizer<SharedResource> Localizer
 
 <MudPaper Class="pa-8 sf-login-card sf-page-card sf-page-card--sm" Elevation="3">
     <div class="d-flex flex-column align-center mb-6">
         <MudIcon Icon="@Icons.Material.Filled.CloudOff" Size="Size.Large" Color="Color.Error" Class="mb-4" />
-        <MudText Typo="Typo.h5" Align="Align.Center" GutterBottom="true">Database connection unavailable</MudText>
+        <MudText Typo="Typo.h5" Align="Align.Center" GutterBottom="true">@Localizer["DatabaseUnavailable.Title"]</MudText>
         <MudText Typo="Typo.body2" Align="Align.Center" Class="mud-text-secondary">
-            The SealForge database cannot be reached. Check the database service and try again.
+            @Localizer["DatabaseUnavailable.Detail"]
         </MudText>
     </div>
 
@@ -22,14 +24,14 @@
                    Color="Color.Primary"
                    Disabled="@_retrying"
                    OnClick="RetryAsync">
-            @(_retryFailed ? "Still unavailable — retry" : "Retry")
+            @(_retryFailed ? Localizer["DatabaseUnavailable.StillUnavailable"] : Localizer["Common.Retry"])
         </MudButton>
     </div>
 
     @if (_retryFailed)
     {
         <MudText Typo="Typo.caption" Align="Align.Center" Class="mt-4 mud-text-secondary">
-            Database is still unreachable.
+            @Localizer["DatabaseUnavailable.StillUnreachable"]
         </MudText>
     }
 </MudPaper>
