@@ -235,7 +235,7 @@ def write_archive(stream, manifest, env, compose_files, dump, entries):
                     archive.addfile(member, data)
 
 
-def read_archive(stream, destination=None, dump=None, restore_mode=False, dump_limit=None, manifest_validator=None, restore_reserve=0):
+def read_archive(stream, destination=None, dump=None, restore_mode=False, dump_limit=None, manifest_validator=None, restore_reserve=0, dump_free_bytes=None):
     """Validate every entry without using tar's pathname, owner or link extraction."""
     with tarfile.open(fileobj=stream, mode="r|") as archive:
         first = archive.next()
@@ -291,6 +291,11 @@ def read_archive(stream, destination=None, dump=None, restore_mode=False, dump_l
                 require(member.isreg() and member.size > 5, "Missing PostgreSQL archive.")
                 if dump_limit is not None:
                     require(member.size <= dump_limit,
+                            "Not enough free space for the database dump.")
+                if dump_free_bytes is not None:
+                    # Earlier members may have consumed the space measured at
+                    # the start, so check again immediately before the dump.
+                    require(dump_free_bytes() >= member.size + restore_reserve,
                             "Not enough free space for the database dump.")
                 with archive.extractfile(member) as data:
                     header = data.read(5)
@@ -765,7 +770,8 @@ def restore(backup, destination, installer, replace):
                 manifest, values = read_archive(
                     archive, allocate, dump, restore_mode=True,
                     dump_limit=dump_limit, manifest_validator=validate_manifest,
-                    restore_reserve=64 * 1024 * 1024)
+                    restore_reserve=64 * 1024 * 1024,
+                    dump_free_bytes=lambda: shutil.disk_usage(parent).free)
             require(values.get("POSTGRES_USER") and values.get("POSTGRES_PASSWORD") and values.get("WORKER_DB_PASSWORD"),
                     "Database credentials are missing from the backup.")
             port = values.get("SEALFORGE_HTTPS_PORT", "443")

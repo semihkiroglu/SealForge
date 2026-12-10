@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using Microsoft.Extensions.Logging;
@@ -21,12 +20,6 @@ namespace SealForge.Worker.Jsign;
 /// </summary>
 public sealed class AuthenticodeVerificationTool : IVerificationTool
 {
-    private const string Rfc3161TimestampAttributeOid = "1.2.840.113549.1.9.16.2.14";
-
-    // A package signature is a few KB. Cap the entry read so a crafted or
-    // corrupted package cannot exhaust worker memory before verification.
-    private const int MaxSignatureEntryBytes = 1024 * 1024;
-
     private static readonly ArtifactType SupportedArtifactTypes =
         ArtifactType.Exe | ArtifactType.Dll | ArtifactType.Msi | ArtifactType.Nupkg;
 

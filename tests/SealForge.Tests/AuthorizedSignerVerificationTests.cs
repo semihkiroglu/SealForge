@@ -92,7 +92,11 @@ public sealed class AuthorizedSignerVerificationTests : IDisposable
         var executable = Path.Combine(_root, "dotnet-verify-ok");
         await WriteTimestampedPackageAsync(artifact);
         await File.WriteAllTextAsync(ca, "unit test trust bundle");
-        await File.WriteAllTextAsync(wrongTimestampBundle, "not a certificate");
+        var unrelatedRoot = await NuGetTestPackageFactory.CreateUnrelatedAuthorityAsync(
+            Path.Combine(_root, "unrelated"));
+        await File.WriteAllTextAsync(
+            wrongTimestampBundle,
+            await File.ReadAllTextAsync(unrelatedRoot));
         await File.WriteAllTextAsync(executable, """
             #!/bin/sh
             exit 0
@@ -109,6 +113,29 @@ public sealed class AuthorizedSignerVerificationTests : IDisposable
 
         Assert.False(result.IsSigned);
         Assert.Equal(SigningErrorCode.TIMESTAMP_UNTRUSTED, result.ErrorCode);
+    }
+
+    [RealSignedNuGetFact]
+    public async Task Nuget_RealSignedPackageWithSdkTimestampBundle_IsAcceptedByRealCli()
+    {
+        var fixture = RealSignedNuGetFixture.Find(out var reason);
+        Assert.NotNull(fixture);
+        var ca = Path.Combine(_root, "ca.pem");
+        await File.WriteAllTextAsync(ca, "unit test trust bundle");
+        var tool = new AuthenticodeVerificationTool(new AuthenticodeVerificationOptions
+        {
+            DotnetExecutablePath = fixture!.DotnetPath,
+            TrustedCertificateBundlePath = ca,
+            TimestampCertificateBundlePath = fixture.TimestampBundlePath
+        });
+
+        var result = await tool.VerifyAsync(
+            fixture.PackagePath,
+            ArtifactType.Nupkg,
+            fixture.SignerFingerprint,
+            CancellationToken.None);
+
+        Assert.True(result.IsSigned, result.Detail ?? result.Message ?? reason);
     }
 
     [Theory]

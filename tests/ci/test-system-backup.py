@@ -166,6 +166,19 @@ class ArchiveTests(ArchiveFixture, unittest.TestCase):
                 b"fixture zeroization marker",
                 (roots["volumes/pin-state"] / "zeroized").read_bytes())
 
+    def test_dump_free_space_is_rechecked_immediately_before_writing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            output = directory / "restore"
+            output.mkdir()
+            roots = self.restore_roots(output)
+
+            with self.assertRaisesRegex(
+                    backup.BackupError, "Not enough free space for the database dump"):
+                backup.read_archive(
+                    self.archive(directory), roots.__getitem__, io.BytesIO(),
+                    dump_free_bytes=lambda: 0)
+
     def test_roundtrip_preserves_artifacts_keys_and_database_and_never_installs_compose_code(self):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)

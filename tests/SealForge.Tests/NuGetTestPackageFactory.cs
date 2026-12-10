@@ -17,17 +17,12 @@ internal static class NuGetTestPackageFactory
     public static async Task<string> CreateTimestampedAsync(string root, string packagePath)
     {
         Directory.CreateDirectory(root);
-        var rootKey = Path.Combine(root, "tsa-root.key");
-        var rootCert = Path.Combine(root, "tsa-root.crt");
+        var (rootKey, rootCert) = await CreateAuthorityAsync(
+            root, "tsa-root", "SealForge Test TSA Root");
         var tsaKey = Path.Combine(root, "tsa.key");
         var tsaRequest = Path.Combine(root, "tsa.csr");
         var tsaCert = Path.Combine(root, "tsa.crt");
         var extensions = Path.Combine(root, "tsa-ext.cnf");
-        await RunAsync("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-            "-keyout", rootKey, "-out", rootCert, "-days", "2",
-            "-subj", "/CN=SealForge Test TSA Root",
-            "-addext", "basicConstraints=critical,CA:TRUE",
-            "-addext", "keyUsage=critical,keyCertSign,cRLSign");
         await File.WriteAllTextAsync(extensions, """
             basicConstraints=critical,CA:FALSE
             keyUsage=critical,digitalSignature
@@ -73,6 +68,29 @@ internal static class NuGetTestPackageFactory
         await entryStream.WriteAsync(cms.Encode());
 
         return rootCert;
+    }
+
+    public static async Task<string> CreateUnrelatedAuthorityAsync(string root)
+    {
+        Directory.CreateDirectory(root);
+        var (_, certificate) = await CreateAuthorityAsync(
+            root, "other-root", "SealForge Unrelated TSA Root");
+        return certificate;
+    }
+
+    private static async Task<(string Key, string Certificate)> CreateAuthorityAsync(
+        string root,
+        string prefix,
+        string subject)
+    {
+        var key = Path.Combine(root, prefix + ".key");
+        var certificate = Path.Combine(root, prefix + ".crt");
+        await RunAsync("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+            "-keyout", key, "-out", certificate, "-days", "2",
+            "-subj", "/CN=" + subject,
+            "-addext", "basicConstraints=critical,CA:TRUE",
+            "-addext", "keyUsage=critical,keyCertSign,cRLSign");
+        return (key, certificate);
     }
 
     private static async Task RunAsync(string fileName, params string[] arguments)

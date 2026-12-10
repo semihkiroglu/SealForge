@@ -28,6 +28,11 @@ public sealed class AdminTokenMigrationService(
     private static readonly TokenMigrationAssignmentSummary EmptySummary =
         new(0, 0, Array.Empty<string>(), Array.Empty<string>());
 
+    // Serializes every commit in this process so two admin migrations cannot
+    // both validate a snapshot and then race to upgrade shared row locks.
+    // Cross-instance safety is provided by the per-source advisory lock.
+    private static readonly SemaphoreSlim MigrationGate = new(1, 1);
+
     public async Task<TokenMigrationPreviewResult> PreviewCurrentTokenAsync(
         Guid sourceRegistrationId,
         CancellationToken cancellationToken = default)
@@ -242,6 +247,21 @@ public sealed class AdminTokenMigrationService(
     public async Task<TokenConfigurationResult> CommitCurrentTokenAsync(
         TokenCurrentCertificateCommitRequest request,
         CancellationToken cancellationToken = default)
+    {
+        await MigrationGate.WaitAsync(cancellationToken);
+        try
+        {
+            return await CommitCurrentTokenCoreAsync(request, cancellationToken);
+        }
+        finally
+        {
+            MigrationGate.Release();
+        }
+    }
+
+    private async Task<TokenConfigurationResult> CommitCurrentTokenCoreAsync(
+        TokenCurrentCertificateCommitRequest request,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         var adminId = await AuthorizeAsync(cancellationToken);
@@ -530,6 +550,28 @@ public sealed class AdminTokenMigrationService(
             : null;
         try
         {
+            await AcquireSourceMigrationLockAsync(
+                commandDb, registration.Id, cancellationToken);
+            if (transaction is not null)
+            {
+                foreach (var assignment in assignments.OrderBy(item => item.Id))
+                {
+                    await commandDb.Database.ExecuteSqlInterpolatedAsync(
+                        $@"SELECT public.sealforge_lock_signing_authorization(
+                            {assignment.Id}, {assignment.TokenCertificateId}, {registration.Id})",
+                        cancellationToken);
+                }
+            }
+            // Revalidate after the row locks are held so a revoke that committed
+            // while this request waited is still detected.
+            if (!await SnapshotStillMatchesAsync(
+                    commandDb,
+                    request.Snapshot,
+                    registration.Id,
+                    cancellationToken))
+                return TokenConfigurationResult.Failure(
+                    "The registration or permission set changed during validation. Review again.");
+
             await commandDb.SaveChangesAsync(cancellationToken);
             await commandAudit.RecordAuditAsync(new AuditRecord(
                 "TokenMigration",
@@ -573,6 +615,21 @@ public sealed class AdminTokenMigrationService(
     public async Task<TokenConfigurationResult> CommitNewTokenAsync(
         TokenNewTokenCommitRequest request,
         CancellationToken cancellationToken = default)
+    {
+        await MigrationGate.WaitAsync(cancellationToken);
+        try
+        {
+            return await CommitNewTokenCoreAsync(request, cancellationToken);
+        }
+        finally
+        {
+            MigrationGate.Release();
+        }
+    }
+
+    private async Task<TokenConfigurationResult> CommitNewTokenCoreAsync(
+        TokenNewTokenCommitRequest request,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         var adminId = await AuthorizeAsync(cancellationToken);
@@ -803,6 +860,8 @@ public sealed class AdminTokenMigrationService(
                 : null;
             try
             {
+                await AcquireSourceMigrationLockAsync(
+                    commandDb, source.Id, cancellationToken);
                 // Take the same authorization locks as the worker in a stable
                 // order before mutating permission/certificate/token rows.
                 if (transaction is not null)
@@ -815,6 +874,15 @@ public sealed class AdminTokenMigrationService(
                             cancellationToken);
                     }
                 }
+                // Revalidate after the row locks are held so a revoke that
+                // committed while this request waited is still detected.
+                if (!await SnapshotStillMatchesAsync(
+                        commandDb,
+                        request.Snapshot,
+                        source.Id,
+                        cancellationToken))
+                    return TokenConfigurationResult.Failure(
+                        "The registration or permission set changed during validation. Review again.");
 
                 source.Retire();
                 foreach (var certificate in source.Certificates)
@@ -1022,6 +1090,21 @@ public sealed class AdminTokenMigrationService(
             observed.SourceLib,
             target.SourceLib,
             StringComparison.Ordinal);
+
+    private static Task AcquireSourceMigrationLockAsync(
+        SealForgeDbContext db,
+        Guid sourceRegistrationId,
+        CancellationToken cancellationToken)
+    {
+        if (!db.Database.IsRelational())
+            return Task.CompletedTask;
+        // Transaction-scoped, so a failed commit cannot leak the lock.
+        return db.Database.ExecuteSqlInterpolatedAsync(
+            $@"SELECT pg_advisory_xact_lock(
+                hashtext('sealforge-token-migration'),
+                hashtext(CAST({sourceRegistrationId} AS text)))",
+            cancellationToken);
+    }
 
     private static async Task<bool> SnapshotStillMatchesAsync(
         SealForgeDbContext commandDb,

@@ -14,7 +14,10 @@ namespace SealForge.Worker.Jsign;
 internal static class NuGetTimestampTrustVerifier
 {
     private const string Rfc3161TimestampOid = "1.2.840.113549.1.9.16.2.14";
-    private const int MaxSignatureBytes = 64 * 1024 * 1024;
+    // The CMS decoder copies the input, so keep the allocation bounded well
+    // below the worker memory reservation.
+    private const int MaxSignatureBytes = 16 * 1024 * 1024;
+    private const string TimestampingEkuOid = "1.3.6.1.5.5.7.3.8";
 
     public static bool TryVerify(string packagePath, string timestampBundlePath, out string? error)
     {
@@ -58,13 +61,19 @@ internal static class NuGetTimestampTrustVerifier
                     return false;
                 }
 
+                // The token carries its own intermediates. Adding them keeps
+                // verification offline and avoids issuer downloads.
+                var tokenCms = token.AsSignedCms();
                 using var chain = new X509Chain();
                 chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
                 chain.ChainPolicy.CustomTrustStore.AddRange(roots);
+                chain.ChainPolicy.ExtraStore.AddRange(tokenCms.Certificates);
+                chain.ChainPolicy.ApplicationPolicy.Add(new Oid(TimestampingEkuOid));
                 chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
-                // A timestamp must be judged at signing time; the chain API only
-                // checks the current clock, so suppress historical expiry.
-                chain.ChainPolicy.VerificationFlags = X509VerificationFlags.IgnoreNotTimeValid;
+                chain.ChainPolicy.DisableCertificateDownloads = true;
+                // A timestamp is judged at issuance time, not at verification
+                // time; a TSA certificate may legitimately be expired now.
+                chain.ChainPolicy.VerificationTime = token.TokenInfo.Timestamp.UtcDateTime;
                 if (!chain.Build(tsaCertificate))
                 {
                     error = "The RFC 3161 timestamp authority is not in the configured trust bundle: " +
@@ -103,8 +112,12 @@ internal static class NuGetTimestampTrustVerifier
             throw new InvalidOperationException("The package signature is larger than the verifier accepts.");
 
         using var stream = entry.Open();
-        using var buffer = new MemoryStream((int)entry.Length);
-        stream.CopyTo(buffer);
-        return buffer.ToArray();
+        var buffer = new byte[(int)entry.Length];
+        stream.ReadExactly(buffer);
+        // The central directory length must match the actual entry. A longer
+        // stream could hide a second payload from the size check.
+        if (stream.ReadByte() != -1)
+            throw new InvalidOperationException("The package signature length is inconsistent.");
+        return buffer;
     }
 }

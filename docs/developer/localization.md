@@ -28,6 +28,18 @@ second rewrite.
 - Validation and error text shown in the UI is localized at the display layer.
   Stable API error codes (`NUPKG_*`, `SIGNING_*`) and audit metadata remain
   English and unchanged.
+- UI culture and data culture are separate. `CurrentUICulture` selects
+  resources only; `CurrentCulture` stays invariant unless a page explicitly
+  opts into localized formatting. Search and filter inputs must not depend on
+  the UI culture: Turkish `I`/`ı` casing differs from PostgreSQL `lower()` and
+  from ordinal comparisons. Normalize filter values with
+  `ToLowerInvariant()` (or an explicitly documented mapping) and keep the
+  database expression fixed, independent of the request culture.
+
+The culture middleware sets `CurrentUICulture` only. If
+`RequestLocalizationMiddleware` is used, configure it so `CurrentCulture`
+remains invariant (or restore it after the middleware runs); otherwise
+`tr-TR` would also change number and date parsing in services.
 
 ## Structure
 

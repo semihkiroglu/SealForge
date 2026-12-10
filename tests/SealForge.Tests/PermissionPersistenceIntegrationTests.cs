@@ -125,6 +125,61 @@ public sealed class PermissionPersistenceIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AuthorizationLock_BlocksUserAndApiClientDisableUntilCommit()
+    {
+        await using var db = Context();
+        await db.Database.MigrateAsync();
+        var (_, certificate, user, client, userPermission, _) = await SeedAsync(db);
+        var clientPermission = SigningTestInventory.Permission(certificate, apiClientId: client.Id);
+        db.SigningAssignments.Add(clientPermission);
+        await db.SaveChangesAsync();
+
+        await AssertPrincipalBlockedAsync(
+            userPermission.Id, certificate.Id, user.Id, "users");
+        await AssertPrincipalBlockedAsync(
+            clientPermission.Id, certificate.Id, client.Id, "api_clients");
+    }
+
+    private async Task AssertPrincipalBlockedAsync(
+        Guid assignmentId,
+        Guid certificateId,
+        Guid principalId,
+        string table)
+    {
+        await using var locker = new NpgsqlConnection(_container.GetConnectionString());
+        await locker.OpenAsync();
+        await using var transaction = await locker.BeginTransactionAsync();
+        await using (var lockCommand = new NpgsqlCommand(
+            "SELECT public.sealforge_lock_signing_authorization(@assignment, @certificate, NULL)",
+            locker,
+            transaction))
+        {
+            lockCommand.Parameters.AddWithValue("assignment", assignmentId);
+            lockCommand.Parameters.AddWithValue("certificate", certificateId);
+            await lockCommand.ExecuteNonQueryAsync();
+        }
+
+        await using var disabler = new NpgsqlConnection(_container.GetConnectionString());
+        await disabler.OpenAsync();
+        await using (var timeoutCommand = new NpgsqlCommand("SET lock_timeout = '500ms'", disabler))
+            await timeoutCommand.ExecuteNonQueryAsync();
+        await using var disableCommand = new NpgsqlCommand(
+            $"UPDATE {table} SET \"Enabled\" = false WHERE \"Id\" = @id",
+            disabler);
+        disableCommand.Parameters.AddWithValue("id", principalId);
+        var blocked = await Assert.ThrowsAsync<PostgresException>(
+            () => disableCommand.ExecuteNonQueryAsync());
+        Assert.Equal(PostgresErrorCodes.LockNotAvailable, blocked.SqlState);
+
+        await transaction.CommitAsync();
+        await using var retry = new NpgsqlCommand(
+            $"UPDATE {table} SET \"Enabled\" = false WHERE \"Id\" = @id",
+            disabler);
+        retry.Parameters.AddWithValue("id", principalId);
+        Assert.Equal(1, await retry.ExecuteNonQueryAsync());
+    }
+
+    [Fact]
     public async Task DatabaseRejectsPermissionWithZeroPrincipals()
     {
         await using var db = Context();

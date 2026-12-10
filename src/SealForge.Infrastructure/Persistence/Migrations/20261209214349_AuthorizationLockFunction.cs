@@ -20,12 +20,24 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
+DECLARE
+    v_user_id uuid;
+    v_api_client_id uuid;
 BEGIN
-    -- Fixed lock order: permission, certificate, token. Every caller must use
-    -- this function so concurrent revoke/publish cannot deadlock.
+    -- Fixed lock order: permission, its principal, certificate, token. Every
+    -- caller must use this function so concurrent revoke/publish cannot
+    -- deadlock, and disabling a principal cannot commit after reauthorization.
     IF p_assignment_id IS NOT NULL THEN
-        PERFORM 1 FROM public.signing_permissions
+        SELECT "UserId", "ApiClientId"
+            INTO v_user_id, v_api_client_id
+            FROM public.signing_permissions
             WHERE "Id" = p_assignment_id FOR SHARE;
+        IF v_user_id IS NOT NULL THEN
+            PERFORM 1 FROM public.users WHERE "Id" = v_user_id FOR SHARE;
+        END IF;
+        IF v_api_client_id IS NOT NULL THEN
+            PERFORM 1 FROM public.api_clients WHERE "Id" = v_api_client_id FOR SHARE;
+        END IF;
     END IF;
     IF p_certificate_id IS NOT NULL THEN
         PERFORM 1 FROM public.token_certificates

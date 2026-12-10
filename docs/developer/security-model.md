@@ -161,25 +161,25 @@ exists.
   follows that commit. Before that write the worker locks the signing-assignment
   row, re-authorizes the immutable target and saves either readiness or a
   denial audit, so a concurrent revoke cannot land inside the final window. The
-  job row is locked first (`FOR UPDATE`); the final authorization reads the
-  permission, certificate and token rows under that lock. A denial clears the
-  output reference and deletes the stored artifact. Output references are
-  attempt-unique, so a stale worker cannot overwrite a recovery winner's bytes.
-
-  Permission, certificate, token and principal changes are not row-locked
-  against publication: PostgreSQL requires `UPDATE` privilege for every locking
-  clause, including `FOR SHARE`, and the least-privilege worker role has only
-  `SELECT` on those tables. A revoke or disable that commits after the final
-  read can therefore still leave the job `ReadyForDownload` with a success
-  audit. Both download endpoints re-authorize the job and refuse to serve it,
-  so a revoked principal cannot obtain the artifact. Attempt-unique output
-  files left by a crash before the terminal write are swept after 24 hours
-  unless a durable job still references them. Closing that publication
-  window needs a narrowly scoped `SECURITY DEFINER` lock function (a database
-  schema change) or broader worker UPDATE grants; neither is part of 1.0.0.
+  job row is locked first (`FOR UPDATE`); the worker then calls
+  `sealforge_lock_signing_authorization`, which takes `FOR SHARE` locks in a
+  fixed order: permission, its user or API client, certificate, token. The
+  worker role has only `EXECUTE` on that `SECURITY DEFINER` function and no
+  table `UPDATE` privilege. The locks are held until commit, so a concurrent
+  revoke, certificate retirement or principal disable either commits before
+  the final authorization reads it or waits until publication commits. A denial
+  clears the output reference and deletes the stored artifact. Output
+  references are attempt-unique, so a stale worker cannot overwrite a recovery
+  winner's bytes. Both download endpoints still re-authorize the job as
+  defence in depth. Attempt-unique output files left by a crash before the
+  terminal write are swept after 24 hours unless a durable job still
+  references them.
 - A token or certificate migration re-checks the acting administrator
   immediately before saving. A role or session revoked while the worker was
-  responding aborts the change.
+  responding aborts the change. Both commit paths serialize on a per-source
+  transaction advisory lock, revalidate the preview snapshot, and take the same
+  authorization row locks as the worker before changing permissions,
+  certificates or token state.
 - Migration retires missing or superseded certificates instead of deleting them.
   Authorization denies a retired certificate even when its permission row is
   still enabled. Mapping is explicit by SHA-256 DER fingerprint, transactional
@@ -215,8 +215,11 @@ exists.
   parses `.signature.p7s`, decodes the RFC 3161 timestamp unsigned attribute
   (`1.2.840.113549.1.9.16.2.14`), verifies the token over the package signer
   signature and builds the TSA chain against `timestamp-ca-bundle.pem` with
-  custom-root trust. Missing, malformed or untrusted timestamps fail with
-  `TIMESTAMP_UNTRUSTED`. The signing command requests Jsign `--tsmode RFC3161`
+  custom-root trust. The chain is evaluated at the token timestamp, requires
+  the time-stamping EKU, uses the token's embedded intermediates and disables
+  certificate downloads, so verification is offline and does not accept a
+  chain that was invalid when the timestamp was issued. Missing, malformed or
+  untrusted timestamps fail with `TIMESTAMP_UNTRUSTED`. The signing command requests Jsign `--tsmode RFC3161`
   for NUPKG so the timestamp is emitted as that standard unsigned attribute
   instead of a legacy Authenticode counter-signature.
 - NUPKG inner-signing limits are enforced before a job is queued. A signing
