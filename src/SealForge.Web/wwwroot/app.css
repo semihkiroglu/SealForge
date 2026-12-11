@@ -1191,6 +1191,10 @@ html[data-theme-mode="light"] {
     max-width: 500px;
 }
 
+.sf-dialog-card--wide {
+    max-width: 1100px;
+}
+
 /* Shared modal contract: fixed header/footer, content-height scrollable body.
    MudDialog uses its native slots; MudOverlay papers use explicit regions. */
 .sf-modal {
