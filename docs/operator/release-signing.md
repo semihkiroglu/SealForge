@@ -240,58 +240,13 @@ Create the minisign key once and keep the private key offline:
 minisign -G -p sealforge-release.pub -s sealforge-release.key
 ```
 
-### Portable release key bundle
-
-Keep one offline directory (for example `$HOME/.sealforge-release`, mode `0700`)
-with the GPG public/secret keys, the GPG revocation certificate, the minisign
-public/secret keys, both passphrase files and a `SHA256SUMS` file. Back up the
-whole directory to encrypted offline media. The directory is the only release
-key material; the repository, `gh` login and release tag are separate.
-
-To sign from another machine, install `git`, `gpg`, `minisign`, `gh` and
-`python3`, restore the directory, import the GPG keys
-(`gpg --import gpg-secret.asc gpg-public.asc`), set `user.email` and the full
-`user.signingkey` fingerprint in the checkout, authenticate `gh`, and add
-`gpg-public.asc` to the GitHub account if the tag should show as Verified.
-Confirm that the minisign public key still matches the keys embedded in
-`scripts/bootstrap.sh` and `tui/sealforge-tui.sh`; the signed build fails
-otherwise.
-
-The release script checks the worktree, `main == origin/main`, project
-version, required tools, `gh` authentication, GPG fingerprint and secret-key
-availability, the minisign key paths, signed tag, CI result and release asset
-presence before uploading. It does not copy keys or passphrases anywhere.
-
 Create the signed tag from a clean `main` that matches `origin/main`:
-
-```bash
-scripts/create-release-tag.sh v1.0.0
-# inspect the verification output, then:
-scripts/create-release-tag.sh v1.0.0 --push
-```
-
-The helper checks the version against `Directory.Build.props`, requires an
-existing local and remote tag slot, creates an annotated GPG-signed tag with
-the configured `user.signingkey`, verifies it, and refuses a tag that does not
-point at HEAD. A manual equivalent is:
 
 ```bash
 git tag -s v1.0.0 -u "$(git config user.signingkey)" -m "SealForge v1.0.0"
 git tag -v v1.0.0
 git push origin v1.0.0
 ```
-
-For the complete local flow (signed tag, signed bundle, tag push, CI wait and
-GitHub Release upload), use one command:
-
-```bash
-SEALFORGE_SIGNING_KEY=/path/to/offline/sealforge-release.key \
-  scripts/release.sh v1.0.0
-```
-
-The script fails before tagging if the worktree, branch, remote HEAD, project
-version, GPG key or release assets are not ready. Use `--no-upload` to stop
-after the tag-triggered CI run and inspect the signed bundle before publishing.
 
 The release tag must point exactly at HEAD (the checked-out commit); stale tags
 that point at an ancestor are rejected. `tests/ci/build-release.sh` hard-fails
