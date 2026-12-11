@@ -112,8 +112,8 @@ re-enables it only if it was enabled before; it never starts a previously
 inactive service silently. Disabling the USB overlay or uninstalling also
 offers this restore when the TUI stopped the host units.
 
-V1 supports one registered physical token. Attach only that token; SealForge
-does not treat another attached token as the registered one. A `0 readers`
+The current version supports one active token. Only the active token is used;
+SealForge does not treat another configured or attached token as the active one. A `0 readers`
 result means the worker cannot see any PC/SC reader: check USB passthrough and
 the host `pcscd` state before rescanning. Certificate renewal and token
 replacement are managed in **Admin → Tokens → Migrate**, not from this TUI.

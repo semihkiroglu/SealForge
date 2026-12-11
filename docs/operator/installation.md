@@ -77,8 +77,9 @@ guide](deployment-docker-compose.md), and [operations guide](operations.md).
 
 ## Physical USB token
 
-V1 supports one registered physical token. Attach only that token; SealForge
-never falls back to another attached token for status or signing.
+The current version supports one active token. Only the active token is used
+for status and signing; SealForge never falls back to another configured or
+attached token.
 
 The host's own `pcscd` can hold the reader, so the worker may see `0` readers
 even when the token is attached. The TUI **USB token / hotplug** menu shows

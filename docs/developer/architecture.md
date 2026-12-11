@@ -29,11 +29,11 @@ The worker uses the .NET 10 SDK, Java 17, and pinned Jsign 7.5. NUPKG verificati
 
 ## Persistence model
 
-- `registered_tokens`: module, serial, and manufacturer identity of the physical record, plus the last-seen slot. A single enabled token in V1.
+- `registered_tokens`: module, serial, and manufacturer identity of the token record, plus the last-seen slot. One token registration is active at a time.
 - `token_certificates`: the full public X.509 inventory on the token; real DER, SHA-1 thumbprint, SHA-256 fingerprint, and CKA_ID. There is no default certificate.
 - `signing_permissions`: permission for exactly one user or API Client to use a single inventory certificate. Different principals can be authorized for the same certificate. Each permission carries a NUPKG inner-limit policy: reject, require administrator approval, or allow up to the hard safety ceilings.
 - `signing_jobs`: immutable permission revision/token/certificate snapshot with owner. An API job carries `ApiClientId`; a Web job carries `UserId`.
-- `key_access_states`: PIN/key failure soft-lock state per registered physical token.
+- `key_access_states`: PIN/key failure soft-lock state per registered token.
 - `runtime_configuration`: UI-managed settings; the Worker reads them from PostgreSQL.
 
 Certificate validity, code-signing EKU/key usage, and the native private-key match are verified before signing authorization is granted or executed. Token login alone is not proof of the private-key match; the Worker verifies a fresh challenge signature with the certificate's public key.
@@ -48,7 +48,7 @@ Certificate validity, code-signing EKU/key usage, and the native private-key mat
 6. The job becomes `ReadyForDownload` only if sign + timestamp + verification all succeed. Failed/blocked jobs are not downloadable.
 7. Status and download preserve principal ownership. Knowing the UUID does not grant access; revoking a signing permission does not change the ownership of an artifact completed in the past.
 
-V1 has concurrency 1 and a job lease duration of five minutes. The Worker renews the lease every minute while processing and bounds each signer/verifier child process with a hard timeout; a lost lease cancels work before a second worker can recover it. The number of certificates/permissions is not part of this limit. Persistent token/certificate identities are the basis of the V2 multi-token model; V2 runtime delivery is not part of V1. If a worker stops mid-job, an expired `Processing` lease is recovered on the next worker poll: recovery claims the still-expired lease atomically before touching storage, the job is re-authorized, a verified artifact is finalized as `ReadyForDownload`, and anything else is failed closed as `WORKER_INTERRUPTED`. A claimed job's processing copy and job-scoped NuGet workspace are deleted once the terminal state is durable. Jobs that requested NuGet inner-file signing always fail closed on recovery: completed inner signatures leave no durable evidence, so a partially rebuilt package is never published as a success. Recovery never replays signing.
+The Worker has concurrency 1 and a job lease duration of five minutes. It renews the lease every minute while processing and bounds each signer/verifier child process with a hard timeout; a lost lease cancels work before a second worker can recover it. The number of certificates/permissions is not part of this limit. If a worker stops mid-job, an expired `Processing` lease is recovered on the next worker poll: recovery claims the still-expired lease atomically before touching storage, the job is re-authorized, a verified artifact is finalized as `ReadyForDownload`, and anything else is failed closed as `WORKER_INTERRUPTED`. A claimed job's processing copy and job-scoped NuGet workspace are deleted once the terminal state is durable. Jobs that requested NuGet inner-file signing always fail closed on recovery: completed inner signatures leave no durable evidence, so a partially rebuilt package is never published as a success. Recovery never replays signing.
 
 ## PIN and configuration
 
@@ -62,22 +62,22 @@ Details: [security model](security-model.md), [deployment](../operator/deploymen
 
 ## Current scope and limitations
 
-SealForge V1 supports EXE, DLL, MSI, and NUPKG signing, with a single
+SealForge supports EXE, DLL, MSI, and NUPKG signing, with a single
 worker on a single Linux host, asynchronous jobs, explicit certificate-use
 permissions, TOTP MFA, LDAP realms, and scoped API keys. Supported token
 providers depend on compatible host-architecture PKCS#11 modules.
 
-| Area | V1 limitation |
+| Area | Current limitation |
 |------|---------------|
 | Malware scanning | Only `NoOpScanner` is present; no real AV integration. |
 | Worker | No multi-worker orchestration. |
 | Storage | Local filesystem; no S3/Azure Blob backend. |
 | TLS | No mTLS between containers. |
 | MFA | No FIDO2/WebAuthn/passkey. |
-| Tokens | Single active physical token; multiple certificates/permissions on that token. |
+| Tokens | One active token registration at a time; multiple certificates/permissions on that token. |
 | NuGet | Inner `.exe` and `.dll` files can be signed; other package contents are not extracted or signed. |
 | CI integrations | No Jenkins/GitLab/TeamCity-specific plugins or endpoints. |
 | Signing tools | Windows SignTool is not bundled; Linux worker uses Jsign. |
 
-Future work includes AV integration, remote artifact storage, hardware
-second factors, and multi-token support. These are not V1 features.
+Future work includes AV integration, remote artifact storage, and hardware
+second factors. These are not current features.

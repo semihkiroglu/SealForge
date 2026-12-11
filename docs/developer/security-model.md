@@ -60,7 +60,7 @@ exists.
   `${TRUST_DIR:-./trust}`; those who write to either directory are therefore
   security administrators. The two stores are never merged automatically, and
   the importer ignores `trust/*.crt`.
-- V1 is a single-host, single-worker deployment. Active interactive-login and
+- The current deployment model is single-host, single-worker. Active interactive-login and
   password-reset rate-limit blocks are persisted in PostgreSQL and restored
   after a Web restart; successful login or reset-code consumption clears its
   matching durable block. Below-threshold failure counters and the API client
@@ -298,7 +298,7 @@ exists.
 - API key authentication success/failure, malformed or missing Bearer
   credentials, rate-limit rejection, and IP allowlist rejection are
   recorded as access events.
-- V1 API endpoints declare and enforce the `submit`, `status`, or
+- API endpoints declare and enforce the `submit`, `status`, or
   `download` scope required for the operation; an endpoint without scope
   metadata fails closed.
 - `X-Forwarded-For` is processed only by ASP.NET Core's trusted-proxy
@@ -569,7 +569,7 @@ elevated privileges.
   keylogger into every admin session. Full mTLS between Web and worker is a
   disproportionate cost for the residual risk it would reduce. Shared-secret
   authentication and the bridge-only deployment invariant are the accepted
-  level of protection for V1.
+  level of protection for the current deployment.
 - The Web container **must not mount** plaintext PIN material or the encrypted
   PIN store, the PKCS#11 module, the token device, or Jsign.
 - No service uses `privileged: true`; this is not an accepted token access

@@ -673,9 +673,9 @@ Compose command for physical-token deployments.
   diagnostics show `Reachable (no readers)` when the daemon is reachable but no
   reader is visible; the host `pcscd` may hold the reader. Use the TUI USB menu
   to stop/restore it.
-- **A different token is attached:** V1 supports one registered physical token.
-  Remove the extra token and rescan; SealForge does not report another attached
-  token as the registered one.
+- **A different token is attached:** only the active token is used. Remove the
+  extra token and rescan; SealForge does not report another attached
+  token as the active one.
 - **Reader is visible but PKCS#11 slot enumeration fails:** verify the module's
   in-container path (Admin → Settings → `pkcs11.modules`) and its architecture;
   inspect dependencies with `ldd ./pkcs11/your-module.so` from a compatible

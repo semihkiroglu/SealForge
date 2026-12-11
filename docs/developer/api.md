@@ -819,7 +819,7 @@ server load and handle transient errors.
 |---------|--------------|-----------|
 | 0–30 seconds | Every 5 seconds | Typical signing jobs complete quickly |
 | 30–120 seconds | Every 10 seconds | Extended processing (large artifacts, slow tokens) |
-| > 120 seconds | Every 20 seconds | Unlikely for V1; avoid unnecessary load |
+| > 120 seconds | Every 20 seconds | Unlikely for the current workload; avoid unnecessary load |
 
 ### Exponential Backoff on HTTP Errors
 
