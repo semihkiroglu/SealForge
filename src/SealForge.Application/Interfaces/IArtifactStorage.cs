@@ -41,6 +41,17 @@ public interface IArtifactStorage
         => Task.FromResult(0);
 
     /// <summary>
+    /// Delete unreferenced input files older than the age. Prepared wizard
+    /// uploads have no job row until the operator confirms, so the job-input
+    /// cleanup cannot see them.
+    /// </summary>
+    Task<int> CleanupAbandonedInputsAsync(
+        IReadOnlySet<string> activeReferences,
+        TimeSpan minimumAge,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(0);
+
+    /// <summary>
     /// Store an uploaded input stream, returning a neutral artifact reference.
     /// </summary>
     Task<string> StoreInputAsync(Stream stream, string fileName, CancellationToken cancellationToken = default);

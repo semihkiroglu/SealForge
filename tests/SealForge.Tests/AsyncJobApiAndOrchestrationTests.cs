@@ -1408,6 +1408,41 @@ public class LocalArtifactStorageTests
     }
 
     [Fact]
+    public async Task CleanupAbandonedInputs_KeepsActiveAndNewFilesOnly()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        try
+        {
+            var storage = new LocalArtifactStorage(baseDir);
+            await using var activeStream = new MemoryStream("active"u8.ToArray());
+            await using var abandonedStream = new MemoryStream("abandoned"u8.ToArray());
+            await using var freshStream = new MemoryStream("fresh"u8.ToArray());
+            var active = await storage.StoreInputAsync(activeStream, "active.nupkg");
+            var abandoned = await storage.StoreInputAsync(abandonedStream, "abandoned.nupkg");
+            var fresh = await storage.StoreInputAsync(freshStream, "fresh.nupkg");
+
+            var old = DateTime.UtcNow.AddHours(-48);
+            File.SetLastWriteTimeUtc(Path.Combine(baseDir, active), old);
+            File.SetLastWriteTimeUtc(Path.Combine(baseDir, abandoned), old);
+
+            var removed = await storage.CleanupAbandonedInputsAsync(
+                new HashSet<string>(StringComparer.Ordinal) { active },
+                TimeSpan.FromHours(24),
+                CancellationToken.None);
+
+            Assert.Equal(1, removed);
+            Assert.True(File.Exists(Path.Combine(baseDir, active)));
+            Assert.False(File.Exists(Path.Combine(baseDir, abandoned)));
+            Assert.True(File.Exists(Path.Combine(baseDir, fresh)));
+        }
+        finally
+        {
+            if (Directory.Exists(baseDir))
+                Directory.Delete(baseDir, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task DeleteAsync_RemovesStoredArtifact()
     {
         var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
@@ -2356,6 +2391,31 @@ public class RetentionCleanupTests
             kv.Key == "InputCleanedCount" && kv.Value is int ic && ic >= 1);
     }
 
+    [Fact]
+    public async Task RetentionSweep_CleansAbandonedPreparedInputsAndAuditsTheCount()
+    {
+        var auditService = new RecordingAuditService();
+        await using var context = await CreateRetentionDbContext();
+        var storage = new FakeArtifactStorage { AbandonedInputsRemoved = 2 };
+        var service = CreateRetentionService(context, storage, auditService);
+
+        var job = new SigningJob("test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/referenced");
+        job.Enqueue();
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        await service.RunRetentionSweepAsync(CancellationToken.None);
+
+        Assert.NotNull(storage.LastActiveInputReferences);
+        Assert.Contains("input/referenced", storage.LastActiveInputReferences!);
+        var completed = Assert.Single(auditService.AuditRecords,
+            r => r.EventType == AuditEventTypes.RetentionSweepCompleted);
+        Assert.NotNull(completed.Metadata);
+        Assert.Contains(completed.Metadata!, kv =>
+            kv.Key == "AbandonedInputCleanedCount" && kv.Value is int count && count == 2);
+    }
+
     private static ArtifactRetentionService CreateRetentionService(
         SealForgeDbContext context,
         FakeArtifactStorage storage,
@@ -2636,6 +2696,17 @@ internal class FakeArtifactStorage : IArtifactStorage
     public List<string> DeletedReferences { get; } = new();
     public List<string> PreparedPaths { get; } = new();
     public List<string> DeletedProcessingCopies { get; } = new();
+    public int AbandonedInputsRemoved { get; set; }
+    public IReadOnlySet<string>? LastActiveInputReferences { get; private set; }
+
+    public Task<int> CleanupAbandonedInputsAsync(
+        IReadOnlySet<string> activeReferences,
+        TimeSpan minimumAge,
+        CancellationToken cancellationToken = default)
+    {
+        LastActiveInputReferences = activeReferences;
+        return Task.FromResult(AbandonedInputsRemoved);
+    }
 
     public Task<string> StoreAsync(string sourcePath, string category, CancellationToken cancellationToken = default)
     {

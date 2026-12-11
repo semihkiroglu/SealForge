@@ -105,6 +105,7 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
         var expiredCount = 0;
         var staleCount = 0;
         var inputCleanedCount = 0;
+        var abandonedInputCleanedCount = 0;
         var createdExpiredCount = 0;
 
         await auditService.RecordAuditAsync(new AuditRecord(
@@ -155,6 +156,23 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
         {
             _logger.LogInformation(
                 "Deleted {Count} abandoned output attempt(s).", orphaned);
+        }
+
+        // 1a2. Prepared wizard uploads have no job row yet. Delete
+        // unreferenced inputs after the same 24-hour grace period.
+        var activeInputs = await dbContext.SigningJobs
+            .AsNoTracking()
+            .Where(job => job.InputArtifactReference != null)
+            .Select(job => job.InputArtifactReference!)
+            .ToListAsync(cancellationToken);
+        abandonedInputCleanedCount = await storage.CleanupAbandonedInputsAsync(
+            activeInputs.ToHashSet(StringComparer.Ordinal),
+            TimeSpan.FromHours(24),
+            cancellationToken);
+        if (abandonedInputCleanedCount > 0)
+        {
+            _logger.LogInformation(
+                "Deleted {Count} abandoned prepared input(s).", abandonedInputCleanedCount);
         }
 
         // 1b. Failed / Cancelled / Rejected input cleanup — delete input artifacts after TTL
@@ -325,6 +343,7 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
                 ["ExpiredCount"] = expiredCount,
                 ["StaleNeverDownloadedCount"] = staleCount,
                 ["InputCleanedCount"] = inputCleanedCount,
+                ["AbandonedInputCleanedCount"] = abandonedInputCleanedCount,
                 ["CreatedExpiredCount"] = createdExpiredCount
             }),
             cancellationToken);
