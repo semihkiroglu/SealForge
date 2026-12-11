@@ -203,17 +203,52 @@
                     <MudText Typo="Typo.body2" Class="sf-endpoint-description">
                         @((MarkupString)Localizer["ApiDocs.InnerIntro", "<code>innerExtensions</code>", "<code>.exe</code>", "<code>.dll</code>"].Value)
                     </MudText>
-                    <div class="sf-code-caption"><span>cURL</span><span>@Localizer["ApiDocs.InnerFiles"]</span></div>
-                    <pre class="sf-code-block"><code>curl --request POST \
+                    <div class="sf-endpoint-grid">
+                        <div>
+                            <MudText Typo="Typo.subtitle1" Class="sf-example-title">@Localizer["ApiDocs.Request"]</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Content-Type: multipart/form-data</MudText>
+                            <table class="sf-param-table">
+                                <thead>
+                                    <tr><th scope="col">@Localizer["ApiDocs.Field"]</th><th scope="col">@Localizer["ApiDocs.Type"]</th><th scope="col">@Localizer["ApiDocs.Required"]</th><th scope="col">@Localizer["ApiDocs.Description"]</th></tr>
+                                </thead>
+                                <tbody>
+                                    <tr><td><code>artifact</code></td><td>@Localizer["Common.File"].Value.ToLowerInvariant()</td><td><span class="sf-required">@Localizer["ApiDocs.Yes"]</span></td><td>@Localizer["ApiDocs.ArtifactDescription"]</td></tr>
+                                    <tr><td><code>assignmentId</code></td><td>UUID</td><td><span class="sf-required">@Localizer["ApiDocs.Yes"]</span></td><td>@((MarkupString)Localizer["ApiDocs.Assignment", "<code>GET /api/v1/signing-permissions</code>"].Value)</td></tr>
+                                    <tr><td><code>innerExtensions</code></td><td>@Localizer["ApiDocs.RepeatedString"]</td><td><span class="sf-optional">@Localizer["ApiDocs.No"]</span></td><td>@((MarkupString)Localizer["ApiDocs.Extensions", "<code>.nupkg</code>", "<code>.exe</code>", "<code>.dll</code>"].Value)</td></tr>
+                                </tbody>
+                            </table>
+                            <div class="sf-code-caption"><span>cURL</span><span>@Localizer["ApiDocs.InnerFiles"]</span></div>
+                            <pre class="sf-code-block"><code>curl --request POST \
   --url https://your-sealforge-host:your-sealforge-port/api/v1/jobs \
   --header "Authorization: Bearer YOUR_API_KEY" \
   --form "artifact=&#64;my-package.nupkg" \
   --form "assignmentId=YOUR_ASSIGNMENT_ID" \
   --form "innerExtensions=.exe" \
   --form "innerExtensions=.dll"</code></pre>
-                    <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3">
-                        @((MarkupString)Localizer["ApiDocs.InnerResponse", "<code>\"innerExtensions\": [\".exe\", \".dll\"]</code>", "<code>[]</code>"].Value)
-                    </MudAlert>
+                        </div>
+                        <div>
+                            <MudText Typo="Typo.subtitle1" Class="sf-example-title">@Localizer["ApiDocs.Response"]</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">201 Created · application/json</MudText>
+                            <pre class="sf-code-block"><code>{
+  "jobId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "status": "Queued",
+  "fileName": "my-package.nupkg",
+  "clientCorrelationId": null,
+  "innerExtensions": [".exe", ".dll"]
+}</code></pre>
+                            <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3">
+                                @((MarkupString)Localizer["ApiDocs.InnerResponse", "<code>\"innerExtensions\": [\".exe\", \".dll\"]</code>", "<code>[]</code>"].Value)
+                            </MudAlert>
+                        </div>
+                    </div>
+                    <div class="sf-response-footer">
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">@Localizer["ApiDocs.AlsoReturns"]</MudText>
+                        <span class="sf-status sf-status-error">400 Bad Request</span>
+                        <span class="sf-status sf-status-warning">413 Payload Too Large</span>
+                        <span class="sf-status sf-status-warning">415 Unsupported Artifact Type</span>
+                        <span class="sf-status sf-status-error">503 Service Unavailable</span>
+                        <span class="sf-status sf-status-error">507 Insufficient Storage</span>
+                    </div>
                 </article>
             </section>
             <section id="get-signing-job" class="sf-api-section">

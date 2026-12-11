@@ -449,8 +449,11 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 // UI resources live under Resources/ and are resolved through
-// IStringLocalizer<SharedResource>.
+// IStringLocalizer<SealForge.Web.SharedResource>.
 builder.Services.AddLocalization(options => options.ResourcesPath = "Resources");
+builder.Services.AddScoped<SealForge.Web.Localization.UiCultureState>();
+builder.Services.AddScoped<Microsoft.Extensions.Localization.IStringLocalizer<SealForge.Web.SharedResource>,
+    SealForge.Web.Localization.CultureAwareSharedResourceLocalizer>();
 
 // MudBlazor — Material Design component library
 builder.Services.AddMudServices();

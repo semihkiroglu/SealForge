@@ -1,6 +1,7 @@
 using Bunit;
 using System.Collections;
 using System.Globalization;
+using Microsoft.AspNetCore.Http;
 using System.Resources;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
@@ -26,6 +27,36 @@ public sealed class LocalizationResourceTests
             turkish.Keys.Order(StringComparer.Ordinal));
         Assert.All(english, entry => Assert.False(string.IsNullOrWhiteSpace(entry.Value)));
         Assert.All(turkish, entry => Assert.False(string.IsNullOrWhiteSpace(entry.Value)));
+    }
+
+    [Fact]
+    public void CircuitCultureLocalizer_UsesCapturedCultureOutsideTheRequest()
+    {
+        var http = new DefaultHttpContext();
+        http.Request.Headers.Cookie = $"{UiCultureMiddleware.CookieName}=tr";
+        var accessor = new HttpContextAccessor { HttpContext = http };
+        var state = new UiCultureState(accessor);
+        state.CaptureFromHttpContext();
+
+        using var services = new ServiceCollection()
+            .AddLogging()
+            .AddLocalization(options => options.ResourcesPath = "Resources")
+            .BuildServiceProvider();
+        var localizer = new CultureAwareSharedResourceLocalizer(
+            services.GetRequiredService<IStringLocalizerFactory>(),
+            state);
+
+        var previous = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en");
+            Assert.Equal("Oturum Aç", localizer["Login.Credentials.SignIn"].Value);
+            Assert.Equal("en", CultureInfo.CurrentUICulture.Name);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previous;
+        }
     }
 
     [Fact]

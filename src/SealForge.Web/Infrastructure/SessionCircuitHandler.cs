@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components.Server.Circuits;
+using SealForge.Web.Localization;
 using SealForge.Web.Services;
 
 namespace SealForge.Web.Infrastructure;
@@ -19,15 +20,18 @@ public sealed class SessionCircuitHandler : CircuitHandler
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<SessionCircuitHandler> _logger;
     private readonly CircuitRequestContext _requestContext;
+    private readonly UiCultureState _uiCulture;
 
     public SessionCircuitHandler(
         IServiceScopeFactory scopeFactory,
         ILogger<SessionCircuitHandler> logger,
-        CircuitRequestContext requestContext)
+        CircuitRequestContext requestContext,
+        UiCultureState uiCulture)
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
         _requestContext = requestContext;
+        _uiCulture = uiCulture;
     }
 
     /// <summary>
@@ -69,6 +73,7 @@ public sealed class SessionCircuitHandler : CircuitHandler
         CancellationToken cancellationToken)
     {
         _requestContext.CaptureFromHttpContext();
+        _uiCulture.CaptureFromHttpContext();
         _logger.LogDebug("Circuit opened: {CircuitId}", circuit.Id);
         return Task.CompletedTask;
     }
@@ -83,6 +88,7 @@ public sealed class SessionCircuitHandler : CircuitHandler
     {
         // A reconnect is a new HTTP request; refresh the captured client IP.
         _requestContext.CaptureFromHttpContext();
+        _uiCulture.CaptureFromHttpContext();
         _logger.LogDebug("Circuit connection up: {CircuitId}", circuit.Id);
         return Task.CompletedTask;
     }
