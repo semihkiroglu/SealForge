@@ -1204,7 +1204,7 @@
     <value>Hayır</value>
   </data>
   <data name="ApiDocs.ArtifactDescription" xml:space="preserve">
-    <value>İmzalanacak yürütülebilir dosya, DLL, MSI veya NuGet paketi.</value>
+    <value>İmzalanacak yürütülebilir dosya, DLL veya MSI.</value>
   </data>
   <data name="ApiDocs.Assignment" xml:space="preserve">
     <value>{0} ile alınan etkin bir iznin kimliği.</value>
@@ -1219,7 +1219,7 @@
     <value>tekrarlanabilen metin</value>
   </data>
   <data name="ApiDocs.Extensions" xml:space="preserve">
-    <value>Yalnızca {0} için: Paket içinde ayrıca imzalanması gereken {1} ve/veya {2} dosyaları.</value>
+    <value>Yalnızca .nupkg için: paket içindeki .exe ve/veya .dll dosyaları. Zaten imzalı dosyalar korunur; imzasız dosya kalmazsa iş NUPKG_INNER_NONE_UNSIGNED ile fail eder.</value>
   </data>
   <data name="ApiDocs.Response" xml:space="preserve">
     <value>Yanıt</value>
@@ -1231,10 +1231,10 @@
     <value>NuGet paketi içindeki dosyaları imzalama</value>
   </data>
   <data name="ApiDocs.InnerIntro" xml:space="preserve">
-    <value>Paket her zaman imzalanır. İçindeki seçili dosyaları da imzalamak için {0} alanını {1} ve/veya {2} değerleriyle tekrarlayın. Diğer dosya türlerinde bu alan kabul edilmez. Alanı göndermezseniz yalnızca paket imzalanır.</value>
+    <value>NuGet paketi her zaman imzalanır. İçindeki dosyaları da imzalamak için bir seçici kullanın: {0} eşleşen tüm imzasız dosyaları imzalar ve zaten imzalı olanları korur; {1} yalnızca tam paket yollarını imzalar ve seçilen dosya imzalıysa reddeder. Seçiciler birlikte kullanılamaz.</value>
   </data>
   <data name="ApiDocs.InnerResponse" xml:space="preserve">
-    <value>İş durumu yanıtında seçim {0} biçiminde gösterilir; yalnızca paketin imzalandığı işlerde {1} döner. İş sahibi ve yöneticiler aynı değerleri İş Ayrıntıları bölümünde görür.</value>
+    <value>Durum yanıtı {0} ve {1} alanlarını yansıtır; yalnızca paket işlerinde boş diziler döner. İş sahibi ve yöneticiler aynı değerleri İş Ayrıntıları bölümünde görür.</value>
   </data>
   <data name="ApiDocs.StatusIntro" xml:space="preserve">
     <value>İmzalama işinin güncel durumunu ve üst verilerini alın. İş son duruma ulaşana kadar bu uç noktayı düzenli olarak sorgulayın. {0}, işin yönetici kararı beklediğini belirtir. {1}, token PIN ayarının gerektiğini belirtir. {2} ve {3} son durumlardır.</value>
@@ -4220,5 +4220,32 @@
   </data>
   <data name="Jobs.Summary.CommittedWithWarning" xml:space="preserve">
     <value>Toplu iş zaten tamamlanmıştı; iş listesini yenileyin.</value>
+  </data>
+  <data name="ApiDocs.StandardTitle" xml:space="preserve">
+    <value>EXE, DLL veya MSI imzalama</value>
+  </data>
+  <data name="ApiDocs.StandardShort" xml:space="preserve">
+    <value>EXE / DLL / MSI</value>
+  </data>
+  <data name="ApiDocs.NupkgTitle" xml:space="preserve">
+    <value>NuGet paketi imzalama</value>
+  </data>
+  <data name="ApiDocs.NupkgShort" xml:space="preserve">
+    <value>NuGet</value>
+  </data>
+  <data name="ApiDocs.StandardIntro" xml:space="preserve">
+    <value>EXE, DLL veya MSI yükleyin. Sunucu türü belirler ve seçilen izne göre {0} veya {1} durumunu döndürür. NuGet paketleri aşağıdaki ayrı akışı kullanır.</value>
+  </data>
+  <data name="ApiDocs.NupkgArtifactDescription" xml:space="preserve">
+    <value>İmzalanacak NuGet paketi (.nupkg).</value>
+  </data>
+  <data name="ApiDocs.InnerEntriesDescription" xml:space="preserve">
+    <value>Tam paket-göreli ZIP yolu. Her .exe/.dll için alanı tekrarlayın; eşleşme büyük/küçük harfe duyarlıdır ve en fazla 64 giriş kabul edilir. innerExtensions ile birlikte kullanılamaz.</value>
+  </data>
+  <data name="ApiDocs.NupkgExtensionCaption" xml:space="preserve">
+    <value>Uzantı seçimi</value>
+  </data>
+  <data name="ApiDocs.NupkgExactCaption" xml:space="preserve">
+    <value>Tam yollar</value>
   </data>
 </root>

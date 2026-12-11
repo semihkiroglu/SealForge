@@ -1205,7 +1205,7 @@
     <value>No</value>
   </data>
   <data name="ApiDocs.ArtifactDescription" xml:space="preserve">
-    <value>Executable, DLL, MSI, or NuGet package to sign.</value>
+    <value>Executable, DLL, or MSI to sign.</value>
   </data>
   <data name="ApiDocs.Assignment" xml:space="preserve">
     <value>An active permission ID from {0}.</value>
@@ -1220,7 +1220,7 @@
     <value>repeated string</value>
   </data>
   <data name="ApiDocs.Extensions" xml:space="preserve">
-    <value>For {0} only: {1} and/or {2} files inside the package that must also be signed.</value>
+    <value>For .nupkg only: .exe and/or .dll files inside the package. Already-signed files are preserved; if no unsigned file remains, the job fails with NUPKG_INNER_NONE_UNSIGNED.</value>
   </data>
   <data name="ApiDocs.Response" xml:space="preserve">
     <value>Response</value>
@@ -1232,13 +1232,10 @@
     <value>Sign files inside a NuGet package</value>
   </data>
   <data name="ApiDocs.InnerIntro" xml:space="preserve">
-    <value>A package is always signed. To sign selected files inside it as well, repeat the
-                        {0} field with {1} and/or {2}.
-                        Any other artifact type rejects this field. Omitting it keeps package-only signing.</value>
+    <value>A NuGet package is always signed. To also sign files inside it, choose one selector: {0} signs every matching unsigned file and preserves files that are already signed; {1} signs only the exact package paths and rejects an already-signed selection. The selectors are mutually exclusive.</value>
   </data>
   <data name="ApiDocs.InnerResponse" xml:space="preserve">
-    <value>The job status response echoes the selection as {0};
-                        package-only jobs return {1}. The same values appear in Job Details for the owner and administrators.</value>
+    <value>The status response echoes {0} and {1}; package-only jobs return empty arrays. The same values appear in Job Details for the owner and administrators.</value>
   </data>
   <data name="ApiDocs.StatusIntro" xml:space="preserve">
     <value>Retrieve the current state and metadata for a signing job. Poll this endpoint until a terminal status is reached.
@@ -4226,5 +4223,32 @@
   </data>
   <data name="Jobs.Summary.CommittedWithWarning" xml:space="preserve">
     <value>The batch was already committed; refresh the job list.</value>
+  </data>
+  <data name="ApiDocs.StandardTitle" xml:space="preserve">
+    <value>Sign EXE, DLL, or MSI</value>
+  </data>
+  <data name="ApiDocs.StandardShort" xml:space="preserve">
+    <value>EXE / DLL / MSI</value>
+  </data>
+  <data name="ApiDocs.NupkgTitle" xml:space="preserve">
+    <value>Sign a NuGet package</value>
+  </data>
+  <data name="ApiDocs.NupkgShort" xml:space="preserve">
+    <value>NuGet</value>
+  </data>
+  <data name="ApiDocs.StandardIntro" xml:space="preserve">
+    <value>Upload an EXE, DLL, or MSI. The server detects the type and returns status {0} or {1} depending on the selected permission. NuGet packages use the dedicated flow below.</value>
+  </data>
+  <data name="ApiDocs.NupkgArtifactDescription" xml:space="preserve">
+    <value>NuGet package (.nupkg) to sign.</value>
+  </data>
+  <data name="ApiDocs.InnerEntriesDescription" xml:space="preserve">
+    <value>Exact package-relative ZIP path. Repeat the field for each .exe/.dll; matching is case-sensitive and at most 64 entries are allowed. Cannot be combined with innerExtensions.</value>
+  </data>
+  <data name="ApiDocs.NupkgExtensionCaption" xml:space="preserve">
+    <value>Extension selection</value>
+  </data>
+  <data name="ApiDocs.NupkgExactCaption" xml:space="preserve">
+    <value>Exact paths</value>
   </data>
 </root>

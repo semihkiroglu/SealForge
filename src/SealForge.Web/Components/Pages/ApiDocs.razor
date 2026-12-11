@@ -37,8 +37,8 @@
             <nav>
                 <a href="@SectionHref("overview")">@Localizer["ApiDocs.Overview"]</a>
                 <a href="@SectionHref("authentication")">@Localizer["ApiDocs.Authentication"]</a>
-                <a href="@SectionHref("submit-signing-job")">@Localizer["ApiDocs.SubmitJob"]</a>
-                <a href="@SectionHref("nupkg-inner-files")">@Localizer["ApiDocs.InnerFiles"]</a>
+                <a href="@SectionHref("submit-signing-job")">@Localizer["ApiDocs.StandardShort"]</a>
+                <a href="@SectionHref("nupkg-inner-files")">@Localizer["ApiDocs.NupkgShort"]</a>
                 <a href="@SectionHref("get-signing-job")">@Localizer["ApiDocs.GetStatus"]</a>
                 <a href="@SectionHref("cancel-signing-job")">@Localizer["Jobs.Details.CancelJob"]</a>
                 <a href="@SectionHref("download-signed-artifact")">@Localizer["ApiDocs.DownloadArtifact"]</a>
@@ -129,14 +129,14 @@
                         <div class="sf-endpoint-title-group">
                             <span class="sf-method sf-method-post">POST</span>
                             <div>
-                                <MudText Typo="Typo.h6">@Localizer["ApiDocs.SubmitJob"]</MudText>
+                                <MudText Typo="Typo.h6">@Localizer["ApiDocs.StandardTitle"]</MudText>
                                 <code class="sf-endpoint-path">/api/v1/jobs</code>
                             </div>
                         </div>
                         <span class="sf-status sf-status-success">201 Created</span>
                     </header>
                     <MudText Typo="Typo.body2" Class="sf-endpoint-description">
-                        @((MarkupString)Localizer["ApiDocs.SubmitIntro", "<code>Queued</code>", "<code>PendingApproval</code>"].Value)
+                        @((MarkupString)Localizer["ApiDocs.StandardIntro", "<code>Queued</code>", "<code>PendingApproval</code>"].Value)
                     </MudText>
                     <div class="sf-endpoint-grid">
                         <div>
@@ -150,7 +150,6 @@
                                     <tr><td><code>artifact</code></td><td>@Localizer["Common.File"].Value.ToLowerInvariant()</td><td><span class="sf-required">@Localizer["ApiDocs.Yes"]</span></td><td>@Localizer["ApiDocs.ArtifactDescription"]</td></tr>
                                     <tr><td><code>assignmentId</code></td><td>UUID</td><td><span class="sf-required">@Localizer["ApiDocs.Yes"]</span></td><td>@((MarkupString)Localizer["ApiDocs.Assignment", "<code>GET /api/v1/signing-permissions</code>"].Value)</td></tr>
                                     <tr><td><code>clientCorrelationId</code></td><td>@Localizer["ApiDocs.StringType"]</td><td><span class="sf-optional">@Localizer["ApiDocs.No"]</span></td><td>@Localizer["ApiDocs.Correlation"]</td></tr>
-                                    <tr><td><code>innerExtensions</code></td><td>@Localizer["ApiDocs.RepeatedString"]</td><td><span class="sf-optional">@Localizer["ApiDocs.No"]</span></td><td>@((MarkupString)Localizer["ApiDocs.Extensions", "<code>.nupkg</code>", "<code>.exe</code>", "<code>.dll</code>"].Value)</td></tr>
                                 </tbody>
                             </table>
                             <div class="sf-code-caption"><span>cURL</span><span>multipart/form-data</span></div>
@@ -171,8 +170,7 @@
   "clientCorrelationId": "build-123",
   "createdAt": "2026-06-15T10:30:00Z",
   "completedAt": null,
-  "failureReason": null,
-  "innerExtensions": []
+  "failureReason": null
 }</code></pre>
                         </div>
                     </div>
@@ -194,14 +192,14 @@
                         <div class="sf-endpoint-title-group">
                             <span class="sf-method sf-method-post">POST</span>
                             <div>
-                                <MudText Typo="Typo.h6">@Localizer["ApiDocs.InnerTitle"]</MudText>
+                                <MudText Typo="Typo.h6">@Localizer["ApiDocs.NupkgTitle"]</MudText>
                                 <code class="sf-endpoint-path">/api/v1/jobs</code>
                             </div>
                         </div>
                         <span class="sf-status sf-status-success">201 Created</span>
                     </header>
                     <MudText Typo="Typo.body2" Class="sf-endpoint-description">
-                        @((MarkupString)Localizer["ApiDocs.InnerIntro", "<code>innerExtensions</code>", "<code>.exe</code>", "<code>.dll</code>"].Value)
+                        @((MarkupString)Localizer["ApiDocs.InnerIntro", "<code>innerExtensions</code>", "<code>innerEntries</code>"].Value)
                     </MudText>
                     <div class="sf-endpoint-grid">
                         <div>
@@ -212,12 +210,13 @@
                                     <tr><th scope="col">@Localizer["ApiDocs.Field"]</th><th scope="col">@Localizer["ApiDocs.Type"]</th><th scope="col">@Localizer["ApiDocs.Required"]</th><th scope="col">@Localizer["ApiDocs.Description"]</th></tr>
                                 </thead>
                                 <tbody>
-                                    <tr><td><code>artifact</code></td><td>@Localizer["Common.File"].Value.ToLowerInvariant()</td><td><span class="sf-required">@Localizer["ApiDocs.Yes"]</span></td><td>@Localizer["ApiDocs.ArtifactDescription"]</td></tr>
+                                    <tr><td><code>artifact</code></td><td>@Localizer["Common.File"].Value.ToLowerInvariant()</td><td><span class="sf-required">@Localizer["ApiDocs.Yes"]</span></td><td>@Localizer["ApiDocs.NupkgArtifactDescription"]</td></tr>
                                     <tr><td><code>assignmentId</code></td><td>UUID</td><td><span class="sf-required">@Localizer["ApiDocs.Yes"]</span></td><td>@((MarkupString)Localizer["ApiDocs.Assignment", "<code>GET /api/v1/signing-permissions</code>"].Value)</td></tr>
-                                    <tr><td><code>innerExtensions</code></td><td>@Localizer["ApiDocs.RepeatedString"]</td><td><span class="sf-optional">@Localizer["ApiDocs.No"]</span></td><td>@((MarkupString)Localizer["ApiDocs.Extensions", "<code>.nupkg</code>", "<code>.exe</code>", "<code>.dll</code>"].Value)</td></tr>
+                                    <tr><td><code>innerExtensions</code></td><td>@Localizer["ApiDocs.RepeatedString"]</td><td><span class="sf-optional">@Localizer["ApiDocs.No"]</span></td><td>@Localizer["ApiDocs.Extensions"]</td></tr>
+                                    <tr><td><code>innerEntries</code></td><td>@Localizer["ApiDocs.RepeatedString"]</td><td><span class="sf-optional">@Localizer["ApiDocs.No"]</span></td><td>@Localizer["ApiDocs.InnerEntriesDescription"]</td></tr>
                                 </tbody>
                             </table>
-                            <div class="sf-code-caption"><span>cURL</span><span>@Localizer["ApiDocs.InnerFiles"]</span></div>
+                            <div class="sf-code-caption"><span>cURL</span><span>@Localizer["ApiDocs.NupkgExtensionCaption"]</span></div>
                             <pre class="sf-code-block"><code>curl --request POST \
   --url https://your-sealforge-host:your-sealforge-port/api/v1/jobs \
   --header "Authorization: Bearer YOUR_API_KEY" \
@@ -225,6 +224,14 @@
   --form "assignmentId=YOUR_ASSIGNMENT_ID" \
   --form "innerExtensions=.exe" \
   --form "innerExtensions=.dll"</code></pre>
+                            <div class="sf-code-caption mt-4"><span>cURL</span><span>@Localizer["ApiDocs.NupkgExactCaption"]</span></div>
+                            <pre class="sf-code-block"><code>curl --request POST \
+  --url https://your-sealforge-host:your-sealforge-port/api/v1/jobs \
+  --header "Authorization: Bearer YOUR_API_KEY" \
+  --form "artifact=&#64;my-package.nupkg" \
+  --form "assignmentId=YOUR_ASSIGNMENT_ID" \
+  --form "innerEntries=lib/net8.0/MyCompany.Tool.dll" \
+  --form "innerEntries=tools/net8.0/any/MyTool.exe"</code></pre>
                         </div>
                         <div>
                             <MudText Typo="Typo.subtitle1" Class="sf-example-title">@Localizer["ApiDocs.Response"]</MudText>
@@ -234,10 +241,11 @@
   "status": "Queued",
   "fileName": "my-package.nupkg",
   "clientCorrelationId": null,
-  "innerExtensions": [".exe", ".dll"]
+  "innerExtensions": [".exe", ".dll"],
+  "innerEntries": []
 }</code></pre>
                             <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3">
-                                @((MarkupString)Localizer["ApiDocs.InnerResponse", "<code>\"innerExtensions\": [\".exe\", \".dll\"]</code>", "<code>[]</code>"].Value)
+                                @((MarkupString)Localizer["ApiDocs.InnerResponse", "<code>innerExtensions</code>", "<code>innerEntries</code>"].Value)
                             </MudAlert>
                         </div>
                     </div>
@@ -293,7 +301,8 @@
   "createdAt": "2026-06-15T10:30:00Z",
   "completedAt": "2026-06-15T10:30:45Z",
   "failureReason": null,
-  "innerExtensions": []
+  "innerExtensions": [],
+  "innerEntries": []
 }</code></pre>
                         </div>
                     </div>

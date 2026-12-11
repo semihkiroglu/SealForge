@@ -186,7 +186,8 @@ reject a job; an administrator makes that decision in Admin → Jobs.
   "completedAt": null,
   "failureReason": null,
   "errorCode": null,
-  "innerExtensions": []
+  "innerExtensions": [],
+  "innerEntries": []
 }
 ```
 
