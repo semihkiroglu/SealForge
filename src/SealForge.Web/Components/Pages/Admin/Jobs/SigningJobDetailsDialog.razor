@@ -33,6 +33,8 @@
                 {
                     <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">@Localizer["AdminJobs.ConfirmReject"]</MudAlert>
                 }
+                <JobProgressPanel Progress="Progress" FileName="@Job.FileName" />
+                <MudText Typo="Typo.subtitle1" Class="mt-4 mb-2">@Localizer["AdminJobs.Tab.Summary"]</MudText>
                 <div class="sf-detail-grid">
                     <DetailField Label="@Localizer["Common.File"]" Value="@Job.FileName" Full="true" />
                     <DetailField Label="@Localizer["Jobs.Column.Owner"]" Value="@Owner" />
@@ -44,10 +46,25 @@
                     <DetailField Label="@Localizer["AdminJobs.Field.ErrorCode"]" Value="@DisplayValue(ErrorCode)" Code="true" />
                     <DetailField Label="@Localizer["Jobs.Detail.FailureReason"]" Value="@DisplayValue(Job.FailureReason)" Full="true" ValueClass="@GetFailureReasonValueClass()" />
                 </div>
-                <JobProgressPanel Progress="Progress" />
             </MudTabPanel>
 
             <MudTabPanel Text="@Localizer["AdminJobs.Tab.Diagnostics"]">
+                @if (Progress is { InnerFiles.Count: > 0 })
+                {
+                    <MudExpansionPanels Class="mt-4">
+                        <MudExpansionPanel Text="@Localizer["Jobs.Progress.FilesTitle", Progress.InnerFiles.Count]">
+                            <div class="sf-job-progress__files">
+                                @foreach (var file in Progress.InnerFiles)
+                                {
+                                    <div class="sf-job-progress__file">
+                                        <code>@file.Path</code>
+                                        <span class="sf-job-progress__state">@Localizer[$"Jobs.Progress.File.{file.State}"]</span>
+                                    </div>
+                                }
+                            </div>
+                        </MudExpansionPanel>
+                    </MudExpansionPanels>
+                }
                 @if (string.IsNullOrWhiteSpace(Job.FailureDetail))
                 {
                     <MudText Typo="Typo.body2" Class="mud-text-secondary mt-4">@Localizer["AdminJobs.NoDiagnostics"]</MudText>
@@ -277,7 +294,7 @@
         IReadOnlyList<string> entries)
     {
         if (entries.Count > 0)
-            return string.Join(", ", entries);
+            return Localizer["Jobs.Detail.InnerSelectionCount", entries.Count].Value;
 
         var values = new List<string>(2);
         if ((types & ArtifactType.Exe) != 0) values.Add(".exe");

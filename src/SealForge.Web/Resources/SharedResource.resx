@@ -4308,4 +4308,31 @@
   <data name="Jobs.Progress.File.Failed" xml:space="preserve">
     <value>File failed</value>
   </data>
+  <data name="Jobs.Progress.Action.SigningFile" xml:space="preserve">
+    <value>Signing inner file</value>
+  </data>
+  <data name="Jobs.Progress.Action.TimestampingFile" xml:space="preserve">
+    <value>Timestamping inner file</value>
+  </data>
+  <data name="Jobs.Progress.Action.VerifyingFile" xml:space="preserve">
+    <value>Verifying inner file</value>
+  </data>
+  <data name="Jobs.Progress.Action.SigningPackage" xml:space="preserve">
+    <value>Signing package</value>
+  </data>
+  <data name="Jobs.Progress.Action.TimestampingPackage" xml:space="preserve">
+    <value>Timestamping package</value>
+  </data>
+  <data name="Jobs.Progress.Action.VerifyingPackage" xml:space="preserve">
+    <value>Verifying package</value>
+  </data>
+  <data name="Jobs.Progress.Action.FailedFile" xml:space="preserve">
+    <value>Inner file failed</value>
+  </data>
+  <data name="Jobs.Detail.InnerSelectionCount" xml:space="preserve">
+    <value>{0} files selected</value>
+  </data>
+  <data name="Jobs.Progress.FilesTitle" xml:space="preserve">
+    <value>{0} inner files</value>
+  </data>
 </root>

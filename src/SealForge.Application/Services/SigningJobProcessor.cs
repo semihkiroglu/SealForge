@@ -566,6 +566,7 @@ public class SigningJobProcessor
                         cancellationToken), workspace);
                 }
 
+                await RecordProgressAsync(job, "NupkgInnerFileTimestamping", file.EntryName, ct);
                 var timestamp = await _signingTool.TimestampAsync(file.LocalPath, ct);
                 if (!timestamp.Success)
                 {
@@ -579,6 +580,7 @@ public class SigningJobProcessor
                     return new NupkgInnerOutcome(null, job.Status, workspace);
                 }
 
+                await RecordProgressAsync(job, "NupkgInnerFileVerifying", file.EntryName, ct);
                 var verification = await _verificationTool.VerifyAsync(
                     file.LocalPath, artifactType, target.CertificateFingerprint, ct);
                 if (!verification.IsSigned)

@@ -4305,4 +4305,31 @@
   <data name="Jobs.Progress.File.Failed" xml:space="preserve">
     <value>Başarısız</value>
   </data>
+  <data name="Jobs.Progress.Action.SigningFile" xml:space="preserve">
+    <value>İç dosya imzalanıyor</value>
+  </data>
+  <data name="Jobs.Progress.Action.TimestampingFile" xml:space="preserve">
+    <value>İç dosyaya zaman damgası vuruluyor</value>
+  </data>
+  <data name="Jobs.Progress.Action.VerifyingFile" xml:space="preserve">
+    <value>İç dosya doğrulanıyor</value>
+  </data>
+  <data name="Jobs.Progress.Action.SigningPackage" xml:space="preserve">
+    <value>Paket imzalanıyor</value>
+  </data>
+  <data name="Jobs.Progress.Action.TimestampingPackage" xml:space="preserve">
+    <value>Pakete zaman damgası vuruluyor</value>
+  </data>
+  <data name="Jobs.Progress.Action.VerifyingPackage" xml:space="preserve">
+    <value>Paket doğrulanıyor</value>
+  </data>
+  <data name="Jobs.Progress.Action.FailedFile" xml:space="preserve">
+    <value>İç dosya başarısız</value>
+  </data>
+  <data name="Jobs.Detail.InnerSelectionCount" xml:space="preserve">
+    <value>{0} dosya seçildi</value>
+  </data>
+  <data name="Jobs.Progress.FilesTitle" xml:space="preserve">
+    <value>{0} iç dosya</value>
+  </data>
 </root>

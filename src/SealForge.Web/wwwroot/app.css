@@ -3007,3 +3007,15 @@ a:hover {
 .sf-job-progress__state--ok { color: var(--mud-palette-success); }
 .sf-job-progress__state--error { color: var(--mud-palette-error); }
 .sf-job-progress__state--active { color: var(--mud-palette-primary); }
+
+.sf-job-progress__current {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+}
+
+.sf-job-progress__current code {
+    overflow-wrap: anywhere;
+    color: var(--mud-palette-text-secondary);
+}

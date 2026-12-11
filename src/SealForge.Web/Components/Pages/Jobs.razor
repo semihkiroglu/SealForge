@@ -427,7 +427,7 @@ else
 @if (_showResultDialog && _jobStatus is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@Localizer["Jobs.Details.Title"]">
+        <MudPaper Class="sf-modal mud-dialog-width-lg" role="dialog" aria-modal="true" aria-label="@Localizer["Jobs.Details.Title"]">
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">@Localizer["Jobs.Details.Title"]</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
@@ -437,6 +437,8 @@ else
             </div>
 
             <div class="sf-modal__body">
+                <JobProgressPanel Progress="_jobProgress" FileName="@_jobStatus.FileName" />
+                <MudText Typo="Typo.subtitle1" Class="mt-4 mb-2">@Localizer["AdminJobs.Tab.Summary"]</MudText>
                 <div class="sf-detail-grid sf-health-detail-grid">
                     <DetailField Label="@Localizer["Jobs.Detail.JobId"]" Value="@_jobStatus.JobId.ToString()" Code="true" Full="true" />
                     <DetailField Label="@Localizer["Common.File"]" Value="@_jobStatus.FileName" Full="true" />
@@ -460,7 +462,6 @@ else
                                      Full="true" />
                     }
                 </div>
-                <JobProgressPanel Progress="_jobProgress" />
                 @if (_jobIsClientJob && string.Equals(_jobStatus.Status, nameof(SigningJobStatus.ReadyForDownload), StringComparison.Ordinal))
                 {
                     <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
@@ -1899,7 +1900,7 @@ else
         IReadOnlyList<string>? entries)
     {
         if (entries is { Count: > 0 })
-            return string.Join(", ", entries);
+            return Localizer["Jobs.Detail.InnerSelectionCount", entries.Count].Value;
         return extensions is { Count: > 0 }
             ? string.Join(", ", extensions)
             : Localizer["Jobs.NewJob.PackageOnly"].Value;

@@ -34,10 +34,24 @@ public sealed record NupkgInnerFileProgress(string Path, NupkgInnerFileState Sta
 /// Live, non-secret view of a signing job derived from persisted job events.
 /// No new table is required; the worker writes progress events as it goes.
 /// </summary>
+public enum JobProgressAction
+{
+    None,
+    SigningFile,
+    TimestampingFile,
+    VerifyingFile,
+    SigningPackage,
+    TimestampingPackage,
+    VerifyingPackage,
+    FailedFile
+}
+
 public sealed record JobProgress(
     JobProgressStage Stage,
     int CompletedFiles,
     int TotalFiles,
+    string? CurrentFile,
+    JobProgressAction CurrentAction,
     IReadOnlyList<NupkgInnerFileProgress> InnerFiles);
 
 public static class JobProgressBuilder
@@ -50,6 +64,8 @@ public static class JobProgressBuilder
         foreach (var entry in job.NupkgInnerEntries)
             states[entry] = NupkgInnerFileState.Pending;
 
+        string? currentFile = null;
+        var currentAction = JobProgressAction.None;
         var stage = job.Status switch
         {
             SigningJobStatus.PendingApproval or SigningJobStatus.AwaitingPin => JobProgressStage.Waiting,
@@ -67,10 +83,24 @@ public static class JobProgressBuilder
             {
                 case "NupkgInnerStarted":
                     stage = JobProgressStage.InnerSigning;
+                    currentFile = null;
+                    currentAction = JobProgressAction.None;
                     break;
                 case "NupkgInnerFileSigning":
                     AddState(states, item.Details, NupkgInnerFileState.Signing);
                     stage = JobProgressStage.InnerSigning;
+                    currentFile = item.Details;
+                    currentAction = JobProgressAction.SigningFile;
+                    break;
+                case "NupkgInnerFileTimestamping":
+                    stage = JobProgressStage.InnerSigning;
+                    currentFile = item.Details;
+                    currentAction = JobProgressAction.TimestampingFile;
+                    break;
+                case "NupkgInnerFileVerifying":
+                    stage = JobProgressStage.InnerSigning;
+                    currentFile = item.Details;
+                    currentAction = JobProgressAction.VerifyingFile;
                     break;
                 case "NupkgInnerFileSigned":
                     AddState(states, item.Details, NupkgInnerFileState.Signed);
@@ -78,19 +108,29 @@ public static class JobProgressBuilder
                     break;
                 case "NupkgInnerFileVerified":
                     AddState(states, item.Details, NupkgInnerFileState.Verified);
+                    currentFile = null;
+                    currentAction = JobProgressAction.None;
                     stage = JobProgressStage.InnerSigning;
                     break;
                 case "NupkgInnerFileFailed":
                     AddState(states, item.Details, NupkgInnerFileState.Failed);
+                    currentFile = item.Details;
+                    currentAction = JobProgressAction.FailedFile;
                     break;
                 case "OuterSigningStarted":
                     stage = JobProgressStage.Signing;
+                    currentFile = null;
+                    currentAction = JobProgressAction.SigningPackage;
                     break;
                 case "TimestampStarted":
                     stage = JobProgressStage.Timestamping;
+                    currentFile = null;
+                    currentAction = JobProgressAction.TimestampingPackage;
                     break;
                 case "VerificationStarted":
                     stage = JobProgressStage.Verifying;
+                    currentFile = null;
+                    currentAction = JobProgressAction.VerifyingPackage;
                     break;
             }
         }
@@ -110,7 +150,17 @@ public static class JobProgressBuilder
             .ToArray();
         var completed = files.Count(item => item.State == NupkgInnerFileState.Verified);
 
-        return new JobProgress(stage, completed, files.Length, files);
+        if (stage is JobProgressStage.Completed or JobProgressStage.Cancelled)
+        {
+            currentFile = null;
+            currentAction = JobProgressAction.None;
+        }
+        else if (stage is JobProgressStage.Failed or JobProgressStage.Blocked)
+        {
+            currentAction = currentFile is null ? JobProgressAction.None : JobProgressAction.FailedFile;
+        }
+
+        return new JobProgress(stage, completed, files.Length, currentFile, currentAction, files);
     }
 
     private static void AddState(
