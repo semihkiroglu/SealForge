@@ -21,7 +21,8 @@ public sealed class HardwareTokenStatusProbeTests
         ISecretFileLeaseProvider? leaseProvider = null,
         IPkcs11StatusChildProcess? statusChildProcess = null,
         RegisteredToken? registeredToken = null,
-        bool? includeOpenSc = null)
+        bool? includeOpenSc = null,
+        TimeProvider? timeProvider = null)
     {
         var verificationOptions = new AuthenticodeVerificationOptions();
         var databaseName = $"token-status-{Guid.NewGuid():N}";
@@ -60,7 +61,8 @@ public sealed class HardwareTokenStatusProbeTests
             options, verificationOptions, httpFactory, scopeFactory,
             leaseProvider ?? CreateEmptyPinStore(),
             new WorkerTokenConfigurationResolver(options, scopeFactory),
-            statusChildProcess: statusChildProcess);
+            statusChildProcess: statusChildProcess,
+            timeProvider: timeProvider);
     }
 
     /// <summary>Creates an EncryptedPinStore with no blob — the encrypted
@@ -342,10 +344,130 @@ public sealed class HardwareTokenStatusProbeTests
     }
 
     [Fact]
+    public async Task IsolatedChildProbe_ConcurrentPollsShareProbeEvenWhenFirstCallerCancels()
+    {
+        var modulePath = CreateTempModuleFile();
+        var pending = new TaskCompletionSource<Pkcs11StatusChildResponse>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fakeChild = new FakeStatusChildProcess(async cancellationToken =>
+        {
+            started.TrySetResult();
+            return await pending.Task.WaitAsync(cancellationToken);
+        });
+
+        try
+        {
+            var probe = CreateProbe(new JsignOptions(), statusChildProcess: fakeChild,
+                registeredToken: new RegisteredToken(1, modulePath, "Test token", "A1B2", "Test vendor"),
+                timeProvider: new ProbeTimeProvider());
+            using var cancellation = new CancellationTokenSource();
+            var first = probe.GetStatusAsync(cancellation.Token);
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var second = probe.GetStatusAsync();
+
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+            pending.SetResult(TokenPresent);
+
+            Assert.True((await second).TokenDetected);
+            Assert.True((await probe.GetStatusAsync()).TokenDetected);
+            Assert.Equal(1, fakeChild.CallCount);
+        }
+        finally
+        {
+            pending.TrySetResult(TokenPresent);
+            File.Delete(modulePath);
+        }
+    }
+
+    [Fact]
+    public async Task IsolatedChildProbe_ExpiresAndRefreshesWithoutCachingPinOrMissingModule()
+    {
+        var modulePath = CreateTempModuleFile();
+        var clock = new ProbeTimeProvider();
+        var response = TokenPresent;
+        var fakeChild = new FakeStatusChildProcess(_ => Task.FromResult(response));
+        using var store = (EncryptedPinStore)CreateEmptyPinStore();
+        try
+        {
+            var probe = CreateProbe(new JsignOptions(), store, fakeChild,
+                new RegisteredToken(1, modulePath, "Test token", "A1B2", "Test vendor"),
+                timeProvider: clock);
+            Assert.False((await probe.GetStatusAsync()).PinConfigured);
+
+            await store.StoreEncryptedBlobAsync(Encrypt(store.PublicKey, "test-pin"));
+            response = TokenPresent with { TokenState = HardwareTokenState.NoTokenPresent, Label = null, Serial = null };
+            var cached = await probe.GetStatusAsync();
+            Assert.True(cached.TokenDetected);
+            Assert.True(cached.PinConfigured);
+            Assert.Equal(1, fakeChild.CallCount);
+
+            clock.Advance(TimeSpan.FromSeconds(3));
+            var refreshed = await probe.GetStatusAsync();
+            Assert.False(refreshed.TokenDetected);
+            Assert.Equal("TOKEN_NOT_DETECTED", refreshed.SigningReadiness?.ReasonCode);
+            Assert.Equal(2, fakeChild.CallCount);
+
+            File.Delete(modulePath);
+            Assert.Equal(Pkcs11ModuleState.Missing, (await probe.GetStatusAsync()).Pkcs11Module?.State);
+            Assert.Equal(2, fakeChild.CallCount);
+        }
+        finally
+        {
+            File.Delete(modulePath);
+        }
+    }
+
+    [Fact]
+    public async Task IsolatedChildProbe_NewRegistrationBypassesFreshCache()
+    {
+        var modulePath = CreateTempModuleFile();
+        try
+        {
+            var services = new ServiceCollection();
+            var databaseName = Guid.NewGuid().ToString();
+            services.AddDbContext<SealForgeDbContext>(o => o.UseInMemoryDatabase(databaseName));
+            services.AddHttpClient("TimestampProbe");
+            using var provider = services.BuildServiceProvider();
+            using var scope = provider.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            var first = db.RegisteredTokens.Add(
+                new RegisteredToken(1, modulePath, "Test token", "A1B2", "Test vendor")).Entity;
+            await db.SaveChangesAsync();
+
+            var options = new JsignOptions();
+            var scopes = provider.GetRequiredService<IServiceScopeFactory>();
+            var fakeChild = new FakeStatusChildProcess(TokenPresent);
+            using var store = (EncryptedPinStore)CreateEmptyPinStore();
+            var probe = new HardwareTokenStatusProbe(
+                options, new AuthenticodeVerificationOptions(), provider.GetRequiredService<IHttpClientFactory>(),
+                scopes, store, new WorkerTokenConfigurationResolver(options, scopes),
+                statusChildProcess: fakeChild, timeProvider: new ProbeTimeProvider());
+
+            Assert.Equal(first.Id, (await probe.GetStatusAsync()).RegisteredTokenId);
+
+            first.Retire();
+            var replacement = db.RegisteredTokens.Add(
+                new RegisteredToken(2, modulePath, "Replacement", "C3D4", "Test vendor")).Entity;
+            await db.SaveChangesAsync();
+
+            Assert.Equal(replacement.Id, (await probe.GetStatusAsync()).RegisteredTokenId);
+            Assert.Equal("C3D4", fakeChild.LastExpectedIdentity?.Serial);
+            Assert.Equal(2, fakeChild.CallCount);
+        }
+        finally
+        {
+            File.Delete(modulePath);
+        }
+    }
+
+    [Fact]
     public async Task IsolatedChildProbe_Timeout_ReportsPresentButNotLoadableWithTimeoutReason()
     {
         var modulePath = CreateTempModuleFile();
-        var fakeChild = new FakeStatusChildProcess(new Pkcs11StatusChildResponse(
+        var clock = new ProbeTimeProvider();
+        var response = new Pkcs11StatusChildResponse(
             Pkcs11ModuleState.PresentButNotLoadable,
             Pkcs11ModuleFailureCode.UnknownLoadFailure,
             "PKCS#11 module status probe timed out.",
@@ -353,7 +475,8 @@ public sealed class HardwareTokenStatusProbeTests
             TokenReason: null,
             Label: null,
             Serial: null,
-            CertificateThumbprints: Array.Empty<string>()));
+            CertificateThumbprints: Array.Empty<string>());
+        var fakeChild = new FakeStatusChildProcess(_ => Task.FromResult(response));
 
         try
         {
@@ -361,7 +484,8 @@ public sealed class HardwareTokenStatusProbeTests
             {
                 Pkcs11ModulePath = modulePath,
             }, statusChildProcess: fakeChild,
-                registeredToken: new RegisteredToken(1, modulePath, "Test token", "test-serial", "Test vendor"));
+                registeredToken: new RegisteredToken(1, modulePath, "Test token", "test-serial", "Test vendor"),
+                timeProvider: clock);
 
             var status = await probe.GetStatusAsync();
 
@@ -369,6 +493,14 @@ public sealed class HardwareTokenStatusProbeTests
             Assert.False(status.ModuleAvailable);
             Assert.Equal(Pkcs11ModuleState.PresentButNotLoadable, status.Pkcs11Module?.State);
             Assert.Contains("timed out", status.Pkcs11Module?.Reason, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(SigningReadinessState.Blocked, status.SigningReadiness?.State);
+
+            response = TokenPresent;
+            Assert.Equal(status.Pkcs11Module, (await probe.GetStatusAsync()).Pkcs11Module);
+            Assert.Equal(1, fakeChild.CallCount);
+            clock.Advance(TimeSpan.FromSeconds(3));
+            Assert.True((await probe.GetStatusAsync()).TokenDetected);
+            Assert.Equal(2, fakeChild.CallCount);
         }
         finally
         {
@@ -514,12 +646,30 @@ public sealed class HardwareTokenStatusProbeTests
         return modulePath;
     }
 
-    private sealed class FakeStatusChildProcess : IPkcs11StatusChildProcess
+    private static readonly Pkcs11StatusChildResponse TokenPresent = new(
+        Pkcs11ModuleState.Loaded, null, null, HardwareTokenState.TokenPresent, null,
+        "Test token", "A1B2", Array.Empty<string>());
+
+    private sealed class ProbeTimeProvider : TimeProvider
     {
-        private readonly Pkcs11StatusChildResponse _response;
+        private long _timestamp;
 
-        public FakeStatusChildProcess(Pkcs11StatusChildResponse response) => _response = response;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => _timestamp;
+        public void Advance(TimeSpan elapsed) => _timestamp += elapsed.Ticks;
+    }
 
+    private sealed class FakeStatusChildProcess(
+        Func<CancellationToken, Task<Pkcs11StatusChildResponse>> probe) : IPkcs11StatusChildProcess
+    {
+        private int _callCount;
+
+        public FakeStatusChildProcess(Pkcs11StatusChildResponse response)
+            : this(_ => Task.FromResult(response))
+        {
+        }
+
+        public int CallCount => Volatile.Read(ref _callCount);
         public Pkcs11ExpectedTokenIdentity? LastExpectedIdentity { get; private set; }
 
         public Task<Pkcs11StatusChildResponse> ProbeAsync(
@@ -528,7 +678,8 @@ public sealed class HardwareTokenStatusProbeTests
             CancellationToken cancellationToken = default)
         {
             LastExpectedIdentity = expectedIdentity;
-            return Task.FromResult(_response);
+            Interlocked.Increment(ref _callCount);
+            return probe(cancellationToken);
         }
     }
 

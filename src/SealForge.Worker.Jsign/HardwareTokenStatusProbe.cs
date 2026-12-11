@@ -14,6 +14,7 @@ namespace SealForge.Worker.Jsign;
 /// </summary>
 public sealed class HardwareTokenStatusProbe
 {
+    private static readonly TimeSpan ProbeCacheTtl = TimeSpan.FromSeconds(3);
     private readonly JsignOptions _options;
     private readonly AuthenticodeVerificationOptions _verificationOptions;
     private readonly IHttpClientFactory _httpClientFactory;
@@ -22,7 +23,9 @@ public sealed class HardwareTokenStatusProbe
     private readonly ISwapDetector _swapDetector;
     private readonly WorkerTokenConfigurationResolver _configurationResolver;
     private readonly IPkcs11StatusChildProcess _statusChildProcess;
-    private readonly SemaphoreSlim _probeGate = new(1, 1);
+    private readonly TimeProvider _timeProvider;
+    private readonly object _probeLock = new();
+    private ProbeEntry? _currentProbe;
 
     public HardwareTokenStatusProbe(
         JsignOptions options,
@@ -32,7 +35,8 @@ public sealed class HardwareTokenStatusProbe
         ISecretFileLeaseProvider secretFileLeaseProvider,
         WorkerTokenConfigurationResolver configurationResolver,
         ISwapDetector? swapDetector = null,
-        IPkcs11StatusChildProcess? statusChildProcess = null)
+        IPkcs11StatusChildProcess? statusChildProcess = null,
+        TimeProvider? timeProvider = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _verificationOptions = verificationOptions ?? throw new ArgumentNullException(nameof(verificationOptions));
@@ -44,6 +48,7 @@ public sealed class HardwareTokenStatusProbe
             ?? throw new ArgumentNullException(nameof(configurationResolver));
         _swapDetector = swapDetector ?? new ProcSwapsDetector();
         _statusChildProcess = statusChildProcess ?? new IsolatedPkcs11StatusChildProcess();
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<HardwareTokenStatusResponse> GetStatusAsync(
@@ -62,10 +67,19 @@ public sealed class HardwareTokenStatusProbe
         }
 
         var openScEnabled = await IsBundledOpenScEnabledAsync(cancellationToken);
-        var resolvedModulePath = !string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath)
-            ? _options.Pkcs11ModulePath
+        var configuredModulePath = _options.Pkcs11ModulePath;
+        var resolvedModulePath = !string.IsNullOrWhiteSpace(configuredModulePath)
+            ? configuredModulePath
             : openScEnabled
                 ? Pkcs11TokenSlotScanner.ResolveConfiguredModulePath(null)
+                : null;
+        var registeredTokenId = _options.RegisteredTokenId;
+        var serial = _options.RegisteredTokenSerial;
+        var manufacturer = _options.RegisteredTokenManufacturer;
+        // Discovery has no expected identity; enrolled tokens must match the registration.
+        var expectedIdentity = registeredTokenId is not null &&
+            !string.IsNullOrWhiteSpace(serial) && !string.IsNullOrWhiteSpace(manufacturer)
+                ? new Pkcs11ExpectedTokenIdentity(serial.Trim(), manufacturer.Trim())
                 : null;
         var pinStatus = await _secretFileLeaseProvider.GetStatusAsync(
             "token_pin",
@@ -115,6 +129,7 @@ public sealed class HardwareTokenStatusProbe
                 timestampProbe.Error,
                 lockedInstances,
                 swapActive,
+                registeredTokenId,
                 pkcs11ModulePath: resolvedModulePath);
         }
 
@@ -144,64 +159,21 @@ public sealed class HardwareTokenStatusProbe
                 timestampProbe.Error,
                 lockedInstances,
                 swapActive,
+                registeredTokenId,
                 pkcs11ModulePath: resolvedModulePath);
         }
 
-        // Isolated child probe: native PKCS#11 calls stay out of the worker
-        // process (bounded budget, killable child). A gate serializes probes so
-        // a busy token (signing job, pcscd restart) cannot pile up blocking
-        // requests under the Admin UI's 3-second polling.
-        // With a registration, the child may report only the exact registered
-        // token. The identity is optional so discovery keeps the first-token
-        // behavior when no registration exists.
-        Pkcs11ExpectedTokenIdentity? expectedIdentity = null;
-        if (_options.RegisteredTokenId is not null &&
-            !string.IsNullOrWhiteSpace(_options.RegisteredTokenSerial) &&
-            !string.IsNullOrWhiteSpace(_options.RegisteredTokenManufacturer))
-        {
-            expectedIdentity = new Pkcs11ExpectedTokenIdentity(
-                _options.RegisteredTokenSerial.Trim(),
-                _options.RegisteredTokenManufacturer.Trim());
-        }
+        var (childResponse, startedProbe) = await GetChildProbeAsync(
+            new ProbeKey(resolvedModulePath, registeredTokenId, expectedIdentity), cancellationToken);
 
-        Pkcs11StatusChildResponse childResponse;
-        await _probeGate.WaitAsync(cancellationToken);
-        try
-        {
-            childResponse = await _statusChildProcess.ProbeAsync(
-                resolvedModulePath,
-                expectedIdentity,
-                cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            childResponse = new Pkcs11StatusChildResponse(
-                Pkcs11ModuleState.PresentButNotLoadable,
-                Pkcs11ModuleFailureCode.UnknownLoadFailure,
-                "PKCS#11 module status probe failed.",
-                HardwareTokenState.NotQueried,
-                TokenReason: null,
-                Label: null,
-                Serial: null,
-                CertificateThumbprints: Array.Empty<string>());
-        }
-        finally
-        {
-            _probeGate.Release();
-        }
-
-        if (childResponse.TokenState == HardwareTokenState.TokenPresent &&
+        if (startedProbe && childResponse.TokenState == HardwareTokenState.TokenPresent &&
             childResponse.SlotId != 0 &&
-            _options.RegisteredTokenId is { } registeredTokenId)
+            registeredTokenId is { } tokenId)
         {
             try
             {
                 await _configurationResolver.UpdateLastSeenSlotAsync(
-                    registeredTokenId,
+                    tokenId,
                     childResponse.SlotId,
                     cancellationToken);
             }
@@ -239,9 +211,68 @@ public sealed class HardwareTokenStatusProbe
             timestampProbe.Error,
             lockedInstances,
             swapActive,
+            registeredTokenId,
             certificateThumbprints,
             resolvedModulePath);
     }
+
+    private async Task<(Pkcs11StatusChildResponse Response, bool StartedProbe)> GetChildProbeAsync(
+        ProbeKey key,
+        CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ProbeEntry current;
+            var startedProbe = false;
+            lock (_probeLock)
+            {
+                if (_currentProbe is null ||
+                    (_currentProbe.Task.IsCompleted &&
+                     (_currentProbe.Key != key ||
+                      _timeProvider.GetElapsedTime(_currentProbe.Task.Result.CompletedAt) >= ProbeCacheTtl)))
+                {
+                    _currentProbe = new ProbeEntry(key, RunChildProbeAsync(key));
+                    startedProbe = true;
+                }
+                current = _currentProbe;
+            }
+
+            // Cancel the request's wait, not the shared child. Its own timeout still bounds native work.
+            var result = await current.Task.WaitAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (current.Key == key)
+                return (result.Response, startedProbe);
+        }
+    }
+
+    private async Task<(Pkcs11StatusChildResponse Response, long CompletedAt)> RunChildProbeAsync(ProbeKey key)
+    {
+        Pkcs11StatusChildResponse response;
+        try
+        {
+            response = await _statusChildProcess.ProbeAsync(key.ModulePath, key.ExpectedIdentity);
+        }
+        catch (Exception)
+        {
+            response = new Pkcs11StatusChildResponse(
+                Pkcs11ModuleState.PresentButNotLoadable,
+                Pkcs11ModuleFailureCode.UnknownLoadFailure,
+                "PKCS#11 module status probe failed.",
+                HardwareTokenState.NotQueried,
+                TokenReason: null,
+                Label: null,
+                Serial: null,
+                CertificateThumbprints: Array.Empty<string>());
+        }
+        return (response, _timeProvider.GetTimestamp());
+    }
+
+    private readonly record struct ProbeKey(
+        string ModulePath, Guid? RegisteredTokenId, Pkcs11ExpectedTokenIdentity? ExpectedIdentity);
+
+    private sealed record ProbeEntry(
+        ProbeKey Key, Task<(Pkcs11StatusChildResponse Response, long CompletedAt)> Task);
 
     private bool CheckToolsReady() =>
         CheckJsignAvailable() && CheckVerificationAvailable();
@@ -373,6 +404,7 @@ public sealed class HardwareTokenStatusProbe
         string? timestampError,
         IReadOnlyList<LockedInstanceEntry> lockedInstances,
         bool swapActive,
+        Guid? registeredTokenId,
         IReadOnlyList<string>? certificateThumbprints = null,
         string? pkcs11ModulePath = null)
     {
@@ -424,7 +456,7 @@ public sealed class HardwareTokenStatusProbe
             SwapActive: swapActive,
             PinPersistenceEnabled: pinStatus.IsPersistent,
             PinLifecycleReason: GetPinLifecycleReason(pinStatus),
-            RegisteredTokenId: _options.RegisteredTokenId);
+            RegisteredTokenId: registeredTokenId);
     }
 
     private static HardwareTokenStatus DeriveTokenStatus(

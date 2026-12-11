@@ -101,6 +101,26 @@ public sealed class Pkcs11StatusProbeIntegrationTests
     }
 
     [UnixFact]
+    public async Task StatusProbe_WithHungNativeModule_ReportsTimeoutAndBlocksSigningReadiness()
+    {
+        await using var workspace = await ProbeWorkspace.CreateAsync();
+        var modulePath = await CompileSharedLibraryAsync(
+            workspace.Root,
+            "hung-module",
+            """
+            #include <unistd.h>
+            __attribute__((constructor)) static void hang(void) {
+                sleep(20);
+            }
+            """);
+
+        var status = await RunStatusProbeAsync(workspace, modulePath);
+
+        AssertLoadFailure(status, Pkcs11ModuleFailureCode.UnknownLoadFailure);
+        Assert.Equal("PKCS#11 module status probe timed out.", status.Pkcs11Module?.Reason);
+    }
+
+    [UnixFact]
     public async Task StatusProbe_WithMissingNativeDependency_ReportsDependencyMissing()
     {
         await using var workspace = await ProbeWorkspace.CreateAsync();
