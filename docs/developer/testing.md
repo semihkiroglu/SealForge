@@ -146,9 +146,11 @@ Full verification runs through `.github/workflows/ci.yml`:
 - **Name:** `CI` — use this as the required status check in branch protection.
 - **Triggers:** every branch `push`, `pull_request`, and `v*` tag push.
 
-Tag-triggered CI is the release gate; signed bundle creation and publication
-happen in the operator's offline release kit. The repository has no release
-workflow, signing key or registry credential.
+`release.yml` runs only for `v*` tags. It calls CI, builds and pushes
+multi-architecture images to Docker Hub, builds the signed source bundle and
+release metadata with the protected minisign secret, and creates the GitHub
+Release. The GPG tag key stays local; PR and branch workflows never receive
+release secrets.
 
 Read CI results only from actual runs for the exact commit SHA. A commit with
 `[skip ci]`, or outside trigger scope, has no PASS when no run exists. Report

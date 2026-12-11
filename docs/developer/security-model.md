@@ -308,12 +308,14 @@ SealForge source releases carry two independent authenticity layers:
   not the only trust source: the bootstrap SHA-256 is published through a
   separate operator record.
 
-The signed source bundle is produced by the operator outside GitHub Actions.
-CI runs the test suite on branches, pull requests and release tags, but no
-repository workflow receives a signing private key or publishes a release. Docker
-images are published separately and are pinned by tag plus image-index digest
-from the protected release register; the production preflight rejects a
-missing digest or required platform.
+The GPG tag key stays on the operator machine; the tag is signed before it is
+pushed. The tag-triggered release workflow receives the minisign release key
+only through a protected GitHub environment, builds the signed source bundle
+and signed release metadata, pushes multi-architecture images, and creates the
+GitHub Release. Branch and pull-request jobs never receive those secrets. The
+Docker Hub token is scoped to the release environment. Images are pinned by tag
+plus image-index digest in the signed metadata; the production preflight
+rejects a missing digest or required platform.
 
 Key rotation records the new public key in the out-of-band register, embeds it
 in `bootstrap.sh` and the TUI, and retires the old key. A suspected signing-key

@@ -298,6 +298,10 @@ Changing only `SEALFORGE_HTTPS_PORT` does not require a new certificate.
 
 ## Image sources and Compose overlays
 
+Docker Hub (`SOURCE=hub`) is the default. Local source builds are available for
+development or air-gapped installations with `--source local` or
+`SEALFORGE_TUI_SOURCE=local`.
+
 The TUI always uses `docker-compose.yml` and adds:
 
 - `docker-compose.prod.yml` when the image source is `hub`;
@@ -356,9 +360,10 @@ name under **Advanced settings** to start clean.
 ## Install flow
 
 1. Preflight: Linux, architecture, Docker, Compose, required commands.
-2. Image source, TLS certificate choice, public URL, PostgreSQL user, passwords and USB
-   overlay. Docker Hub mode verifies signed release metadata and fills the tag and
-   image digests automatically.
+2. Image source (Docker Hub by default, local explicitly), TLS certificate
+   choice, public URL, PostgreSQL user, passwords and USB overlay. Docker Hub
+   mode verifies signed release metadata and fills the tag and image digests
+   automatically.
 3. Optional **Advanced settings** review of all deployment settings.
 4. Confirmation and a review screen; secrets are never printed.
 5. Deployment files copied to the deployment directory; ownership fixed and

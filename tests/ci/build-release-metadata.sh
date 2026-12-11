@@ -13,6 +13,7 @@ VERSION=""
 WEB_DIGEST=""
 WORKER_DIGEST=""
 SIGNING_KEY=""
+SIGNING_PUBLIC_KEY=""
 TAG_SIGNER_FINGERPRINT=""
 OUTPUT_DIR=""
 
@@ -25,6 +26,8 @@ Options:
   --web-digest DIGEST      Web image index digest, sha256:<64-hex> (required).
   --worker-digest DIGEST   Worker image index digest, sha256:<64-hex> (required).
   --signing-key FILE       Minisign secret key (required).
+  --signing-public-key FILE
+                           Minisign public key; avoids a second password prompt.
   --tag-signer-fingerprint FP
                            Pinned GPG fingerprint for the annotated release tag (required).
   --output-dir DIR         Destination directory (default: ./dist/release).
@@ -38,6 +41,7 @@ while [[ $# -gt 0 ]]; do
         --web-digest) WEB_DIGEST="$2"; shift 2 ;;
         --worker-digest) WORKER_DIGEST="$2"; shift 2 ;;
         --signing-key) SIGNING_KEY="$2"; shift 2 ;;
+        --signing-public-key) SIGNING_PUBLIC_KEY="$2"; shift 2 ;;
         --tag-signer-fingerprint) TAG_SIGNER_FINGERPRINT="$2"; shift 2 ;;
         --output-dir) OUTPUT_DIR="$2"; shift 2 ;;
         --help|-h) usage; exit 0 ;;
@@ -119,7 +123,16 @@ with open(path, "w", encoding="utf-8") as target:
 PY
 
 minisign -S -q -s "$SIGNING_KEY" -x "$signature" -m "$metadata"
-minisign -R -s "$SIGNING_KEY" -p "$public_key" >/dev/null
+if [[ -n "$SIGNING_PUBLIC_KEY" ]]; then
+    [[ -f "$SIGNING_PUBLIC_KEY" ]] \
+        || { printf 'ERROR: --signing-public-key is not readable: %s\n' "$SIGNING_PUBLIC_KEY" >&2; exit 1; }
+    public_key="$SIGNING_PUBLIC_KEY"
+    trap 'rm -f "$public_key"' EXIT
+else
+    public_key="$(mktemp "${TMPDIR:-/tmp}/sealforge-public.XXXXXX")"
+    trap 'rm -f "$public_key"' EXIT
+    minisign -R -s "$SIGNING_KEY" -p "$public_key" >/dev/null
+fi
 minisign -V -q -x "$signature" -p "$public_key" -m "$metadata"
 
 python3 - "$ROOT/scripts/bootstrap.sh" "$ROOT/tui/sealforge-tui.sh" "$public_key" <<'PY'

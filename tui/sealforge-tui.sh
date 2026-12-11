@@ -40,7 +40,11 @@ DISTRO_LIKE=""
 DISTRO_NAME="unknown"
 ARCH="$(uname -m)"
 PROJECT_NAME="sealforge"
-SOURCE="local"
+SOURCE="${SEALFORGE_TUI_SOURCE:-hub}"
+case "$SOURCE" in
+    hub|local) ;;
+    *) printf 'SealForge TUI: ERROR: SEALFORGE_TUI_SOURCE must be hub or local.\n' >&2; exit 2 ;;
+esac
 USB=false
 HOTPLUG_INSTALLED=false
 HOST_PCSCD_STOPPED=false
@@ -103,6 +107,7 @@ Usage:
 
 Options:
   --dir PATH    Deployment directory (default: $DEFAULT_DEPLOY_DIR)
+  --source MODE Image source: hub (default) or local
   --dry-run     Print planned actions without changing the host
   --self-test   Validate the script and its Compose/ENV coverage, then exit
   --help, -h    Show this help
@@ -2852,6 +2857,13 @@ self_test() {
 
 while (($#)); do
     case "$1" in
+        --source)
+            [[ $# -ge 2 ]] || die "--source requires hub or local."
+            case "$2" in
+                hub|local) SOURCE="$2" ;;
+                *) die "--source must be hub or local." ;;
+            esac
+            shift 2 ;;
         --dir)
             [[ $# -ge 2 ]] || die "--dir requires a path."
             DEPLOY_DIR="$2"; DIR_EXPLICIT=true; shift 2 ;;
