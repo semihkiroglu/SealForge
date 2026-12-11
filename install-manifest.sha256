@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-aeca0daacd18b6ccf98ec88bf1856f6c9a05d84f439aae17c669ec12f178183a  0640  a  sealforge-v1.0.0.tar.gz
+90559a28906020ddf4e0961df151d7684857b184f8e2af65946c92f686d3f631  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -55,7 +55,7 @@ f9a0e97758a95cdde1f1e3262fdd7c8c3ce4386274e1330b94e8dac49eccce4b  0640  f  deplo
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs
 4f297f33748572dac21812a9022f530d016a96de221c78f395a73c16ab17fc1a  0640  f  docs/README.md
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs/developer
-4474ebcaaf5cdd24b8ee0bb1c7812814fc96d536f7540c28162859ffacc5819b  0640  f  docs/developer/api.md
+184850bbd3163d2211a84aece7c75d0d291055aedc31e2aa52c9725eb154f0d6  0640  f  docs/developer/api.md
 0ef723d158a4e601fda6500bc634e6e9ddd634cce35717e65a9f082af92cfcf3  0640  f  docs/developer/architecture.md
 650991f1f255ec548e80ab27078e608a36b3e12ac5c961668001ab38acd776aa  0640  f  docs/developer/development.md
 430046a77a890c93a6eba4f6f41719ec8b2e40470914863ff44f72252000eb7d  0640  f  docs/developer/localization.md
@@ -307,7 +307,7 @@ be23bb1896e88dd325ffba442cb2470c0d738e2d0a2dd8b05904ba863e505d4c  0640  f  src/S
 ace9ff52e5765fd120312fa6b425300e71583c6254dabb6bf4ac12101fd369e8  0640  f  src/SealForge.Web/Components/Pages/Admin/Tokens/TokenMigrationDialog.razor
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Components/Pages/Admin/Users
 4ae379d241c2a6e559f1be51cf74f309e1ab0cf90e1597e6da8808a69d90b5d3  0640  f  src/SealForge.Web/Components/Pages/Admin/Users/Index.razor
-778b310405621a46e675d494210b6eaff785bb0b685a6d25d205891d9dc7ec88  0640  f  src/SealForge.Web/Components/Pages/ApiDocs.razor
+86c86508900fa7d67ce44f58b563181b2a81cafeee1a8c0baec66807e3e9cc94  0640  f  src/SealForge.Web/Components/Pages/ApiDocs.razor
 beb6d36f81953cd8151f91aaab6e2f94a63dc277fc4c821ab8fce91672293367  0640  f  src/SealForge.Web/Components/Pages/Dashboard.razor
 8fe28b525b993babb035b03e29799317595edf88fa891f1fb804335770164566  0640  f  src/SealForge.Web/Components/Pages/DatabaseUnavailable.razor
 099cee5dc8180751e35b6b52096510409f8025dd89f6e18320a2a3d01e6294da  0640  f  src/SealForge.Web/Components/Pages/Error.razor
@@ -355,8 +355,8 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/S
 db90d4196b00e49a0981856465328525b942884461ae9e6c5ba381e276abf67e  0640  f  src/SealForge.Web/Properties/launchSettings.json
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Resources
 32727fc9ba3cd3b0451d1c11c6767643b5af084bbf26f19e6fed47c251aa0c59  0640  f  src/SealForge.Web/Resources/SharedResource.cs
-e245a2f834f549faaf127ff722f895d8cb24fd4d351fe57a413f3dec99ee0285  0640  f  src/SealForge.Web/Resources/SharedResource.resx
-7dd968dd518134df75f9add109916388bcdefbaef7595fdc3caa979301b5a447  0640  f  src/SealForge.Web/Resources/SharedResource.tr.resx
+47f153c06956e80506f379acf4af5e853910e7d2edd35f5ee73b8faf90429fc0  0640  f  src/SealForge.Web/Resources/SharedResource.resx
+8c3e9ecc797ad5a6c82c4d30235e62797f5cddb87e5eceff76aaa3a6d5094230  0640  f  src/SealForge.Web/Resources/SharedResource.tr.resx
 d6b1e0afe5f94fb2d586470a460245ccc86ef6fd077b3b5650be08610f8e8876  0640  f  src/SealForge.Web/SealForge.Web.csproj
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Security
 8972d575d9564b438131cb65861d58473d524d05da1cb9cc5f3ab3e05dd9f976  0640  f  src/SealForge.Web/Security/ClientRequestBinding.cs
