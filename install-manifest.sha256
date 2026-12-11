@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-ba3ea9cd94889d36cd122e0efba806e5ff71a43da20278ed9c9e17f86632cf5c  0640  a  sealforge-v1.0.0.tar.gz
+61571a64d9a4d7be4948d07960181df4d38962c592de702ea8d08193b0d8d1a1  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -337,7 +337,7 @@ cb2b904bbb7dab9097d5572e7ae0149705f5beafe5fe63de2585ee2f036f473a  0640  f  src/S
 c387d35586082f4308fff753fed37221a3f856f6839d356265acd1ea04dc65cf  0640  f  src/SealForge.Web/HealthChecks/WorkerLivenessHealthCheck.cs
 4954b66fd872db571b0aa3c181d2e20282df06072b99e4c444b1cc9dd8658726  0640  f  src/SealForge.Web/HealthChecks/WorkerTokenHealthCheck.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Infrastructure
-f8da69851f98f2ed85b4f2d81cb2bdac9a1deedbef2df3dce9447a93c729ef0d  0640  f  src/SealForge.Web/Infrastructure/DatabaseStartupInitializer.cs
+dd570478ed6f0601267c46fbd11a7b7b467be0a8794ee058ee6eec3c934b1237  0640  f  src/SealForge.Web/Infrastructure/DatabaseStartupInitializer.cs
 0f8a9e43783a4b2cad87f0a9766db4fb4889c1b3c671c759631d4a65bf9c5e82  0640  f  src/SealForge.Web/Infrastructure/DbRoleBootstrapper.cs
 392fa2afec3ff1888582e9108eb99af8f334d74d2ae49fc544da8aa701ec7fdc  0640  f  src/SealForge.Web/Infrastructure/SessionActivityStore.cs
 ee791754dc137c7ea8240dbe2e637bf7f8b24d4d8dac336551ae1fd2f852bdb2  0640  f  src/SealForge.Web/Infrastructure/SessionCircuitHandler.cs
