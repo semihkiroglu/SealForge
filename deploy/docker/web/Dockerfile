@@ -19,7 +19,7 @@ COPY . .
 # Release bundle files are 0640 root:root; make the publish output readable by
 # the non-root runtime without making it writable or executable.
 RUN DOTNET_NUGET_SIGNATURE_VERIFICATION=false dotnet publish src/SealForge.Web/SealForge.Web.csproj \
-        -c Release -o /app/publish --no-restore \
+        -c Release -o /app/publish \
         -p:NuGetAudit=false -p:RestoreIgnoreFailedSources=true \
     && test -f /app/publish/wwwroot/_framework/blazor.web.js \
     && chmod -R a+rX,go-w /app/publish
