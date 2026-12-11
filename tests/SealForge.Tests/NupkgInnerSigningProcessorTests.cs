@@ -37,6 +37,18 @@ public sealed class NupkgInnerSigningProcessorTests : IDisposable
         return job;
     }
 
+    private static SigningJob NupkgEntryJob(IReadOnlyList<string> entries, TimeSpan? lease = null)
+    {
+        var job = new SigningJob("package.nupkg", ArtifactType.Nupkg);
+        job.SelectNupkgInnerEntries(entries);
+        job.SetInputArtifactReference("input/package.nupkg");
+        job.Enqueue();
+        if (lease is { } duration)
+            job.TryAcquireLease("worker-test", duration);
+        job.StartProcessing();
+        return job;
+    }
+
     private SigningJobProcessor Processor(
         PackageStorage storage,
         FakeKeyAccessProvider keyAccess,
@@ -158,10 +170,35 @@ public sealed class NupkgInnerSigningProcessorTests : IDisposable
     }
 
     [Fact]
-    public async Task AlreadySignedInnerFile_FailsBeforeAnyKeyAccessOrSigning()
+    public async Task ExtensionMode_PreservesSignedFilesAndSignsUnsignedFiles()
     {
+        var signedBytes = NupkgFixture.PortableExecutable(withSignature: true);
         var package = NupkgFixture.WritePackage(_root,
             ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)),
+            ("tools/wix.exe", signedBytes));
+
+        var job = NupkgJob(ArtifactType.Exe | ArtifactType.Dll);
+        var storage = new PackageStorage(
+            package, storedCopyDirectory: Path.Combine(_root, "stored-extension"));
+        var keyAccess = new FakeKeyAccessProvider(success: true);
+        var signingTool = new RecordingSigningTool();
+
+        var result = await Processor(storage, keyAccess, signingTool, new RecordingVerificationTool())
+            .ProcessAsync(job, new KeyAccessState("key-signed-input", "Test Key"), CancellationToken.None);
+
+        Assert.Equal(SigningJobStatus.ReadyForDownload, result);
+        Assert.Equal([ArtifactType.Dll, ArtifactType.Nupkg],
+            signingTool.SignCalls.Select(call => call.Type).ToArray());
+        using var rebuilt = ZipFile.OpenRead(storage.StoredCopyPath!);
+        Assert.True(ReadEntry(rebuilt, "lib/A.dll").AsSpan().EndsWith("-signed"u8));
+        Assert.Equal(signedBytes, ReadEntry(rebuilt, "tools/wix.exe"));
+    }
+
+    [Fact]
+    public async Task AllSignedInnerFiles_FailWithNoneUnsigned()
+    {
+        var package = NupkgFixture.WritePackage(_root,
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: true)),
             ("tools/wix.exe", NupkgFixture.PortableExecutable(withSignature: true)));
 
         var job = NupkgJob(ArtifactType.Exe | ArtifactType.Dll);
@@ -170,18 +207,60 @@ public sealed class NupkgInnerSigningProcessorTests : IDisposable
         var signingTool = new RecordingSigningTool();
 
         var result = await Processor(storage, keyAccess, signingTool, new RecordingVerificationTool())
-            .ProcessAsync(job, new KeyAccessState("key-signed-input", "Test Key"), CancellationToken.None);
+            .ProcessAsync(job, new KeyAccessState("key-all-signed", "Test Key"), CancellationToken.None);
+
+        Assert.Equal(SigningJobStatus.Failed, result);
+        Assert.Equal("NUPKG_INNER_NONE_UNSIGNED", job.ErrorCode);
+        Assert.Equal(0, keyAccess.CallCount);
+        Assert.Empty(signingTool.SignCalls);
+        Assert.False(job.IsDownloadable);
+    }
+
+    [Fact]
+    public async Task ExactSelection_SignsOnlyTheSelectedFilesAndPreservesOthers()
+    {
+        var signedBytes = NupkgFixture.PortableExecutable(withSignature: true);
+        var package = NupkgFixture.WritePackage(_root,
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)),
+            ("lib/B.dll", NupkgFixture.PortableExecutable(withSignature: false)),
+            ("tools/wix.exe", signedBytes));
+
+        var job = NupkgEntryJob(["lib/A.dll"]);
+        var storage = new PackageStorage(
+            package, storedCopyDirectory: Path.Combine(_root, "stored-exact"));
+        var signingTool = new RecordingSigningTool();
+
+        var result = await Processor(storage, new FakeKeyAccessProvider(success: true),
+                signingTool, new RecordingVerificationTool())
+            .ProcessAsync(job, new KeyAccessState("key-exact", "Test Key"), CancellationToken.None);
+
+        Assert.Equal(SigningJobStatus.ReadyForDownload, result);
+        Assert.Equal([ArtifactType.Dll, ArtifactType.Nupkg],
+            signingTool.SignCalls.Select(call => call.Type).ToArray());
+        using var rebuilt = ZipFile.OpenRead(storage.StoredCopyPath!);
+        Assert.True(ReadEntry(rebuilt, "lib/A.dll").AsSpan().EndsWith("-signed"u8));
+        Assert.False(ReadEntry(rebuilt, "lib/B.dll").AsSpan().EndsWith("-signed"u8));
+        Assert.Equal(signedBytes, ReadEntry(rebuilt, "tools/wix.exe"));
+    }
+
+    [Fact]
+    public async Task ExactSelectedSignedEntry_FailsBeforeKeyAccess()
+    {
+        var package = NupkgFixture.WritePackage(_root,
+            ("tools/wix.exe", NupkgFixture.PortableExecutable(withSignature: true)));
+
+        var job = NupkgEntryJob(["tools/wix.exe"]);
+        var storage = new PackageStorage(package);
+        var keyAccess = new FakeKeyAccessProvider(success: true);
+        var signingTool = new RecordingSigningTool();
+
+        var result = await Processor(storage, keyAccess, signingTool, new RecordingVerificationTool())
+            .ProcessAsync(job, new KeyAccessState("key-exact-signed", "Test Key"), CancellationToken.None);
 
         Assert.Equal(SigningJobStatus.Failed, result);
         Assert.Equal("NUPKG_INNER_ALREADY_SIGNED", job.ErrorCode);
-        Assert.Equal(
-            "Selected file 'tools/wix.exe' is already Authenticode-signed. " +
-            "Upload a package with unsigned files of the selected types.",
-            job.FailureReason);
         Assert.Equal(0, keyAccess.CallCount);
         Assert.Empty(signingTool.SignCalls);
-        Assert.Null(storage.StoredSourcePath);
-        Assert.False(job.IsDownloadable);
     }
 
     [Fact]

@@ -219,7 +219,7 @@ public class SigningJobProcessor
             //    before the outer package is signed. Inspection itself never
             //    touches the token.
             var uploadedArtifactPath = processingPath;
-            if (job.ArtifactType == ArtifactType.Nupkg && job.NupkgInnerArtifactTypes != 0)
+            if (job.ArtifactType == ArtifactType.Nupkg && job.HasNupkgInnerSelection)
             {
                 var inner = await SignNupkgInnerAsync(
                     job, processingPath, keyAccessState, cancellationToken, processingCopyPath);
@@ -501,8 +501,11 @@ public class SigningJobProcessor
         try
         {
             var limits = await ResolveNupkgLimitsAsync(job, cancellationToken);
-            var preflight = await _nupkgPreflight.InspectAsync(
-                packagePath, job.NupkgInnerArtifactTypes, limits, ct);
+            var preflight = job.NupkgInnerEntries.Count != 0
+                ? await _nupkgPreflight.InspectEntriesAsync(
+                    packagePath, job.NupkgInnerEntries, limits, ct)
+                : await _nupkgPreflight.InspectAsync(
+                    packagePath, job.NupkgInnerArtifactTypes, limits, ct);
             if (!preflight.Success)
                 return new NupkgInnerOutcome(null, await FailInnerAsync(
                     job,
@@ -579,9 +582,13 @@ public class SigningJobProcessor
             // Keep the rebuilt package at the job-keyed processing path so a
             // crash after outer signing leaves the signed bytes recoverable.
             var outputPath = await workspace.BuildAsync(ct, stableOutputPath);
+            var preservedCount = preflight.PreservedEntries.Count;
+            var signedDetail = $"{workspace.Files.Count} package-internal file(s) signed and verified";
+            if (preservedCount != 0)
+                signedDetail += $"; {preservedCount} already-signed file(s) preserved";
             await RecordSigningAuditAsync(
                 job, AuditEventTypes.SigningSucceeded, AuditOutcomes.Success, NupkgInnerStage,
-                $"{workspace.Files.Count} package-internal file(s) signed and verified",
+                signedDetail,
                 cancellationToken);
 
             return new NupkgInnerOutcome(outputPath, null, workspace);
@@ -659,6 +666,7 @@ public class SigningJobProcessor
     {
         NupkgInnerSigningError.PackageAlreadySigned => SigningErrorCode.NUPKG_ALREADY_SIGNED,
         NupkgInnerSigningError.NoMatchingFiles => SigningErrorCode.NUPKG_INNER_NONE_FOUND,
+        NupkgInnerSigningError.NoUnsignedFiles => SigningErrorCode.NUPKG_INNER_NONE_UNSIGNED,
         NupkgInnerSigningError.AlreadySigned => SigningErrorCode.NUPKG_INNER_ALREADY_SIGNED,
         NupkgInnerSigningError.UnsafeEntryPath => SigningErrorCode.NUPKG_INNER_UNSAFE_ENTRY,
         NupkgInnerSigningError.DuplicateEntryPath => SigningErrorCode.NUPKG_INNER_DUPLICATE_ENTRY,

@@ -166,7 +166,7 @@ public sealed class StaleProcessingJobRecoveryService(
         // job that also signs files inside the package, the completed inner
         // signatures leave no durable evidence after a crash, so a partially
         // rebuilt package must not be published as a success.
-        if (job.NupkgInnerArtifactTypes != 0)
+        if (job.HasNupkgInnerSelection)
         {
             await FailAsync(
                 job,
