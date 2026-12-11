@@ -5,8 +5,8 @@ IFS=$'\n\t'
 # Download the latest stable signed source release and launch its TUI manager.
 readonly REPOSITORY="${SEALFORGE_RELEASE_REPOSITORY:-SealForgeProject/sealforge}"
 readonly RELEASE_PUBLIC_KEY=$(cat <<'EOF'
-untrusted comment: minisign public key 798A648B09F9257A
-RWR6JfkJi2SKeRfLcJtLDybZVePnHHRwqvgEVbYECkWESiDHucnp+jBK
+untrusted comment: minisign public key B2784CE7F302E31E
+RWQe4wLz50x4sjslxVyNqOpxlF1EzVkh8NUnbXO5f9yu46h0FtDu6d0M
 EOF
 )
 
