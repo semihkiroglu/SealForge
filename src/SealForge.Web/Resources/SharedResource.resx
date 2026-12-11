@@ -598,7 +598,7 @@
     <value>Ready-for-download artifacts</value>
   </data>
   <data name="Dashboard.Stat.FailedOrAwaitingAdmin" xml:space="preserve">
-    <value>Failed or awaiting admin action</value>
+    <value>Jobs requiring attention</value>
   </data>
   <data name="Dashboard.SystemOverview" xml:space="preserve">
     <value>System overview</value>

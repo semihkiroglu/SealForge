@@ -119,6 +119,13 @@ services:
       # Jsign downloads missing issuer certificates and caches them. The
       # worker rootfs is read-only, so point its cache at the writable volume.
       - XDG_CACHE_HOME=/var/cache/jsign
+      # dotnet nuget verify runs the .NET CLI. Its first-run/config and NuGet
+      # caches must live on writable storage; otherwise verification fails
+      # with "Read-only file system" before it can inspect the package.
+      - DOTNET_CLI_HOME=/tmp/dotnet
+      - DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+      - DOTNET_NOLOGO=1
+      - NUGET_PACKAGES=/tmp/nuget/packages
     volumes:
       # Worker-only mounts — PKCS#11, shared CA store (imported by the init
       # container), artifact storage. The PIN is never a mounted plaintext

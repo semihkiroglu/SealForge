@@ -598,7 +598,7 @@
     <value>İndirmeye hazır artefaktlar</value>
   </data>
   <data name="Dashboard.Stat.FailedOrAwaitingAdmin" xml:space="preserve">
-    <value>Başarısız veya yönetici işlemi bekleyen</value>
+    <value>İlgi gerektiren işler</value>
   </data>
   <data name="Dashboard.SystemOverview" xml:space="preserve">
     <value>Sistem genel bakışı</value>
