@@ -248,6 +248,11 @@ exists.
   stored on that one job; the worker still enforces the hard ceilings and
   re-authorizes every inner-file signing step. Extension mode caps candidates
   at 64; exact-path mode caps the requested list at 64.
+- The NUPKG wizard uploads and inspects selected packages before the final
+  Sign action, but does not create a job until that action. Cancelling deletes
+  the prepared inputs. A lost circuit leaves unreferenced input artifacts that
+  the retention sweep removes after 24 hours; job-referenced inputs are never
+  removed by that sweep.
 - Revocation checking is weak. `dotnet nuget verify` uses its default
   `allowUnknownRevocation` policy, so a revoked certificate can pass when no
   CRL/OCSP response is available; `osslsigncode` is not configured for
