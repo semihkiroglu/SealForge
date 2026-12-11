@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-b8f383f96b4b19e4860ac2e75e12be7841d3be8ac87583973209adef0dab1cfc  0640  a  sealforge-v1.0.0.tar.gz
+67b15cba0257ed886bbe5a2b9c9beb03d72b46610e0b0def15141053df441fd6  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -308,7 +308,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/S
 be23bb1896e88dd325ffba442cb2470c0d738e2d0a2dd8b05904ba863e505d4c  0640  f  src/SealForge.Web/Components/Pages/Admin/Tokens/TokenDetailsAlerts.razor
 ace9ff52e5765fd120312fa6b425300e71583c6254dabb6bf4ac12101fd369e8  0640  f  src/SealForge.Web/Components/Pages/Admin/Tokens/TokenMigrationDialog.razor
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Components/Pages/Admin/Users
-4ae379d241c2a6e559f1be51cf74f309e1ab0cf90e1597e6da8808a69d90b5d3  0640  f  src/SealForge.Web/Components/Pages/Admin/Users/Index.razor
+9abd9d2d4e04f5fa4dc7d7966fe51a1a439165d9e20dcc269cd5bbda491b83fe  0640  f  src/SealForge.Web/Components/Pages/Admin/Users/Index.razor
 334d88c6f7b4d97106c2eec9a4190a119fe3ef450ee3554409f9b56cf3e83b2e  0640  f  src/SealForge.Web/Components/Pages/ApiDocs.razor
 beb6d36f81953cd8151f91aaab6e2f94a63dc277fc4c821ab8fce91672293367  0640  f  src/SealForge.Web/Components/Pages/Dashboard.razor
 8fe28b525b993babb035b03e29799317595edf88fa891f1fb804335770164566  0640  f  src/SealForge.Web/Components/Pages/DatabaseUnavailable.razor
