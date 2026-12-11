@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-ad6f893c36b2f006574ebb6fceef7c16249b6f9cfe9685d26ac5b148d938b5d8  0640  a  sealforge-v1.0.0.tar.gz
+de1fbd3e01b0f6e4c4ee410f614473c233ab63968ee6548f1ccb9c3317653cae  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -9,8 +9,7 @@ a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dock
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .github
 f237ca63b1ce9bcfa99b2d0d5b192f56152cdd68b4affc4a1ba65dea10f85a1e  0640  f  .github/dependabot.yml
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .github/workflows
-9965210a47c65662e3e20a1bd40f84eb2e1a423093743522daca29fe9305a673  0640  f  .github/workflows/ci.yml
-9d8933d0679b5e20eeba02488e2224a38e31daa6c5b40cd70d06f084d1efe65a  0640  f  .github/workflows/release.yml
+fca55eaf067f602bbc64c5c135c31d10a468fc63d0da6b73609bc081e55412f3  0640  f  .github/workflows/ci.yml
 327f18501973bf05dabf5a55b1c775a08e603facf5703b86e15e141c9849f689  0640  f  .gitignore
 5a29f0023791766ca40743a7c5d7a60cffee2ff12ff52cf2e05cf4c43fc6c7bd  0640  f  CONTRIBUTING.md
 2d09a4a7955e08928ceff86a7d04634c48a674199a4a57c2e8328c20aaf45e89  0640  f  Directory.Build.props
@@ -58,8 +57,8 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs/
 713aa732e272eee705051b78d1c49813e434f7dbd7c532346ee062445a96c022  0640  f  docs/developer/architecture.md
 650991f1f255ec548e80ab27078e608a36b3e12ac5c961668001ab38acd776aa  0640  f  docs/developer/development.md
 430046a77a890c93a6eba4f6f41719ec8b2e40470914863ff44f72252000eb7d  0640  f  docs/developer/localization.md
-3a52e1ab06b8841600be3b9f3f532ba1aa730e5f1d534d493a22329b438dfc24  0640  f  docs/developer/security-model.md
-c5c041a07c81c93beeb082dc7f6b97b8f5debe63c5ed74ad934854d44cefca0b  0640  f  docs/developer/testing.md
+45dbec0ea671115307caeebce30bd41238e1eb96af2e1d50a3e7479cbb187b2a  0640  f  docs/developer/security-model.md
+0f98deaa7899d1fe42c0d4009a49e263f62a8a511f08294779f4754f79f994d6  0640  f  docs/developer/testing.md
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs/operator
 98fc24c2dc64d1370551d3f8f51b1de537d925af7612556901321740069e35a5  0640  f  docs/operator/deployment-docker-compose.md
 6933d83200d7cd449681708d12430d7d571d786ec51b2d973146bffbe41e8970  0640  f  docs/operator/installation.md
