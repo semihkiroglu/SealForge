@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-5fb76c84e7d009b830573bc90c5786d5d908098ddc9e99fa3886d1ee04d338cb  0640  a  sealforge-v1.0.0.tar.gz
+dd149d390cea9e134663ccb9161be831c593d353f65463e0d68a640314c480c4  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -10,7 +10,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .gith
 f237ca63b1ce9bcfa99b2d0d5b192f56152cdd68b4affc4a1ba65dea10f85a1e  0640  f  .github/dependabot.yml
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .github/workflows
 9965210a47c65662e3e20a1bd40f84eb2e1a423093743522daca29fe9305a673  0640  f  .github/workflows/ci.yml
-65b80d22b042a470b0a6ab867b85814097c8cdcc585c6c21dc69213444a4abe1  0640  f  .github/workflows/release.yml
+627e3a4bdfdc7a36a922b339b037a7507c7676ab3b0812d29a4a28a3e78c45ba  0640  f  .github/workflows/release.yml
 327f18501973bf05dabf5a55b1c775a08e603facf5703b86e15e141c9849f689  0640  f  .gitignore
 5a29f0023791766ca40743a7c5d7a60cffee2ff12ff52cf2e05cf4c43fc6c7bd  0640  f  CONTRIBUTING.md
 2d09a4a7955e08928ceff86a7d04634c48a674199a4a57c2e8328c20aaf45e89  0640  f  Directory.Build.props
