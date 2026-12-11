@@ -205,7 +205,7 @@
                         <div>
                             <MudText Typo="Typo.subtitle1" Class="sf-example-title">@Localizer["ApiDocs.Request"]</MudText>
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">Content-Type: multipart/form-data</MudText>
-                            <table class="sf-param-table">
+                            <table class="sf-param-table sf-param-table--nupkg">
                                 <thead>
                                     <tr><th scope="col">@Localizer["ApiDocs.Field"]</th><th scope="col">@Localizer["ApiDocs.Type"]</th><th scope="col">@Localizer["ApiDocs.Required"]</th><th scope="col">@Localizer["ApiDocs.Description"]</th></tr>
                                 </thead>
@@ -246,6 +246,9 @@
 }</code></pre>
                             <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3">
                                 @((MarkupString)Localizer["ApiDocs.InnerResponse", "<code>innerExtensions</code>", "<code>innerEntries</code>"].Value)
+                            </MudAlert>
+                            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                                @Localizer["ApiDocs.InnerModeNote"]
                             </MudAlert>
                         </div>
                     </div>

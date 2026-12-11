@@ -1219,7 +1219,7 @@
     <value>tekrarlanabilen metin</value>
   </data>
   <data name="ApiDocs.Extensions" xml:space="preserve">
-    <value>Yalnızca .nupkg için: paket içindeki .exe ve/veya .dll dosyaları. Zaten imzalı dosyalar korunur; imzasız dosya kalmazsa iş NUPKG_INNER_NONE_UNSIGNED ile fail eder.</value>
+    <value>Eşleşen tüm .exe/.dll dosyaları; imzalılar korunur.</value>
   </data>
   <data name="ApiDocs.Response" xml:space="preserve">
     <value>Yanıt</value>
@@ -1231,10 +1231,10 @@
     <value>NuGet paketi içindeki dosyaları imzalama</value>
   </data>
   <data name="ApiDocs.InnerIntro" xml:space="preserve">
-    <value>NuGet paketi her zaman imzalanır. İçindeki dosyaları da imzalamak için bir seçici kullanın: {0} eşleşen tüm imzasız dosyaları imzalar ve zaten imzalı olanları korur; {1} yalnızca tam paket yollarını imzalar ve seçilen dosya imzalıysa reddeder. Seçiciler birlikte kullanılamaz.</value>
+    <value>Paketi veya seçili iç .exe/.dll dosyalarını imzalayın. Bir seçici kullanın: {0} (tüm imzasız eşleşmeler; imzalılar korunur) veya {1} (tam yollar; imzalı seçim fail eder). Seçiciler birlikte kullanılamaz.</value>
   </data>
   <data name="ApiDocs.InnerResponse" xml:space="preserve">
-    <value>Durum yanıtı {0} ve {1} alanlarını yansıtır; yalnızca paket işlerinde boş diziler döner. İş sahibi ve yöneticiler aynı değerleri İş Ayrıntıları bölümünde görür.</value>
+    <value>Durum yanıtı iki alanı da yansıtır; yalnızca paket işlerinde boş diziler döner.</value>
   </data>
   <data name="ApiDocs.StatusIntro" xml:space="preserve">
     <value>İmzalama işinin güncel durumunu ve üst verilerini alın. İş son duruma ulaşana kadar bu uç noktayı düzenli olarak sorgulayın. {0}, işin yönetici kararı beklediğini belirtir. {1}, token PIN ayarının gerektiğini belirtir. {2} ve {3} son durumlardır.</value>
@@ -4240,12 +4240,15 @@
     <value>İmzalanacak NuGet paketi (.nupkg).</value>
   </data>
   <data name="ApiDocs.InnerEntriesDescription" xml:space="preserve">
-    <value>Tam paket-göreli ZIP yolu. Her .exe/.dll için alanı tekrarlayın; eşleşme büyük/küçük harfe duyarlıdır ve en fazla 64 giriş kabul edilir. innerExtensions ile birlikte kullanılamaz.</value>
+    <value>Tam ZIP yolu; dosya başına tekrarla, en fazla 64, glob yok. innerExtensions ile kullanılamaz.</value>
   </data>
   <data name="ApiDocs.NupkgExtensionCaption" xml:space="preserve">
     <value>Uzantı seçimi</value>
   </data>
   <data name="ApiDocs.NupkgExactCaption" xml:space="preserve">
     <value>Tam yollar</value>
+  </data>
+  <data name="ApiDocs.InnerModeNote" xml:space="preserve">
+    <value>Uzantı modu imzalı dosyaları korur. Tam yol modunda seçilen dosya zaten imzalıysa iş fail eder.</value>
   </data>
 </root>

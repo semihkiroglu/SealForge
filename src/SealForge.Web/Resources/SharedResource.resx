@@ -1220,7 +1220,7 @@
     <value>repeated string</value>
   </data>
   <data name="ApiDocs.Extensions" xml:space="preserve">
-    <value>For .nupkg only: .exe and/or .dll files inside the package. Already-signed files are preserved; if no unsigned file remains, the job fails with NUPKG_INNER_NONE_UNSIGNED.</value>
+    <value>All matching .exe/.dll files; signed files are preserved.</value>
   </data>
   <data name="ApiDocs.Response" xml:space="preserve">
     <value>Response</value>
@@ -1232,10 +1232,10 @@
     <value>Sign files inside a NuGet package</value>
   </data>
   <data name="ApiDocs.InnerIntro" xml:space="preserve">
-    <value>A NuGet package is always signed. To also sign files inside it, choose one selector: {0} signs every matching unsigned file and preserves files that are already signed; {1} signs only the exact package paths and rejects an already-signed selection. The selectors are mutually exclusive.</value>
+    <value>Sign the package, or also sign selected inner .exe/.dll files. Choose one selector: {0} (all unsigned matches; signed files are preserved) or {1} (exact paths; a signed selection fails). The selectors are mutually exclusive.</value>
   </data>
   <data name="ApiDocs.InnerResponse" xml:space="preserve">
-    <value>The status response echoes {0} and {1}; package-only jobs return empty arrays. The same values appear in Job Details for the owner and administrators.</value>
+    <value>The status response echoes both fields; package-only jobs return empty arrays.</value>
   </data>
   <data name="ApiDocs.StatusIntro" xml:space="preserve">
     <value>Retrieve the current state and metadata for a signing job. Poll this endpoint until a terminal status is reached.
@@ -4243,12 +4243,15 @@
     <value>NuGet package (.nupkg) to sign.</value>
   </data>
   <data name="ApiDocs.InnerEntriesDescription" xml:space="preserve">
-    <value>Exact package-relative ZIP path. Repeat the field for each .exe/.dll; matching is case-sensitive and at most 64 entries are allowed. Cannot be combined with innerExtensions.</value>
+    <value>Exact ZIP path; repeat per file, at most 64, no globs. Cannot be combined with innerExtensions.</value>
   </data>
   <data name="ApiDocs.NupkgExtensionCaption" xml:space="preserve">
     <value>Extension selection</value>
   </data>
   <data name="ApiDocs.NupkgExactCaption" xml:space="preserve">
     <value>Exact paths</value>
+  </data>
+  <data name="ApiDocs.InnerModeNote" xml:space="preserve">
+    <value>Extension mode preserves signed files. Exact mode fails if a selected file already has a signature.</value>
   </data>
 </root>

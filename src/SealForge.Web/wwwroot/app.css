@@ -2935,3 +2935,34 @@ a:hover {
 .sf-input-action-group .mud-tooltip-root {
     display: flex;
 }
+
+/* NuGet API docs: four columns must stay inside the request pane. */
+.sf-param-table--nupkg {
+    table-layout: fixed;
+}
+
+.sf-param-table--nupkg th:nth-child(1),
+.sf-param-table--nupkg td:nth-child(1) {
+    width: 27%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.sf-param-table--nupkg th:nth-child(2),
+.sf-param-table--nupkg td:nth-child(2) {
+    width: 12%;
+}
+
+.sf-param-table--nupkg th:nth-child(3),
+.sf-param-table--nupkg td:nth-child(3) {
+    width: 12%;
+}
+
+.sf-param-table--nupkg th:nth-child(4),
+.sf-param-table--nupkg td:nth-child(4) {
+    width: 49%;
+}
+
+.sf-param-table--nupkg td {
+    overflow-wrap: anywhere;
+}
