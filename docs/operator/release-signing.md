@@ -240,6 +240,28 @@ Create the minisign key once and keep the private key offline:
 minisign -G -p sealforge-release.pub -s sealforge-release.key
 ```
 
+### Portable release key bundle
+
+Keep one offline directory (for example `$HOME/.sealforge-release`, mode `0700`)
+with the GPG public/secret keys, the GPG revocation certificate, the minisign
+public/secret keys, both passphrase files and a `SHA256SUMS` file. Back up the
+whole directory to encrypted offline media. The directory is the only release
+key material; the repository, `gh` login and release tag are separate.
+
+To sign from another machine, install `git`, `gpg`, `minisign`, `gh` and
+`python3`, restore the directory, import the GPG keys
+(`gpg --import gpg-secret.asc gpg-public.asc`), set `user.email` and the full
+`user.signingkey` fingerprint in the checkout, authenticate `gh`, and add
+`gpg-public.asc` to the GitHub account if the tag should show as Verified.
+Confirm that the minisign public key still matches the keys embedded in
+`scripts/bootstrap.sh` and `tui/sealforge-tui.sh`; the signed build fails
+otherwise.
+
+The release script checks the worktree, `main == origin/main`, project
+version, required tools, `gh` authentication, GPG fingerprint and secret-key
+availability, the minisign key paths, signed tag, CI result and release asset
+presence before uploading. It does not copy keys or passphrases anywhere.
+
 Create the signed tag from a clean `main` that matches `origin/main`:
 
 ```bash
