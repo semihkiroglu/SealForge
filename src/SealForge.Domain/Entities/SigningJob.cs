@@ -9,6 +9,7 @@ namespace SealForge.Domain.Entities;
 /// </summary>
 public class SigningJob
 {
+    private const int MaxNupkgInnerEntries = 64;
     private readonly List<ValueObjects.JobEvent> _events = new();
 
     public Guid Id { get; private set; }
@@ -53,6 +54,16 @@ public class SigningJob
     /// Authenticode signature. Zero means package-only signing.
     /// </summary>
     public ArtifactType NupkgInnerArtifactTypes { get; private set; }
+    /// <summary>
+    /// Exact package-relative paths selected for inner signing. Empty means
+    /// package-only or the legacy extension selection.
+    /// </summary>
+    public IReadOnlyList<string> NupkgInnerEntries { get; private set; } = Array.Empty<string>();
+    /// <summary>
+    /// True when either an extension or an exact-entry inner selection exists.
+    /// </summary>
+    public bool HasNupkgInnerSelection =>
+        NupkgInnerArtifactTypes != 0 || NupkgInnerEntries.Count != 0;
     /// <summary>
     /// True when this job may use the hard NUPKG inner-signing ceilings instead
     /// of the configured limits. Set only for an allowing permission or after
@@ -154,6 +165,64 @@ public class SigningJob
             throw new ArgumentException("Only .exe and .dll files can be signed inside a NuGet package.", nameof(innerTypes));
 
         NupkgInnerArtifactTypes = innerTypes;
+        NupkgInnerEntries = Array.Empty<string>();
+    }
+
+    /// <summary>
+    /// Records exact package-relative paths that must be signed before the
+    /// package itself. Entry paths are ZIP names, never host paths.
+    /// </summary>
+    public void SelectNupkgInnerEntries(IReadOnlyList<string> entries)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+
+        if (Status != SigningJobStatus.Created)
+            throw new InvalidOperationException("The NuGet inner-file selection cannot change after enqueue.");
+        if (ArtifactType != ArtifactType.Nupkg)
+            throw new InvalidOperationException("Inner-file signing is only available for NuGet packages.");
+        if (entries.Count is 0 or > MaxNupkgInnerEntries)
+            throw new ArgumentException(
+                $"Select between 1 and {MaxNupkgInnerEntries} package entries.", nameof(entries));
+
+        var copy = new string[entries.Count];
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < entries.Count; index++)
+        {
+            var entry = entries[index];
+            if (!IsSafeInnerEntry(entry))
+                throw new ArgumentException(
+                    $"The package entry '{entry}' is not a safe .exe/.dll path.", nameof(entries));
+            if (!seen.Add(entry))
+                throw new ArgumentException(
+                    $"The package entry '{entry}' is selected more than once.", nameof(entries));
+
+            copy[index] = entry;
+        }
+
+        NupkgInnerEntries = Array.AsReadOnly(copy);
+        NupkgInnerArtifactTypes = 0;
+    }
+
+    private static bool IsSafeInnerEntry(string? entry)
+    {
+        if (string.IsNullOrWhiteSpace(entry) || entry.Length > 512 ||
+            entry.Contains('\\') || entry.Any(char.IsControl))
+        {
+            return false;
+        }
+
+        var extension = Path.GetExtension(entry).ToLowerInvariant();
+        if (extension is not (".exe" or ".dll"))
+            return false;
+        if (entry.StartsWith('/') || (entry.Length > 1 && entry[1] == ':'))
+            return false;
+
+        var segments = entry.Split('/');
+        foreach (var segment in segments)
+            if (segment.Length == 0 || segment is "." or "..")
+                return false;
+
+        return true;
     }
 
     /// <summary>
