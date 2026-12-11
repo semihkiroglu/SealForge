@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-67b15cba0257ed886bbe5a2b9c9beb03d72b46610e0b0def15141053df441fd6  0640  a  sealforge-v1.0.0.tar.gz
+646bb045756c033a5c80917f300d295bad324f8bab8bd5232e19729f8e24ff32  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -448,7 +448,7 @@ c4c3d9cd768034097bd1e5809696dad614d9d4838b0e90e75de99d84ecafcdd6  0640  f  src/S
 cca4e5a0bbda60a405ab2de5ce0cd3307667babe63b41f35e499204b4423f919  0640  f  src/SealForge.Worker.Jsign/AuthenticodeVerificationTool.cs
 3b94e18bce89c233a4aa8ff45c81e4e52946b536d7f0d779f292e240eb6a43dc  0640  f  src/SealForge.Worker.Jsign/BoundedProcessRunner.cs
 d80ad29792c420d0fcb6d45c6536a77c9d8829b96d653adb26e0be300b550e73  0640  f  src/SealForge.Worker.Jsign/EncryptedPinStore.cs
-d568a6937ec8452fb3dbf471b987f7ce3cd3af9c3031801f326f286d42ec20b1  0640  f  src/SealForge.Worker.Jsign/HardwareTokenStatusProbe.cs
+52eb286c14f0f1a8dce798f9709cb2fb168584a558052af67ff7fc20306315d6  0640  f  src/SealForge.Worker.Jsign/HardwareTokenStatusProbe.cs
 89312d5f6a5abd283f3b8e93a46e3e283c01bd79f025a71fd8adbbf46b3e9eba  0640  f  src/SealForge.Worker.Jsign/InternalApiAuthMiddleware.cs
 83a7e029f6cce39ee7f5a805c911edbbe45b773a8ce3c9b6b633a220ea58b5bb  0640  f  src/SealForge.Worker.Jsign/JobProgressSink.cs
 e3d15df06f9b34ead62a36e8e8705eb19763b1e3d398c5e42b41336a2715b9c2  0640  f  src/SealForge.Worker.Jsign/JsignCommandBuilder.cs
@@ -526,7 +526,7 @@ f6fa57234938aed90a8fa91b42650b614c341f1a87da69075cb058125af9bcd8  0640  f  tests
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  tests/SealForge.Tests/Fixtures
 bd20bc15f9c927be3e1c8ec6028363545d7ebd1f43d5b633eca2ba145d3377a3  0640  f  tests/SealForge.Tests/Fixtures/hardware-token-status-not-configured.json
 1604dc28c39f670b8281d5f036c27d25797de54a77c33dd19eb3e835bd540e2a  0640  f  tests/SealForge.Tests/FoundationTests.cs
-907b452cc402d196b5af0f14e25f529bd7f2ba7e7b10f05f7f3c703d269fa510  0640  f  tests/SealForge.Tests/HardwareTokenStatusProbeTests.cs
+25823384e57d45b1a75d42581e7778814494ccd2dbc5cf41365d8a2cbdf20f65  0640  f  tests/SealForge.Tests/HardwareTokenStatusProbeTests.cs
 c45c6654ff010a9f351e02120493e5154ef68a13da003a5055dc6eb312e47977  0640  f  tests/SealForge.Tests/HardwareTokenStatusUiContractTests.cs
 704c9f287556dd52168f4e562a46f9eb222beb261d821f59b62ea2dcb70515eb  0640  f  tests/SealForge.Tests/HealthDashboardUiTests.cs
 264cedfc83de65c3c55da8697754b95471589c986e552fa1fea197e5ac65bba7  0640  f  tests/SealForge.Tests/HealthEndpointIntegrationTests.cs
@@ -580,7 +580,7 @@ f0f879a040181a98d88c93a116bf1fb5518673d6dbc16e0aeebfe975c4f21729  0640  f  tests
 f8a12270a39c215176fa936d246410f50acfd5feada2ae91d1e21689fa5dbdf6  0640  f  tests/SealForge.Tests/Pkcs11ExactTargetValidationTests.cs
 8af038a568c11ac36a2ed9a7f9b337a19d7c1814716d51ba2b0434b9d3fa2a5e  0640  f  tests/SealForge.Tests/Pkcs11ModuleCandidatesServiceTests.cs
 4a094f48a9f4a9bbd8d165023e7fde72d2e7ceeb625c8efc157865ed26f3734b  0640  f  tests/SealForge.Tests/Pkcs11ModuleCatalogTests.cs
-055c2bcd786805398c8af4910c69d27aeb547e96d140bf799665a41d30b2ed58  0640  f  tests/SealForge.Tests/Pkcs11StatusProbeIntegrationTests.cs
+ae6cff28e2ac1771c630ae390a6cd0e2e13146f6b09ed9d15f38e1fbf4451977  0640  f  tests/SealForge.Tests/Pkcs11StatusProbeIntegrationTests.cs
 082482df5952c7f829c94d3bb8849acefdbc072e7a12a2f723cd65aef453feee  0640  f  tests/SealForge.Tests/Pkcs11StatusTokenSelectorTests.cs
 e4dc678f2345d6f5bf22233325405eea574ef484411a8d778c7179cf3b69b77e  0640  f  tests/SealForge.Tests/Pkcs11TestModulePolicy.cs
 609faddac827fc847f68d2be4f025ac245a74d1f36e59696d7e45d89dbdcc4db  0640  f  tests/SealForge.Tests/Pkcs11TokenDiscoveryIdentityTests.cs
