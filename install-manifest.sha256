@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-646bb045756c033a5c80917f300d295bad324f8bab8bd5232e19729f8e24ff32  0640  a  sealforge-v1.0.0.tar.gz
+f794bbec95b17392ea12f03418d10b5fd2e8bc548fe51bfc02b7c6abc69e90c2  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -642,7 +642,7 @@ c2513b0a0b95730ff42dcfda029afddcf9ff73348849c90b0927ef531292edfd  0640  f  tests
 b4ed0917295c1e2b109b89100ae9d85467c3821c1d4f15b3d391826c31dd1e2e  0640  f  tests/SealForge.Tests/UiTestDoubles.cs
 b32b89224e3083f4aa0ec5ad06de0087430c613bf35cf84f38d9ea998d4c2dca  0640  f  tests/SealForge.Tests/UnixFactAttribute.cs
 7e7b6e52ad729d62b7ef15ce053d0c6ec906af6bab21d5643e0325e46d3d2195  0640  f  tests/SealForge.Tests/UploadSizeTests.cs
-b52091ada49141ca6c8424ceb5be0e9ca49782a7beb7427e7c00d2bf710e92ca  0640  f  tests/SealForge.Tests/UserActionLockTests.cs
+a34ee47912cc3d30ddb4f66c5aade7bde0e3a0b3ede0062fd3890ab83c71d81f  0640  f  tests/SealForge.Tests/UserActionLockTests.cs
 6cc209b6750fc1d9c3c1204b74ccf3c2c899e9e6f4d55ada5da53074ec3c546b  0640  f  tests/SealForge.Tests/UserJobsUiTests.cs
 5c07376c482a46ee883115268904467a30bd06d9f54e1d6ddf54a203045b65f3  0640  f  tests/SealForge.Tests/UserLifecyclePostgreSqlTests.cs
 8ec5fd1f19aee9e5417c35e562cb134f80568275bdc95b4b2a44b06511d2ceb2  0640  f  tests/SealForge.Tests/WorkerCertificateKeyVerifierTests.cs
