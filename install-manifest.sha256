@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-4a7a19a3fd3b129a9ffb700e639d1fd3525d623de15ee66ce509f80581896e2a  0640  a  sealforge-v1.0.0.tar.gz
+ae8ea56d51462f4a04aa963071a3248487e80cadd36ae32fb2143822c99530e0  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -311,7 +311,7 @@ be23bb1896e88dd325ffba442cb2470c0d738e2d0a2dd8b05904ba863e505d4c  0640  f  src/S
 ace9ff52e5765fd120312fa6b425300e71583c6254dabb6bf4ac12101fd369e8  0640  f  src/SealForge.Web/Components/Pages/Admin/Tokens/TokenMigrationDialog.razor
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Components/Pages/Admin/Users
 4ae379d241c2a6e559f1be51cf74f309e1ab0cf90e1597e6da8808a69d90b5d3  0640  f  src/SealForge.Web/Components/Pages/Admin/Users/Index.razor
-303dd42ce7f8ff970ddee425e409feb8052a5eeadad5eec2bc71125ae9b4d264  0640  f  src/SealForge.Web/Components/Pages/ApiDocs.razor
+778b310405621a46e675d494210b6eaff785bb0b685a6d25d205891d9dc7ec88  0640  f  src/SealForge.Web/Components/Pages/ApiDocs.razor
 beb6d36f81953cd8151f91aaab6e2f94a63dc277fc4c821ab8fce91672293367  0640  f  src/SealForge.Web/Components/Pages/Dashboard.razor
 8fe28b525b993babb035b03e29799317595edf88fa891f1fb804335770164566  0640  f  src/SealForge.Web/Components/Pages/DatabaseUnavailable.razor
 099cee5dc8180751e35b6b52096510409f8025dd89f6e18320a2a3d01e6294da  0640  f  src/SealForge.Web/Components/Pages/Error.razor
@@ -344,15 +344,17 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/S
 dd570478ed6f0601267c46fbd11a7b7b467be0a8794ee058ee6eec3c934b1237  0640  f  src/SealForge.Web/Infrastructure/DatabaseStartupInitializer.cs
 0f8a9e43783a4b2cad87f0a9766db4fb4889c1b3c671c759631d4a65bf9c5e82  0640  f  src/SealForge.Web/Infrastructure/DbRoleBootstrapper.cs
 392fa2afec3ff1888582e9108eb99af8f334d74d2ae49fc544da8aa701ec7fdc  0640  f  src/SealForge.Web/Infrastructure/SessionActivityStore.cs
-f66c2761cbe225b60f9cb8570b6b59747506b5df309405fd8ed6c0d54f13d01d  0640  f  src/SealForge.Web/Infrastructure/SessionCircuitHandler.cs
+ee791754dc137c7ea8240dbe2e637bf7f8b24d4d8dac336551ae1fd2f852bdb2  0640  f  src/SealForge.Web/Infrastructure/SessionCircuitHandler.cs
 c84e857bcd571fa24bfd4483d76c0455d66bf5f9e7d491a9a872581c6ba36dca  0640  f  src/SealForge.Web/Infrastructure/WorkerInternalAuthHandler.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Localization
+8cd951643d432e0a383301eb0c92a2871694499ecfb7e4555d8744fadf98f8b7  0640  f  src/SealForge.Web/Localization/CultureAwareSharedResourceLocalizer.cs
 4d4b97c6975b653b8ed94c3dee81b84f7bd8e4cfff4f1e895f6527b3157d4f5e  0640  f  src/SealForge.Web/Localization/UiCultureMiddleware.cs
+985e891fbcbb70c958c376eb88e05266ceaae22214df86fbe9d862f6c6f08030  0640  f  src/SealForge.Web/Localization/UiCultureState.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Middleware
 1c21052cab1b144c6352de6c7cc356ee4ae05637116ab7f56592f3ef2a3a935c  0640  f  src/SealForge.Web/Middleware/BootstrapRedirectMiddleware.cs
 ed7d51a96bb42d0488b5072a1cbf2d4358300450356f8063d83bc1297636e88f  0640  f  src/SealForge.Web/Middleware/CorrelationIdMiddleware.cs
 45d37511eaedd2d0f58afdd61882c8eceb9af1d524933e70b04ee9bb5a9e37ec  0640  f  src/SealForge.Web/Middleware/DatabaseUnavailableMiddleware.cs
-46cebb186b1b4303c5c2dae9b70d7ed328741b14ad1bb6f0e478661d6d01accb  0640  f  src/SealForge.Web/Program.cs
+f8368a79d0adb4e6f32923ab8d1f9d6c7ca2bd5f42c67df0f262e78ba81f225c  0640  f  src/SealForge.Web/Program.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Properties
 db90d4196b00e49a0981856465328525b942884461ae9e6c5ba381e276abf67e  0640  f  src/SealForge.Web/Properties/launchSettings.json
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Resources
@@ -551,7 +553,7 @@ cc7252403ec7d5c5d104456f2a2ff8e4fb1a0ad1ab3ec9a6ac8794c371254687  0640  f  tests
 8f1149e01f7e64990c38c6b898cb96911aa779f4eb33b82bb57656986a552974  0640  f  tests/SealForge.Tests/LdapIntegrationTests.cs
 920bff3a03340c0c67f1cf701670d3d198293b6994ccc6a99b96aad59dd2804f  0640  f  tests/SealForge.Tests/LdapRealmsUiTests.cs
 5b8a63250f8572009bd656b51175716a64bd5df9e0558540be7051c20ddd1a0e  0640  f  tests/SealForge.Tests/LdapTimeoutTests.cs
-6851a117897db9d11ccb9701dabecf3e91d078987a6ab44e5c595680d2b0da32  0640  f  tests/SealForge.Tests/LocalizationResourceTests.cs
+9fc2ca5f5121385c35fc66f19117395ea6016598710f21ada7bce2c0956bffd1  0640  f  tests/SealForge.Tests/LocalizationResourceTests.cs
 d14e2312f245562951ff07ee96da492cf352e4b70e58f7097ed1956aaaefcb5b  0640  f  tests/SealForge.Tests/LoginRateLimitAuditPublisherTests.cs
 a0e32f47edc97012401c1ff52827a2a0be7f3c72a82884bf0ea4935a4644f2e4  0640  f  tests/SealForge.Tests/LoginResultCacheTests.cs
 cf56ce6db9d8db92a63e91fccc4676ab8d073d503dfc1b52795bc82f7d0dc756  0640  f  tests/SealForge.Tests/LoginSetupAccessTests.cs
