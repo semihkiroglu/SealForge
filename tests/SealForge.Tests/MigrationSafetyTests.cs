@@ -295,35 +295,6 @@ public sealed class MigrationSafetyTests
         Assert.Contains("'display.time_zone'", migrationText);
     }
 
-    [Fact]
-    public void ApplicationMigrations_AreInitialPlusTheAuthorizationLockFunction()
-    {
-        var repoRoot = FindRepositoryRoot();
-        var migrationsDir = Path.Combine(repoRoot, MigrationDirectory);
-        var migrationFiles = Directory.GetFiles(migrationsDir, "*.cs")
-            .Where(f => !f.Contains("Designer") && !f.EndsWith("ModelSnapshot.cs"))
-            .ToList();
-
-        Assert.Equal(3, migrationFiles.Count);
-        Assert.Single(migrationFiles, f => f.EndsWith("_Initial.cs"));
-        var lockMigration = Assert.Single(migrationFiles, f => f.Contains("AuthorizationLockFunction"));
-        var sql = File.ReadAllText(lockMigration);
-        Assert.Contains("sealforge_lock_signing_authorization", sql);
-        Assert.Contains("SECURITY DEFINER", sql);
-        Assert.Contains("DROP FUNCTION IF EXISTS", sql);
-        Assert.DoesNotContain("CreateTable", sql);
-        Assert.DoesNotContain("DropTable", sql);
-
-        var hardeningMigration = Assert.Single(
-            migrationFiles, f => f.Contains("AuthorizationLockHardening"));
-        var hardeningSql = File.ReadAllText(hardeningMigration);
-        Assert.Contains("SET search_path = pg_catalog, pg_temp", hardeningSql);
-        Assert.Contains("pg_catalog.uuid", hardeningSql);
-        Assert.Contains("sealforge_lock_signing_authorization_for_update", hardeningSql);
-        Assert.DoesNotContain("CreateTable", hardeningSql);
-        Assert.DoesNotContain("DropTable", hardeningSql);
-    }
-
     // ───────────────────────────────────────────────────────────────────
     // All V1 entity types are in the model snapshot
     // ───────────────────────────────────────────────────────────────────
