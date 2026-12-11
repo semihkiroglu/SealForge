@@ -4225,13 +4225,13 @@
     <value>EXE, DLL veya MSI imzalama</value>
   </data>
   <data name="ApiDocs.StandardShort" xml:space="preserve">
-    <value>EXE / DLL / MSI</value>
+    <value>İmzalama: EXE / DLL / MSI</value>
   </data>
   <data name="ApiDocs.NupkgTitle" xml:space="preserve">
     <value>NuGet paketi imzalama</value>
   </data>
   <data name="ApiDocs.NupkgShort" xml:space="preserve">
-    <value>NuGet</value>
+    <value>İmzalama: NuGet</value>
   </data>
   <data name="ApiDocs.StandardIntro" xml:space="preserve">
     <value>EXE, DLL veya MSI yükleyin. Sunucu türü belirler ve seçilen izne göre {0} veya {1} durumunu döndürür. NuGet paketleri aşağıdaki ayrı akışı kullanır.</value>
