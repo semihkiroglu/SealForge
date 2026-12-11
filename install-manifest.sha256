@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-40c25eae6f3b8f39ec27426709d88037f4c162df16ca8a5a8a9fc6cb53ccb40f  0640  a  sealforge-v1.0.0.tar.gz
+f877868360da4da0263faab7c6c626e34325022d81b4b3c08c76edd41cdb40aa  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -73,7 +73,7 @@ fca31dbf82237709869ca0514d6f86e0f4f0459606fecf53dd2a3a072ea37505  0640  f  docs/
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  scripts
 59f2578177f4bfe8bd9934fa381e148208b3d53bf2e199260ccac8357b82c3c0  0750  f  scripts/bootstrap.sh
 72c100f675fb13148acbd7267e2679f99a616bb43810f32ff1ee45bcbc79de75  0750  f  scripts/create-release-tag.sh
-53340e045be2d6cae272b3a8407fd797d71ac3b803b0c9af7d2a42ca4a05272f  0750  f  scripts/release.sh
+0a5fd0f3c1c1c0370152f962c4d05c28d159b8ffb84192eabb72cf18c55b2c53  0750  f  scripts/release.sh
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Application
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Application/Dtos
@@ -654,7 +654,7 @@ b52091ada49141ca6c8424ceb5be0e9ca49782a7beb7427e7c00d2bf710e92ca  0640  f  tests
 c186c60edb7d5e3ccb61ebd54fbbfd9c0bda1b6e2feaebfdb947a8de1a64866f  0640  f  tests/SealForge.Tests/ZipCentralDirectoryGuardTests.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  tests/ci
 8ecb02287bbb6b5fc42bb070180db41b935fd4ca8fb82eba145f0e7341ab8f02  0750  f  tests/ci/build-release-metadata.sh
-599bd0dae5e92243af8190cb5cf0e64d5ab6114c9493e764e9c0aea92023a69a  0750  f  tests/ci/build-release.sh
+34567b175adc07270fa28207cfdf41ccda2a4ae48debc8fd40c2b63ad2d8c8fa  0750  f  tests/ci/build-release.sh
 2d50015f4e108d96d40ad03c9ffedd906567835d657f35c3ce6c26a548cadcbb  0640  f  tests/ci/physical-token-e2e.py
 54ba8f088db8fecef39b0828cab9be046e2f174a9e14e663be65a7672f15c48b  0750  f  tests/ci/smoke-test-physical-token.sh
 52aaf29eb8e480e2bee8af8f2e7abe9fc02c32c8bf5fe0d8c39442d4a6726bd6  0750  f  tests/ci/smoke-test-softhsm.sh
