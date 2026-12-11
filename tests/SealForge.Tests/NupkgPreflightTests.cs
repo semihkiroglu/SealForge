@@ -194,6 +194,68 @@ public sealed class NupkgPreflightTests : IDisposable
     }
 
     [Fact]
+    public async Task CandidateInspection_ClassifiesSignableSignedInvalidAndOversizedEntries()
+    {
+        var package = NupkgFixture.WritePackage(_root,
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)),
+            ("tools/wix.exe", NupkgFixture.PortableExecutable(withSignature: true)),
+            ("tools/bad.exe", Encoding.UTF8.GetBytes("not a PE")),
+            ("tools/large.dll", new byte[2048]));
+        var limits = new NupkgInnerSigningLimits(
+            MaxEntries: 1024,
+            MaxTargets: 16,
+            MaxEntryBytes: 1100,
+            MaxTotalBytes: 8 * 1024 * 1024);
+
+        var result = await new NupkgInnerSigningPreflight()
+            .InspectCandidatesAsync(package, limits);
+
+        Assert.True(result.Success);
+        Assert.Equal(4, result.Candidates.Count);
+        Assert.Equal(NupkgInnerCandidateStatus.Signable,
+            result.Candidates.Single(c => c.EntryName == "lib/A.dll").Status);
+        Assert.Equal(NupkgInnerCandidateStatus.AlreadySigned,
+            result.Candidates.Single(c => c.EntryName == "tools/wix.exe").Status);
+        Assert.Equal(NupkgInnerCandidateStatus.InvalidPe,
+            result.Candidates.Single(c => c.EntryName == "tools/bad.exe").Status);
+        Assert.Equal(NupkgInnerCandidateStatus.TooLarge,
+            result.Candidates.Single(c => c.EntryName == "tools/large.dll").Status);
+    }
+
+    [Fact]
+    public async Task CandidateInspection_NoExecutables_ReturnsEmptySuccess()
+    {
+        var package = NupkgFixture.WritePackage(_root,
+            ("content/readme.txt", Encoding.UTF8.GetBytes("text")));
+
+        var result = await new NupkgInnerSigningPreflight()
+            .InspectCandidatesAsync(package);
+
+        Assert.True(result.Success);
+        Assert.Empty(result.Candidates);
+    }
+
+    [Fact]
+    public async Task CandidateInspection_TooManyCandidates_IsRejected()
+    {
+        var entries = Enumerable.Range(0, 3)
+            .Select(index => ($"lib/F{index}.dll", NupkgFixture.PortableExecutable(withSignature: false)))
+            .ToArray();
+        var package = NupkgFixture.WritePackage(_root, entries);
+        var limits = new NupkgInnerSigningLimits(
+            MaxEntries: 1024,
+            MaxTargets: 2,
+            MaxEntryBytes: 1024 * 1024,
+            MaxTotalBytes: 8 * 1024 * 1024);
+
+        var result = await new NupkgInnerSigningPreflight()
+            .InspectCandidatesAsync(package, limits);
+
+        Assert.False(result.Success);
+        Assert.Equal(NupkgInnerSigningError.LimitExceeded, result.Error);
+    }
+
+    [Fact]
     public async Task AlreadySignedPackage_IsRejected()
     {
         var path = NupkgFixture.WritePackage(_root,

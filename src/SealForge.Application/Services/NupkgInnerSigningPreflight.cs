@@ -71,6 +71,31 @@ public sealed record NupkgInnerSigningPreflightResult(
         new(false, error, entry, message, [], preserved ?? []);
 }
 
+/// <summary>UI classification of one package-internal .exe/.dll candidate.</summary>
+public enum NupkgInnerCandidateStatus
+{
+    Signable,
+    AlreadySigned,
+    InvalidPe,
+    TooLarge
+}
+
+public sealed record NupkgInnerCandidate(
+    string EntryName,
+    ArtifactType ArtifactType,
+    long Length,
+    NupkgInnerCandidateStatus Status);
+
+/// <summary>
+/// Inspection result for the package picker. It never signs or extracts files.
+/// </summary>
+public sealed record NupkgInnerInspectionResult(
+    bool Success,
+    NupkgInnerSigningError Error,
+    string? Entry,
+    string? Message,
+    IReadOnlyList<NupkgInnerCandidate> Candidates);
+
 /// <summary>
 /// Reads a NuGet package and decides, without touching the token, which inner
 /// files a job would sign and whether that is allowed at all.
@@ -187,85 +212,17 @@ public sealed class NupkgInnerSigningPreflight
             }
 
             using var archive = ZipFile.OpenRead(packagePath);
-
-            var files = new List<ZipArchiveEntry>();
-            var filePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var explicitDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var impliedDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var hasSignatureFile = false;
-
-            // Every entry, including directories, is counted and validated
-            // before it is classified. Rebuild preserves directory names, so an
-            // unchecked directory name would reach the signed package.
-            var entryCount = 0;
-            foreach (var entry in archive.Entries)
-            {
-                if (++entryCount > limits.MaxEntries)
-                    return LimitExceeded(
-                        entry.FullName,
-                        $"The package contains more than {limits.MaxEntries} ZIP entries.");
-
-                if (IsUnsafeEntryPath(entry.FullName))
-                    return NupkgInnerSigningPreflightResult.Fail(
-                        NupkgInnerSigningError.UnsafeEntryPath,
-                        entry.FullName,
-                        $"The package contains an unsafe entry path '{Describe(entry.FullName)}'. " +
-                        "Upload a package produced by a standard NuGet pack.");
-
-                var normalizedPath = NormalizeEntryPath(entry.FullName);
-                if (IsDirectory(entry))
-                {
-                    if (entry.Length != 0)
-                        return NupkgInnerSigningPreflightResult.Fail(
-                            NupkgInnerSigningError.InvalidArchive,
-                            entry.FullName,
-                            $"The package directory entry '{Describe(entry.FullName)}' contains data. " +
-                            "Upload a package produced by a standard NuGet pack.");
-
-                    if (filePaths.Contains(normalizedPath) ||
-                        !explicitDirectories.Add(normalizedPath))
-                        return NupkgInnerSigningPreflightResult.Fail(
-                            NupkgInnerSigningError.DuplicateEntryPath,
-                            entry.FullName,
-                            $"The package path '{Describe(entry.FullName)}' is used by both a file and a directory.");
-                }
-                else
-                {
-                    if (explicitDirectories.Contains(normalizedPath) ||
-                        impliedDirectories.Contains(normalizedPath) ||
-                        !filePaths.Add(normalizedPath))
-                        return NupkgInnerSigningPreflightResult.Fail(
-                            NupkgInnerSigningError.DuplicateEntryPath,
-                            entry.FullName,
-                            $"The package path '{Describe(entry.FullName)}' is used more than once. " +
-                            "Upload a package produced by a standard NuGet pack.");
-
-                    if (string.Equals(entry.FullName, SignatureEntry, StringComparison.Ordinal))
-                        hasSignatureFile = true;
-
-                    files.Add(entry);
-                }
-
-                if (!AddImpliedDirectories(normalizedPath, impliedDirectories, filePaths))
-                    return NupkgInnerSigningPreflightResult.Fail(
-                        NupkgInnerSigningError.DuplicateEntryPath,
-                        entry.FullName,
-                        $"The package path '{Describe(entry.FullName)}' conflicts with a file entry. " +
-                        "Upload a package produced by a standard NuGet pack.");
-
-                // Bound the comparison set so deep paths cannot multiply memory.
-                if (impliedDirectories.Count > limits.MaxEntries * 2)
-                    return LimitExceeded(
-                        entry.FullName,
-                        "The package path set exceeds the inner-signing inspection limit.");
-            }
-
-            if (hasSignatureFile)
+            var scan = ReadPackageFiles(archive, limits);
+            if (scan.Failure is not null)
+                return scan.Failure;
+            if (scan.HasSignatureFile)
                 return NupkgInnerSigningPreflightResult.Fail(
                     NupkgInnerSigningError.PackageAlreadySigned,
                     SignatureEntry,
                     "The package is already author-signed. Upload an unsigned package; " +
                     "a NuGet package accepts one author signature.");
+
+            var files = scan.Files;
 
             List<ZipArchiveEntry> targets;
             if (exact)
@@ -312,17 +269,9 @@ public sealed class NupkgInnerSigningPreflight
             // uncompressed sizes here makes the upload decision and the worker
             // decision use the same value; the worker still enforces the same
             // budget against the bytes it actually reads.
-            long declaredTotalBytes = 0;
-            foreach (var entry in files)
-            {
-                if (declaredTotalBytes > limits.MaxTotalBytes - entry.Length)
-                    return LimitExceeded(
-                        entry.FullName,
-                        $"The package expands to more than the total inner-signing limit of " +
-                        $"{limits.MaxTotalBytes} bytes.");
-
-                declaredTotalBytes += entry.Length;
-            }
+            var totalFailure = CheckTotalBytes(files, limits);
+            if (totalFailure is not null)
+                return totalFailure;
 
             var selected = new List<string>(targets.Count);
             var preserved = new List<string>();
@@ -380,6 +329,216 @@ public sealed class NupkgInnerSigningPreflight
                 null,
                 "The package could not be read as a NuGet ZIP archive.");
         }
+    }
+
+    /// <summary>
+    /// Lists package-internal candidates for the Web picker without extracting
+    /// or signing anything. More than the target limit is a failure so the UI
+    /// can block an invalid default selection.
+    /// </summary>
+    public async Task<NupkgInnerInspectionResult> InspectCandidatesAsync(
+        string packagePath,
+        NupkgInnerSigningLimits? limits = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packagePath);
+        limits ??= NupkgInnerSigningLimits.Default;
+
+        if (!File.Exists(packagePath))
+            throw new FileNotFoundException("The package to inspect was not found.", packagePath);
+
+        try
+        {
+            using (var metadataStream = new FileStream(
+                       packagePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                if (!ZipCentralDirectoryGuard.TryValidate(
+                        metadataStream,
+                        limits.MaxEntries,
+                        ZipCentralDirectoryGuard.DefaultMaxCentralDirectoryBytes,
+                        out var metadataError))
+                {
+                    var error = metadataError?.Contains("entries", StringComparison.OrdinalIgnoreCase) == true
+                        ? NupkgInnerSigningError.LimitExceeded
+                        : NupkgInnerSigningError.InvalidArchive;
+                    return new NupkgInnerInspectionResult(
+                        false, error, null,
+                        $"The package ZIP metadata is not accepted: {metadataError}", []);
+                }
+            }
+
+            using var archive = ZipFile.OpenRead(packagePath);
+            var scan = ReadPackageFiles(archive, limits);
+            if (scan.Failure is not null)
+                return new NupkgInnerInspectionResult(
+                    false, scan.Failure.Error, scan.Failure.Entry, scan.Failure.Message, []);
+            if (scan.HasSignatureFile)
+                return new NupkgInnerInspectionResult(
+                    false, NupkgInnerSigningError.PackageAlreadySigned, SignatureEntry,
+                    "The package is already author-signed.", []);
+
+            var candidates = scan.Files
+                .Where(entry => IsSelected(entry.FullName, SupportedInnerTypes))
+                .ToList();
+            if (candidates.Count > limits.MaxTargets)
+                return new NupkgInnerInspectionResult(
+                    false, NupkgInnerSigningError.LimitExceeded, null,
+                    $"The package contains {candidates.Count} .exe/.dll candidates; " +
+                    $"the inner-signing limit is {limits.MaxTargets}.", []);
+            if (candidates.Count == 0)
+                return new NupkgInnerInspectionResult(
+                    true, NupkgInnerSigningError.None, null, null, []);
+
+            var totalFailure = CheckTotalBytes(scan.Files, limits);
+            if (totalFailure is not null)
+                return new NupkgInnerInspectionResult(
+                    false, totalFailure.Error, totalFailure.Entry, totalFailure.Message, []);
+
+            var results = new List<NupkgInnerCandidate>(candidates.Count);
+            foreach (var candidate in candidates)
+            {
+                var artifactType = Path.GetExtension(candidate.FullName).ToLowerInvariant() == ".exe"
+                    ? ArtifactType.Exe
+                    : ArtifactType.Dll;
+
+                if (candidate.Length > limits.MaxEntryBytes)
+                {
+                    results.Add(new NupkgInnerCandidate(
+                        candidate.FullName, artifactType, candidate.Length,
+                        NupkgInnerCandidateStatus.TooLarge));
+                    continue;
+                }
+
+                var content = await ReadEntryPrefixAsync(
+                    candidate,
+                    Math.Min(limits.MaxEntryBytes, PortableExecutablePrefixBytes),
+                    cancellationToken);
+                var status = !IsPortableExecutable(content)
+                    ? NupkgInnerCandidateStatus.InvalidPe
+                    : HasCertificateTable(content)
+                        ? NupkgInnerCandidateStatus.AlreadySigned
+                        : NupkgInnerCandidateStatus.Signable;
+                results.Add(new NupkgInnerCandidate(
+                    candidate.FullName, artifactType, candidate.Length, status));
+            }
+
+            return new NupkgInnerInspectionResult(
+                true, NupkgInnerSigningError.None, null, null, results);
+        }
+        catch (InvalidDataException)
+        {
+            return new NupkgInnerInspectionResult(
+                false, NupkgInnerSigningError.InvalidArchive, null,
+                "The package could not be read as a NuGet ZIP archive.", []);
+        }
+    }
+
+    private static NupkgInnerSigningPreflightResult? CheckTotalBytes(
+        IReadOnlyList<ZipArchiveEntry> files,
+        NupkgInnerSigningLimits limits)
+    {
+        long declaredTotalBytes = 0;
+        foreach (var entry in files)
+        {
+            if (declaredTotalBytes > limits.MaxTotalBytes - entry.Length)
+                return NupkgInnerSigningPreflightResult.Fail(
+                    NupkgInnerSigningError.LimitExceeded,
+                    entry.FullName,
+                    $"The package expands to more than the total inner-signing limit of " +
+                    $"{limits.MaxTotalBytes} bytes.");
+
+            declaredTotalBytes += entry.Length;
+        }
+
+        return null;
+    }
+
+    private sealed record PackageScan(
+        List<ZipArchiveEntry> Files,
+        bool HasSignatureFile,
+        NupkgInnerSigningPreflightResult? Failure);
+
+    private static PackageScan ReadPackageFiles(ZipArchive archive, NupkgInnerSigningLimits limits)
+    {
+        var files = new List<ZipArchiveEntry>();
+        var filePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var explicitDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var impliedDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var hasSignatureFile = false;
+
+        // Every entry, including directories, is counted and validated before
+        // it is classified. Rebuild preserves directory names, so an unchecked
+        // directory name would reach the signed package.
+        var entryCount = 0;
+        foreach (var entry in archive.Entries)
+        {
+            if (++entryCount > limits.MaxEntries)
+                return new PackageScan([], false, new NupkgInnerSigningPreflightResult(
+                    false,
+                    NupkgInnerSigningError.LimitExceeded,
+                    entry.FullName,
+                    $"The package contains more than {limits.MaxEntries} ZIP entries.",
+                    [], []));
+
+            if (IsUnsafeEntryPath(entry.FullName))
+                return new PackageScan([], false, NupkgInnerSigningPreflightResult.Fail(
+                    NupkgInnerSigningError.UnsafeEntryPath,
+                    entry.FullName,
+                    $"The package contains an unsafe entry path '{Describe(entry.FullName)}'. " +
+                    "Upload a package produced by a standard NuGet pack."));
+
+            var normalizedPath = NormalizeEntryPath(entry.FullName);
+            if (IsDirectory(entry))
+            {
+                if (entry.Length != 0)
+                    return new PackageScan([], false, NupkgInnerSigningPreflightResult.Fail(
+                        NupkgInnerSigningError.InvalidArchive,
+                        entry.FullName,
+                        $"The package directory entry '{Describe(entry.FullName)}' contains data. " +
+                        "Upload a package produced by a standard NuGet pack."));
+
+                if (filePaths.Contains(normalizedPath) ||
+                    !explicitDirectories.Add(normalizedPath))
+                    return new PackageScan([], false, NupkgInnerSigningPreflightResult.Fail(
+                        NupkgInnerSigningError.DuplicateEntryPath,
+                        entry.FullName,
+                        $"The package path '{Describe(entry.FullName)}' is used by both a file and a directory."));
+            }
+            else
+            {
+                if (explicitDirectories.Contains(normalizedPath) ||
+                    impliedDirectories.Contains(normalizedPath) ||
+                    !filePaths.Add(normalizedPath))
+                    return new PackageScan([], false, NupkgInnerSigningPreflightResult.Fail(
+                        NupkgInnerSigningError.DuplicateEntryPath,
+                        entry.FullName,
+                        $"The package path '{Describe(entry.FullName)}' is used more than once. " +
+                        "Upload a package produced by a standard NuGet pack."));
+
+                if (string.Equals(entry.FullName, SignatureEntry, StringComparison.Ordinal))
+                    hasSignatureFile = true;
+
+                files.Add(entry);
+            }
+
+            if (!AddImpliedDirectories(normalizedPath, impliedDirectories, filePaths))
+                return new PackageScan([], false, NupkgInnerSigningPreflightResult.Fail(
+                    NupkgInnerSigningError.DuplicateEntryPath,
+                    entry.FullName,
+                    $"The package path '{Describe(entry.FullName)}' conflicts with a file entry. " +
+                    "Upload a package produced by a standard NuGet pack."));
+
+            // Bound the comparison set so deep paths cannot multiply memory.
+            if (impliedDirectories.Count > limits.MaxEntries * 2)
+                return new PackageScan([], false, new NupkgInnerSigningPreflightResult(
+                    false,
+                    NupkgInnerSigningError.LimitExceeded,
+                    entry.FullName,
+                    "The package path set exceeds the inner-signing inspection limit.",
+                    [], []));
+        }
+
+        return new PackageScan(files, hasSignatureFile, null);
     }
 
     private static NupkgInnerSigningPreflightResult LimitExceeded(string? entry, string message) =>
