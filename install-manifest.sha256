@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-b8b6cc518bbd6df0c43771a5fa236cc540aae1dba1cc623d420d1494be896607  0640  a  sealforge-v1.0.0.tar.gz
+2391332a434a8ece91da8f5c96616eccc828e2e327bb60a5d808bebfdc19f375  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -291,7 +291,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/S
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Components/Pages/Admin/Jobs
 839c3fcc2d21dcfa9c8617dec227cb3239226375877fc25b47f32ba185e0cc5b  0640  f  src/SealForge.Web/Components/Pages/Admin/Jobs/AuditEventDataDialog.razor
 20245294fa84e267ca03e785e2dcde82d0676bd1f9fd43c1e778211ee2699c2d  0640  f  src/SealForge.Web/Components/Pages/Admin/Jobs/Index.razor
-435bc11c991ff31a9e12473a2bbb3d9ca7a235868ebe2b7949293c92f79ead34  0640  f  src/SealForge.Web/Components/Pages/Admin/Jobs/SigningJobDetailsDialog.razor
+b08ca988715cf790415be1408b01a2560fc2bb357ea711053fefc5ffac618fb9  0640  f  src/SealForge.Web/Components/Pages/Admin/Jobs/SigningJobDetailsDialog.razor
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Components/Pages/Admin/LdapRealms
 7ef38807eab7987861b37ad21bbdc7ac1c46e73f06db10f20feb3207e6153638  0640  f  src/SealForge.Web/Components/Pages/Admin/LdapRealms/Index.razor
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Components/Pages/Admin/LoginLimit
@@ -327,7 +327,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/S
 366b6568ae1453a3ce6a08abfe256943fd29b63b583a0998ed1e9f505cfbc99e  0640  f  src/SealForge.Web/Components/Shared/BrandLogo.razor
 d5087f5b8cc4e9dd7a5c404018a3e26cc984384ec368edcfe7f01a5ab0a5181a  0640  f  src/SealForge.Web/Components/Shared/ConfirmActionDialog.razor
 a545858655a34f5c04fe0cc7ffd8890ab6e466df6edce8c8190364cb2385a851  0640  f  src/SealForge.Web/Components/Shared/DetailField.razor
-1eb40d0d6746278b02527bd5bf33925ac13d5c5f9fcd8dcaa1ed26849fd39720  0640  f  src/SealForge.Web/Components/Shared/JobProgressPanel.razor
+1cc6bde5418f7d1aeac0648eb77e14d095f262eddb39a8b691f5057364b90d8b  0640  f  src/SealForge.Web/Components/Shared/JobProgressPanel.razor
 18e2aedbe80af3c52c87166cc9ed60529eb877bf08f8255be9f22c7fe28958e5  0640  f  src/SealForge.Web/Components/Shared/MfaEnrollmentPanel.razor
 3ea40e70ae9a2b53bb36c2c790d4cc414afdfc4890b1ebf65e2fa3d31e923a3f  0640  f  src/SealForge.Web/Components/Shared/MfaTotpCodeInput.razor
 0aaae9e0a853225d5151ade3584187feaea49b20797c550c7ffdfc9c16515980  0640  f  src/SealForge.Web/Components/Shared/TokenInventoryTable.razor
