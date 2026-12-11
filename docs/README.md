@@ -20,8 +20,6 @@ reference for operators, integrators, and developers.
   uninstall, admin recovery, and troubleshooting.
 - [Release integrity](developer/security-model.md#release-integrity) — Signed
   TUI bundle, offline publication, key rotation, and digest pinning.
-- [Repository migration](operator/repository-migration.md) — Moving the public
-  source repository to its final organization without exposing signing keys.
 - [Physical token end-to-end test](operator/physical-token-smoke-test.md) — Real
   API/Worker flow; not counted as passing without physical hardware.
 - [CA trust store](operator/trust-store.md) — Providing and importing CA
