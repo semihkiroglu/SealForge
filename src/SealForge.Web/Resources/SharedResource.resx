@@ -1442,7 +1442,7 @@
     <value>Signing Jobs</value>
   </data>
   <data name="AdminJobs.Description" xml:space="preserve">
-    <value>Review recent signing jobs and their current processing status. Click a row to inspect its failure story, lifecycle events, and job-linked audit records.</value>
+    <value>Review recent signing jobs. Select a row for details and audit records.</value>
   </data>
   <data name="AdminJobs.SearchPlaceholder" xml:space="preserve">
     <value>External job ID or file name</value>
@@ -1676,7 +1676,7 @@
     <value>Runtime Settings</value>
   </data>
   <data name="AdminSettings.Description" xml:space="preserve">
-    <value>Changes are applied without restarting the Web or Worker processes. Values are stored as minutes unless noted.</value>
+    <value>Changes are applied without restarting the Web or Worker processes.</value>
   </data>
   <data name="AdminSettings.CategoriesAria" xml:space="preserve">
     <value>Runtime settings categories</value>

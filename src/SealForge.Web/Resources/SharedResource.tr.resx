@@ -1435,7 +1435,7 @@
     <value>İmzalama İşleri</value>
   </data>
   <data name="AdminJobs.Description" xml:space="preserve">
-    <value>Son imzalama işlerini ve güncel işlem durumlarını inceleyin. Başarısızlık öyküsünü, yaşam döngüsü olaylarını ve işle ilişkili denetim kayıtlarını görmek için bir satıra tıklayın.</value>
+    <value>Son imzalama işlerini inceleyin. Ayrıntılar ve denetim kayıtları için bir satıra tıklayın.</value>
   </data>
   <data name="AdminJobs.SearchPlaceholder" xml:space="preserve">
     <value>Harici iş kimliği veya dosya adı</value>
@@ -1669,7 +1669,7 @@
     <value>Çalışma Zamanı Ayarları</value>
   </data>
   <data name="AdminSettings.Description" xml:space="preserve">
-    <value>Değişiklikler Web veya Worker süreçleri yeniden başlatılmadan uygulanır. Aksi belirtilmedikçe değerler dakika olarak saklanır.</value>
+    <value>Değişiklikler Web veya Worker süreçleri yeniden başlatılmadan uygulanır.</value>
   </data>
   <data name="AdminSettings.CategoriesAria" xml:space="preserve">
     <value>Çalışma zamanı ayarları kategorileri</value>
