@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
@@ -7,6 +9,11 @@ namespace SealForge.Infrastructure.Persistence.Configurations;
 
 public class SigningJobConfiguration : IEntityTypeConfiguration<SigningJob>
 {
+    private static readonly ValueComparer<IReadOnlyList<string>> InnerEntriesComparer = new(
+        (left, right) => left == null ? right == null : right != null && left.SequenceEqual(right),
+        entries => entries.Aggregate(0, (hash, entry) => HashCode.Combine(hash, entry.GetHashCode())),
+        entries => entries.ToList());
+
     public void Configure(EntityTypeBuilder<SigningJob> builder)
     {
         builder.ToTable("signing_jobs");
@@ -18,6 +25,14 @@ public class SigningJobConfiguration : IEntityTypeConfiguration<SigningJob>
         builder.Property(e => e.FailureReason).HasMaxLength(2000);
         builder.Property(e => e.ErrorCode).HasMaxLength(100);
         builder.Property(e => e.NupkgInnerArtifactTypes).HasConversion<int>().HasDefaultValue((ArtifactType)0);
+        var innerEntries = builder.Property(e => e.NupkgInnerEntries);
+        innerEntries.HasConversion(
+            entries => JsonSerializer.Serialize(entries, (JsonSerializerOptions?)null),
+            json => JsonSerializer.Deserialize<List<string>>(json, (JsonSerializerOptions?)null)
+                    ?? new List<string>());
+        innerEntries.Metadata.SetValueComparer(InnerEntriesComparer);
+        innerEntries.HasDefaultValueSql("'[]'::text");
+        builder.Ignore(e => e.HasNupkgInnerSelection);
         builder.Property(e => e.NupkgInnerLimitOverride).HasDefaultValue(false);
         builder.Property(e => e.FailureDetail).HasMaxLength(4000);
         builder.Property(e => e.InputArtifactReference).HasMaxLength(2048);

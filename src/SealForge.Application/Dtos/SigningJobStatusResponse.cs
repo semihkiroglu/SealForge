@@ -19,12 +19,14 @@ public record SigningJobStatusResponse(
     DateTimeOffset? CompletedAt,
     string? FailureReason,
     string? ErrorCode,
-    IReadOnlyList<string>? InnerExtensions = null)
+    IReadOnlyList<string>? InnerExtensions = null,
+    IReadOnlyList<string>? InnerEntries = null)
 {
     public static SigningJobStatusResponse FromJob(SigningJob job) => new(
         job.Id, job.Status.ToString(), job.FileName, job.ArtifactType.ToString(),
         job.ClientCorrelationId, job.CreatedAt, job.CompletedAt, job.FailureReason, job.ErrorCode,
-        ToInnerExtensions(job.NupkgInnerArtifactTypes));
+        ToInnerExtensions(job.NupkgInnerArtifactTypes),
+        job.NupkgInnerEntries);
 
     private static IReadOnlyList<string> ToInnerExtensions(ArtifactType types)
     {

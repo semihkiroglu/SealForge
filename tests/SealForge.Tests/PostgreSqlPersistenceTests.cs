@@ -208,6 +208,29 @@ public class PostgreSqlPersistenceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SigningJob_PersistsExactNupkgInnerEntries()
+    {
+        var job = new SigningJob("package.nupkg", ArtifactType.Nupkg);
+        job.SelectNupkgInnerEntries([
+            "lib/net8.0/MyCompany.Tool.dll",
+            "tools/net8.0/any/MyTool.exe"
+        ]);
+        job.SetInputArtifactReference("input/package-exact.nupkg");
+        job.Enqueue();
+        _db.SigningJobs.Add(job);
+        await _db.SaveChangesAsync();
+
+        _db.ChangeTracker.Clear();
+        var retrieved = await _db.SigningJobs.SingleAsync(j => j.Id == job.Id);
+
+        Assert.Equal(
+            ["lib/net8.0/MyCompany.Tool.dll", "tools/net8.0/any/MyTool.exe"],
+            retrieved.NupkgInnerEntries);
+        Assert.Equal(0, (int)retrieved.NupkgInnerArtifactTypes);
+        Assert.True(retrieved.HasNupkgInnerSelection);
+    }
+
+    [Fact]
     public async Task SigningJob_PackageOnlyJobPersistsZeroInnerSelection()
     {
         var job = new SigningJob("package.nupkg", ArtifactType.Nupkg);
@@ -220,6 +243,7 @@ public class PostgreSqlPersistenceTests : IAsyncLifetime
         var retrieved = await _db.SigningJobs.SingleAsync(j => j.Id == job.Id);
 
         Assert.Equal(0, (int)retrieved.NupkgInnerArtifactTypes);
+        Assert.Empty(retrieved.NupkgInnerEntries);
     }
 
     [Fact]

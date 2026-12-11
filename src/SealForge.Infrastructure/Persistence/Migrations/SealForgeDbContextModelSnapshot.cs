@@ -805,6 +805,12 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(0);
 
+                    b.Property<string>("NupkgInnerEntries")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValueSql("'[]'::text");
+
                     b.Property<bool>("NupkgInnerLimitOverride")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
