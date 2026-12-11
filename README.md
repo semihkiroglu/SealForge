@@ -10,6 +10,7 @@
 [![License](https://img.shields.io/badge/license-Apache%202.0-2f6f4f)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Linux%20x86__64%20%7C%20arm64-0078d6)](docs/operator/installation.md)
 [![Docker Compose](https://img.shields.io/badge/deploy-Docker%20Compose-2496ED)](docs/operator/deployment-docker-compose.md)
+[![Docker Hub](https://img.shields.io/badge/docker%20hub-sealforge-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/u/sealforge)
 
 [Website](https://getsealforge.com) · [Technical docs](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
