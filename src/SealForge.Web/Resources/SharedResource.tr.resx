@@ -4251,4 +4251,58 @@
   <data name="ApiDocs.InnerModeNote" xml:space="preserve">
     <value>Uzantı modu imzalı dosyaları korur. Tam yol modunda seçilen dosya zaten imzalıysa iş başarısız olur.</value>
   </data>
+  <data name="Jobs.Progress.Title" xml:space="preserve">
+    <value>Canlı ilerleme</value>
+  </data>
+  <data name="Jobs.Progress.Count" xml:space="preserve">
+    <value>{0} / {1} dosya doğrulandı</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Queued" xml:space="preserve">
+    <value>Kuyrukta</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Waiting" xml:space="preserve">
+    <value>Bekliyor</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Processing" xml:space="preserve">
+    <value>İşleniyor</value>
+  </data>
+  <data name="Jobs.Progress.Stage.InnerSigning" xml:space="preserve">
+    <value>Paket dosyaları imzalanıyor</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Signing" xml:space="preserve">
+    <value>Artefakt imzalanıyor</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Timestamping" xml:space="preserve">
+    <value>Zaman damgası</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Verifying" xml:space="preserve">
+    <value>Doğrulanıyor</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Completed" xml:space="preserve">
+    <value>Tamamlandı</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Failed" xml:space="preserve">
+    <value>Başarısız</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Blocked" xml:space="preserve">
+    <value>Token durumu nedeniyle engellendi</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Cancelled" xml:space="preserve">
+    <value>İptal edildi</value>
+  </data>
+  <data name="Jobs.Progress.File.Pending" xml:space="preserve">
+    <value>Bekliyor</value>
+  </data>
+  <data name="Jobs.Progress.File.Signing" xml:space="preserve">
+    <value>İmzalanıyor</value>
+  </data>
+  <data name="Jobs.Progress.File.Signed" xml:space="preserve">
+    <value>İmzalandı</value>
+  </data>
+  <data name="Jobs.Progress.File.Verified" xml:space="preserve">
+    <value>Doğrulandı</value>
+  </data>
+  <data name="Jobs.Progress.File.Failed" xml:space="preserve">
+    <value>Başarısız</value>
+  </data>
 </root>

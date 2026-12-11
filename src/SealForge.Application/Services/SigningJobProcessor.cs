@@ -33,6 +33,7 @@ public class SigningJobProcessor
     private readonly string _nupkgWorkspaceRoot;
     private readonly Func<string, long> _availableFreeSpace;
     private readonly IRuntimeConfigurationService? _runtimeConfiguration;
+    private readonly IJobProgressSink? _progressSink;
 
     /// <summary>Audit stage label for the package-internal signing step.</summary>
     private const string NupkgInnerStage = "NupkgInnerSign";
@@ -82,7 +83,8 @@ public class SigningJobProcessor
         NupkgInnerSigningLimits? nupkgLimits = null,
         string? nupkgWorkspaceRoot = null,
         Func<string, long>? availableFreeSpace = null,
-        IRuntimeConfigurationService? runtimeConfiguration = null)
+        IRuntimeConfigurationService? runtimeConfiguration = null,
+        IJobProgressSink? progressSink = null)
     {
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
         _keyAccessProvider = keyAccessProvider ?? throw new ArgumentNullException(nameof(keyAccessProvider));
@@ -99,6 +101,7 @@ public class SigningJobProcessor
             : nupkgWorkspaceRoot;
         _availableFreeSpace = availableFreeSpace ?? DefaultAvailableFreeSpace;
         _runtimeConfiguration = runtimeConfiguration;
+        _progressSink = progressSink;
     }
 
     /// <summary>
@@ -240,6 +243,7 @@ public class SigningJobProcessor
             target = outerPermission.Target;
 
             // 4. Sign using only the immutable, reauthorized job target.
+            await RecordProgressAsync(job, "OuterSigningStarted", null, cancellationToken);
             var signResult = await _signingTool.SignAsync(processingPath, job.ArtifactType, target, cancellationToken);
             if (!signResult.Success)
                 return await HandleSignFailureAsync(job, target, keyAccessState, signResult, cancellationToken);
@@ -260,6 +264,7 @@ public class SigningJobProcessor
                 cancellationToken: cancellationToken);
 
             // 4. Timestamp (mandatory — no skip flag)
+            await RecordProgressAsync(job, "TimestampStarted", null, cancellationToken);
             var timestampResult = await _signingTool.TimestampAsync(processingPath, cancellationToken);
             if (!timestampResult.Success)
             {
@@ -284,6 +289,7 @@ public class SigningJobProcessor
                 cancellationToken: cancellationToken);
 
             // 5. Verify
+            await RecordProgressAsync(job, "VerificationStarted", null, cancellationToken);
             var verifyResult = await _verificationTool.VerifyAsync(
                 processingPath,
                 job.ArtifactType,
@@ -513,6 +519,9 @@ public class SigningJobProcessor
                     preflight.Message ?? "The package could not be prepared for inner signing.",
                     cancellationToken));
 
+            await RecordProgressAsync(
+                job, "NupkgInnerStarted", preflight.SelectedEntries.Count.ToString(), ct);
+
             // Scope the workspace to the job so a crash leaves a directory that
             // stale recovery can identify and reap.
             workspace = await NupkgInnerPackageWorkspace.PrepareAsync(
@@ -537,10 +546,14 @@ public class SigningJobProcessor
                         workspace);
 
                 var target = permission.Target;
+                await RecordProgressAsync(job, "NupkgInnerFileSigning", file.EntryName, ct);
                 var signResult = await _signingTool.SignAsync(file.LocalPath, artifactType, target, ct);
                 if (!signResult.Success)
+                {
+                    await RecordProgressAsync(job, "NupkgInnerFileFailed", file.EntryName, ct);
                     return new NupkgInnerOutcome(null, await HandleSignFailureAsync(
                         job, target, keyAccessState, signResult, cancellationToken), workspace);
+                }
 
                 if (!string.Equals(signResult.CertificateThumbprint, target.CertificateThumbprint, StringComparison.Ordinal) ||
                     signResult.CertificateFingerprint != target.CertificateFingerprint ||
@@ -556,6 +569,7 @@ public class SigningJobProcessor
                 var timestamp = await _signingTool.TimestampAsync(file.LocalPath, ct);
                 if (!timestamp.Success)
                 {
+                    await RecordProgressAsync(job, "NupkgInnerFileFailed", file.EntryName, ct);
                     var message = timestamp.Message ?? "Timestamping failed";
                     job.RecordTimestampFailure(message);
                     await RecordSigningAuditAsync(
@@ -569,6 +583,7 @@ public class SigningJobProcessor
                     file.LocalPath, artifactType, target.CertificateFingerprint, ct);
                 if (!verification.IsSigned)
                 {
+                    await RecordProgressAsync(job, "NupkgInnerFileFailed", file.EntryName, ct);
                     var message = verification.Message ?? "Verification failed";
                     job.RecordVerifyFailure(message, verification.Detail, verification.ErrorCode?.ToString());
                     await RecordSigningAuditAsync(
@@ -577,7 +592,12 @@ public class SigningJobProcessor
                     await CleanupFailedArtifacts(job, cancellationToken);
                     return new NupkgInnerOutcome(null, job.Status, workspace);
                 }
+
+                await RecordProgressAsync(job, "NupkgInnerFileVerified", file.EntryName, ct);
             }
+
+            await RecordProgressAsync(
+                job, "NupkgInnerCompleted", workspace.Files.Count.ToString(), ct);
 
             // Keep the rebuilt package at the job-keyed processing path so a
             // crash after outer signing leaves the signed bytes recoverable.
@@ -793,6 +813,14 @@ public class SigningJobProcessor
             // check; never surface provider/file details in an audit message.
         }
     }
+
+    private Task RecordProgressAsync(
+        SigningJob job,
+        string eventType,
+        string? details,
+        CancellationToken cancellationToken) =>
+        _progressSink?.RecordAsync(job.Id, eventType, details, cancellationToken)
+        ?? Task.CompletedTask;
 
     private async Task RecordSigningAuditAsync(
         SigningJob job,

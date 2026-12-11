@@ -1,9 +1,15 @@
 @using Microsoft.Extensions.Localization
+@using Microsoft.EntityFrameworkCore
+@using SealForge.Application.Dtos
 @using SealForge.Domain.Entities
 @using SealForge.Domain.Enums
 @using SealForge.Domain.ValueObjects
+@using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Services
 @using SealForge.Web.Ui
+@implements IDisposable
+@inject IServiceScopeFactory ScopeFactory
+@inject ILogger<SigningJobDetailsDialog> Logger
 @inject IDialogService DialogService
 @inject DisplayTimeZoneFormatter DisplayTimeZone
 @inject IStringLocalizer<SharedResource> Localizer
@@ -38,6 +44,7 @@
                     <DetailField Label="@Localizer["AdminJobs.Field.ErrorCode"]" Value="@DisplayValue(ErrorCode)" Code="true" />
                     <DetailField Label="@Localizer["Jobs.Detail.FailureReason"]" Value="@DisplayValue(Job.FailureReason)" Full="true" ValueClass="@GetFailureReasonValueClass()" />
                 </div>
+                <JobProgressPanel Progress="Progress" />
             </MudTabPanel>
 
             <MudTabPanel Text="@Localizer["AdminJobs.Tab.Diagnostics"]">
@@ -162,8 +169,67 @@
     [Parameter]
     public EventCallback<SigningJobAction> OnAction { get; set; }
 
+    [Parameter]
+    public JobProgress? Progress { get; set; }
+
+    private readonly CancellationTokenSource _lifetime = new();
+    private Task? _refreshTask;
     private SigningJobAction? _confirmation;
     private bool _submitted;
+
+    protected override Task OnInitializedAsync()
+    {
+        _refreshTask = RefreshLoopAsync(_lifetime.Token);
+        return Task.CompletedTask;
+    }
+
+    private async Task RefreshLoopAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                try
+                {
+                    using var scope = ScopeFactory.CreateScope();
+                    var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+                    var refreshed = await db.SigningJobs.AsNoTracking()
+                        .SingleOrDefaultAsync(item => item.Id == Job.Id, cancellationToken);
+                    if (refreshed is null)
+                        return;
+                    var events = await db.JobEvents.AsNoTracking()
+                        .Where(item => item.SigningJobId == refreshed.Id)
+                        .OrderBy(item => item.OccurredAt)
+                        .ThenBy(item => item.Id)
+                        .ToListAsync(cancellationToken);
+                    if (cancellationToken.IsCancellationRequested)
+                        return;
+                    Job = refreshed;
+                    JobEvents = events;
+                    Progress = JobProgressBuilder.Build(refreshed, events);
+                    await InvokeAsync(StateHasChanged);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogDebug(ex, "Could not refresh admin job details {JobId}.", Job.Id);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
 
     private async Task ShowAuditDataAsync(string data)
     {

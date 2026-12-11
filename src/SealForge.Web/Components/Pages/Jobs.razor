@@ -460,6 +460,7 @@ else
                                      Full="true" />
                     }
                 </div>
+                <JobProgressPanel Progress="_jobProgress" />
                 @if (_jobIsClientJob && string.Equals(_jobStatus.Status, nameof(SigningJobStatus.ReadyForDownload), StringComparison.Ordinal))
                 {
                     <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
@@ -519,13 +520,14 @@ else
 
 @code {
     private const long StorageOverheadBytes = 64L * 1024 * 1024;
-    private static readonly TimeSpan StatusPollInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan StatusPollInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan UploadProgressRenderInterval = TimeSpan.FromMilliseconds(150);
 
     private readonly CancellationTokenSource _lifetimeCts = new();
     private MudForm? _form;
     private readonly List<QueuedUpload> _uploadQueue = [];
     private SigningJobStatusResponse? _jobStatus;
+    private JobProgress? _jobProgress;
     private string? _message;
     private string? _downloadError;
     private Severity _messageSeverity = Severity.Info;
@@ -1768,6 +1770,21 @@ else
         if (version != _detailsLoadVersion)
             return false;
         _jobStatus = job is null ? null : SigningJobStatusResponse.FromJob(job);
+        if (job is null)
+        {
+            _jobProgress = null;
+        }
+        else
+        {
+            var events = await db.JobEvents.AsNoTracking()
+                .Where(item => item.SigningJobId == job.Id)
+                .OrderBy(item => item.OccurredAt)
+                .ThenBy(item => item.Id)
+                .ToListAsync(cancellationToken);
+            if (version != _detailsLoadVersion)
+                return false;
+            _jobProgress = JobProgressBuilder.Build(job, events);
+        }
         _showResultDialog = job is not null;
         _canCancelJob = job?.CanCancel == true;
         _jobIsClientJob = job?.ApiClientId is not null;

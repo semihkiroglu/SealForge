@@ -4254,4 +4254,58 @@
   <data name="ApiDocs.InnerModeNote" xml:space="preserve">
     <value>Extension mode preserves signed files. Exact mode fails if a selected file already has a signature.</value>
   </data>
+  <data name="Jobs.Progress.Title" xml:space="preserve">
+    <value>Live progress</value>
+  </data>
+  <data name="Jobs.Progress.Count" xml:space="preserve">
+    <value>{0} of {1} files verified</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Queued" xml:space="preserve">
+    <value>Job queued</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Waiting" xml:space="preserve">
+    <value>Job waiting</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Processing" xml:space="preserve">
+    <value>Job processing</value>
+  </data>
+  <data name="Jobs.Progress.Stage.InnerSigning" xml:space="preserve">
+    <value>Signing package files</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Signing" xml:space="preserve">
+    <value>Signing artifact</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Timestamping" xml:space="preserve">
+    <value>Timestamping artifact</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Verifying" xml:space="preserve">
+    <value>Verifying artifact</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Completed" xml:space="preserve">
+    <value>Job completed</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Failed" xml:space="preserve">
+    <value>Job failed</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Blocked" xml:space="preserve">
+    <value>Job blocked by token state</value>
+  </data>
+  <data name="Jobs.Progress.Stage.Cancelled" xml:space="preserve">
+    <value>Job cancelled</value>
+  </data>
+  <data name="Jobs.Progress.File.Pending" xml:space="preserve">
+    <value>File pending</value>
+  </data>
+  <data name="Jobs.Progress.File.Signing" xml:space="preserve">
+    <value>Signing file</value>
+  </data>
+  <data name="Jobs.Progress.File.Signed" xml:space="preserve">
+    <value>File signed</value>
+  </data>
+  <data name="Jobs.Progress.File.Verified" xml:space="preserve">
+    <value>File verified</value>
+  </data>
+  <data name="Jobs.Progress.File.Failed" xml:space="preserve">
+    <value>File failed</value>
+  </data>
 </root>

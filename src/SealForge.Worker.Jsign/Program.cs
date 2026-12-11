@@ -105,7 +105,8 @@ builder.Services.AddTransient(serviceProvider => new SigningJobProcessor(
     new NupkgInnerSigningPreflight(),
     NupkgInnerSigningLimits.Default,
     nupkgWorkspacePath,
-    runtimeConfiguration: serviceProvider.GetService<IRuntimeConfigurationService>()));
+    runtimeConfiguration: serviceProvider.GetService<IRuntimeConfigurationService>(),
+    progressSink: serviceProvider.GetService<IJobProgressSink>()));
 
 // ── Scanners ─────────────────────────────────────────────────
 builder.Services.AddSingleton<IArtifactScanner, NoOpScanner>();
@@ -166,6 +167,8 @@ builder.Services.AddHttpClient("TimestampProbe", client =>
     client.Timeout = TimeSpan.FromSeconds(5);
     client.DefaultRequestHeaders.UserAgent.ParseAdd("SealForge-Worker-HealthProbe/1.0");
 });
+
+builder.Services.AddSingleton<IJobProgressSink, JobProgressSink>();
 
 builder.Services.AddSingleton<HardwareTokenStatusProbe>();
 builder.Services.AddSingleton<IPkcs11TokenSlotChildProcess, IsolatedPkcs11TokenSlotChildProcess>();

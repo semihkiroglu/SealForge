@@ -2970,3 +2970,40 @@ a:hover {
 .sf-param-table--nupkg td {
     overflow-wrap: anywhere;
 }
+
+/* Live job progress inside user/admin detail modals. */
+.sf-job-progress__files {
+    max-height: 18rem;
+    overflow-y: auto;
+    border-top: 1px solid var(--mud-palette-lines-default);
+}
+
+.sf-job-progress__file {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.35rem 0;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+    min-width: 0;
+}
+
+.sf-job-progress__file:last-child {
+    border-bottom: none;
+}
+
+.sf-job-progress__file code {
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+.sf-job-progress__state {
+    flex: 0 0 auto;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--mud-palette-text-secondary);
+}
+
+.sf-job-progress__state--ok { color: var(--mud-palette-success); }
+.sf-job-progress__state--error { color: var(--mud-palette-error); }
+.sf-job-progress__state--active { color: var(--mud-palette-primary); }
