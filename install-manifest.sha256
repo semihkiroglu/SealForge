@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-366ff15fe4da080f05f54139c8487fd7d1abac1ef2e11d2b4ffcc884fb4904a5  0640  a  sealforge-v1.0.0.tar.gz
+ad6f893c36b2f006574ebb6fceef7c16249b6f9cfe9685d26ac5b148d938b5d8  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -52,7 +52,7 @@ f9a0e97758a95cdde1f1e3262fdd7c8c3ce4386274e1330b94e8dac49eccce4b  0640  f  deplo
 2da546a2a1c7b137354efb7f37f78976a9167b375cbb6806d68154fbe2678164  0640  f  docker-compose.usb.yml
 152adbb30ea53067d06c31e7fde00bfeade095decb383f0650b36bf5f3a863a3  0640  f  docker-compose.yml
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs
-ed340d6d27aea4ffa3af28bd79074070e6786a4d1934a2b2e10672a8ea1be213  0640  f  docs/README.md
+4f297f33748572dac21812a9022f530d016a96de221c78f395a73c16ab17fc1a  0640  f  docs/README.md
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs/developer
 9e6984dcc5dd52ca45d206464d2822492ea826b2bf33c13c53967c97fbe7b687  0640  f  docs/developer/api.md
 713aa732e272eee705051b78d1c49813e434f7dbd7c532346ee062445a96c022  0640  f  docs/developer/architecture.md
@@ -66,7 +66,6 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs/
 144ec1fd86b941b4de914e6d7d3b99ec73fefc93ea7f30258d6387776338118d  0640  f  docs/operator/operations.md
 3e593c719cfa5292d93eb572635979706bb7b7d05abb3e0fde0b54b8e94c0df7  0640  f  docs/operator/physical-token-smoke-test.md
 64ef063e931eca09b44dbe56ae7d093e664660c32f5a04c54a6dc1c9d146f999  0640  f  docs/operator/pin-protection.md
-2eaea4c4bc6d358e950fe3b686075bfb14814e060c713729d844ef351c694149  0640  f  docs/operator/repository-migration.md
 fca31dbf82237709869ca0514d6f86e0f4f0459606fecf53dd2a3a072ea37505  0640  f  docs/operator/trust-store.md
 149a68f717b9287ddaca4fc78da2db7501861d018b5c3b652c970bc0b3882eed  0640  f  docs/operator/tui-installer.md
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  scripts
