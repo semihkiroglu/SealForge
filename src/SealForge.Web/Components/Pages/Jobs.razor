@@ -3,6 +3,7 @@
 @using Microsoft.AspNetCore.Http
 @using Microsoft.EntityFrameworkCore
 @using Microsoft.Extensions.DependencyInjection
+@using SealForge.Application
 @using SealForge.Application.Dtos
 @using SealForge.Application.Interfaces
 @using SealForge.Application.Services
@@ -34,6 +35,7 @@
 @inject SigningJobActions JobActions
 @inject NupkgInnerLimitPolicyEvaluator NupkgLimitPolicy
 @inject NupkgInnerSigningPreflight NupkgPreflight
+@inject IRuntimeConfigurationService RuntimeConfiguration
 @inject NavigationManager Navigation
 @inject IStringLocalizer<SharedResource> Localizer
 @inject SigningJobStatusText JobStatusText
@@ -1050,14 +1052,17 @@ else
                 {
                     var packagePath = await ArtifactStorage.PrepareForProcessingAsync(
                         job.InputArtifactReference!, cancellationToken);
+                    var runtime = await RuntimeConfiguration.RefreshAsync(cancellationToken);
+                    var limits = RuntimeConfigurationDefaults.CreateNupkgInnerLimits(runtime);
                     var inspection = await NupkgPreflight.InspectCandidatesAsync(
-                        packagePath, cancellationToken: cancellationToken);
+                        packagePath, limits, cancellationToken);
                     if (!inspection.Success)
                     {
                         item.InspectionError = inspection.Message ??
                             Localizer["Jobs.NewJob.InnerInspectFailed"].Value;
-                        item.FatalInspectionError =
-                            inspection.Error == NupkgInnerSigningError.PackageAlreadySigned;
+                        item.FatalInspectionError = inspection.Error is
+                            NupkgInnerSigningError.PackageAlreadySigned or
+                            NupkgInnerSigningError.InvalidArchive;
                     }
                     else
                     {
