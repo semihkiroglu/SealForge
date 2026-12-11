@@ -599,7 +599,7 @@ public sealed class UserJobsUiTests
     }
 
     [Fact]
-    public async Task JobsPage_NupkgShowsInnerFileChoice_DefaultsToPackageOnlyAndSelectAllMarksBoth()
+    public async Task JobsPage_NupkgWizard_InspectsAndSelectsUnsignedInnerFiles()
     {
         await using var context = CreateContext(false, out var options);
         using (var db = new SealForgeDbContext(options))
@@ -623,30 +623,118 @@ public sealed class UserJobsUiTests
             });
         }
 
-        var cut = context.Render<JobsPage>();
-        await cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "New")
-            .ClickAsync(new MouseEventArgs());
-        var permissionSelect = cut.FindComponents<MudSelect<Guid?>>()
-            .Single(select => select.Instance.Label == "Signing Permission");
-        using (var db = new SealForgeDbContext(options))
-            await cut.InvokeAsync(() => permissionSelect.Instance.ValueChanged.InvokeAsync((Guid?)db.SigningAssignments.Single().Id));
+        var root = Directory.CreateTempSubdirectory("ui-nupkg-wizard-");
+        try
+        {
+            var package = NupkgFixture.WritePackage(root.FullName,
+                ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)),
+                ("tools/wix.exe", NupkgFixture.PortableExecutable(withSignature: true)));
+            var storage = (UiArtifactStorage)context.Services.GetRequiredService<IArtifactStorage>();
+            storage.ProcessingPathOverride = package;
 
-        var upload = cut.FindComponent<MudFileUpload<IReadOnlyList<IBrowserFile>>>();
-        await cut.InvokeAsync(() => upload.Instance.FilesChanged.InvokeAsync(
-            new IBrowserFile[] { new BrowserFile { Name = "wix-setup.nupkg", Size = 4096 } }));
+            var cut = context.Render<JobsPage>();
+            await cut.FindAll("button")
+                .Single(button => button.TextContent.Trim() == "New")
+                .ClickAsync(new MouseEventArgs());
+            var permissionSelect = cut.FindComponents<MudSelect<Guid?>>()
+                .Single(select => select.Instance.Label == "Signing Permission");
+            using (var db = new SealForgeDbContext(options))
+                await cut.InvokeAsync(() => permissionSelect.Instance.ValueChanged.InvokeAsync((Guid?)db.SigningAssignments.Single().Id));
 
-        var dialog = cut.Find("[role='dialog'][aria-label='New Job']");
-        Assert.Contains("Files inside the package", dialog.TextContent);
-        Assert.Contains("Package only", dialog.TextContent);
+            var upload = cut.FindComponent<MudFileUpload<IReadOnlyList<IBrowserFile>>>();
+            await cut.InvokeAsync(() => upload.Instance.FilesChanged.InvokeAsync(
+                new IBrowserFile[] { new BrowserFile { Name = "wix-setup.nupkg", Size = 4096 } }));
 
-        await cut.Find("[role='dialog'][aria-label='New Job']")
-            .QuerySelectorAll("button").Single(button => button.TextContent.Trim() == "Select all supported")
-            .ClickAsync(new MouseEventArgs());
+            var dialog = cut.Find("[role='dialog'][aria-label='New Job']");
+            Assert.Contains("Setup", dialog.TextContent);
+            Assert.Contains("Package files", dialog.TextContent);
+            Assert.Contains("Next", dialog.TextContent);
 
-        dialog = cut.Find("[role='dialog'][aria-label='New Job']");
-        Assert.Contains("Package and the selected inner files", dialog.TextContent);
-        Assert.Equal(2, dialog.QuerySelectorAll("input[type='checkbox']").Length);
+            await cut.InvokeAsync(() => dialog.QuerySelectorAll("button")
+                .Single(button => button.TextContent.Trim() == "Next")
+                .ClickAsync(new MouseEventArgs()));
+
+            cut.WaitForAssertion(() =>
+            {
+                var stepTwo = cut.Find("[role='dialog'][aria-label='New Job']");
+                Assert.Contains("lib/A.dll", stepTwo.TextContent);
+                Assert.Contains("tools/wix.exe", stepTwo.TextContent);
+                Assert.Contains("Already signed", stepTwo.TextContent);
+            });
+
+            dialog = cut.Find("[role='dialog'][aria-label='New Job']");
+            Assert.Equal(2, dialog.QuerySelectorAll(".sf-nupkg-wizard-candidate").Length);
+            var unsigned = dialog.QuerySelectorAll(".sf-nupkg-wizard-candidate")
+                .Single(item => item.TextContent.Contains("lib/A.dll", StringComparison.Ordinal));
+            var signed = dialog.QuerySelectorAll(".sf-nupkg-wizard-candidate")
+                .Single(item => item.TextContent.Contains("tools/wix.exe", StringComparison.Ordinal));
+            Assert.False(unsigned.QuerySelector("input[type='checkbox']")!.HasAttribute("disabled"));
+            Assert.True(signed.QuerySelector("input[type='checkbox']")!.HasAttribute("disabled"));
+
+            using (var dbCheck = new SealForgeDbContext(options))
+                Assert.Empty(dbCheck.SigningJobs);
+
+            await cut.InvokeAsync(() => dialog.QuerySelectorAll("button")
+                .Single(button => button.TextContent.Trim() == "Sign")
+                .ClickAsync(new MouseEventArgs()));
+            cut.WaitForAssertion(() =>
+                Assert.Empty(cut.FindAll("[role='dialog'][aria-label='New Job']")));
+
+            using var committed = new SealForgeDbContext(options);
+            var job = committed.SigningJobs.Single();
+            Assert.Equal(SigningJobStatus.Queued, job.Status);
+            Assert.Equal(["lib/A.dll"], job.NupkgInnerEntries);
+        }
+        finally
+        {
+            Directory.Delete(root.FullName, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task JobsPage_NupkgWizard_CancelDeletesPreparedInput()
+    {
+        await using var context = CreateContext(false, out var options);
+        var seed = SeedSigningPermission(context, options, 46);
+        var root = Directory.CreateTempSubdirectory("ui-nupkg-cancel-");
+        try
+        {
+            var package = NupkgFixture.WritePackage(root.FullName,
+                ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)));
+            var storage = (UiArtifactStorage)context.Services.GetRequiredService<IArtifactStorage>();
+            storage.ProcessingPathOverride = package;
+
+            var cut = context.Render<JobsPage>();
+            await cut.FindAll("button")
+                .Single(button => button.TextContent.Trim() == "New")
+                .ClickAsync(new MouseEventArgs());
+            var permissionSelect = cut.FindComponents<MudSelect<Guid?>>()
+                .Single(select => select.Instance.Label == "Signing Permission");
+            await cut.InvokeAsync(() => permissionSelect.Instance.SelectOption((Guid?)seed.PermissionId));
+            var upload = cut.FindComponent<MudFileUpload<IReadOnlyList<IBrowserFile>>>();
+            await cut.InvokeAsync(() => upload.Instance.FilesChanged.InvokeAsync(
+                new IBrowserFile[] { new BrowserFile { Name = "wix-setup.nupkg", Size = 4096 } }));
+
+            var dialog = cut.Find("[role='dialog'][aria-label='New Job']");
+            await cut.InvokeAsync(() => dialog.QuerySelectorAll("button")
+                .Single(button => button.TextContent.Trim() == "Next")
+                .ClickAsync(new MouseEventArgs()));
+            cut.WaitForAssertion(() => Assert.Contains("lib/A.dll",
+                cut.Find("[role='dialog'][aria-label='New Job']").TextContent));
+
+            await cut.InvokeAsync(() => cut.Find("[role='dialog'][aria-label='New Job']")
+                .QuerySelectorAll("button").Single(button => button.TextContent.Trim() == "Cancel")
+                .ClickAsync(new MouseEventArgs()));
+
+            cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label='New Job']")));
+            Assert.Contains("artifact-reference", storage.DeletedArtifactReferences);
+            using var db = new SealForgeDbContext(options);
+            Assert.Empty(db.SigningJobs);
+        }
+        finally
+        {
+            Directory.Delete(root.FullName, recursive: true);
+        }
     }
 
     [Fact]

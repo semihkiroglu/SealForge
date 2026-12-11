@@ -31,7 +31,7 @@
                     <DetailField Label="@Localizer["Common.File"]" Value="@Job.FileName" Full="true" />
                     <DetailField Label="@Localizer["Jobs.Column.Owner"]" Value="@Owner" />
                     <DetailField Label="@Localizer["Jobs.Detail.ArtifactType"]" Value="@Job.ArtifactType.ToString()" />
-                    <DetailField Label="@Localizer["Jobs.Detail.InnerFiles"]" Value="@FormatInnerExtensions(Job.NupkgInnerArtifactTypes)" />
+                    <DetailField Label="@Localizer["Jobs.Detail.InnerFiles"]" Value="@FormatInnerSelection(Job.NupkgInnerArtifactTypes, Job.NupkgInnerEntries)" />
                     <DetailField Label="@Localizer["AdminJobs.Field.SigningPermissionId"]" Value="@(Job.SigningAssignmentId?.ToString() ?? "—")" Code="true" />
                     <DetailField Label="@Localizer["AdminJobs.Field.CertificateThumbprint"]" Value="@(Job.CertificateThumbprint ?? "—")" Code="true" />
                     <DetailField Label="@Localizer["Common.Status"]" Value="@JobStatusText.Of(Job.Status)" ValueClass="@GetStatusValueClass()" />
@@ -206,8 +206,13 @@
         _ => string.Empty
     };
 
-    private string FormatInnerExtensions(ArtifactType types)
+    private string FormatInnerSelection(
+        ArtifactType types,
+        IReadOnlyList<string> entries)
     {
+        if (entries.Count > 0)
+            return string.Join(", ", entries);
+
         var values = new List<string>(2);
         if ((types & ArtifactType.Exe) != 0) values.Add(".exe");
         if ((types & ArtifactType.Dll) != 0) values.Add(".dll");

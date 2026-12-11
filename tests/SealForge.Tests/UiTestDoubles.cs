@@ -254,6 +254,7 @@ internal sealed class UiArtifactStorage : IArtifactStorage
 {
     public List<string> DeletedArtifactReferences { get; } = [];
     public List<string> PreparedFilePaths { get; } = [];
+    public string? ProcessingPathOverride { get; set; }
 
     public Task<string> StoreAsync(string sourcePath, string category, CancellationToken cancellationToken = default)
         => Task.FromResult("artifact-reference");
@@ -266,6 +267,9 @@ internal sealed class UiArtifactStorage : IArtifactStorage
 
     public Task<string> PrepareForProcessingAsync(string artifactReference, CancellationToken cancellationToken = default)
     {
+        if (ProcessingPathOverride is { } overridePath)
+            return Task.FromResult(overridePath);
+
         var path = Path.GetTempFileName();
         PreparedFilePaths.Add(path);
         return Task.FromResult(path);

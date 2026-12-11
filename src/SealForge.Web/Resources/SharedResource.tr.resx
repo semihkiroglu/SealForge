@@ -4164,4 +4164,52 @@
   <data name="AdminLoginLimit.Kind.PasswordResetGenerate" xml:space="preserve">
     <value>Parola Sıfırlama · Kod oluşturma</value>
   </data>
+  <data name="Jobs.NewJob.WizardStepsAria" xml:space="preserve">
+    <value>Yeni imzalama işi adımları</value>
+  </data>
+  <data name="Jobs.NewJob.SetupStep" xml:space="preserve">
+    <value>Hazırlık</value>
+  </data>
+  <data name="Jobs.NewJob.InnerFilesStep" xml:space="preserve">
+    <value>Paket dosyaları</value>
+  </data>
+  <data name="Jobs.NewJob.InnerSelectedCount" xml:space="preserve">
+    <value>{0} seçili</value>
+  </data>
+  <data name="Jobs.NewJob.InnerInspectFailed" xml:space="preserve">
+    <value>Paket içeriği incelenemedi. İç dosya imzalama kullanılamıyor; paket yalnızca paket olarak imzalanacak.</value>
+  </data>
+  <data name="Jobs.NewJob.InnerPackageOnlyFallback" xml:space="preserve">
+    <value>Bu paket yalnızca paket olarak imzalanacak.</value>
+  </data>
+  <data name="Jobs.NewJob.InnerNoCandidates" xml:space="preserve">
+    <value>Hiç .exe veya .dll dosyası bulunamadı. Paket yalnızca paket olarak imzalanacak.</value>
+  </data>
+  <data name="Jobs.NewJob.InnerSelectAll" xml:space="preserve">
+    <value>Tüm imzasızları seç</value>
+  </data>
+  <data name="Jobs.NewJob.InnerSelectNone" xml:space="preserve">
+    <value>Seçimi temizle</value>
+  </data>
+  <data name="Jobs.NewJob.OtherFilesNote" xml:space="preserve">
+    <value>Diğer seçili dosyalar olduğu gibi imzalanacak.</value>
+  </data>
+  <data name="Jobs.NewJob.InnerStatus.Signable" xml:space="preserve">
+    <value>İmzalanacak</value>
+  </data>
+  <data name="Jobs.NewJob.InnerStatus.AlreadySigned" xml:space="preserve">
+    <value>Zaten imzalı — korunacak</value>
+  </data>
+  <data name="Jobs.NewJob.InnerStatus.InvalidPe" xml:space="preserve">
+    <value>Windows çalıştırılabilir dosyası değil — kullanılamaz</value>
+  </data>
+  <data name="Jobs.NewJob.InnerStatus.TooLarge" xml:space="preserve">
+    <value>İç dosya boyut sınırını aşıyor — kullanılamaz</value>
+  </data>
+  <data name="Jobs.NewJob.InnerPackageAlreadySigned" xml:space="preserve">
+    <value>Devam etmek için bu paketi kaldırın; paket zaten yazar imzalı.</value>
+  </data>
+  <data name="Jobs.NewJob.Prepared" xml:space="preserve">
+    <value>Hazır</value>
+  </data>
 </root>

@@ -33,6 +33,7 @@
 @inject IPagePollingTimerFactory PagePollingTimerFactory
 @inject SigningJobActions JobActions
 @inject NupkgInnerLimitPolicyEvaluator NupkgLimitPolicy
+@inject NupkgInnerSigningPreflight NupkgPreflight
 @inject NavigationManager Navigation
 @inject IStringLocalizer<SharedResource> Localizer
 @inject SigningJobStatusText JobStatusText
@@ -132,6 +133,99 @@ else
             </div>
 
             <div class="sf-modal__body">
+                @if (_requiresWizard)
+                {
+                    <div class="sf-nupkg-wizard-steps" role="list" aria-label="@Localizer["Jobs.NewJob.WizardStepsAria"]">
+                        <div role="listitem" class="sf-nupkg-wizard-step @(_wizardStep == 0 ? "sf-nupkg-wizard-step--active" : "")">
+                            <span class="sf-nupkg-wizard-step__number">1</span>
+                            <span>@Localizer["Jobs.NewJob.SetupStep"]</span>
+                        </div>
+                        <div role="listitem" class="sf-nupkg-wizard-step @(_wizardStep == 1 ? "sf-nupkg-wizard-step--active" : "")">
+                            <span class="sf-nupkg-wizard-step__number">2</span>
+                            <span>@Localizer["Jobs.NewJob.InnerFilesStep"]</span>
+                        </div>
+                    </div>
+                }
+
+                @if (IsWizardStepTwo)
+                {
+                    @foreach (var item in _preparedUploads.Where(item => item.Job.ArtifactType == ArtifactType.Nupkg))
+                    {
+                        <MudPaper Outlined="true" Class="pa-4 mb-4 sf-nupkg-wizard-package">
+                            <div class="d-flex align-center justify-space-between gap-2 mb-2">
+                                <MudText Typo="Typo.subtitle1">@item.Upload.File.Name</MudText>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                    @Localizer["Jobs.NewJob.InnerSelectedCount", item.SelectedEntries.Count]
+                                </MudText>
+                            </div>
+
+                            @if (!string.IsNullOrWhiteSpace(item.InspectionError))
+                            {
+                                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                                    @item.InspectionError
+                                </MudAlert>
+                                @if (item.FatalInspectionError)
+                                {
+                                    <MudText Typo="Typo.body2" Color="Color.Error">
+                                        @Localizer["Jobs.NewJob.InnerPackageAlreadySigned"]
+                                    </MudText>
+                                }
+                                else
+                                {
+                                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                                        @Localizer["Jobs.NewJob.InnerPackageOnlyFallback"]
+                                    </MudText>
+                                }
+                            }
+                            else if (item.Candidates.Count == 0)
+                            {
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                                    @Localizer["Jobs.NewJob.InnerNoCandidates"]
+                                </MudText>
+                            }
+                            else
+                            {
+                                <div class="d-flex flex-wrap align-center gap-2 mb-2">
+                                    <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary"
+                                               OnClick="@(() => SelectAllSignable(item))">
+                                        @Localizer["Jobs.NewJob.InnerSelectAll"]
+                                    </MudButton>
+                                    <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Default"
+                                               OnClick="@(() => SelectNoInner(item))">
+                                        @Localizer["Jobs.NewJob.InnerSelectNone"]
+                                    </MudButton>
+                                </div>
+                                <div class="sf-nupkg-wizard-candidates">
+                                    @foreach (var candidate in item.Candidates)
+                                    {
+                                        var signable = candidate.Status == NupkgInnerCandidateStatus.Signable;
+                                        <div @key="candidate.EntryName" class="sf-nupkg-wizard-candidate">
+                                            <MudCheckBox T="bool"
+                                                         Value="@item.SelectedEntries.Contains(candidate.EntryName)"
+                                                         ValueChanged="@(selected => ToggleInnerEntry(item, candidate.EntryName, selected))"
+                                                         Disabled="@(!signable)"
+                                                         Dense="true"
+                                                         Label="@candidate.EntryName" />
+                                            <div class="sf-nupkg-wizard-candidate__meta">
+                                                <span>@FormatBytes(candidate.Length)</span>
+                                                <span class="sf-nupkg-wizard-candidate__status">@InnerStatusText(candidate.Status)</span>
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </MudPaper>
+                    }
+
+                    @if (_preparedUploads.Any(item => item.Job.ArtifactType != ArtifactType.Nupkg))
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+                            @Localizer["Jobs.NewJob.OtherFilesNote"]
+                        </MudText>
+                    }
+                }
+                else
+                {
                 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                     @Localizer["Jobs.NewJob.SupportedFormats"]
                 </MudText>
@@ -143,7 +237,7 @@ else
                     }
                     else
                     {
-                        <MudSelect T="Guid?" @bind-Value="_assignmentId" Label="@Localizer["Jobs.NewJob.SigningPermission"]" Required="true" Variant="Variant.Outlined"
+                        <MudSelect T="Guid?" @bind-Value="_assignmentId" @bind-Value:after="OnAssignmentChanged" Label="@Localizer["Jobs.NewJob.SigningPermission"]" Required="true" Variant="Variant.Outlined"
                                    ToStringFunc="FormatSigningPermissionOption"
                                    Disabled="@IsBusy" Class="mb-4">
                             @foreach (var permission in _permissions)
@@ -205,17 +299,21 @@ else
                                                     </MudText>
                                                 }
                                             </div>
-                                            @if (upload.State == UploadState.Pending)
+                                            @if (upload.State is UploadState.Pending or UploadState.Prepared)
                                             {
                                                 <MudIconButton Icon="@Icons.Material.Filled.Close"
                                                                Size="Size.Small"
                                                                Disabled="@IsBusy"
-                                                               OnClick="@(() => RemovePendingUpload(upload))"
+                                                               OnClick="@(async () => await RemovePendingUpload(upload))"
                                                                aria-label="@Localizer["Jobs.NewJob.RemoveFile", upload.File.Name]" />
                                             }
                                             else if (upload.State is UploadState.Queued or UploadState.AwaitingApproval)
                                             {
                                                 <MudText Typo="Typo.body2" Color="Color.Success">@Localizer["Jobs.NewJob.Uploaded"]</MudText>
+                                            }
+                                            else if (upload.State == UploadState.Prepared)
+                                            {
+                                                <MudText Typo="Typo.body2" Color="Color.Primary">@Localizer["Jobs.NewJob.Prepared"]</MudText>
                                             }
                                         </div>
                                         @if (upload.State == UploadState.Pending && !string.IsNullOrWhiteSpace(upload.ValidationError))
@@ -243,27 +341,8 @@ else
                         </div>
                     }
 
-                    @if (_isNupkgSelected)
-                    {
-                        <MudPaper Class="pa-4 mt-4" Outlined="true">
-                            <MudText Typo="Typo.subtitle1">@Localizer["Jobs.NewJob.InnerFilesTitle"]</MudText>
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
-                                @Localizer["Jobs.NewJob.InnerFilesDescription"]
-                            </MudText>
-                            <MudCheckBox T="bool" @bind-Value="_signInnerExe" Disabled="@IsBusy" Label="@Localizer["Jobs.NewJob.InnerExe"]" Dense="true" />
-                            <MudCheckBox T="bool" @bind-Value="_signInnerDll" Disabled="@IsBusy" Label="@Localizer["Jobs.NewJob.InnerDll"]" Dense="true" />
-                            <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary"
-                                       Disabled="@IsBusy"
-                                       OnClick="@(() => { _signInnerExe = true; _signInnerDll = true; })">
-                                @Localizer["Jobs.NewJob.SelectAllSupported"]
-                            </MudButton>
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                @(InnerSelection == 0 ? Localizer["Jobs.NewJob.PackageOnly"] : Localizer["Jobs.NewJob.PackageAndInner"])
-                            </MudText>
-                        </MudPaper>
-                    }
-
                 </MudForm>
+                }
 
                 @* Upload and polling progress stay inside the modal while it is busy. *@
                 @if (!string.IsNullOrWhiteSpace(_message))
@@ -275,24 +354,68 @@ else
             </div>
 
             <div class="sf-modal__footer">
+                @if (IsWizardStepTwo)
+                {
+                    <div class="sf-modal__secondary-actions">
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Default"
+                                   OnClick="BackToSetup" Disabled="@IsBusy">
+                            @Localizer["Common.Back"]
+                        </MudButton>
+                    </div>
+                }
                 <div class="sf-modal__primary-actions">
-                <MudButton Variant="Variant.Text" Color="Color.Default"
-                           OnClick="HandleRequestDialogCancel">
-                    @(IsBusy ? Localizer["Jobs.NewJob.CancelUpload"] : Localizer["Common.Cancel"])
-                </MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                           OnClick="SubmitAsync"
-                           Disabled="@(!CanSubmit)">
-                    @if (IsBusy)
+                    <MudButton Variant="Variant.Text" Color="Color.Default"
+                               OnClick="HandleRequestDialogCancel">
+                        @(IsBusy ? Localizer["Jobs.NewJob.CancelUpload"] : Localizer["Common.Cancel"])
+                    </MudButton>
+                    @if (IsWizardStepTwo)
                     {
-                        <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
-                        <span>@Localizer["Jobs.NewJob.Submitting"]</span>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                   OnClick="CommitWizardAsync"
+                                   Disabled="@(!CanCommitWizard)">
+                            @if (IsBusy)
+                            {
+                                <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
+                                <span>@Localizer["Jobs.NewJob.Submitting"]</span>
+                            }
+                            else
+                            {
+                                <span>@Localizer["Jobs.NewJob.Sign"]</span>
+                            }
+                        </MudButton>
+                    }
+                    else if (_requiresWizard)
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                   OnClick="PrepareWizardAsync"
+                                   Disabled="@(!CanPrepareWizard)">
+                            @if (IsBusy)
+                            {
+                                <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
+                                <span>@Localizer["Jobs.NewJob.Submitting"]</span>
+                            }
+                            else
+                            {
+                                <span>@Localizer["Common.Next"]</span>
+                            }
+                        </MudButton>
                     }
                     else
                     {
-                        <span>@Localizer["Jobs.NewJob.Sign"]</span>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                   OnClick="SubmitAsync"
+                                   Disabled="@(!CanSubmit)">
+                            @if (IsBusy)
+                            {
+                                <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
+                                <span>@Localizer["Jobs.NewJob.Submitting"]</span>
+                            }
+                            else
+                            {
+                                <span>@Localizer["Jobs.NewJob.Sign"]</span>
+                            }
+                        </MudButton>
                     }
-                </MudButton>
                 </div>
             </div>
         </MudPaper>
@@ -319,7 +442,7 @@ else
                     <DetailField Label="@Localizer["Jobs.Column.Owner"]" Value="@_jobOwnerName" />
                     <DetailField Label="@Localizer["Jobs.Detail.OwnerType"]" Value="@_jobOwnerType" />
                     <DetailField Label="@Localizer["Jobs.Detail.ArtifactType"]" Value="@(_jobStatus.ArtifactType ?? "—")" />
-                    <DetailField Label="@Localizer["Jobs.Detail.InnerFiles"]" Value="@FormatInnerExtensions(_jobStatus.InnerExtensions)" />
+                    <DetailField Label="@Localizer["Jobs.Detail.InnerFiles"]" Value="@FormatInnerSelection(_jobStatus.InnerExtensions, _jobStatus.InnerEntries)" />
                     <DetailField Label="@Localizer["Common.Status"]"
                                  Value="@JobStatusText.Of(_jobStatus.Status)"
                                  ValueClass="@GetStatusValueClass(_jobStatus.Status)" />
@@ -455,18 +578,21 @@ else
         _searchText = string.Empty;
         _statusFilter = null;
     }
-    private bool _signInnerExe;
-    private bool _signInnerDll;
-    private bool _isNupkgSelected => _uploadQueue.Any(upload =>
-        (upload.State is UploadState.Pending or UploadState.Uploading) &&
+    private int _wizardStep;
+    private List<PreparedUpload> _preparedUploads = [];
+    private string? _preparedFingerprint;
+    private bool _requiresWizard => _uploadQueue.Any(upload =>
         Path.GetExtension(upload.File.Name).Equals(".nupkg", StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>Package-internal types the user wants signed; empty means package only.</summary>
-    private ArtifactType InnerSelection =>
-        (_signInnerExe ? ArtifactType.Exe : 0) | (_signInnerDll ? ArtifactType.Dll : 0);
+    private bool IsWizardStepTwo => _wizardStep == 1 && _preparedUploads.Count > 0;
 
     private bool CanSubmit => !IsBusy && _assignmentId.HasValue &&
         _uploadQueue.Any(upload => upload.State == UploadState.Pending);
+    private bool CanPrepareWizard => !IsBusy && _assignmentId.HasValue &&
+        _permissions.Count > 0 &&
+        (_preparedUploads.Count > 0 ||
+         _uploadQueue.Any(upload => upload.State == UploadState.Pending));
+    private bool CanCommitWizard => !IsBusy && _preparedUploads.Count > 0 &&
+        _preparedUploads.All(item => !item.FatalInspectionError);
 
     private string FormatSigningPermissionOption(Guid? permissionId)
     {
@@ -512,21 +638,24 @@ else
     {
         _assignmentId = null;
         _uploadQueue.Clear();
-        _signInnerExe = false;
-        _signInnerDll = false;
+        _wizardStep = 0;
+        _preparedUploads.Clear();
+        _preparedFingerprint = null;
         _message = null;
         _messageSeverity = Severity.Info;
         _showRequestDialog = true;
     }
 
-    private void CloseRequestDialog()
+    private async Task CloseRequestDialog()
     {
         // While an upload or status poll is in flight the modal stays open so the
         // running request is never silently discarded.
         if (IsBusy || !_showRequestDialog)
             return;
 
+        await InvalidatePreparedAsync();
         _showRequestDialog = false;
+        _wizardStep = 0;
         _uploadQueue.Clear();
         _message = null;
     }
@@ -632,11 +761,13 @@ else
         }
     }
 
-    private void OnFilesSelected(IReadOnlyList<IBrowserFile>? files)
+    private async Task OnFilesSelected(IReadOnlyList<IBrowserFile>? files)
     {
         if (files is null)
             return;
 
+        await InvalidatePreparedAsync();
+        _wizardStep = 0;
         foreach (var file in files)
         {
             var upload = new QueuedUpload(file);
@@ -652,14 +783,35 @@ else
         _messageSeverity = Severity.Info;
     }
 
-    private void RemovePendingUpload(QueuedUpload upload)
+    private async Task RemovePendingUpload(QueuedUpload upload)
     {
-        if (!IsBusy && upload.State == UploadState.Pending)
+        if (IsBusy)
+            return;
+        if (upload.State == UploadState.Prepared)
+            await InvalidatePreparedAsync();
+        if (upload.State is UploadState.Pending or UploadState.Failed)
             _uploadQueue.Remove(upload);
+    }
+
+    private void OnAssignmentChanged()
+    {
+        _ = OnAssignmentChangedAsync();
+    }
+
+    private async Task OnAssignmentChangedAsync()
+    {
+        await InvalidatePreparedAsync();
+        _wizardStep = 0;
+        await RefreshAsync();
     }
 
     private async Task SubmitAsync()
     {
+        if (_requiresWizard)
+        {
+            await PrepareWizardAsync();
+            return;
+        }
         if (!CanSubmit)
             return;
 
@@ -793,6 +945,347 @@ else
         }
     }
 
+    private string ComputePreparedFingerprint() =>
+        $"{_assignmentId?.ToString() ?? "-"}|" +
+        string.Join("|", _uploadQueue.Select(upload =>
+            $"{upload.Id}:{upload.File.Name}:{upload.File.Size}"));
+
+    /// <summary>
+    /// Deletes prepared but uncommitted uploads. A job row does not exist yet,
+    /// so the normal job-input retention path cannot see these files.
+    /// </summary>
+    private async Task InvalidatePreparedAsync()
+    {
+        if (_preparedUploads.Count == 0)
+            return;
+
+        var prepared = _preparedUploads;
+        _preparedUploads = [];
+        _preparedFingerprint = null;
+        _wizardStep = 0;
+        foreach (var item in prepared)
+        {
+            await DeleteInputSafeAsync(item.Job.InputArtifactReference);
+            if (item.Upload.State == UploadState.Prepared)
+            {
+                item.Upload.State = UploadState.Pending;
+                item.Upload.BytesRead = 0;
+            }
+        }
+    }
+
+    private async Task CleanupPreparedInputsAsync(IEnumerable<PreparedUpload> prepared)
+    {
+        foreach (var item in prepared)
+            await DeleteInputSafeAsync(item.Job.InputArtifactReference);
+    }
+
+    private static void ResetPreparedUploadStates(IEnumerable<PreparedUpload> prepared)
+    {
+        foreach (var item in prepared)
+        {
+            if (item.Upload.State == UploadState.Prepared)
+            {
+                item.Upload.State = UploadState.Pending;
+                item.Upload.BytesRead = 0;
+            }
+        }
+    }
+
+    private async Task PrepareWizardAsync()
+    {
+        if (!CanPrepareWizard)
+            return;
+
+        if (_preparedUploads.Count > 0)
+        {
+            if (_preparedFingerprint == ComputePreparedFingerprint())
+            {
+                _wizardStep = 1;
+                _message = null;
+                _messageSeverity = Severity.Info;
+                return;
+            }
+
+            await InvalidatePreparedAsync();
+        }
+
+        var assignmentId = _assignmentId!.Value;
+        using var uploadCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
+        _uploadCts = uploadCts;
+        _uploadCancelled = false;
+        var cancellationToken = uploadCts.Token;
+        var prepared = new List<PreparedUpload>();
+
+        IsBusy = true;
+        _message = Localizer["Jobs.Upload.Preparing"].Value;
+        _messageSeverity = Severity.Info;
+        await RefreshAsync();
+
+        try
+        {
+            while (true)
+            {
+                var upload = _uploadQueue.FirstOrDefault(item => item.State == UploadState.Pending);
+                if (upload is null)
+                    break;
+
+                if (!string.IsNullOrWhiteSpace(upload.ValidationError))
+                {
+                    FailUpload(upload, upload.ValidationError);
+                    throw new InvalidOperationException(upload.ValidationError);
+                }
+
+                upload.State = UploadState.Uploading;
+                upload.BytesRead = 0;
+                upload.LastProgressTimestamp = Stopwatch.GetTimestamp();
+                await RefreshAsync();
+
+                var job = await PrepareFileAsync(upload, assignmentId, cancellationToken);
+                if (job is null)
+                    throw new InvalidOperationException(upload.Error ?? Localizer["Jobs.Errors.Submission"].Value);
+
+                var item = new PreparedUpload(upload, job);
+                if (job.ArtifactType == ArtifactType.Nupkg)
+                {
+                    var packagePath = await ArtifactStorage.PrepareForProcessingAsync(
+                        job.InputArtifactReference!, cancellationToken);
+                    var inspection = await NupkgPreflight.InspectCandidatesAsync(
+                        packagePath, cancellationToken: cancellationToken);
+                    if (!inspection.Success)
+                    {
+                        item.InspectionError = inspection.Message ??
+                            Localizer["Jobs.NewJob.InnerInspectFailed"].Value;
+                        item.FatalInspectionError =
+                            inspection.Error == NupkgInnerSigningError.PackageAlreadySigned;
+                    }
+                    else
+                    {
+                        item.Candidates = inspection.Candidates;
+                        item.SelectedEntries = inspection.Candidates
+                            .Where(candidate => candidate.Status == NupkgInnerCandidateStatus.Signable)
+                            .Select(candidate => candidate.EntryName)
+                            .ToHashSet(StringComparer.Ordinal);
+                    }
+                }
+
+                prepared.Add(item);
+                await RefreshAsync();
+            }
+
+            if (prepared.Count == 0)
+                throw new InvalidOperationException(Localizer["Jobs.Upload.NoFiles"].Value);
+
+            _preparedUploads = prepared;
+            _preparedFingerprint = ComputePreparedFingerprint();
+            _wizardStep = 1;
+            _message = null;
+            _messageSeverity = Severity.Info;
+        }
+        catch (OperationCanceledException) when (
+            cancellationToken.IsCancellationRequested && !_lifetimeCts.IsCancellationRequested)
+        {
+            _uploadCancelled = true;
+            await CleanupPreparedInputsAsync(prepared);
+            ResetPreparedUploadStates(prepared);
+            _message = Localizer["Jobs.Upload.Cancelled"].Value;
+            _messageSeverity = Severity.Warning;
+        }
+        catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested)
+        {
+            await CleanupPreparedInputsAsync(prepared);
+        }
+        catch (Exception ex)
+        {
+            await CleanupPreparedInputsAsync(prepared);
+            ResetPreparedUploadStates(prepared);
+            Logger.LogWarning(ex, "Could not prepare the NuGet package wizard.");
+            _message = ex.Message;
+            _messageSeverity = Severity.Error;
+        }
+        finally
+        {
+            IsBusy = false;
+            if (ReferenceEquals(_uploadCts, uploadCts))
+                _uploadCts = null;
+            await RefreshAsync();
+        }
+    }
+
+    private async Task CommitWizardAsync()
+    {
+        if (!CanCommitWizard)
+            return;
+
+        var prepared = _preparedUploads;
+        var committed = false;
+        using var commitCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
+        _uploadCts = commitCts;
+        var cancellationToken = commitCts.Token;
+
+        IsBusy = true;
+        _message = Localizer["Jobs.Upload.Preparing"].Value;
+        _messageSeverity = Severity.Info;
+        await RefreshAsync();
+
+        try
+        {
+            var userId = await GetCurrentUserIdAsync();
+            if (!userId.HasValue)
+                throw new InvalidOperationException(Localizer["Jobs.Errors.Identity"].Value);
+
+            var guard = await SessionGuard.AuthorizeAsync(
+                "SigningJobSubmit", requireAdmin: false, requireMfaFresh: false, cancellationToken);
+            if (!guard.IsAuthorized)
+                throw new InvalidOperationException(Localizer["Jobs.Errors.Permission"].Value);
+
+            foreach (var item in prepared)
+            {
+                var assignmentId = item.Job.SigningAssignmentId ??
+                    throw new InvalidOperationException(Localizer["Jobs.Errors.Permission"].Value);
+                var permission = await SigningPermissions.AuthorizeAsync(
+                    assignmentId, userId, null, cancellationToken);
+                if (!permission.IsAuthorized ||
+                    item.Job.PermissionRevision != permission.Assignment!.Revision)
+                {
+                    throw new InvalidOperationException(Localizer["Jobs.Errors.PermissionChanged"].Value);
+                }
+
+                if (item.Job.ArtifactType == ArtifactType.Nupkg &&
+                    item.SelectedEntries.Count > 0)
+                {
+                    item.Job.SelectNupkgInnerEntries(
+                        item.Candidates
+                            .Where(candidate => item.SelectedEntries.Contains(candidate.EntryName))
+                            .Select(candidate => candidate.EntryName)
+                            .ToArray());
+                }
+
+                if (item.Job.HasNupkgInnerSelection)
+                {
+                    var packagePath = await ArtifactStorage.PrepareForProcessingAsync(
+                        item.Job.InputArtifactReference!, cancellationToken);
+                    var limit = await NupkgLimitPolicy.EvaluateAsync(
+                        packagePath,
+                        item.Job.NupkgInnerArtifactTypes,
+                        item.Upload.InnerLimitPolicy ?? NupkgInnerLimitPolicy.Reject,
+                        cancellationToken,
+                        item.Job.NupkgInnerEntries);
+                    if (limit.Error is not null)
+                        throw new InvalidOperationException(limit.Error);
+                    if (limit.AllowHardMaximums)
+                        item.Job.AuthorizeNupkgInnerLimitOverride(limit.RequireAdminApproval);
+                }
+            }
+
+            foreach (var item in prepared)
+                item.Job.Enqueue();
+            Db.SigningJobs.AddRange(prepared.Select(item => item.Job));
+            await Db.SaveChangesAsync(cancellationToken);
+            committed = true;
+
+            foreach (var item in prepared)
+            {
+                item.Upload.State = item.Job.Status == SigningJobStatus.PendingApproval
+                    ? UploadState.AwaitingApproval
+                    : UploadState.Queued;
+                await RecordAccessSafeAsync(
+                    AuditOutcomes.Success, StatusCodes.Status201Created, userId,
+                    jobId: item.Job.Id, fileName: item.Job.FileName);
+            }
+
+            _preparedUploads = [];
+            _preparedFingerprint = null;
+            _wizardStep = 0;
+            _showRequestDialog = false;
+            _uploadQueue.Clear();
+            _message = Localizer[prepared.Count == 1
+                ? "Jobs.Summary.SigningOne"
+                : "Jobs.Summary.SigningMany", prepared.Count].Value + ".";
+            _messageSeverity = Severity.Success;
+            await LoadJobsAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (
+            cancellationToken.IsCancellationRequested && !_lifetimeCts.IsCancellationRequested)
+        {
+            _uploadCancelled = true;
+            if (!committed)
+            {
+                await CleanupPreparedInputsAsync(prepared);
+                ResetPreparedUploadStates(prepared);
+                _preparedUploads = [];
+                _preparedFingerprint = null;
+                _wizardStep = 0;
+            }
+            _message = Localizer["Jobs.Upload.Cancelled"].Value;
+            _messageSeverity = Severity.Warning;
+        }
+        catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested)
+        {
+            if (!committed)
+                await CleanupPreparedInputsAsync(prepared);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not commit the NuGet package wizard.");
+            if (!committed)
+            {
+                foreach (var item in prepared)
+                    Db.Entry(item.Job).State = EntityState.Detached;
+                await CleanupPreparedInputsAsync(prepared);
+                ResetPreparedUploadStates(prepared);
+                _preparedUploads = [];
+                _preparedFingerprint = null;
+                _wizardStep = 0;
+            }
+            _message = ex is InvalidOperationException
+                ? ex.Message
+                : Localizer["Jobs.Errors.Submission"].Value;
+            _messageSeverity = Severity.Error;
+        }
+        finally
+        {
+            IsBusy = false;
+            if (ReferenceEquals(_uploadCts, commitCts))
+                _uploadCts = null;
+            await RefreshAsync();
+        }
+    }
+
+    private void SelectAllSignable(PreparedUpload item)
+    {
+        item.SelectedEntries = item.Candidates
+            .Where(candidate => candidate.Status == NupkgInnerCandidateStatus.Signable)
+            .Select(candidate => candidate.EntryName)
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
+    private static void SelectNoInner(PreparedUpload item) =>
+        item.SelectedEntries.Clear();
+
+    private static void ToggleInnerEntry(
+        PreparedUpload item, string entryName, bool selected)
+    {
+        if (selected)
+            item.SelectedEntries.Add(entryName);
+        else
+            item.SelectedEntries.Remove(entryName);
+    }
+
+    private string InnerStatusText(NupkgInnerCandidateStatus status) => status switch
+    {
+        NupkgInnerCandidateStatus.Signable => Localizer["Jobs.NewJob.InnerStatus.Signable"].Value,
+        NupkgInnerCandidateStatus.AlreadySigned => Localizer["Jobs.NewJob.InnerStatus.AlreadySigned"].Value,
+        NupkgInnerCandidateStatus.InvalidPe => Localizer["Jobs.NewJob.InnerStatus.InvalidPe"].Value,
+        _ => Localizer["Jobs.NewJob.InnerStatus.TooLarge"].Value
+    };
+
+    private void BackToSetup()
+    {
+        if (!IsBusy)
+            _wizardStep = 0;
+    }
+
     private void CancelUpload()
     {
         if (!IsBusy)
@@ -808,7 +1301,7 @@ else
         }
     }
 
-    private void HandleRequestDialogCancel()
+    private async Task HandleRequestDialogCancel()
     {
         if (IsBusy)
         {
@@ -816,7 +1309,7 @@ else
             return;
         }
 
-        CloseRequestDialog();
+        await CloseRequestDialog();
     }
 
     /// <summary>
@@ -837,9 +1330,22 @@ else
         Guid assignmentId,
         CancellationToken cancellationToken)
     {
+        var job = await PrepareFileAsync(upload, assignmentId, cancellationToken);
+        return job is not null &&
+               await CommitPreparedAsync(upload, job, cancellationToken);
+    }
+
+    /// <summary>
+    /// Uploads and validates one artifact without creating or queuing a job.
+    /// The caller owns the returned job's input artifact until commit or cleanup.
+    /// </summary>
+    private async Task<SigningJob?> PrepareFileAsync(
+        QueuedUpload upload,
+        Guid assignmentId,
+        CancellationToken cancellationToken)
+    {
         string? inputArtifactReference = null;
         Guid? userId = null;
-        SigningJob? pendingJob = null;
         var fileName = NormalizeFileName(upload.File.Name);
 
         try
@@ -854,7 +1360,7 @@ else
                     userId,
                     reason: "Signing user identity unavailable",
                     fileName: fileName);
-                return false;
+                return null;
             }
 
             var guard = await SessionGuard.AuthorizeAsync(
@@ -876,7 +1382,7 @@ else
                     userId,
                     reason: "Signing permission denied",
                     fileName: fileName);
-                return false;
+                return null;
             }
 
             var requiredCapacity = checked((upload.File.Size * 2) + StorageOverheadBytes);
@@ -890,7 +1396,7 @@ else
                     userId,
                     reason: "Insufficient storage capacity",
                     fileName: fileName);
-                return false;
+                return null;
             }
 
             await using (var uploadStream = upload.File.OpenReadStream(
@@ -927,7 +1433,7 @@ else
                     userId,
                     reason: detection.ErrorKind.ToString(),
                     fileName: fileName);
-                return false;
+                return null;
             }
 
             var currentPermission = await SigningPermissions.AuthorizeAsync(
@@ -953,7 +1459,7 @@ else
                     userId,
                     reason: "Signing permission changed during upload",
                     fileName: fileName);
-                return false;
+                return null;
             }
 
             var job = new SigningJob(
@@ -964,74 +1470,19 @@ else
                 currentPermission.Certificate!,
                 currentPermission.Certificate!.RegisteredToken);
             job.SetInputArtifactReference(inputArtifactReference);
-            var innerSelection = detection.DetectedType == ArtifactType.Nupkg ? InnerSelection : 0;
-            if (innerSelection != 0)
-                job.SelectNupkgInnerArtifacts(innerSelection);
-
-            if (job.NupkgInnerArtifactTypes != 0)
-            {
-                var packagePath = await ArtifactStorage.PrepareForProcessingAsync(
-                    inputArtifactReference,
-                    cancellationToken);
-                var limitDecision = await NupkgLimitPolicy.EvaluateAsync(
-                    packagePath,
-                    job.NupkgInnerArtifactTypes,
-                    currentPermission.Assignment!.NupkgInnerLimitPolicy,
-                    cancellationToken);
-                if (limitDecision.Error is not null)
-                {
-                    await DeleteInputSafeAsync(inputArtifactReference);
-                    inputArtifactReference = null;
-                    FailUpload(upload, limitDecision.Error);
-                    await RecordAccessSafeAsync(
-                        AuditOutcomes.Failure,
-                        StatusCodes.Status400BadRequest,
-                        userId,
-                        reason: "NUPKG inner-signing limit exceeded",
-                        fileName: fileName);
-                    return false;
-                }
-
-                if (limitDecision.AllowHardMaximums)
-                    job.AuthorizeNupkgInnerLimitOverride(limitDecision.RequireAdminApproval);
-            }
-
-            job.Enqueue();
-
-            pendingJob = job;
-            Db.SigningJobs.Add(job);
-            await Db.SaveChangesAsync(cancellationToken);
             inputArtifactReference = null;
-            pendingJob = null;
-            upload.State = job.Status == SigningJobStatus.PendingApproval ? UploadState.AwaitingApproval : UploadState.Queued;
-            await RecordAccessSafeAsync(
-                AuditOutcomes.Success,
-                StatusCodes.Status201Created,
-                userId,
-                jobId: job.Id,
-                fileName: job.FileName);
-            return true;
+            upload.ArtifactType = job.ArtifactType;
+            upload.InnerLimitPolicy = currentPermission.Assignment!.NupkgInnerLimitPolicy;
+            upload.State = UploadState.Prepared;
+            return job;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            var jobWasPersisted = pendingJob is not null &&
-                await IsJobPersistedAsync(pendingJob.Id);
-            if (jobWasPersisted && pendingJob is not null)
-            {
-                upload.State = pendingJob.Status == SigningJobStatus.PendingApproval
-                    ? UploadState.AwaitingApproval
-                    : UploadState.Queued;
-            }
-            if (pendingJob is not null)
-                Db.Entry(pendingJob).State = EntityState.Detached;
-            if (!jobWasPersisted)
-                await DeleteInputSafeAsync(inputArtifactReference);
+            await DeleteInputSafeAsync(inputArtifactReference);
             throw;
         }
         catch (Exception ex)
         {
-            if (pendingJob is not null)
-                Db.Entry(pendingJob).State = EntityState.Detached;
             await DeleteInputSafeAsync(inputArtifactReference);
             Logger.LogError(ex, "Interactive signing upload failed for {FileName}.", fileName);
             FailUpload(upload, Localizer["Jobs.Errors.Submission"].Value);
@@ -1041,6 +1492,81 @@ else
                 userId,
                 reason: "Unexpected artifact processing error",
                 fileName: fileName);
+            return null;
+        }
+    }
+
+    private async Task<bool> CommitPreparedAsync(
+        QueuedUpload upload,
+        SigningJob job,
+        CancellationToken cancellationToken)
+    {
+        var inputArtifactReference = job.InputArtifactReference;
+        try
+        {
+            if (job.HasNupkgInnerSelection)
+            {
+                var packagePath = await ArtifactStorage.PrepareForProcessingAsync(
+                    inputArtifactReference!, cancellationToken);
+                var limitDecision = await NupkgLimitPolicy.EvaluateAsync(
+                    packagePath,
+                    job.NupkgInnerArtifactTypes,
+                    upload.InnerLimitPolicy ?? NupkgInnerLimitPolicy.Reject,
+                    cancellationToken,
+                    job.NupkgInnerEntries);
+                if (limitDecision.Error is not null)
+                {
+                    FailUpload(upload, limitDecision.Error);
+                    await DeleteInputSafeAsync(inputArtifactReference);
+                    await RecordAccessSafeAsync(
+                        AuditOutcomes.Failure,
+                        StatusCodes.Status400BadRequest,
+                        job.UserId,
+                        reason: "NUPKG inner-signing limit exceeded",
+                        fileName: job.FileName);
+                    return false;
+                }
+
+                if (limitDecision.AllowHardMaximums)
+                    job.AuthorizeNupkgInnerLimitOverride(limitDecision.RequireAdminApproval);
+            }
+
+            job.Enqueue();
+            Db.SigningJobs.Add(job);
+            await Db.SaveChangesAsync(cancellationToken);
+            upload.State = job.Status == SigningJobStatus.PendingApproval
+                ? UploadState.AwaitingApproval
+                : UploadState.Queued;
+            await RecordAccessSafeAsync(
+                AuditOutcomes.Success,
+                StatusCodes.Status201Created,
+                job.UserId,
+                jobId: job.Id,
+                fileName: job.FileName);
+            return true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            var jobWasPersisted = await IsJobPersistedAsync(job.Id);
+            if (jobWasPersisted)
+            {
+                upload.State = job.Status == SigningJobStatus.PendingApproval
+                    ? UploadState.AwaitingApproval
+                    : UploadState.Queued;
+            }
+            else
+            {
+                Db.Entry(job).State = EntityState.Detached;
+                await DeleteInputSafeAsync(inputArtifactReference);
+            }
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Db.Entry(job).State = EntityState.Detached;
+            await DeleteInputSafeAsync(inputArtifactReference);
+            Logger.LogError(ex, "Interactive signing commit failed for {FileName}.", job.FileName);
+            FailUpload(upload, Localizer["Jobs.Errors.Submission"].Value);
             return false;
         }
     }
@@ -1268,8 +1794,16 @@ else
         _ => string.Empty
     };
 
-    private string FormatInnerExtensions(IReadOnlyList<string>? extensions)
-        => extensions is { Count: > 0 } ? string.Join(", ", extensions) : Localizer["Jobs.NewJob.PackageOnly"].Value;
+    private string FormatInnerSelection(
+        IReadOnlyList<string>? extensions,
+        IReadOnlyList<string>? entries)
+    {
+        if (entries is { Count: > 0 })
+            return string.Join(", ", entries);
+        return extensions is { Count: > 0 }
+            ? string.Join(", ", extensions)
+            : Localizer["Jobs.NewJob.PackageOnly"].Value;
+    }
 
     private static string NormalizeFileName(string fileName)
     {
@@ -1281,9 +1815,20 @@ else
     {
         Pending,
         Uploading,
+        Prepared,
         Queued,
         AwaitingApproval,
         Failed
+    }
+
+    private sealed class PreparedUpload(QueuedUpload upload, SigningJob job)
+    {
+        public QueuedUpload Upload { get; } = upload;
+        public SigningJob Job { get; } = job;
+        public IReadOnlyList<NupkgInnerCandidate> Candidates { get; set; } = [];
+        public HashSet<string> SelectedEntries { get; set; } = new(StringComparer.Ordinal);
+        public string? InspectionError { get; set; }
+        public bool FatalInspectionError { get; set; }
     }
 
     private sealed class QueuedUpload(IBrowserFile file)
@@ -1295,6 +1840,8 @@ else
         public long LastProgressTimestamp { get; set; }
         public string? ValidationError { get; set; }
         public string? Error { get; set; }
+        public ArtifactType ArtifactType { get; set; }
+        public NupkgInnerLimitPolicy? InnerLimitPolicy { get; set; }
     }
 
     private sealed class ProgressReadStream : Stream
@@ -1384,6 +1931,8 @@ else
         await _lifetimeCts.CancelAsync();
         if (_refreshTask is not null)
             await _refreshTask;
+        if (!IsBusy && _preparedUploads.Count > 0)
+            await CleanupPreparedInputsAsync(_preparedUploads);
         _lifetimeCts.Dispose();
     }
 }

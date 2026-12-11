@@ -4171,4 +4171,52 @@
   <data name="AdminLoginLimit.Kind.PasswordResetGenerate" xml:space="preserve">
     <value>Password Reset · Code creation</value>
   </data>
+  <data name="Jobs.NewJob.WizardStepsAria" xml:space="preserve">
+    <value>New signing job steps</value>
+  </data>
+  <data name="Jobs.NewJob.SetupStep" xml:space="preserve">
+    <value>Setup</value>
+  </data>
+  <data name="Jobs.NewJob.InnerFilesStep" xml:space="preserve">
+    <value>Package files</value>
+  </data>
+  <data name="Jobs.NewJob.InnerSelectedCount" xml:space="preserve">
+    <value>{0} selected</value>
+  </data>
+  <data name="Jobs.NewJob.InnerInspectFailed" xml:space="preserve">
+    <value>The package contents could not be inspected. Inner signing is unavailable; the package will be signed as package-only.</value>
+  </data>
+  <data name="Jobs.NewJob.InnerPackageOnlyFallback" xml:space="preserve">
+    <value>This package will be signed as package-only.</value>
+  </data>
+  <data name="Jobs.NewJob.InnerNoCandidates" xml:space="preserve">
+    <value>No .exe or .dll files were found. The package will be signed as package-only.</value>
+  </data>
+  <data name="Jobs.NewJob.InnerSelectAll" xml:space="preserve">
+    <value>Select all unsigned</value>
+  </data>
+  <data name="Jobs.NewJob.InnerSelectNone" xml:space="preserve">
+    <value>Clear selection</value>
+  </data>
+  <data name="Jobs.NewJob.OtherFilesNote" xml:space="preserve">
+    <value>Other selected files will be signed as-is.</value>
+  </data>
+  <data name="Jobs.NewJob.InnerStatus.Signable" xml:space="preserve">
+    <value>Will be signed</value>
+  </data>
+  <data name="Jobs.NewJob.InnerStatus.AlreadySigned" xml:space="preserve">
+    <value>Already signed — preserved</value>
+  </data>
+  <data name="Jobs.NewJob.InnerStatus.InvalidPe" xml:space="preserve">
+    <value>Not a Windows executable — unavailable</value>
+  </data>
+  <data name="Jobs.NewJob.InnerStatus.TooLarge" xml:space="preserve">
+    <value>Exceeds the inner-file size limit — unavailable</value>
+  </data>
+  <data name="Jobs.NewJob.InnerPackageAlreadySigned" xml:space="preserve">
+    <value>Remove this package to continue; it is already author-signed.</value>
+  </data>
+  <data name="Jobs.NewJob.Prepared" xml:space="preserve">
+    <value>Prepared</value>
+  </data>
 </root>

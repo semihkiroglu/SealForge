@@ -234,11 +234,20 @@ exists.
   The signing command requests Jsign `--tsmode RFC3161`
   for NUPKG so the timestamp is emitted as that standard unsigned attribute
   instead of a legacy Authenticode counter-signature.
+- NUPKG inner signing has two selection modes. Extension mode signs every
+  unsigned matching `.exe`/`.dll` and preserves already-signed files without
+  touching their publisher signature. Exact-path mode signs only the listed
+  unsigned entries and fails closed if a selected entry is already signed.
+  SealForge never appends, replaces, or validates the publisher signature of a
+  preserved file; the outer NuGet signature still covers the complete package
+  content. The Web picker lists both signable and preserved files so the
+  operator sees which binaries will carry the authorized signature.
 - NUPKG inner-signing limits are enforced before a job is queued. A signing
   permission chooses whether an exceedance is rejected, held for administrator
   approval, or allowed up to hard safety ceilings. An approved override is
   stored on that one job; the worker still enforces the hard ceilings and
-  re-authorizes every inner-file signing step.
+  re-authorizes every inner-file signing step. Extension mode caps candidates
+  at 64; exact-path mode caps the requested list at 64.
 - Revocation checking is weak. `dotnet nuget verify` uses its default
   `allowUnknownRevocation` policy, so a revoked certificate can pass when no
   CRL/OCSP response is available; `osslsigncode` is not configured for

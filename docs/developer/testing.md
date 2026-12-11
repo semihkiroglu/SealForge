@@ -93,6 +93,14 @@ store: single-identity generation, fail-closed validation, PEM import, CSR
 round trip, rollback and IP SAN handling. It uses host `openssl`, temporary
 directories and fixture certificates only.
 
+NUPKG inner-signing tests cover extension-mode preservation, exact-path
+selection, all-signed failures, package-candidate classification, the Web
+picker's disabled/checked rows, and the 24-hour unreferenced prepared-input
+sweep. Run the focused `NupkgPreflightTests`,
+`NupkgInnerSigningProcessorTests`, `NupkgLimitPolicyEvaluatorTests`, and
+`UserJobsUiTests` classes while iterating; the full suite remains the release
+gate.
+
 ## UI test selectors
 
 Production markup carries no test-only attributes such as `data-testid`.

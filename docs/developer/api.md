@@ -235,8 +235,8 @@ Rules:
   already signed, the job fails with `NUPKG_INNER_NONE_UNSIGNED`.
 - Exact mode fails with `NUPKG_INNER_ALREADY_SIGNED` if a selected entry is
   already signed. It never appends or replaces a signature.
-- The job status response echoes the selection in `innerExtensions`
-  (`[]` for package-only); it is visible to the submitting user and to
+- The job status response echoes `innerExtensions` and `innerEntries`
+  (`[]` for package-only); they are visible to the submitting user and to
   administrators in the job details view.
 - The worker signs and verifies each selected file, rebuilds the package, and
   only then signs the package itself. Nothing is downloadable until both
@@ -251,7 +251,7 @@ refused. The failure is asynchronous, so poll the job status for:
 {
   "status": "Failed",
   "errorCode": "NUPKG_INNER_ALREADY_SIGNED",
-  "failureReason": "Selected file 'tools/wix.exe' is already Authenticode-signed. Upload a package with unsigned files of the selected types."
+  "failureReason": "Selected file 'tools/wix.exe' is already Authenticode-signed. Exclude it from innerEntries."
 }
 ```
 
