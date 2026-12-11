@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-6ee928bd8e3d8511c5dcecdb3c670547c07594b97c03e4d216d387c7c9c9c762  0640  a  sealforge-v1.0.0.tar.gz
+366ff15fe4da080f05f54139c8487fd7d1abac1ef2e11d2b4ffcc884fb4904a5  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -16,7 +16,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .gith
 2d09a4a7955e08928ceff86a7d04634c48a674199a4a57c2e8328c20aaf45e89  0640  f  Directory.Build.props
 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  0640  f  LICENSE
 530e015d451a9ac9394a818695a12cd5cf67e310c39065e1130622396ad003c4  0640  f  NOTICE
-b26f4713cc2bb0fde28961d49af5379460b85ced2e834d170e8eabb64416dfe2  0640  f  README.md
+f6859e88f613a3bb34ef9048a9be91c8b85fa17d2a8cf92b90a66625cde31261  0640  f  README.md
 bd0d3c55ba289ea8c189d0092ad31c10b4b57b212a11fe76bc70eb956cafe114  0640  f  SECURITY.md
 340a5fbaeaf79ad5810ec88f3286deb69e9168170861ab17a18bdc642efac6ad  0640  f  SealForge.sln
 5dfc70d3f4fb4ba29c4379de53768cd2322af91a977e8727b6432268d288474e  0640  f  THIRD-PARTY-SBOM.md
@@ -52,22 +52,21 @@ f9a0e97758a95cdde1f1e3262fdd7c8c3ce4386274e1330b94e8dac49eccce4b  0640  f  deplo
 2da546a2a1c7b137354efb7f37f78976a9167b375cbb6806d68154fbe2678164  0640  f  docker-compose.usb.yml
 152adbb30ea53067d06c31e7fde00bfeade095decb383f0650b36bf5f3a863a3  0640  f  docker-compose.yml
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs
-13f4186237945d740e4202c42f63fa96d41c581b5f8c334ed445506db2cf32e2  0640  f  docs/README.md
+ed340d6d27aea4ffa3af28bd79074070e6786a4d1934a2b2e10672a8ea1be213  0640  f  docs/README.md
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs/developer
 9e6984dcc5dd52ca45d206464d2822492ea826b2bf33c13c53967c97fbe7b687  0640  f  docs/developer/api.md
 713aa732e272eee705051b78d1c49813e434f7dbd7c532346ee062445a96c022  0640  f  docs/developer/architecture.md
 650991f1f255ec548e80ab27078e608a36b3e12ac5c961668001ab38acd776aa  0640  f  docs/developer/development.md
 430046a77a890c93a6eba4f6f41719ec8b2e40470914863ff44f72252000eb7d  0640  f  docs/developer/localization.md
-5b8e4ef24d9d57445950d3dfac4032c2e7e90dcd015bbb89097ff6c107ac288c  0640  f  docs/developer/security-model.md
-bb1baf1db1b4446bce3b69cfe0557745ef4ddba2d2f54b7857401162d9c44d5f  0640  f  docs/developer/testing.md
+3a52e1ab06b8841600be3b9f3f532ba1aa730e5f1d534d493a22329b438dfc24  0640  f  docs/developer/security-model.md
+c5c041a07c81c93beeb082dc7f6b97b8f5debe63c5ed74ad934854d44cefca0b  0640  f  docs/developer/testing.md
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs/operator
-6fc213e0a4bb76d9f70d89ad7cb1731dc873685ab0bca225befca27132870355  0640  f  docs/operator/deployment-docker-compose.md
+98fc24c2dc64d1370551d3f8f51b1de537d925af7612556901321740069e35a5  0640  f  docs/operator/deployment-docker-compose.md
 6933d83200d7cd449681708d12430d7d571d786ec51b2d973146bffbe41e8970  0640  f  docs/operator/installation.md
-9f14496f8f9fd86d4a25716da6486ea2d4b671cb9769f41a1743d19a4a8d5d05  0640  f  docs/operator/operations.md
+144ec1fd86b941b4de914e6d7d3b99ec73fefc93ea7f30258d6387776338118d  0640  f  docs/operator/operations.md
 3e593c719cfa5292d93eb572635979706bb7b7d05abb3e0fde0b54b8e94c0df7  0640  f  docs/operator/physical-token-smoke-test.md
 64ef063e931eca09b44dbe56ae7d093e664660c32f5a04c54a6dc1c9d146f999  0640  f  docs/operator/pin-protection.md
-175c7d41bbf253b8da13715b1273306e852e1e8da1cee29cc6ea06f2bf33e9b3  0640  f  docs/operator/release-signing.md
-39e8b235650ecb4733bc4081e9da5e6126ac337578c7aaae9519c5672ca54df1  0640  f  docs/operator/repository-migration.md
+2eaea4c4bc6d358e950fe3b686075bfb14814e060c713729d844ef351c694149  0640  f  docs/operator/repository-migration.md
 fca31dbf82237709869ca0514d6f86e0f4f0459606fecf53dd2a3a072ea37505  0640  f  docs/operator/trust-store.md
 149a68f717b9287ddaca4fc78da2db7501861d018b5c3b652c970bc0b3882eed  0640  f  docs/operator/tui-installer.md
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  scripts
