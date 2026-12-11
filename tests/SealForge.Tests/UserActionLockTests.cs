@@ -35,7 +35,7 @@ public sealed class UserActionLockTests
             .QuerySelectorAll("button").Single(button => button.TextContent.Trim() == "Details")
             .ClickAsync(new MouseEventArgs());
 
-        foreach (var text in new[] { "Disable User", "Revoke Admin", "Delete User" })
+        foreach (var text in new[] { "Disable", "Revoke Admin", "Delete" })
         {
             Assert.True(page.Button(text).HasAttribute("disabled"));
             await page.Cut.InvokeAsync(() => page.Cut.FindComponents<MudButton>()
@@ -92,11 +92,11 @@ public sealed class UserActionLockTests
     public async Task DeleteUser_ConfirmsAndResumesOnceAfterFreshMfa()
     {
         await using var page = await PageFixture.CreateAsync(freshMfa: false);
-        await page.Button("Delete User").ClickAsync(new MouseEventArgs());
+        await page.Button("Delete").ClickAsync(new MouseEventArgs());
         Assert.Equal(0, page.Users.DeleteCalls);
         await page.DeleteConfirmButton.ClickAsync(new MouseEventArgs());
         Assert.True(page.CloseButton.HasAttribute("disabled"));
-        Assert.True(page.Button("Delete User").HasAttribute("disabled"));
+        Assert.True(page.Button("Delete").HasAttribute("disabled"));
         var modal = page.Cut.FindComponent<SealForge.Web.Components.Pages.Admin.MfaReVerificationModal>();
         var verified = modal.Instance.OnVerified;
 
@@ -115,12 +115,12 @@ public sealed class UserActionLockTests
     public async Task DeleteUser_CancelDoesNotMutate()
     {
         await using var page = await PageFixture.CreateAsync();
-        await page.Button("Delete User").ClickAsync(new MouseEventArgs());
+        await page.Button("Delete").ClickAsync(new MouseEventArgs());
         await page.Button("Cancel").ClickAsync(new MouseEventArgs());
 
         Assert.Equal(0, page.Users.DeleteCalls);
         Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Delete User']"));
-        Assert.False(page.Button("Delete User").HasAttribute("disabled"));
+        Assert.False(page.Button("Delete").HasAttribute("disabled"));
     }
 
     [Fact]
@@ -141,12 +141,12 @@ public sealed class UserActionLockTests
         var authGate = page.AdminAuth.GateNextCall();
         page.Users.SetEnabledGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var click = page.Track(page.Button("Disable User").ClickAsync(new MouseEventArgs()));
+        var click = page.Track(page.Button("Disable").ClickAsync(new MouseEventArgs()));
         await WaitForAsync(() => page.AdminAuth.CallCount == 1, "the first authorization read");
 
         page.Cut.WaitForAssertion(() =>
         {
-            Assert.True(page.Button("Disable User").HasAttribute("disabled"));
+            Assert.True(page.Button("Disable").HasAttribute("disabled"));
             Assert.True(page.CloseButton.HasAttribute("disabled"));
         });
 
@@ -155,7 +155,7 @@ public sealed class UserActionLockTests
 
         page.Cut.WaitForAssertion(() =>
         {
-            Assert.True(page.Button("Disable User").HasAttribute("disabled"));
+            Assert.True(page.Button("Disable").HasAttribute("disabled"));
             Assert.True(page.CloseButton.HasAttribute("disabled"));
         });
 
@@ -164,7 +164,7 @@ public sealed class UserActionLockTests
 
         page.Cut.WaitForAssertion(() =>
         {
-            Assert.False(page.Button("Enable User").HasAttribute("disabled"));
+            Assert.False(page.Button("Enable").HasAttribute("disabled"));
             Assert.False(page.CloseButton.HasAttribute("disabled"));
         });
         Assert.Equal(1, page.Users.SetEnabledCalls);
@@ -196,7 +196,7 @@ public sealed class UserActionLockTests
     {
         await using var page = await PageFixture.CreateAsync();
 
-        await page.Button("Edit User").ClickAsync(new MouseEventArgs());
+        await page.Button("Edit").ClickAsync(new MouseEventArgs());
 
         page.Cut.WaitForAssertion(() =>
             Assert.NotEmpty(page.Cut.FindAll("[role='dialog'][aria-label='Edit User']")));
@@ -221,7 +221,7 @@ public sealed class UserActionLockTests
         await using var page = await PageFixture.CreateAsync(seedLocalIdentity: false);
 
         Assert.DoesNotContain(page.Cut.FindAll("button"),
-            button => button.TextContent.Trim() == "Edit User");
+            button => button.TextContent.Trim() == "Edit");
         Assert.Equal("Sync from realm", page.Button("Sync from realm").TextContent.Trim());
 
         await page.OpenMfaTabAsync();
@@ -235,7 +235,7 @@ public sealed class UserActionLockTests
         var authGate = page.AdminAuth.GateNextCall();
         page.Users.UpdateUserGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        await page.Button("Edit User").ClickAsync(new MouseEventArgs());
+        await page.Button("Edit").ClickAsync(new MouseEventArgs());
         page.EditFieldInput("Display Name").Input("Updated User");
         var saveButton = page.Button("Save");
         var save = page.Track(saveButton.ClickAsync(new MouseEventArgs()));
@@ -274,7 +274,7 @@ public sealed class UserActionLockTests
         await using var page = await PageFixture.CreateAsync();
         page.Users.UpdateResult = UserManagementResult.Failure("update failed");
 
-        await page.Button("Edit User").ClickAsync(new MouseEventArgs());
+        await page.Button("Edit").ClickAsync(new MouseEventArgs());
         page.EditFieldInput("Display Name").Input("Updated User");
         await page.Button("Save").ClickAsync(new MouseEventArgs());
 
@@ -386,12 +386,12 @@ public sealed class UserActionLockTests
         await using var page = await PageFixture.CreateAsync(freshMfa: false);
         page.Users.SetEnabledGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        await page.Button("Disable User").ClickAsync(new MouseEventArgs());
+        await page.Button("Disable").ClickAsync(new MouseEventArgs());
         var staleVerified = page.Cut.FindComponent<SealForge.Web.Components.Pages.Admin.MfaReVerificationModal>()
             .Instance.OnVerified;
         page.Cut.WaitForAssertion(() =>
             Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
-        Assert.True(page.Button("Disable User").HasAttribute("disabled"));
+        Assert.True(page.Button("Disable").HasAttribute("disabled"));
         Assert.True(page.CloseButton.HasAttribute("disabled"));
         Assert.Equal(0, page.Users.SetEnabledCalls);
 
@@ -407,12 +407,12 @@ public sealed class UserActionLockTests
         Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']"));
         page.Cut.WaitForAssertion(() =>
         {
-            Assert.True(page.Button("Disable User").HasAttribute("disabled"));
+            Assert.True(page.Button("Disable").HasAttribute("disabled"));
             Assert.True(page.CloseButton.HasAttribute("disabled"));
         });
 
         await page.Cut.InvokeAsync(() => staleVerified.InvokeAsync());
-        Assert.True(page.Button("Disable User").HasAttribute("disabled"));
+        Assert.True(page.Button("Disable").HasAttribute("disabled"));
         Assert.True(page.CloseButton.HasAttribute("disabled"));
 
         page.Users.SetEnabledGate.SetResult();
@@ -420,7 +420,7 @@ public sealed class UserActionLockTests
 
         page.Cut.WaitForAssertion(() =>
         {
-            Assert.False(page.Button("Enable User").HasAttribute("disabled"));
+            Assert.False(page.Button("Enable").HasAttribute("disabled"));
             Assert.False(page.CloseButton.HasAttribute("disabled"));
         });
         Assert.Equal(1, page.Users.SetEnabledCalls);
@@ -432,7 +432,7 @@ public sealed class UserActionLockTests
         await using var page = await PageFixture.CreateAsync(freshMfa: false);
         page.Users.SetEnabledGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        await page.Button("Disable User").ClickAsync(new MouseEventArgs());
+        await page.Button("Disable").ClickAsync(new MouseEventArgs());
         page.Cut.WaitForAssertion(() =>
             Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
         var staleCancel = page.Cut
@@ -454,7 +454,7 @@ public sealed class UserActionLockTests
 
         page.Cut.WaitForAssertion(() =>
         {
-            Assert.True(page.Button("Disable User").HasAttribute("disabled"));
+            Assert.True(page.Button("Disable").HasAttribute("disabled"));
             Assert.True(page.Button("Make Admin").HasAttribute("disabled"));
             Assert.True(page.CloseButton.HasAttribute("disabled"));
         });
@@ -469,7 +469,7 @@ public sealed class UserActionLockTests
         page.Cut.WaitForAssertion(() =>
         {
             Assert.Contains("User disabled successfully.", page.Cut.Markup);
-            Assert.False(page.Button("Enable User").HasAttribute("disabled"));
+            Assert.False(page.Button("Enable").HasAttribute("disabled"));
             Assert.False(page.CloseButton.HasAttribute("disabled"));
         });
         Assert.Equal(1, page.Users.SetEnabledCalls);
@@ -481,10 +481,10 @@ public sealed class UserActionLockTests
     {
         await using var page = await PageFixture.CreateAsync(freshMfa: false);
 
-        await page.Button("Disable User").ClickAsync(new MouseEventArgs());
+        await page.Button("Disable").ClickAsync(new MouseEventArgs());
         page.Cut.WaitForAssertion(() =>
             Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
-        Assert.True(page.Button("Disable User").HasAttribute("disabled"));
+        Assert.True(page.Button("Disable").HasAttribute("disabled"));
         Assert.True(page.CloseButton.HasAttribute("disabled"));
 
         await page.Cut.FindAll("button")
@@ -494,17 +494,17 @@ public sealed class UserActionLockTests
         page.Cut.WaitForAssertion(() =>
         {
             Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']"));
-            Assert.False(page.Button("Disable User").HasAttribute("disabled"));
+            Assert.False(page.Button("Disable").HasAttribute("disabled"));
             Assert.False(page.CloseButton.HasAttribute("disabled"));
         });
         Assert.Equal(0, page.Users.SetEnabledCalls);
 
         page.AdminAuth.Current = PageFixture.FreshAuthorization(page.AdminId);
-        await page.Button("Disable User").ClickAsync(new MouseEventArgs());
+        await page.Button("Disable").ClickAsync(new MouseEventArgs());
 
         page.Cut.WaitForAssertion(() =>
         {
-            Assert.False(page.Button("Enable User").HasAttribute("disabled"));
+            Assert.False(page.Button("Enable").HasAttribute("disabled"));
             Assert.False(page.CloseButton.HasAttribute("disabled"));
         });
         Assert.Equal(1, page.Users.SetEnabledCalls);
@@ -515,7 +515,7 @@ public sealed class UserActionLockTests
     {
         await using var page = await PageFixture.CreateAsync(freshMfa: false);
 
-        await page.Button("Disable User").ClickAsync(new MouseEventArgs());
+        await page.Button("Disable").ClickAsync(new MouseEventArgs());
         page.Cut.WaitForAssertion(() =>
             Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
 
@@ -530,7 +530,7 @@ public sealed class UserActionLockTests
             var details = page.Cut.Find("[role='dialog'][aria-label='User Details']");
             Assert.Contains("Target User", details.TextContent);
             Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']"));
-            Assert.True(page.Button("Disable User").HasAttribute("disabled"));
+            Assert.True(page.Button("Disable").HasAttribute("disabled"));
             Assert.True(page.CloseButton.HasAttribute("disabled"));
         });
 
@@ -541,7 +541,7 @@ public sealed class UserActionLockTests
         page.Cut.WaitForAssertion(() =>
         {
             Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']"));
-            Assert.False(page.Button("Disable User").HasAttribute("disabled"));
+            Assert.False(page.Button("Disable").HasAttribute("disabled"));
             Assert.False(page.CloseButton.HasAttribute("disabled"));
         });
         Assert.Equal(0, page.Users.SetEnabledCalls);
@@ -681,7 +681,7 @@ public sealed class UserActionLockTests
     {
         await using var page = await PageFixture.CreateAsync(freshMfa: false);
 
-        await page.Button("Disable User").ClickAsync(new MouseEventArgs());
+        await page.Button("Disable").ClickAsync(new MouseEventArgs());
         page.Cut.WaitForAssertion(() =>
             Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
 
@@ -943,7 +943,8 @@ public sealed class UserActionLockTests
             await Cut.FindAll(".mud-tab")
                 .Single(tab => tab.TextContent.Contains("User Info", StringComparison.Ordinal))
                 .ClickAsync(new MouseEventArgs());
-            Cut.WaitForAssertion(() => Assert.Contains("Edit User", Cut.Markup));
+            Cut.WaitForAssertion(() => Assert.Contains(
+                Cut.FindAll("button"), button => button.TextContent.Trim() == "Edit"));
         }
 
         public async Task OpenOwnDetailsAsync()
