@@ -1231,7 +1231,7 @@
     <value>NuGet paketi içindeki dosyaları imzalama</value>
   </data>
   <data name="ApiDocs.InnerIntro" xml:space="preserve">
-    <value>Paketi veya seçili iç .exe/.dll dosyalarını imzalayın. Bir seçici kullanın: {0} (tüm imzasız eşleşmeler; imzalılar korunur) veya {1} (tam yollar; imzalı seçim fail eder). Seçiciler birlikte kullanılamaz.</value>
+    <value>Paketi veya seçili iç .exe/.dll dosyalarını imzalayın. Bir seçici kullanın: {0} (tüm imzasız eşleşmeler; imzalılar korunur) veya {1} (tam yollar; imzalı seçim başarısız olur). Seçiciler birlikte kullanılamaz.</value>
   </data>
   <data name="ApiDocs.InnerResponse" xml:space="preserve">
     <value>Durum yanıtı iki alanı da yansıtır; yalnızca paket işlerinde boş diziler döner.</value>
@@ -3211,7 +3211,7 @@
     <value>Güvenlik</value>
   </data>
   <data name="AdminTokens.WorkerUnavailable" xml:space="preserve">
-    <value>Worker durumu kullanılamıyor. Operasyonel durum fail-closed gösterilir ve asla sağlıklı kabul edilmez.</value>
+    <value>Worker durumu kullanılamıyor. Operasyonel durum güvenli tarafta kalacak şekilde başarısız gösterilir ve asla sağlıklı kabul edilmez.</value>
   </data>
   <data name="AdminTokens.LastSeenSlot" xml:space="preserve">
     <value>Son görülen yuva</value>
@@ -4249,6 +4249,6 @@
     <value>Tam yollar</value>
   </data>
   <data name="ApiDocs.InnerModeNote" xml:space="preserve">
-    <value>Uzantı modu imzalı dosyaları korur. Tam yol modunda seçilen dosya zaten imzalıysa iş fail eder.</value>
+    <value>Uzantı modu imzalı dosyaları korur. Tam yol modunda seçilen dosya zaten imzalıysa iş başarısız olur.</value>
   </data>
 </root>
