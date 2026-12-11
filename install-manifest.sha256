@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-c291276af6f58c58c1d0b48510b133b230591f57f622e7c8e9e251f944cd677c  0640  a  sealforge-v1.0.0.tar.gz
+ba3ea9cd94889d36cd122e0efba806e5ff71a43da20278ed9c9e17f86632cf5c  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -100,7 +100,7 @@ b6a00c4da3d741faf8c0fdef7f82330e713e94340ec3f88158c8d279f77f8398  0640  f  src/S
 5e2aadd5124b56f53fb92acc3e3afa848515266b3e11513a1931ecab5bc7795d  0640  f  src/SealForge.Application/Interfaces/IApiKeyHasher.cs
 88c144e2bf097d3b9547611e142daa4279b819f0b4ce9612e7b52ad00878e8de  0640  f  src/SealForge.Application/Interfaces/IArtifactRetentionService.cs
 290158c5e3ece8c8722b49f13b772eeafbe0e94456dccb70be8c75ff80f6b954  0640  f  src/SealForge.Application/Interfaces/IArtifactScanner.cs
-bf05baa5fbd8da7d62f3830692a1c77719b7e10ad68fb7124fd09b4b7acb05cf  0640  f  src/SealForge.Application/Interfaces/IArtifactStorage.cs
+f2e1c337cac73938124cb8e7e43972055d8c171d05407ee1757663395f373dfc  0640  f  src/SealForge.Application/Interfaces/IArtifactStorage.cs
 f68d76259c824914a33da2b831b999b845402467d4a8a5e01d67643232da5010  0640  f  src/SealForge.Application/Interfaces/IArtifactTypeDetector.cs
 d399717412a606d74fd41ed033d56c8b11044b39de7c061dde041803047c1b0f  0640  f  src/SealForge.Application/Interfaces/IAuditService.cs
 2b70b2cbe100915225710becada2fd6bbaafb5e55ec014e49412d0b7cf3b2846  0640  f  src/SealForge.Application/Interfaces/IClientIpAccessor.cs
@@ -148,7 +148,7 @@ a0eb451f479bfc3ca6450904f3e30438b2931d1174b4446878f7d842da890a79  0640  f  src/S
 eec9d80df832760ef8e0922c4c8d9c426ef0fdfe1a2b1b3bf006dd955d254886  0640  f  src/SealForge.Application/Services/NupkgEntryCopy.cs
 2acc4da944c7dc5f5dac9bb18fbbd084804ccdd4903614290409c362b19e30eb  0640  f  src/SealForge.Application/Services/NupkgInnerLimitPolicyEvaluator.cs
 163aa795e1f9b76d79b295c75a412c115f9138f85a5f8982eec4c0762ab00334  0640  f  src/SealForge.Application/Services/NupkgInnerPackageWorkspace.cs
-5a070d713f8976c766fac8a17fb27cb05820b14f02a64ddaaeee5d6d59654cc6  0640  f  src/SealForge.Application/Services/NupkgInnerSigningPreflight.cs
+1d70ad88176c6f4c897104b0216163cc857cd2327abc7472d56ecc6b085268ca  0640  f  src/SealForge.Application/Services/NupkgInnerSigningPreflight.cs
 4625bed86699cffada789211ab17baf1dc44acddc2bbd2520eaabc5027c6d531  0640  f  src/SealForge.Application/Services/SigningJobProcessor.cs
 8124f07ca7ba55cb0c18ce796c8ddd0c91e5ddd89b47280b58ab861d7fced080  0640  f  src/SealForge.Application/Services/ZipCentralDirectoryGuard.cs
 5994545dac93bafec85bb15178a48483564d943af7fc8b6408b4633080fee589  0640  f  src/SealForge.Application/TimeZoneConversion.cs
@@ -221,7 +221,7 @@ f6c6a85e654670e85b0dec09e1a6c155bc280a33fda9c16a8609ea0a605553fe  0640  f  src/S
 da7f336570db447f865280f09cdc2a98be7c30c84a6f797451ed00159c82267b  0640  f  src/SealForge.Infrastructure/Security/RecoveryCodeGenerator.cs
 54eeb844dbc29a2b3c70bc6c751b393d96c11a670fe7347c9546669f88be2e6a  0640  f  src/SealForge.Infrastructure/Security/SecretProtector.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Infrastructure/Services
-b5cd4e6fdf002f96ef895a7e2c03d42a128027eaed9fff68af2e5bd03c5b1227  0640  f  src/SealForge.Infrastructure/Services/ArtifactRetentionService.cs
+174bfe3d68f5dc89a4fe5c619f3b264f286ffa5426f149a1805783e17908c134  0640  f  src/SealForge.Infrastructure/Services/ArtifactRetentionService.cs
 9e5ee72a42fbb5068197f9382608e82b7e66118f9d11a46e9d31042d5c121614  0640  f  src/SealForge.Infrastructure/Services/ArtifactTypeDetector.cs
 19566d873af0057223d0e9602199aa28e328d406a77ae3ff58be4dee47263cbc  0640  f  src/SealForge.Infrastructure/Services/AuditEventFactory.cs
 a46b93847412d32f5fb792748180016faafb97c1d81cacdba114e2ad8860d8f8  0640  f  src/SealForge.Infrastructure/Services/DefaultAuditService.cs
@@ -235,7 +235,7 @@ fcd5b4d9e0a63b259397f5c4b943034c46e3bd72417010a67cc88df6ecd6ec99  0640  f  src/S
 e136c22e8a5a05e4ebc8db1b95a38b19c05386708fadbd17bdb4fdbc4ce03431  0640  f  src/SealForge.Infrastructure/Services/SigningJobQueueService.cs
 63226a5a113a621cd86a5457773ebf851ea724088e496b99efafc2de11caae31  0640  f  src/SealForge.Infrastructure/Services/SigningPermissionAuthorizationService.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Infrastructure/Storage
-8b47304f7ab09cbca1995b658e84368c9b27596d017526d42eb7bdef9287910c  0640  f  src/SealForge.Infrastructure/Storage/LocalArtifactStorage.cs
+8b28a3a61cc91217efa04418ff56826741950ebf0a825daf04876087311018a5  0640  f  src/SealForge.Infrastructure/Storage/LocalArtifactStorage.cs
 1a6cfb5118625d75ad96dff5e1794e769c24a17d998edeb9b66ef7ad6dbf9e8a  0640  f  src/SealForge.Infrastructure/Storage/SafeArtifactFile.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Auth
@@ -312,7 +312,7 @@ beb6d36f81953cd8151f91aaab6e2f94a63dc277fc4c821ab8fce91672293367  0640  f  src/S
 8fe28b525b993babb035b03e29799317595edf88fa891f1fb804335770164566  0640  f  src/SealForge.Web/Components/Pages/DatabaseUnavailable.razor
 099cee5dc8180751e35b6b52096510409f8025dd89f6e18320a2a3d01e6294da  0640  f  src/SealForge.Web/Components/Pages/Error.razor
 0da26b918eaf4d1372e0b1cd562a633c2fe141f38a73b395ffb5c93536bf909f  0640  f  src/SealForge.Web/Components/Pages/Home.razor
-3307d44c86631a5af99a1789aa7edafbb3c471a3969de33e7ea78b01705fc19a  0640  f  src/SealForge.Web/Components/Pages/Jobs.razor
+bc60051ea303cf175d7c6d1b74f62142d3be63b238850697ba0d5ca60861377d  0640  f  src/SealForge.Web/Components/Pages/Jobs.razor
 a773a895bd4840515adb7ee33a5c8b1b239607164600951b70a4097c1e8a9936  0640  f  src/SealForge.Web/Components/Pages/Jobs.razor.css
 9a8692d7432d5bf9c83340e02ccee137368535970f14bfd7d0d064d3d4a6d974  0640  f  src/SealForge.Web/Components/Pages/Login.razor
 450d30c2ccb880e7093b4b8282d9e4587e81e0feca6a4029070ea9f20607b275  0640  f  src/SealForge.Web/Components/Pages/MfaReenroll.razor
@@ -337,7 +337,7 @@ cb2b904bbb7dab9097d5572e7ae0149705f5beafe5fe63de2585ee2f036f473a  0640  f  src/S
 c387d35586082f4308fff753fed37221a3f856f6839d356265acd1ea04dc65cf  0640  f  src/SealForge.Web/HealthChecks/WorkerLivenessHealthCheck.cs
 4954b66fd872db571b0aa3c181d2e20282df06072b99e4c444b1cc9dd8658726  0640  f  src/SealForge.Web/HealthChecks/WorkerTokenHealthCheck.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Infrastructure
-dd570478ed6f0601267c46fbd11a7b7b467be0a8794ee058ee6eec3c934b1237  0640  f  src/SealForge.Web/Infrastructure/DatabaseStartupInitializer.cs
+f8da69851f98f2ed85b4f2d81cb2bdac9a1deedbef2df3dce9447a93c729ef0d  0640  f  src/SealForge.Web/Infrastructure/DatabaseStartupInitializer.cs
 0f8a9e43783a4b2cad87f0a9766db4fb4889c1b3c671c759631d4a65bf9c5e82  0640  f  src/SealForge.Web/Infrastructure/DbRoleBootstrapper.cs
 392fa2afec3ff1888582e9108eb99af8f334d74d2ae49fc544da8aa701ec7fdc  0640  f  src/SealForge.Web/Infrastructure/SessionActivityStore.cs
 ee791754dc137c7ea8240dbe2e637bf7f8b24d4d8dac336551ae1fd2f852bdb2  0640  f  src/SealForge.Web/Infrastructure/SessionCircuitHandler.cs
@@ -350,13 +350,13 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/S
 1c21052cab1b144c6352de6c7cc356ee4ae05637116ab7f56592f3ef2a3a935c  0640  f  src/SealForge.Web/Middleware/BootstrapRedirectMiddleware.cs
 ed7d51a96bb42d0488b5072a1cbf2d4358300450356f8063d83bc1297636e88f  0640  f  src/SealForge.Web/Middleware/CorrelationIdMiddleware.cs
 45d37511eaedd2d0f58afdd61882c8eceb9af1d524933e70b04ee9bb5a9e37ec  0640  f  src/SealForge.Web/Middleware/DatabaseUnavailableMiddleware.cs
-3f65b91916bd7a13decbb1163d0a45ef49a772155f22991c9c2e6d7e7ba97739  0640  f  src/SealForge.Web/Program.cs
+21e1c062af45e084c5ae22ded9e4d196d4f0ef2c316a8abc55eb0211d1b47178  0640  f  src/SealForge.Web/Program.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Properties
 db90d4196b00e49a0981856465328525b942884461ae9e6c5ba381e276abf67e  0640  f  src/SealForge.Web/Properties/launchSettings.json
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Resources
 32727fc9ba3cd3b0451d1c11c6767643b5af084bbf26f19e6fed47c251aa0c59  0640  f  src/SealForge.Web/Resources/SharedResource.cs
-6ab2c51883e192bf8462be96f8c88834ab04b8ab525673a79b2ee772a2883ac1  0640  f  src/SealForge.Web/Resources/SharedResource.resx
-64a55c077f2758d86699e2b4c3f0053fb5e862e99fa6fffac6ca055af93d9794  0640  f  src/SealForge.Web/Resources/SharedResource.tr.resx
+e245a2f834f549faaf127ff722f895d8cb24fd4d351fe57a413f3dec99ee0285  0640  f  src/SealForge.Web/Resources/SharedResource.resx
+7254c2ebf21061b6570776f8b12391c489c5b38c52050dea6604d0368596eb08  0640  f  src/SealForge.Web/Resources/SharedResource.tr.resx
 d6b1e0afe5f94fb2d586470a460245ccc86ef6fd077b3b5650be08610f8e8876  0640  f  src/SealForge.Web/SealForge.Web.csproj
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Security
 8972d575d9564b438131cb65861d58473d524d05da1cb9cc5f3ab3e05dd9f976  0640  f  src/SealForge.Web/Security/ClientRequestBinding.cs
@@ -500,7 +500,7 @@ b7945dc2212c58caf64a16b147caff3095665e5b701f8b16e30b180abf3bbcd0  0640  f  tests
 e32d3ff17894bfe9f323aca6b08803ee954fa606a94864b2834337254a691bee  0640  f  tests/SealForge.Tests/ApiClientActionLockTests.cs
 bd6addb18e4d022da7d5a37628ce444de914457c8ab46e0306609c820b4a08fc  0640  f  tests/SealForge.Tests/ApiIntegrationTests.cs
 53bb20926e34a7d2074129986c4a27d174c2038512bb5a6c0fdbb1d0017f0be6  0640  f  tests/SealForge.Tests/ArtifactTypeDetectorTests.cs
-6a4585d786e22478ac342c16c60f336ca3505e540afd4c58fcb6702b20c59692  0640  f  tests/SealForge.Tests/AsyncJobApiAndOrchestrationTests.cs
+b26529a523ee33f678feb7fb44dd8b97c194165d6c2d2100dc13bcec9e9d8bf3  0640  f  tests/SealForge.Tests/AsyncJobApiAndOrchestrationTests.cs
 0075106ff47aa1646ab40aaff5140abb1c612bd3dfe8b17283d69ff11289199c  0640  f  tests/SealForge.Tests/AuditLogExportIntegrationTests.cs
 3e75d2f40c1beb3e0ebd838aef9c81560b53b47f0f2db4a60742f87e9c26d48b  0640  f  tests/SealForge.Tests/AuditLogExportQueryTests.cs
 5c650fa6446adad1846701032edc23dd55ad8362479f0e5dd9f1846f9ac18a66  0640  f  tests/SealForge.Tests/AuditLogExportTests.cs
@@ -565,7 +565,7 @@ d26573c374ae5b2898d3b94ea3cc4069ca2561a5e204b9b8e6795e06047c6c5d  0640  f  tests
 0084d7c979c4c70b9296e9fecdaec206b14999c7be53ed2097bc4374b564048e  0640  f  tests/SealForge.Tests/NupkgInnerSelectionTests.cs
 4011f44ab355ebc4c5a87287d2f9c9df9ac61c77c0ca02d378c432fe101b27c4  0640  f  tests/SealForge.Tests/NupkgInnerSigningProcessorTests.cs
 115a292e264e6637b3643cab6bd7eb3fac36f74b68fdc3f2b10eddfd83341804  0640  f  tests/SealForge.Tests/NupkgLimitPolicyEvaluatorTests.cs
-53d91caeedd86e9e70ed0b0189318dddfbfef3f42dc6eca6dd5347dd2353b59e  0640  f  tests/SealForge.Tests/NupkgPreflightTests.cs
+f465bd6d07b35832e0a96f86dabf6ef49312648bcfb98d23878195ee8ee18e99  0640  f  tests/SealForge.Tests/NupkgPreflightTests.cs
 9d21bfd3d706ca6be5b76c8d7110b1b3591f6b8008970737e5d171687638b8f2  0640  f  tests/SealForge.Tests/NupkgRepackTests.cs
 f86e986e21037c7071c19778beb40dd4fc66c3248b124b6c88073d9180fa5c37  0640  f  tests/SealForge.Tests/PasswordPolicyTests.cs
 daa819a23ae525dfbfb8c31a8f5a5cc8dcd35a4b3a8db6d30056b80f51ef7f3c  0640  f  tests/SealForge.Tests/PasswordResetTransitionLockTests.cs
