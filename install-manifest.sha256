@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-1d208fce44db52cb64f3580134dc692b2ab4671077919ec329534e5214df7632  0640  a  sealforge-v1.0.0.tar.gz
+40c25eae6f3b8f39ec27426709d88037f4c162df16ca8a5a8a9fc6cb53ccb40f  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -71,7 +71,7 @@ e63af6e2a31abbdb7160c964b9766ddaa3cf2240812ec9da33466413a03d652a  0640  f  docs/
 fca31dbf82237709869ca0514d6f86e0f4f0459606fecf53dd2a3a072ea37505  0640  f  docs/operator/trust-store.md
 149a68f717b9287ddaca4fc78da2db7501861d018b5c3b652c970bc0b3882eed  0640  f  docs/operator/tui-installer.md
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  scripts
-9adb36fb2c6256deb7731d91c4d2e0ff4f061c025c1ca3f8bb7d7741d8a7b1ce  0750  f  scripts/bootstrap.sh
+59f2578177f4bfe8bd9934fa381e148208b3d53bf2e199260ccac8357b82c3c0  0750  f  scripts/bootstrap.sh
 72c100f675fb13148acbd7267e2679f99a616bb43810f32ff1ee45bcbc79de75  0750  f  scripts/create-release-tag.sh
 53340e045be2d6cae272b3a8407fd797d71ac3b803b0c9af7d2a42ca4a05272f  0750  f  scripts/release.sh
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src
@@ -675,4 +675,4 @@ f1a752d2891e93065ffac32f52de08ecefa061fbd5e68dc4f295200656bbbf7f  0750  f  tests
 6438bde58cc924d6cf3546e6a304fc7a7d66c8d8cfb32209fc1fd5e718267f52  0640  f  tests/ci/verify_nginx_runtime.py
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  tui
 072edcbfc31287a9506ee10c4659d2d3a4335fb9d62cf7c593665b08946bd097  0640  f  tui/sealforge-backup.py
-e3f736ab25ba491a50e934cc52e60446d3a6382f3aa5819119751ffac1fc85f6  0750  f  tui/sealforge-tui.sh
+4968d8bcb18ba36b34a243ef306ad4d46f4df48f88556ad212013b1248e42f2a  0750  f  tui/sealforge-tui.sh
