@@ -220,7 +220,7 @@
     <value>Gezinme</value>
   </data>
   <data name="Nav.RateLimits" xml:space="preserve">
-    <value>Hız Sınırları</value>
+    <value>Oran Sınırları</value>
   </data>
   <data name="Nav.Realms" xml:space="preserve">
     <value>Bölgeler</value>
@@ -1612,13 +1612,13 @@
     <value>Denetim günlüğünü dışa aktarmak için MFA ile kimliği doğrulanmış bir yönetici oturumu gerekli.</value>
   </data>
   <data name="AdminLoginLimit.PageTitle" xml:space="preserve">
-    <value>Hız Sınırları — SealForge</value>
+    <value>Oran Sınırları — SealForge</value>
   </data>
   <data name="AdminLoginLimit.Description" xml:space="preserve">
     <value>Geçici olarak engellenen IP adreslerini ve kullanıcıları inceleyin ve engeli kaldırın.</value>
   </data>
   <data name="AdminLoginLimit.RateLimitType" xml:space="preserve">
-    <value>Hız Sınırı Türü</value>
+    <value>Oran Sınırı Türü</value>
   </data>
   <data name="AdminLoginLimit.AllTypes" xml:space="preserve">
     <value>Tüm türler</value>
@@ -1648,13 +1648,13 @@
     <value>Kilidi aç</value>
   </data>
   <data name="AdminLoginLimit.MfaActionGeneric" xml:space="preserve">
-    <value>hız sınırının kilidini açma</value>
+    <value>oran sınırının kilidini açma</value>
   </data>
   <data name="AdminLoginLimit.MfaActionDescription" xml:space="preserve">
     <value>{0} {1} kilidini açma</value>
   </data>
   <data name="AdminLoginLimit.SessionRequired" xml:space="preserve">
-    <value>Hız sınırının kilidini açmak için MFA ile kimliği doğrulanmış bir yönetici oturumu gerekli.</value>
+    <value>Oran sınırının kilidini açmak için MFA ile kimliği doğrulanmış bir yönetici oturumu gerekli.</value>
   </data>
   <data name="AdminLoginLimit.UnlockFailed" xml:space="preserve">
     <value>Engel kaldırılamadı.</value>
@@ -3991,7 +3991,7 @@
     <value>Sorgu başarısız</value>
   </data>
   <data name="AdminHealth.RateLimitPersistence" xml:space="preserve">
-    <value>Hız sınırı kalıcılığı</value>
+    <value>Oran sınırı kalıcılığı</value>
   </data>
   <data name="AdminHealth.Reachable" xml:space="preserve">
     <value>Erişilebilir</value>
