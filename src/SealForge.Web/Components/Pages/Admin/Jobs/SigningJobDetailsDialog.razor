@@ -220,10 +220,16 @@
                         .OrderBy(item => item.OccurredAt)
                         .ThenBy(item => item.Id)
                         .ToListAsync(cancellationToken);
+                    var audits = await db.AuditEvents.AsNoTracking()
+                        .Where(item => item.JobId == refreshed.Id)
+                        .OrderByDescending(item => item.OccurredAt)
+                        .ThenByDescending(item => item.Id)
+                        .ToListAsync(cancellationToken);
                     if (cancellationToken.IsCancellationRequested)
                         return;
                     Job = refreshed;
                     JobEvents = events;
+                    AuditEvents = audits;
                     Progress = JobProgressBuilder.Build(refreshed, events);
                     await InvokeAsync(StateHasChanged);
                 }

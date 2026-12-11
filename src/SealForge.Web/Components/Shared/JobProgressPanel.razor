@@ -2,7 +2,7 @@
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<SharedResource> Localizer
 
-@if (Progress is not null && (Progress.TotalFiles > 0 || Progress.Stage is not JobProgressStage.Queued))
+@if (Progress is not null && IsVisible)
 {
     <MudPaper Outlined="true" Class="pa-4 sf-job-progress">
         <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-2">
@@ -32,6 +32,11 @@
 @code {
     [Parameter] public JobProgress? Progress { get; set; }
     [Parameter] public string FileName { get; set; } = string.Empty;
+
+    private bool IsVisible => Progress is { } progress &&
+        progress.Stage is JobProgressStage.Processing or
+            JobProgressStage.InnerSigning or JobProgressStage.Signing or
+            JobProgressStage.Timestamping or JobProgressStage.Verifying;
 
     private bool IsPackageAction => Progress?.CurrentAction is
         JobProgressAction.SigningPackage or JobProgressAction.TimestampingPackage or
