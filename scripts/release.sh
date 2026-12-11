@@ -44,6 +44,13 @@ SIGNING_KEY="${SEALFORGE_SIGNING_KEY:-}"
 [[ -n "$SIGNING_KEY" ]] \
     || fail "Set SEALFORGE_SIGNING_KEY to the offline minisign private key path."
 [[ -r "$SIGNING_KEY" ]] || fail "The minisign private key is not readable: $SIGNING_KEY"
+SIGNING_PUBLIC_KEY="${SEALFORGE_SIGNING_PUBLIC_KEY:-}"
+if [[ -z "$SIGNING_PUBLIC_KEY" ]]; then
+    candidate="${SIGNING_KEY%.key}.pub"
+    [[ -r "$candidate" ]] && SIGNING_PUBLIC_KEY="$candidate"
+fi
+[[ -n "$SIGNING_PUBLIC_KEY" && -r "$SIGNING_PUBLIC_KEY" ]] \
+    || fail "Set SEALFORGE_SIGNING_PUBLIC_KEY to the minisign public key path."
 for tool in git gpg minisign gh python3; do
     command -v "$tool" >/dev/null 2>&1 || fail "$tool is required."
 done
@@ -82,6 +89,7 @@ tag_created=true
 bash tests/ci/build-release.sh \
     --version "$VERSION" \
     --signing-key "$SIGNING_KEY" \
+    --signing-public-key "$SIGNING_PUBLIC_KEY" \
     --tag-signer-fingerprint "$signing_key" \
     --output-dir "$ROOT/dist/release"
 

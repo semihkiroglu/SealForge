@@ -7,6 +7,7 @@ source "$ROOT/deploy/scripts/version-grammar.sh"
 VERSION=""
 OUTPUT_DIR=""
 SIGNING_KEY=""
+SIGNING_PUBLIC_KEY=""
 TAG_SIGNER_FINGERPRINT=""
 ALLOW_DIRTY=false
 CHECK_ONLY=false
@@ -19,6 +20,9 @@ Options:
   --version VERSION       Release tag/version (required).
   --output-dir DIR       Destination directory (default: ./dist/release).
   --signing-key FILE     Minisign secret key (required for a signed release).
+  --signing-public-key FILE
+                         Minisign public key; avoids a second password prompt.
+                         Must match the secret key and the embedded trust root.
   --tag-signer-fingerprint FP
                          Pinned GPG fingerprint required for an annotated signed tag.
   --allow-dirty          Allow a dirty worktree (local inspection only).
@@ -32,6 +36,7 @@ while [[ $# -gt 0 ]]; do
         --version) VERSION="$2"; shift 2 ;;
         --output-dir) OUTPUT_DIR="$2"; shift 2 ;;
         --signing-key) SIGNING_KEY="$2"; shift 2 ;;
+        --signing-public-key) SIGNING_PUBLIC_KEY="$2"; shift 2 ;;
         --tag-signer-fingerprint) TAG_SIGNER_FINGERPRINT="$2"; shift 2 ;;
         --allow-dirty) ALLOW_DIRTY=true; shift ;;
         --check) CHECK_ONLY=true; shift ;;
@@ -284,10 +289,17 @@ fi
 
 if [[ "$CHECK_ONLY" != true ]]; then
     minisign -S -q -s "$SIGNING_KEY" -x "$signature" -m "$manifest"
-    public_key="$(mktemp "${TMPDIR:-/tmp}/sealforge-public.XXXXXX")"
-    rm -f -- "$public_key"
-    trap 'rm -rf "$work_dir" "$public_key"' EXIT
-    minisign -R -s "$SIGNING_KEY" -p "$public_key" >/dev/null
+    if [[ -n "$SIGNING_PUBLIC_KEY" ]]; then
+        [[ -f "$SIGNING_PUBLIC_KEY" ]] \
+            || { printf 'ERROR: --signing-public-key is not readable: %s\n' "$SIGNING_PUBLIC_KEY" >&2; exit 1; }
+        public_key="$SIGNING_PUBLIC_KEY"
+        trap 'rm -rf "$work_dir"' EXIT
+    else
+        public_key="$(mktemp "${TMPDIR:-/tmp}/sealforge-public.XXXXXX")"
+        rm -f -- "$public_key"
+        trap 'rm -rf "$work_dir" "$public_key"' EXIT
+        minisign -R -s "$SIGNING_KEY" -p "$public_key" >/dev/null
+    fi
     minisign -V -q -x "$signature" -p "$public_key" -m "$manifest"
     python3 - "$ROOT/scripts/bootstrap.sh" "$ROOT/tui/sealforge-tui.sh" "$public_key" <<'PY'
 import re
