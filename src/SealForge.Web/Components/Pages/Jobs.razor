@@ -125,7 +125,7 @@ else
 @if (_showRequestDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card @(IsWizardStepTwo ? "sf-dialog-card--wide" : "")" role="dialog" aria-modal="true" aria-label="@Localizer["Jobs.NewJob.Title"]">
+        <MudPaper Class="@("sf-modal sf-dialog-card" + (IsWizardStepTwo ? " sf-dialog-card--wide" : string.Empty))" role="dialog" aria-modal="true" aria-label="@Localizer["Jobs.NewJob.Title"]">
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">@Localizer["Jobs.NewJob.Title"]</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
