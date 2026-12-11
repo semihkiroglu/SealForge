@@ -50,7 +50,8 @@ the expected value must come from a channel independent of that download.
 
 ## What the TUI configures
 
-The wizard supports local source builds or digest-pinned Docker Hub images,
+The wizard uses digest-pinned Docker Hub images by default; local source builds
+are available explicitly for development or air-gapped hosts. It also configures
 generated database credentials, the public URL, an optional PEM certificate
 (or a generated self-signed one), USB token access and hotplug, and deployment
 settings. USB hotplug requires host `systemd` and `udev`. HTTPS is always
