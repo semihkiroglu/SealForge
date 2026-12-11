@@ -589,7 +589,7 @@
     <value>İlgi gerektiren işler</value>
   </data>
   <data name="Dashboard.Stat.CancelledRejectedExpired" xml:space="preserve">
-    <value>İptal edilen, reddedilen, süresi dolan</value>
+    <value>İptal / ret / süre doldu</value>
   </data>
   <data name="Dashboard.Stat.CancelledRejectedExpiredTitle" xml:space="preserve">
     <value>İptal edilen, reddedilen veya süresi dolan işler</value>
