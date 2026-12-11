@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-1b670643fab981d7a9c588bfd01ee48df7676580f4c034a718c334a9301059b3  0640  a  sealforge-v1.0.0.tar.gz
+5fb76c84e7d009b830573bc90c5786d5d908098ddc9e99fa3886d1ee04d338cb  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -62,7 +62,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs/
 c02b05a39ee2b127a962299806118d01f5136e239a78c83bda0c5813a5bbf42c  0640  f  docs/developer/testing.md
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs/operator
 98fc24c2dc64d1370551d3f8f51b1de537d925af7612556901321740069e35a5  0640  f  docs/operator/deployment-docker-compose.md
-6933d83200d7cd449681708d12430d7d571d786ec51b2d973146bffbe41e8970  0640  f  docs/operator/installation.md
+120b2b58cb4df305f56952bb7f3b7c9b6645ea17b92011419104e87507c34468  0640  f  docs/operator/installation.md
 144ec1fd86b941b4de914e6d7d3b99ec73fefc93ea7f30258d6387776338118d  0640  f  docs/operator/operations.md
 3e593c719cfa5292d93eb572635979706bb7b7d05abb3e0fde0b54b8e94c0df7  0640  f  docs/operator/physical-token-smoke-test.md
 64ef063e931eca09b44dbe56ae7d093e664660c32f5a04c54a6dc1c9d146f999  0640  f  docs/operator/pin-protection.md
