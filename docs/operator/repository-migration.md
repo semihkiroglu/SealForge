@@ -57,6 +57,6 @@ gh run watch --repo <target-owner>/sealforge --exit-status
 ```
 
 Then perform the normal offline release procedure from
-`docs/operator/release-signing.md` and install one release through the public
+the operator's offline release kit and install one release through the public
 bootstrap URL. Confirm `/login` and `/health`, and keep the previous repository
 remote as a rollback path until the first release and a restore test pass.

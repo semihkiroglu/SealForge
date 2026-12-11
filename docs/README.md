@@ -18,8 +18,8 @@ reference for operators, integrators, and developers.
   PKCS#11 configuration.
 - [Operations](operator/operations.md) — Health checks, backup/restore,
   uninstall, admin recovery, and troubleshooting.
-- [Release signing and bootstrap trust](operator/release-signing.md) — Signed
-  TUI bundle, offline image publication, and the protected release register.
+- [Release integrity](developer/security-model.md#release-integrity) — Signed
+  TUI bundle, offline publication, key rotation, and digest pinning.
 - [Repository migration](operator/repository-migration.md) — Moving the public
   source repository to its final organization without exposing signing keys.
 - [Physical token end-to-end test](operator/physical-token-smoke-test.md) — Real

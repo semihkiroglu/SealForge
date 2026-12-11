@@ -295,6 +295,33 @@ exists.
   fixed internal address to the reverse proxy and configures that address as
   the Web service's trusted proxy.
 
+## Release integrity
+
+SealForge source releases carry two independent authenticity layers:
+
+- The release tag is annotated and GPG-signed. The release builder requires the
+  tag to point exactly at the released commit and verifies the configured
+  signer fingerprint.
+- The release manifest is minisign-signed. `bootstrap.sh` and the TUI embed the
+  release public key; the bootstrap verifies the manifest signature and every
+  archive path, entry type, mode and SHA-256 digest. The GitHub Release page is
+  not the only trust source: the bootstrap SHA-256 is published through a
+  separate operator record.
+
+The signed source bundle is produced by the operator outside GitHub Actions.
+CI runs the test suite and may retain an unsigned artifact with build
+provenance, but no repository workflow receives a signing private key. Docker
+images are published separately and are pinned by tag plus image-index digest
+from the protected release register; the production preflight rejects a
+missing digest or required platform.
+
+Key rotation records the new public key in the out-of-band register, embeds it
+in `bootstrap.sh` and the TUI, and retires the old key. A suspected signing-key
+compromise is fail-closed: stop publication, revoke the fingerprint, publish an
+incident record and issue a new release. Users should compare the downloaded
+bootstrap with the independently published checksum before running it with
+elevated privileges.
+
 ## Bootstrap and system recovery
 
 - The first Local administrator is created from the host TUI. The command

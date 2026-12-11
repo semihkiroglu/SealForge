@@ -75,7 +75,7 @@ The source is built with **.NET 10**. Docker is needed for PostgreSQL-backed int
 - [Installation](docs/operator/installation.md)
 - [TUI installer and management](docs/operator/tui-installer.md)
 - [Deployment details and hardware tokens](docs/operator/deployment-docker-compose.md)
-- [Operations](docs/operator/operations.md) · [Release trust](docs/operator/release-signing.md) · [All technical docs](docs/README.md)
+- [Operations](docs/operator/operations.md) · [Release trust](docs/developer/security-model.md#release-integrity) · [All technical docs](docs/README.md)
 
 For product information and user-facing guides, visit **[getsealforge.com](https://getsealforge.com)**. This repository is the developer hub.
 

@@ -152,7 +152,7 @@ Full verification runs through `.github/workflows/ci.yml`:
 reusable CI workflow first, then builds an unsigned release artifact for
 installer/deployment testing. It never signs or publishes. Signed release
 publication remains the offline operator process in
-`docs/operator/release-signing.md`.
+`docs/developer/security-model.md#release-integrity`.
 
 Read CI results only from actual runs for the exact commit SHA. A commit with
 `[skip ci]`, or outside trigger scope, has no PASS when no run exists. Report

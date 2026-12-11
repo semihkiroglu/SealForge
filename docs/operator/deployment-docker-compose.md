@@ -47,7 +47,7 @@ the stack, create the first administrator from the
 [host TUI](tui-installer.md#first-administrator-and-mfa), then enroll MFA,
 enroll the token and grant a Signing Permission. Trust anchors, offline
 publication, and digest recording are described in
-[release signing](release-signing.md).
+[release integrity](../developer/security-model.md#release-integrity).
 
 ## Services
 
@@ -898,5 +898,5 @@ whose SAN matches the new hostname.
 - Upload size is configured via `SEALFORGE_MAX_UPLOAD_SIZE` as a bare MiB integer (default `1024`, upper bound `4096`). Compose passes the value to the Web service with an `m` suffix. The host TLS helper adds a 5 MiB margin for multipart headers and writes `client_max_body_size` into `tls/active/instance.conf`. Invalid values, suffixes, or values above the upper bound cause the web container to exit on startup.
 - No vendor PKCS#11 middleware is packaged — the deployment mounts it itself.
 - Jsign is packaged in the worker image with version pinning.
-- Production Docker Hub images are published only by the separately controlled offline operator process; the GitHub workflow is a secret-free notice. See [Release Signing and Bootstrap Trust](release-signing.md) for the buildx publication boundary.
+- Production Docker Hub images are published only by the separately controlled offline operator process; the GitHub workflow is a secret-free notice. See [release integrity](../developer/security-model.md#release-integrity) for the buildx publication boundary.
 - Production consumers must supply the Web and Worker image index digests from the protected release register and run `deploy/scripts/verify-production-images.sh`; the public images can be pulled anonymously, but mutable tag-only references are not supported. The official Nginx pin comes from the base Compose file.
