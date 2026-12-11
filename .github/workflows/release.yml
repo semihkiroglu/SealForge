@@ -24,6 +24,7 @@ jobs:
 
   images:
     name: Docker Hub images
+    if: github.repository == 'SealForgeProject/sealforge'
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -96,6 +97,7 @@ jobs:
 
   release:
     name: Signed source release
+    if: github.repository == 'SealForgeProject/sealforge'
     needs: images
     runs-on: ubuntu-latest
     timeout-minutes: 30
