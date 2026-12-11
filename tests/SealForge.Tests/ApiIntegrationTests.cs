@@ -395,6 +395,108 @@ public class ApiIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SubmitSigningJob_WithInnerEntries_RecordsExactSelection()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+        ((TestArtifactTypeDetector)_factory.Services.GetRequiredService<IArtifactTypeDetector>())
+            .DetectedType = ArtifactType.Nupkg;
+
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
+        formContent.Add(NupkgContent(), "artifact", "package.nupkg");
+        formContent.Add(new StringContent("lib/net8.0/MyCompany.Tool.dll"), "innerEntries");
+        formContent.Add(new StringContent("tools/net8.0/any/MyTool.exe"), "innerEntries");
+
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
+
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.Created, body);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        var job = db.SigningJobs.Single();
+        Assert.Equal(0, (int)job.NupkgInnerArtifactTypes);
+        Assert.Equal(
+            ["lib/net8.0/MyCompany.Tool.dll", "tools/net8.0/any/MyTool.exe"],
+            job.NupkgInnerEntries);
+        var status = await response.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
+        Assert.Equal(
+            ["lib/net8.0/MyCompany.Tool.dll", "tools/net8.0/any/MyTool.exe"],
+            status!.InnerEntries);
+    }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithBothInnerSelectors_ReturnsBadRequest()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+        ((TestArtifactTypeDetector)_factory.Services.GetRequiredService<IArtifactTypeDetector>())
+            .DetectedType = ArtifactType.Nupkg;
+
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
+        formContent.Add(NupkgContent(), "artifact", "package.nupkg");
+        formContent.Add(new StringContent(".dll"), "innerExtensions");
+        formContent.Add(new StringContent("lib/net8.0/MyCompany.Tool.dll"), "innerEntries");
+
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        Assert.Empty(db.SigningJobs);
+    }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithInnerEntriesOnExe_ReturnsBadRequest()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+
+        var artifactContent = new ByteArrayContent(new byte[] { 0x4D, 0x5A });
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
+        formContent.Add(artifactContent, "artifact", "tool.exe");
+        formContent.Add(new StringContent("tools/tool.dll"), "innerEntries");
+
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        Assert.Empty(db.SigningJobs);
+    }
+
+    [Theory]
+    [InlineData("../tool.dll")]
+    [InlineData("lib\\tool.dll")]
+    [InlineData("lib/tool.txt")]
+    public async Task SubmitSigningJob_WithInvalidInnerEntry_ReturnsBadRequest(string entry)
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+        ((TestArtifactTypeDetector)_factory.Services.GetRequiredService<IArtifactTypeDetector>())
+            .DetectedType = ArtifactType.Nupkg;
+
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
+        formContent.Add(NupkgContent(), "artifact", "package.nupkg");
+        formContent.Add(new StringContent(entry), "innerEntries");
+
+        var response = await client.PostAsync("/api/v1/jobs", formContent);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        Assert.Empty(db.SigningJobs);
+    }
+
+    [Fact]
     public async Task SubmitSigningJob_WithoutInnerExtensions_KeepsPackageOnly()
     {
         var client = _factory.CreateClient();

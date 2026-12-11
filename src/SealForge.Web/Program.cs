@@ -740,6 +740,43 @@ static (ArtifactType Types, string? Error) ParseInnerExtensions(StringValues val
     return (types, null);
 }
 
+/// <summary>
+/// Parses repeated exact package-entry selectors. Entries are ZIP names, not
+/// host paths, and are matched case-sensitively by the worker.
+/// </summary>
+static (IReadOnlyList<string> Entries, string? Error) ParseInnerEntries(StringValues values)
+{
+    const int maxEntries = 64;
+    var entries = new List<string>();
+
+    foreach (var entry in values)
+    {
+        if (string.IsNullOrWhiteSpace(entry) || entry.Length > 512)
+            return ([], "innerEntries must list non-empty package paths up to 512 characters.");
+        if (entry.Contains('\\') || entry.Any(char.IsControl))
+            return ([], "innerEntries must use forward-slash package paths without control characters.");
+        if (entry.StartsWith('/') || (entry.Length > 1 && entry[1] == ':'))
+            return ([], "innerEntries must be package-relative paths.");
+
+        var segments = entry.Split('/');
+        if (segments.Any(segment => segment.Length == 0 || segment is "." or ".."))
+            return ([], "innerEntries must not contain empty, '.' or '..' path segments.");
+
+        var extension = Path.GetExtension(entry).ToLowerInvariant();
+        if (extension is not (".exe" or ".dll"))
+            return ([], "innerEntries must end in .exe or .dll.");
+        if (!entries.Contains(entry, StringComparer.Ordinal))
+            entries.Add(entry);
+        else
+            return ([], $"The package entry '{entry}' is selected more than once.");
+
+        if (entries.Count > maxEntries)
+            return ([], $"innerEntries accepts at most {maxEntries} package paths.");
+    }
+
+    return (entries, null);
+}
+
 static Guid? GetInteractiveAdminUserId(ClaimsPrincipal principal)
 {
     var value = principal.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
@@ -1034,6 +1071,21 @@ v1Api.MapPost("/jobs", async (
             metadata: new Dictionary<string, object?> { ["reason"] = "Invalid innerExtensions value" }, cancellationToken: ct);
         return Results.BadRequest(new { error = innerExtensions.Error });
     }
+    var innerEntries = ParseInnerEntries(form["innerEntries"]);
+    if (innerEntries.Error is not null)
+    {
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Failure, 400,
+            clientCorrelationId: clientCorrelationId,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Invalid innerEntries value" }, cancellationToken: ct);
+        return Results.BadRequest(new { error = innerEntries.Error });
+    }
+    if (innerExtensions.Types != 0 && innerEntries.Entries.Count != 0)
+    {
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Failure, 400,
+            clientCorrelationId: clientCorrelationId,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Both inner selectors were provided" }, cancellationToken: ct);
+        return Results.BadRequest(new { error = "Use either innerExtensions or innerEntries, not both." });
+    }
     if (form["assignmentId"].Count != 1 || !Guid.TryParse(form["assignmentId"][0], out var assignmentId) || assignmentId == Guid.Empty)
     {
         await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Denied, 400,
@@ -1142,17 +1194,17 @@ v1Api.MapPost("/jobs", async (
         return Results.Problem("An unexpected error occurred while processing the artifact.");
     }
 
-    if (innerExtensions.Types != 0 && artifactType != ArtifactType.Nupkg)
+    if ((innerExtensions.Types != 0 || innerEntries.Entries.Count != 0) && artifactType != ArtifactType.Nupkg)
     {
         await storage.DeleteAsync(inputArtifactReference, CancellationToken.None);
         await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Failure, 400,
             clientCorrelationId: clientCorrelationId,
             metadata: new Dictionary<string, object?>
             {
-                ["reason"] = "Inner extensions require a NuGet package",
+                ["reason"] = "Inner selectors require a NuGet package",
                 ["artifactType"] = artifactType.ToString()
             }, cancellationToken: ct);
-        return Results.BadRequest(new { error = "innerExtensions is only valid for .nupkg artifacts." });
+        return Results.BadRequest(new { error = "innerExtensions and innerEntries are only valid for .nupkg artifacts." });
     }
 
     var currentPermission = await permissions.AuthorizeAsync(assignmentId, null, apiClientId, ct);
@@ -1171,9 +1223,30 @@ v1Api.MapPost("/jobs", async (
     job.BindPermission(currentPermission.Assignment!, currentPermission.Certificate!, currentPermission.Certificate!.RegisteredToken);
     job.SetInputArtifactReference(inputArtifactReference);
     if (innerExtensions.Types != 0)
+    {
         job.SelectNupkgInnerArtifacts(innerExtensions.Types);
+    }
+    else if (innerEntries.Entries.Count != 0)
+    {
+        try
+        {
+            job.SelectNupkgInnerEntries(innerEntries.Entries);
+        }
+        catch (ArgumentException ex)
+        {
+            await storage.DeleteAsync(inputArtifactReference, CancellationToken.None);
+            await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Failure, 400,
+                clientCorrelationId: clientCorrelationId,
+                metadata: new Dictionary<string, object?>
+                {
+                    ["reason"] = "Invalid innerEntries value",
+                    ["artifactType"] = artifactType.ToString()
+                }, cancellationToken: ct);
+            return Results.BadRequest(new { error = ex.Message });
+        }
+    }
 
-    if (job.NupkgInnerArtifactTypes != 0)
+    if (job.HasNupkgInnerSelection)
     {
         var packagePath = await storage.PrepareForProcessingAsync(inputArtifactReference, ct);
         var limitDecision = await nupkgLimitPolicy.EvaluateAsync(
@@ -1217,7 +1290,8 @@ v1Api.MapPost("/jobs", async (
         {
             ["fileName"] = job.FileName,
             ["artifactType"] = job.ArtifactType.ToString(),
-            ["nupkgInnerArtifactTypes"] = job.NupkgInnerArtifactTypes.ToString()
+            ["nupkgInnerArtifactTypes"] = job.NupkgInnerArtifactTypes.ToString(),
+            ["nupkgInnerEntries"] = job.NupkgInnerEntries
         }, cancellationToken: ct);
 
     return Results.Created($"/api/v1/jobs/{job.Id}", response);

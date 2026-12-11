@@ -192,9 +192,13 @@ reject a job; an administrator makes that decision in Admin → Jobs.
 
 ### Signing files inside a .nupkg
 
-By default a `.nupkg` is signed as a package only. To give the selected
-files inside the package their own Authenticode signature, repeat the
-`innerExtensions` field with `.exe` and/or `.dll`:
+By default a `.nupkg` is signed as a package only. To give selected files
+inside the package their own Authenticode signature, use either the
+extension selector or an exact package-path list.
+
+**Extension selector** — every matching `.exe`/`.dll` is a candidate. Files
+that already have an Authenticode signature are preserved; only unsigned
+files are signed:
 
 ```bash
 curl -X POST https://sealforge.example.com/api/v1/jobs \
@@ -205,12 +209,32 @@ curl -X POST https://sealforge.example.com/api/v1/jobs \
   -F "innerExtensions=.dll"
 ```
 
+**Exact package paths** — only the listed entries are signed. Every path must
+be an unsigned `.exe`/`.dll` inside the package:
+
+```bash
+curl -X POST https://sealforge.example.com/api/v1/jobs \
+  -H "Authorization: Bearer ${SEALFORGE_API_KEY}" \
+  -F "artifact=@wix-setup.nupkg" \
+  -F "assignmentId=b7c1e0f2-9a34-4c1d-8e56-1f0a2b3c4d5e" \
+  -F "innerEntries=lib/net8.0/MyCompany.Tool.dll" \
+  -F "innerEntries=tools/net8.0/any/MyTool.exe"
+```
+
 Rules:
 
-- `innerExtensions` is valid only for `.nupkg` artifacts; any other artifact
+- Both selectors are valid only for `.nupkg` artifacts; any other artifact
   type returns `400 Bad Request`.
-- An unknown value returns `400 Bad Request`. Allowed values are `.exe` and `.dll`.
-- Omitting the field keeps package-only signing.
+- `innerExtensions` and `innerEntries` are mutually exclusive.
+- An unknown extension returns `400 Bad Request`. Allowed values are `.exe`
+  and `.dll`.
+- Exact entries are package-relative ZIP paths, case-sensitive, with forward
+  slashes only. Globs are not accepted. At most 64 entries are allowed.
+- Omitting both fields keeps package-only signing.
+- Extension mode preserves already-signed candidates. If every candidate is
+  already signed, the job fails with `NUPKG_INNER_NONE_UNSIGNED`.
+- Exact mode fails with `NUPKG_INNER_ALREADY_SIGNED` if a selected entry is
+  already signed. It never appends or replaces a signature.
 - The job status response echoes the selection in `innerExtensions`
   (`[]` for package-only); it is visible to the submitting user and to
   administrators in the job details view.
@@ -218,10 +242,10 @@ Rules:
   only then signs the package itself. Nothing is downloadable until both
   layers pass.
 
-A selected file that already carries an Authenticode signature fails the
-job; the signature is never appended to, replaced, or silently skipped.
-Packages that are already author-signed are refused for the same reason.
-The failure is asynchronous, so poll the job status for:
+An exact selected file that already carries an Authenticode signature fails
+the job. Extension mode preserves already-signed files instead; the signature
+is never appended to or replaced. Packages that are already author-signed are
+refused. The failure is asynchronous, so poll the job status for:
 
 ```json
 {
@@ -233,7 +257,8 @@ The failure is asynchronous, so poll the job status for:
 
 | `errorCode` | Meaning |
 |---|---|
-| `NUPKG_INNER_ALREADY_SIGNED` | A selected file already has an Authenticode signature |
+| `NUPKG_INNER_ALREADY_SIGNED` | An exact selected file already has an Authenticode signature |
+| `NUPKG_INNER_NONE_UNSIGNED` | Extension mode matched files but every candidate was already signed |
 | `NUPKG_ALREADY_SIGNED` | The package already has an author signature |
 | `NUPKG_INNER_NONE_FOUND` | No file matched the selected extensions |
 | `NUPKG_INNER_UNSAFE_ENTRY` | The package contains an unsafe entry path |
