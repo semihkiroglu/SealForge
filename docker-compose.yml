@@ -122,6 +122,8 @@ services:
       # dotnet nuget verify runs the .NET CLI. Its first-run/config and NuGet
       # caches must live on writable storage; otherwise verification fails
       # with "Read-only file system" before it can inspect the package.
+      - HOME=/tmp
+      - XDG_DATA_HOME=/tmp/.local/share
       - DOTNET_CLI_HOME=/tmp/dotnet
       - DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
       - DOTNET_NOLOGO=1
