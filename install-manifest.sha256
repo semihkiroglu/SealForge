@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-937f6470509bba341e9faa7097187964853fb00a2e849b514cdad7d56f02900e  0640  a  sealforge-v1.0.0.tar.gz
+ca3c545598fd04b30ae1f1fdebff0aa37cf3e860d0faa39f33e7caa613c2d3f1  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -312,7 +312,7 @@ beb6d36f81953cd8151f91aaab6e2f94a63dc277fc4c821ab8fce91672293367  0640  f  src/S
 8fe28b525b993babb035b03e29799317595edf88fa891f1fb804335770164566  0640  f  src/SealForge.Web/Components/Pages/DatabaseUnavailable.razor
 099cee5dc8180751e35b6b52096510409f8025dd89f6e18320a2a3d01e6294da  0640  f  src/SealForge.Web/Components/Pages/Error.razor
 0da26b918eaf4d1372e0b1cd562a633c2fe141f38a73b395ffb5c93536bf909f  0640  f  src/SealForge.Web/Components/Pages/Home.razor
-d18833284b2b7c381b242736676cc138ce1f2970be5a84596bf5960d51f9cddd  0640  f  src/SealForge.Web/Components/Pages/Jobs.razor
+5d20c80826ff7e5dae55fc19daeafe16cbabb73fe133c485593cc1ea8eda4986  0640  f  src/SealForge.Web/Components/Pages/Jobs.razor
 a773a895bd4840515adb7ee33a5c8b1b239607164600951b70a4097c1e8a9936  0640  f  src/SealForge.Web/Components/Pages/Jobs.razor.css
 9a8692d7432d5bf9c83340e02ccee137368535970f14bfd7d0d064d3d4a6d974  0640  f  src/SealForge.Web/Components/Pages/Login.razor
 450d30c2ccb880e7093b4b8282d9e4587e81e0feca6a4029070ea9f20607b275  0640  f  src/SealForge.Web/Components/Pages/MfaReenroll.razor
