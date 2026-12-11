@@ -1,6 +1,6 @@
 # SealForge v1.0.0 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-90559a28906020ddf4e0961df151d7684857b184f8e2af65946c92f686d3f631  0640  a  sealforge-v1.0.0.tar.gz
+464cb6377740c89ade2c02ab1db5f42e111dc6df50b9c48f0285531e36fb1b54  0640  a  sealforge-v1.0.0.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 11e95f4dc3a8d0bd7b22d085237c388269ed58b7b3b7fec2fc1fd8f33bd5adf0  0640  f  .config/dotnet-tools.json
 a71f907f33add0b52c00c0ba50b8366ca89df37220423e5bfe76dd8502e1038c  0640  f  .dockerignore
@@ -307,7 +307,7 @@ be23bb1896e88dd325ffba442cb2470c0d738e2d0a2dd8b05904ba863e505d4c  0640  f  src/S
 ace9ff52e5765fd120312fa6b425300e71583c6254dabb6bf4ac12101fd369e8  0640  f  src/SealForge.Web/Components/Pages/Admin/Tokens/TokenMigrationDialog.razor
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Components/Pages/Admin/Users
 4ae379d241c2a6e559f1be51cf74f309e1ab0cf90e1597e6da8808a69d90b5d3  0640  f  src/SealForge.Web/Components/Pages/Admin/Users/Index.razor
-86c86508900fa7d67ce44f58b563181b2a81cafeee1a8c0baec66807e3e9cc94  0640  f  src/SealForge.Web/Components/Pages/ApiDocs.razor
+334d88c6f7b4d97106c2eec9a4190a119fe3ef450ee3554409f9b56cf3e83b2e  0640  f  src/SealForge.Web/Components/Pages/ApiDocs.razor
 beb6d36f81953cd8151f91aaab6e2f94a63dc277fc4c821ab8fce91672293367  0640  f  src/SealForge.Web/Components/Pages/Dashboard.razor
 8fe28b525b993babb035b03e29799317595edf88fa891f1fb804335770164566  0640  f  src/SealForge.Web/Components/Pages/DatabaseUnavailable.razor
 099cee5dc8180751e35b6b52096510409f8025dd89f6e18320a2a3d01e6294da  0640  f  src/SealForge.Web/Components/Pages/Error.razor
@@ -355,8 +355,8 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/S
 db90d4196b00e49a0981856465328525b942884461ae9e6c5ba381e276abf67e  0640  f  src/SealForge.Web/Properties/launchSettings.json
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Resources
 32727fc9ba3cd3b0451d1c11c6767643b5af084bbf26f19e6fed47c251aa0c59  0640  f  src/SealForge.Web/Resources/SharedResource.cs
-47f153c06956e80506f379acf4af5e853910e7d2edd35f5ee73b8faf90429fc0  0640  f  src/SealForge.Web/Resources/SharedResource.resx
-8c3e9ecc797ad5a6c82c4d30235e62797f5cddb87e5eceff76aaa3a6d5094230  0640  f  src/SealForge.Web/Resources/SharedResource.tr.resx
+55d6f870d2d39a238c817cf3bc97ea77ee814672e787f547fae6bd41040b0557  0640  f  src/SealForge.Web/Resources/SharedResource.resx
+3c46ba4ea57e8809c63acfe2eb5de7d2798ba6eb313a68af38c1f63c63fc6731  0640  f  src/SealForge.Web/Resources/SharedResource.tr.resx
 d6b1e0afe5f94fb2d586470a460245ccc86ef6fd077b3b5650be08610f8e8876  0640  f  src/SealForge.Web/SealForge.Web.csproj
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Security
 8972d575d9564b438131cb65861d58473d524d05da1cb9cc5f3ab3e05dd9f976  0640  f  src/SealForge.Web/Security/ClientRequestBinding.cs
@@ -421,7 +421,7 @@ d310f3a060ee57dc79295a0022cc164551875fd34993b6196dd08864dde2607d  0640  f  src/S
 6fd654331b0897b59527403af4e26a713bfa768423aae1b9cb222f6eb3560ee4  0640  f  src/SealForge.Web/appsettings.Development.json
 27d60e4a3bb66849ba072c81fa9d46cde083b076b538fd64f67ec09bceba1648  0640  f  src/SealForge.Web/appsettings.json
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/wwwroot
-7763ac2862f2434cd3f41b11f8ce911e2909138395739b75bac50c4afa5a9d3c  0640  f  src/SealForge.Web/wwwroot/app.css
+2f6db06a6966d98583d319595b990803fc940e30389b6219b5f9b564c5acb0a8  0640  f  src/SealForge.Web/wwwroot/app.css
 89091ef1952d350b5d8d77495509794d85848c03a18ce65ef746e3105bcb1b08  0640  f  src/SealForge.Web/wwwroot/app.js
 55869a4e8526216fe118581bbc5fb813b8c6885934df8591dbdfc2c79f0c259f  0640  f  src/SealForge.Web/wwwroot/apple-touch-icon.png
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/wwwroot/brand
