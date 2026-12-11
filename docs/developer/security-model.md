@@ -309,8 +309,8 @@ SealForge source releases carry two independent authenticity layers:
   separate operator record.
 
 The signed source bundle is produced by the operator outside GitHub Actions.
-CI runs the test suite and may retain an unsigned artifact with build
-provenance, but no repository workflow receives a signing private key. Docker
+CI runs the test suite on branches, pull requests and release tags, but no
+repository workflow receives a signing private key or publishes a release. Docker
 images are published separately and are pinned by tag plus image-index digest
 from the protected release register; the production preflight rejects a
 missing digest or required platform.

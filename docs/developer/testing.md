@@ -127,9 +127,8 @@ They are excluded by `.graphifyignore` and are not treated as test/CI alarms.
 ## Docker Hub image publication
 
 Docker Hub publication is intentionally **offline and operator-controlled**.
-No repository workflow receives registry credentials or pushes images. The
-`release.yml` workflow only builds an unsigned source artifact on a tag or
-manual dispatch; it cannot reach Docker Hub.
+No repository workflow receives registry credentials or pushes images. CI only
+runs tests and image/build contracts; it cannot reach Docker Hub.
 
 After local verification, the operator builds/pushes images on a separately
 controlled machine, records exact image index digests and platforms in the
@@ -145,14 +144,11 @@ must be reported honestly while service remains unavailable.
 Full verification runs through `.github/workflows/ci.yml`:
 
 - **Name:** `CI` — use this as the required status check in branch protection.
-- **Triggers:** every branch `push`, `pull_request`, `workflow_dispatch`, and
-  `workflow_call`.
+- **Triggers:** every branch `push`, `pull_request`, and `v*` tag push.
 
-`.github/workflows/release.yml` runs automatically for `v*` tags. It calls the
-reusable CI workflow first, then builds an unsigned release artifact for
-installer/deployment testing. It never signs or publishes. Signed release
-publication remains the offline operator process in
-`docs/developer/security-model.md#release-integrity`.
+Tag-triggered CI is the release gate; signed bundle creation and publication
+happen in the operator's offline release kit. The repository has no release
+workflow, signing key or registry credential.
 
 Read CI results only from actual runs for the exact commit SHA. A commit with
 `[skip ci]`, or outside trigger scope, has no PASS when no run exists. Report
