@@ -922,7 +922,7 @@
     <value>Paket içindeki dosyalar</value>
   </data>
   <data name="Jobs.NewJob.InnerFilesDescription" xml:space="preserve">
-    <value>Paket her zaman imzalanır. Paket içinde ayrıca imzalanması gereken dosyaları seçin. Seçilen dosyalardan biri zaten imzalıysa iş başarısız olur.</value>
+    <value>Paket her zaman imzalanır. İçindeki imzasız dosyalardan sizin imzanızı taşıması gerekenleri seçin; zaten imzalı dosyalar korunur.</value>
   </data>
   <data name="Jobs.NewJob.InnerExe" xml:space="preserve">
     <value>.exe dosyaları</value>

@@ -922,8 +922,7 @@
     <value>Files inside the package</value>
   </data>
   <data name="Jobs.NewJob.InnerFilesDescription" xml:space="preserve">
-    <value>The package is always signed. Select which files inside it must also carry their own signature.
-                                A selected file that is already signed fails the job.</value>
+    <value>The package is always signed. Choose the unsigned files inside it that should also carry your signature; already-signed files are preserved.</value>
   </data>
   <data name="Jobs.NewJob.InnerExe" xml:space="preserve">
     <value>.exe files</value>
