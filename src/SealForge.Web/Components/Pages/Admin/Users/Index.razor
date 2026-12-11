@@ -505,7 +505,7 @@ else
                                        StartIcon="@Icons.Material.Filled.Edit"
                                        Disabled="@_userActionBusy"
                                        OnClick="OpenEditUserDialog">
-                                @Localizer["AdminUsers.EditTitle"]
+                                @Localizer["Common.Edit"]
                             </MudButton>
                         }
                         else
@@ -523,7 +523,7 @@ else
                                    StartIcon="@(_selectedUser.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
                                    Disabled="@(_userActionBusy || IsSelectedUserSelf)"
                                    OnClick="@(() => ToggleEnable(_selectedUser.Id, !_selectedUser.Enabled))">
-                            @(_selectedUser.Enabled ? Localizer["AdminUsers.DisableUser"] : Localizer["AdminUsers.EnableUser"])
+                            @(_selectedUser.Enabled ? Localizer["Common.Disable"] : Localizer["Common.Enable"])
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
                                    StartIcon="@Icons.Material.Filled.AdminPanelSettings"
@@ -535,7 +535,7 @@ else
                                    StartIcon="@Icons.Material.Filled.Delete"
                                    Disabled="@(_userActionBusy || IsSelectedUserSelf)"
                                    OnClick="BeginDeleteUser">
-                            @Localizer["AdminUsers.DeleteTitle"]
+                            @Localizer["Common.Delete"]
                         </MudButton>
                     }
                 </div>
