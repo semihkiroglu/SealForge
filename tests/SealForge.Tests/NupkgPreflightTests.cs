@@ -118,6 +118,50 @@ public sealed class NupkgPreflightTests : IDisposable
     }
 
     [Fact]
+    public async Task OversizedSignedInnerFile_IsPreservedBeforeTheSizeLimit()
+    {
+        var signed = NupkgFixture.PortableExecutable(withSignature: true)
+            .Concat(new byte[2048])
+            .ToArray();
+        var path = NupkgFixture.WritePackage(_root,
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)),
+            ("tools/big-signed.exe", signed));
+        var limits = new NupkgInnerSigningLimits(
+            MaxEntries: 1024,
+            MaxTargets: 16,
+            MaxEntryBytes: 1100,
+            MaxTotalBytes: 8 * 1024 * 1024);
+
+        var result = await InspectAsync(path, ArtifactType.Exe | ArtifactType.Dll, limits);
+
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(["lib/A.dll"], result.SelectedEntries);
+        Assert.Equal(["tools/big-signed.exe"], result.PreservedEntries);
+    }
+
+    [Fact]
+    public async Task CandidateInspection_MarksOversizedSignedFileSigned()
+    {
+        var signed = NupkgFixture.PortableExecutable(withSignature: true)
+            .Concat(new byte[2048])
+            .ToArray();
+        var path = NupkgFixture.WritePackage(_root,
+            ("tools/big-signed.exe", signed));
+        var limits = new NupkgInnerSigningLimits(
+            MaxEntries: 1024,
+            MaxTargets: 16,
+            MaxEntryBytes: 1100,
+            MaxTotalBytes: 8 * 1024 * 1024);
+
+        var result = await new NupkgInnerSigningPreflight()
+            .InspectCandidatesAsync(path, limits);
+
+        Assert.True(result.Success);
+        Assert.Equal(NupkgInnerCandidateStatus.AlreadySigned,
+            Assert.Single(result.Candidates).Status);
+    }
+
+    [Fact]
     public async Task AllSignedInnerFiles_FailAsNoneUnsigned()
     {
         var path = NupkgFixture.WritePackage(_root,
@@ -200,7 +244,8 @@ public sealed class NupkgPreflightTests : IDisposable
             ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)),
             ("tools/wix.exe", NupkgFixture.PortableExecutable(withSignature: true)),
             ("tools/bad.exe", Encoding.UTF8.GetBytes("not a PE")),
-            ("tools/large.dll", new byte[2048]));
+            ("tools/large.dll",
+                NupkgFixture.PortableExecutable(withSignature: false).Concat(new byte[2048]).ToArray()));
         var limits = new NupkgInnerSigningLimits(
             MaxEntries: 1024,
             MaxTargets: 16,

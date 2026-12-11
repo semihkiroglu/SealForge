@@ -1079,7 +1079,7 @@ v1Api.MapPost("/jobs", async (
             metadata: new Dictionary<string, object?> { ["reason"] = "Invalid innerEntries value" }, cancellationToken: ct);
         return Results.BadRequest(new { error = innerEntries.Error });
     }
-    if (innerExtensions.Types != 0 && innerEntries.Entries.Count != 0)
+    if (form["innerExtensions"].Count != 0 && form["innerEntries"].Count != 0)
     {
         await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Failure, 400,
             clientCorrelationId: clientCorrelationId,

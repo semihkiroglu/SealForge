@@ -278,16 +278,10 @@ public sealed class NupkgInnerSigningPreflight
 
             foreach (var target in targets)
             {
-                if (target.Length > limits.MaxEntryBytes)
-                    return LimitExceeded(
-                        target.FullName,
-                        $"Selected file '{Describe(target.FullName)}' is {target.Length} bytes; " +
-                        $"the per-file inner-signing limit is {limits.MaxEntryBytes} bytes.");
-
-                var content = await ReadEntryPrefixAsync(
-                    target,
-                    Math.Min(limits.MaxEntryBytes, PortableExecutablePrefixBytes),
-                    cancellationToken);
+                var prefixBytes = Math.Min(
+                    Math.Max(limits.MaxEntryBytes, 4096),
+                    PortableExecutablePrefixBytes);
+                var content = await ReadEntryPrefixAsync(target, prefixBytes, cancellationToken);
 
                 if (!IsPortableExecutable(content))
                     return NupkgInnerSigningPreflightResult.Fail(
@@ -307,6 +301,12 @@ public sealed class NupkgInnerSigningPreflight
                     preserved.Add(target.FullName);
                     continue;
                 }
+
+                if (target.Length > limits.MaxEntryBytes)
+                    return LimitExceeded(
+                        target.FullName,
+                        $"Selected file '{Describe(target.FullName)}' is {target.Length} bytes; " +
+                        $"the per-file inner-signing limit is {limits.MaxEntryBytes} bytes.");
 
                 selected.Add(target.FullName);
             }
@@ -401,23 +401,17 @@ public sealed class NupkgInnerSigningPreflight
                     ? ArtifactType.Exe
                     : ArtifactType.Dll;
 
-                if (candidate.Length > limits.MaxEntryBytes)
-                {
-                    results.Add(new NupkgInnerCandidate(
-                        candidate.FullName, artifactType, candidate.Length,
-                        NupkgInnerCandidateStatus.TooLarge));
-                    continue;
-                }
-
-                var content = await ReadEntryPrefixAsync(
-                    candidate,
-                    Math.Min(limits.MaxEntryBytes, PortableExecutablePrefixBytes),
-                    cancellationToken);
+                var prefixBytes = Math.Min(
+                    Math.Max(limits.MaxEntryBytes, 4096),
+                    PortableExecutablePrefixBytes);
+                var content = await ReadEntryPrefixAsync(candidate, prefixBytes, cancellationToken);
                 var status = !IsPortableExecutable(content)
                     ? NupkgInnerCandidateStatus.InvalidPe
                     : HasCertificateTable(content)
                         ? NupkgInnerCandidateStatus.AlreadySigned
-                        : NupkgInnerCandidateStatus.Signable;
+                        : candidate.Length > limits.MaxEntryBytes
+                            ? NupkgInnerCandidateStatus.TooLarge
+                            : NupkgInnerCandidateStatus.Signable;
                 results.Add(new NupkgInnerCandidate(
                     candidate.FullName, artifactType, candidate.Length, status));
             }

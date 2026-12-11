@@ -48,7 +48,8 @@ public interface IArtifactStorage
     Task<int> CleanupAbandonedInputsAsync(
         IReadOnlySet<string> activeReferences,
         TimeSpan minimumAge,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Func<string, CancellationToken, Task<bool>>? isReferenced = null)
         => Task.FromResult(0);
 
     /// <summary>

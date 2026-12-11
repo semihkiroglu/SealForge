@@ -4212,4 +4212,13 @@
   <data name="Jobs.NewJob.Prepared" xml:space="preserve">
     <value>Hazır</value>
   </data>
+  <data name="Jobs.Errors.InnerLimit" xml:space="preserve">
+    <value>İç dosya seçimi 64 giriş sınırını aşıyor.</value>
+  </data>
+  <data name="Jobs.Summary.CancelledAfterCommit" xml:space="preserve">
+    <value>Toplu iş zaten tamamlanmıştı; işler kuyruğa alındı.</value>
+  </data>
+  <data name="Jobs.Summary.CommittedWithWarning" xml:space="preserve">
+    <value>Toplu iş zaten tamamlanmıştı; iş listesini yenileyin.</value>
+  </data>
 </root>

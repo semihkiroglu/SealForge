@@ -2702,7 +2702,8 @@ internal class FakeArtifactStorage : IArtifactStorage
     public Task<int> CleanupAbandonedInputsAsync(
         IReadOnlySet<string> activeReferences,
         TimeSpan minimumAge,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Func<string, CancellationToken, Task<bool>>? isReferenced = null)
     {
         LastActiveInputReferences = activeReferences;
         return Task.FromResult(AbandonedInputsRemoved);

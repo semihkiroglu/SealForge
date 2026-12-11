@@ -168,7 +168,10 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
         abandonedInputCleanedCount = await storage.CleanupAbandonedInputsAsync(
             activeInputs.ToHashSet(StringComparer.Ordinal),
             TimeSpan.FromHours(24),
-            cancellationToken);
+            cancellationToken,
+            async (reference, token) => await dbContext.SigningJobs
+                .AsNoTracking()
+                .AnyAsync(job => job.InputArtifactReference == reference, token));
         if (abandonedInputCleanedCount > 0)
         {
             _logger.LogInformation(
