@@ -16,6 +16,7 @@ public enum NupkgInnerSigningError
     PackageAlreadySigned,
     NoMatchingFiles,
     AlreadySigned,
+    NoUnsignedFiles,
     UnsafeEntryPath,
     DuplicateEntryPath,
     LimitExceeded,
@@ -51,17 +52,23 @@ public sealed record NupkgInnerSigningPreflightResult(
     NupkgInnerSigningError Error,
     string? Entry,
     string? Message,
-    IReadOnlyList<string> SelectedEntries)
+    IReadOnlyList<string> SelectedEntries,
+    IReadOnlyList<string> PreservedEntries)
 {
-    internal static NupkgInnerSigningPreflightResult Ok(IReadOnlyList<string> selected) =>
-        new(true, NupkgInnerSigningError.None, null, null, selected);
+    internal static NupkgInnerSigningPreflightResult Ok(
+        IReadOnlyList<string> selected,
+        IReadOnlyList<string> preserved) =>
+        new(true, NupkgInnerSigningError.None, null, null, selected, preserved);
 
     internal static NupkgInnerSigningPreflightResult NotApplicable() =>
-        new(true, NupkgInnerSigningError.NotApplicable, null, null, []);
+        new(true, NupkgInnerSigningError.NotApplicable, null, null, [], []);
 
     internal static NupkgInnerSigningPreflightResult Fail(
-        NupkgInnerSigningError error, string? entry, string message) =>
-        new(false, error, entry, message, []);
+        NupkgInnerSigningError error,
+        string? entry,
+        string message,
+        IReadOnlyList<string>? preserved = null) =>
+        new(false, error, entry, message, [], preserved ?? []);
 }
 
 /// <summary>
@@ -72,8 +79,9 @@ public sealed record NupkgInnerSigningPreflightResult(
 /// - Only .exe and .dll inside a package can be selected.
 /// - A package that already carries an author signature is refused; the NuGet
 ///   format allows exactly one primary signature.
-/// - A selected file that already carries an Authenticode signature is
-///   refused. The worker never appends, replaces or silently skips signatures.
+/// - Exact selected files that already carry an Authenticode signature are
+///   refused. Extension selection preserves them untouched. The worker never
+///   appends, replaces or silently skips a signature on an exact selection.
 /// - Unsafe or case-insensitively duplicated entry paths are refused, because
 ///   the repack step must reproduce exactly one file per path.
 /// </summary>
@@ -87,11 +95,26 @@ public sealed class NupkgInnerSigningPreflight
     // the whole (up to 512 MiB) payload in memory.
     private const int PortableExecutablePrefixBytes = 4 * 1024 * 1024;
 
-    public async Task<NupkgInnerSigningPreflightResult> InspectAsync(
+    public Task<NupkgInnerSigningPreflightResult> InspectAsync(
         string packagePath,
         ArtifactType innerTypes,
         NupkgInnerSigningLimits? limits = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        InspectCoreAsync(packagePath, innerTypes, exactEntries: null, limits, cancellationToken);
+
+    public Task<NupkgInnerSigningPreflightResult> InspectEntriesAsync(
+        string packagePath,
+        IReadOnlyList<string> exactEntries,
+        NupkgInnerSigningLimits? limits = null,
+        CancellationToken cancellationToken = default) =>
+        InspectCoreAsync(packagePath, 0, exactEntries, limits, cancellationToken);
+
+    private async Task<NupkgInnerSigningPreflightResult> InspectCoreAsync(
+        string packagePath,
+        ArtifactType innerTypes,
+        IReadOnlyList<string>? exactEntries,
+        NupkgInnerSigningLimits? limits,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packagePath);
         limits ??= NupkgInnerSigningLimits.Default;
@@ -99,9 +122,45 @@ public sealed class NupkgInnerSigningPreflight
         if ((innerTypes & ~SupportedInnerTypes) != 0)
             throw new ArgumentException(
                 "Only .exe and .dll files can be signed inside a NuGet package.", nameof(innerTypes));
+        if (exactEntries is not null && innerTypes != 0)
+            throw new ArgumentException(
+                "Use either extension or exact-entry selection, not both.", nameof(innerTypes));
 
-        if (innerTypes == 0)
+        var exact = exactEntries is { Count: > 0 };
+        if (!exact && innerTypes == 0)
             return NupkgInnerSigningPreflightResult.NotApplicable();
+        if (exactEntries is { Count: 0 })
+            return NupkgInnerSigningPreflightResult.NotApplicable();
+
+        if (exact)
+        {
+            if (exactEntries!.Count > limits.MaxTargets)
+                return LimitExceeded(
+                    null,
+                    $"The selection contains {exactEntries.Count} entries; " +
+                    $"the inner-signing limit is {limits.MaxTargets}.");
+
+            var requested = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var requestedEntry in exactEntries)
+            {
+                if (IsUnsafeEntryPath(requestedEntry))
+                    return NupkgInnerSigningPreflightResult.Fail(
+                        NupkgInnerSigningError.UnsafeEntryPath,
+                        requestedEntry,
+                        $"The selected entry path '{Describe(requestedEntry)}' is not a safe package path.");
+                if (!requestedEntry.EndsWith('/') &&
+                    !IsSelected(requestedEntry, SupportedInnerTypes))
+                    return NupkgInnerSigningPreflightResult.Fail(
+                        NupkgInnerSigningError.NoMatchingFiles,
+                        requestedEntry,
+                        $"The selected entry '{Describe(requestedEntry)}' is not an .exe or .dll file.");
+                if (!requested.Add(requestedEntry))
+                    return NupkgInnerSigningPreflightResult.Fail(
+                        NupkgInnerSigningError.DuplicateEntryPath,
+                        requestedEntry,
+                        $"The selected entry '{Describe(requestedEntry)}' is listed more than once.");
+            }
+        }
 
         if (!File.Exists(packagePath))
             throw new FileNotFoundException("The package to inspect was not found.", packagePath);
@@ -208,18 +267,45 @@ public sealed class NupkgInnerSigningPreflight
                     "The package is already author-signed. Upload an unsigned package; " +
                     "a NuGet package accepts one author signature.");
 
-            var targets = files.Where(entry => IsSelected(entry.FullName, innerTypes)).ToList();
-            if (targets.Count == 0)
-                return NupkgInnerSigningPreflightResult.Fail(
-                    NupkgInnerSigningError.NoMatchingFiles,
-                    null,
-                    "No .exe or .dll files matched the inner selection. " +
-                    "Select package-only signing or upload a package that contains them.");
-            if (targets.Count > limits.MaxTargets)
-                return LimitExceeded(
-                    targets[limits.MaxTargets].FullName,
-                    $"The package contains {targets.Count} signable .exe/.dll files; " +
-                    $"the inner-signing limit is {limits.MaxTargets}.");
+            List<ZipArchiveEntry> targets;
+            if (exact)
+            {
+                // Exact mode inspects only the requested files; a package may
+                // contain many other binaries without consuming the target cap.
+                if (exactEntries!.Count > limits.MaxTargets)
+                    return LimitExceeded(
+                        null,
+                        $"The selection contains {exactEntries.Count} entries; " +
+                        $"the inner-signing limit is {limits.MaxTargets}.");
+
+                var byName = files.ToDictionary(file => file.FullName, StringComparer.Ordinal);
+                targets = new List<ZipArchiveEntry>(exactEntries.Count);
+                foreach (var requestedEntry in exactEntries)
+                {
+                    if (!byName.TryGetValue(requestedEntry, out var target))
+                        return NupkgInnerSigningPreflightResult.Fail(
+                            NupkgInnerSigningError.MissingEntry,
+                            requestedEntry,
+                            $"The package does not contain the selected entry '{Describe(requestedEntry)}'.");
+
+                    targets.Add(target);
+                }
+            }
+            else
+            {
+                targets = files.Where(entry => IsSelected(entry.FullName, innerTypes)).ToList();
+                if (targets.Count == 0)
+                    return NupkgInnerSigningPreflightResult.Fail(
+                        NupkgInnerSigningError.NoMatchingFiles,
+                        null,
+                        "No .exe or .dll files matched the inner selection. " +
+                        "Select package-only signing or upload a package that contains them.");
+                if (targets.Count > limits.MaxTargets)
+                    return LimitExceeded(
+                        targets[limits.MaxTargets].FullName,
+                        $"The package contains {targets.Count} signable .exe/.dll files; " +
+                        $"the inner-signing limit is {limits.MaxTargets}.");
+            }
 
             // The total budget covers every file the rebuild step will stream,
             // not only the files selected for signing. Checking the declared
@@ -239,6 +325,7 @@ public sealed class NupkgInnerSigningPreflight
             }
 
             var selected = new List<string>(targets.Count);
+            var preserved = new List<string>();
 
             foreach (var target in targets)
             {
@@ -260,16 +347,31 @@ public sealed class NupkgInnerSigningPreflight
                         $"Selected file '{Describe(target.FullName)}' is not a valid Windows executable.");
 
                 if (HasCertificateTable(content))
-                    return NupkgInnerSigningPreflightResult.Fail(
-                        NupkgInnerSigningError.AlreadySigned,
-                        target.FullName,
-                        $"Selected file '{Describe(target.FullName)}' is already Authenticode-signed. " +
-                        "Upload a package with unsigned files of the selected types.");
+                {
+                    if (exact)
+                        return NupkgInnerSigningPreflightResult.Fail(
+                            NupkgInnerSigningError.AlreadySigned,
+                            target.FullName,
+                            $"Selected file '{Describe(target.FullName)}' is already Authenticode-signed. " +
+                            "Exclude it from innerEntries.");
+
+                    preserved.Add(target.FullName);
+                    continue;
+                }
 
                 selected.Add(target.FullName);
             }
 
-            return NupkgInnerSigningPreflightResult.Ok(selected);
+            if (exactEntries is null && selected.Count == 0)
+                return NupkgInnerSigningPreflightResult.Fail(
+                    NupkgInnerSigningError.NoUnsignedFiles,
+                    null,
+                    "All .exe/.dll files selected for inner signing already have " +
+                    "Authenticode signatures. Nothing was signed; select package-only " +
+                    "signing or include unsigned files.",
+                    preserved);
+
+            return NupkgInnerSigningPreflightResult.Ok(selected, preserved);
         }
         catch (InvalidDataException)
         {

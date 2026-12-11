@@ -47,6 +47,22 @@ public sealed class NupkgLimitPolicyEvaluatorTests : IDisposable
     }
 
     [Fact]
+    public async Task ExactSelection_IsMeasuredInsteadOfEveryPackageBinary()
+    {
+        var path = WritePackageWithTwoDlls();
+        var evaluator = CreateEvaluator(maxTargets: 1);
+
+        var decision = await evaluator.EvaluateAsync(
+            path,
+            ArtifactType.Dll,
+            NupkgInnerLimitPolicy.Reject,
+            innerEntries: ["lib/A.dll"]);
+
+        Assert.False(decision.AllowHardMaximums);
+        Assert.Null(decision.Error);
+    }
+
+    [Fact]
     public async Task Allow_SkipsInspectionAndUsesHardMaximums()
     {
         var evaluator = CreateEvaluator(maxTargets: 1);

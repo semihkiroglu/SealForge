@@ -1253,7 +1253,8 @@ v1Api.MapPost("/jobs", async (
             packagePath,
             job.NupkgInnerArtifactTypes,
             currentPermission.Assignment!.NupkgInnerLimitPolicy,
-            ct);
+            ct,
+            job.NupkgInnerEntries);
         if (limitDecision.Error is not null)
         {
             await storage.DeleteAsync(inputArtifactReference, CancellationToken.None);

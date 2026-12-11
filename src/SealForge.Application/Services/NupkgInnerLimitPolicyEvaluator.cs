@@ -28,11 +28,12 @@ public sealed class NupkgInnerLimitPolicyEvaluator(
         string packagePath,
         ArtifactType innerTypes,
         NupkgInnerLimitPolicy policy,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyList<string>? innerEntries = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packagePath);
 
-        if (innerTypes == 0)
+        if (innerTypes == 0 && innerEntries is not { Count: > 0 })
             return NupkgInnerLimitDecision.None;
 
         if (policy == NupkgInnerLimitPolicy.Allow)
@@ -42,11 +43,10 @@ public sealed class NupkgInnerLimitPolicyEvaluator(
                 Error: null);
 
         var configuration = await runtimeConfiguration.RefreshAsync(cancellationToken);
-        var result = await preflight.InspectAsync(
-            packagePath,
-            innerTypes,
-            RuntimeConfigurationDefaults.CreateNupkgInnerLimits(configuration),
-            cancellationToken);
+        var limits = RuntimeConfigurationDefaults.CreateNupkgInnerLimits(configuration);
+        var result = innerEntries is { Count: > 0 }
+            ? await preflight.InspectEntriesAsync(packagePath, innerEntries, limits, cancellationToken)
+            : await preflight.InspectAsync(packagePath, innerTypes, limits, cancellationToken);
 
         if (result.Success || result.Error != NupkgInnerSigningError.LimitExceeded)
             return NupkgInnerLimitDecision.None;

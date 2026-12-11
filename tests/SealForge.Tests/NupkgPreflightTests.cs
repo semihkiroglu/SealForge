@@ -26,6 +26,10 @@ public sealed class NupkgPreflightTests : IDisposable
         string path, ArtifactType types, NupkgInnerSigningLimits? limits = null) =>
         new NupkgInnerSigningPreflight().InspectAsync(path, types, limits ?? Defaults);
 
+    private Task<NupkgInnerSigningPreflightResult> InspectEntriesAsync(
+        string path, IReadOnlyList<string> entries, NupkgInnerSigningLimits? limits = null) =>
+        new NupkgInnerSigningPreflight().InspectEntriesAsync(path, entries, limits ?? Defaults);
+
     [Fact]
     public async Task PackageOnly_IsNotApplicable()
     {
@@ -100,7 +104,7 @@ public sealed class NupkgPreflightTests : IDisposable
     }
 
     [Fact]
-    public async Task SignedInnerFile_FailsWithEntryPathAndUserMessage()
+    public async Task SignedInnerFile_IsPreservedAndUnsignedFilesAreSelected()
     {
         var path = NupkgFixture.WritePackage(_root,
             ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)),
@@ -108,12 +112,85 @@ public sealed class NupkgPreflightTests : IDisposable
 
         var result = await InspectAsync(path, ArtifactType.Exe | ArtifactType.Dll);
 
-        Assert.Equal(NupkgInnerSigningError.AlreadySigned, result.Error);
-        Assert.Equal("tools/wix.exe", result.Entry);
-        Assert.Equal(
-            "Selected file 'tools/wix.exe' is already Authenticode-signed. Upload a package with unsigned files of the selected types.",
-            result.Message);
+        Assert.True(result.Success);
+        Assert.Equal(["lib/A.dll"], result.SelectedEntries);
+        Assert.Equal(["tools/wix.exe"], result.PreservedEntries);
+    }
+
+    [Fact]
+    public async Task AllSignedInnerFiles_FailAsNoneUnsigned()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: true)),
+            ("tools/wix.exe", NupkgFixture.PortableExecutable(withSignature: true)));
+
+        var result = await InspectAsync(path, ArtifactType.Exe | ArtifactType.Dll);
+
+        Assert.Equal(NupkgInnerSigningError.NoUnsignedFiles, result.Error);
+        Assert.Equal(["lib/A.dll", "tools/wix.exe"], result.PreservedEntries);
         Assert.Empty(result.SelectedEntries);
+    }
+
+    [Fact]
+    public async Task ExactEntries_SelectOnlyTheRequestedUnsignedFiles()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)),
+            ("lib/B.dll", NupkgFixture.PortableExecutable(withSignature: false)),
+            ("tools/wix.exe", NupkgFixture.PortableExecutable(withSignature: true)));
+
+        var result = await InspectEntriesAsync(path, ["lib/B.dll"]);
+
+        Assert.True(result.Success);
+        Assert.Equal(["lib/B.dll"], result.SelectedEntries);
+        Assert.Empty(result.PreservedEntries);
+    }
+
+    [Fact]
+    public async Task ExactSignedEntry_FailsWithEntryPath()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: true)));
+
+        var result = await InspectEntriesAsync(path, ["lib/A.dll"]);
+
+        Assert.Equal(NupkgInnerSigningError.AlreadySigned, result.Error);
+        Assert.Equal("lib/A.dll", result.Entry);
+    }
+
+    [Fact]
+    public async Task ExactMissingEntry_Fails()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)));
+
+        var result = await InspectEntriesAsync(path, ["lib/Missing.dll"]);
+
+        Assert.Equal(NupkgInnerSigningError.MissingEntry, result.Error);
+        Assert.Equal("lib/Missing.dll", result.Entry);
+    }
+
+    [Fact]
+    public async Task ExactEntryMatch_IsCaseSensitive()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)));
+
+        var result = await InspectEntriesAsync(path, ["lib/a.dll"]);
+
+        Assert.Equal(NupkgInnerSigningError.MissingEntry, result.Error);
+    }
+
+    [Fact]
+    public async Task ExactDirectoryEntry_IsRejected()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            ("lib/", new byte[0]),
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)));
+
+        var result = await InspectEntriesAsync(path, ["lib/"]);
+
+        Assert.Equal(NupkgInnerSigningError.MissingEntry, result.Error);
     }
 
     [Fact]
